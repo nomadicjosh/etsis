@@ -57,9 +57,12 @@ final readonly class SqlPersonProfileReconciliation
                 default => null,
             };
             $relatedFacts = $related === null ? null : $related($person)?->facts();
-            [$table, $column] = $component->storage();
             $key = ['person_id' => $person->value];
-            $original = $this->sql->rows($table, $key, 1)[0] ?? null;
+            $originals = [];
+            foreach ($component->targets() as $target) {
+                [$table] = $target->storage();
+                $originals[$target->value] = $this->sql->rows($table, $key, 1)[0] ?? null;
+            }
             $stream = new StreamReference(new PersonProfileId($person->value), 'person_profile');
             $head = $this->history->latest($stream);
             if ($head === null) {
@@ -92,73 +95,102 @@ final readonly class SqlPersonProfileReconciliation
                 throw new CorruptHistoryException();
             }
             $root->verifyPerson($identity);
-            $recorded = match ($component) {
-                PersonRepairComponent::Contact => $root->contact(),
-                PersonRepairComponent::Addresses => $root->addresses(),
-                PersonRepairComponent::EmergencyContacts => $root->emergency(),
-                PersonRepairComponent::Education => $root->education(),
-            };
-            $read = match ($component) {
-                PersonRepairComponent::Contact => $this->contacts->current(...),
-                PersonRepairComponent::Addresses => $this->addresses->current(...),
-                PersonRepairComponent::EmergencyContacts => $this->emergency->current(...),
-                PersonRepairComponent::Education => $this->education->current(...),
-            };
-            if ($recorded === null) {
-                return 'unrecorded';
-            }
-            if ($original !== null && (string) $original['version'] !== (string) $recorded->version) {
-                return 'unsupported_projection';
-            }
-
-            try {
-                $matches = $read($person)?->facts() === $recorded->facts();
-            } catch (CorruptHistoryException) {
-                $matches = false;
-            }
-            $expected = $original;
-            if (($this->sql->rows($table, $key, 1)[0] ?? null) !== $original) {
-                throw new ConcurrentModificationException('The selected Person projection changed.');
-            }
-            if ($apply && !$matches) {
-                $fields = $recorded->facts();
-                $payload = match ($component) {
-                    PersonRepairComponent::Contact => array_diff_key($fields, ['version' => true]),
-                    PersonRepairComponent::Addresses => [
-                        'purpose' => 'person.addresses.v1', 'person_id' => $person->value, 'facts' => $fields,
-                    ],
-                    PersonRepairComponent::EmergencyContacts => $fields['contacts'],
-                    PersonRepairComponent::Education => $fields['entries'],
+            $plans = [];
+            $missing = false;
+            $allMatch = true;
+            foreach ($component->targets() as $target) {
+                $original = $originals[$target->value];
+                $recorded = match ($target) {
+                    PersonRepairComponent::Contact => $root->contact(),
+                    PersonRepairComponent::Addresses => $root->addresses(),
+                    PersonRepairComponent::EmergencyContacts => $root->emergency(),
+                    PersonRepairComponent::Education => $root->education(),
+                    PersonRepairComponent::ContactAndAddresses => throw new \LogicException(
+                        'Expected a single projection.',
+                    ),
                 };
-                $sealed = $this->cipher->seal(json_encode($payload, JSON_THROW_ON_ERROR));
-                if ($original === null) {
-                    // The missing row is disposable. Its ID is not part of the recorded Person facts.
-                    $expected = ['id' => EntityId::generate()->value] + $key
-                        + [$column => $sealed, 'version' => $recorded->version];
-                    $this->sql->insert($table, $expected);
-                } else {
-                    $expected[$column] = $sealed;
-                    $written = $this->sql->update(
-                        $table,
-                        [$column => $sealed],
-                        $key + ['id' => $original['id'], 'version' => $recorded->version],
-                    );
-                    if ($written !== 1) {
+                $read = match ($target) {
+                    PersonRepairComponent::Contact => $this->contacts->current(...),
+                    PersonRepairComponent::Addresses => $this->addresses->current(...),
+                    PersonRepairComponent::EmergencyContacts => $this->emergency->current(...),
+                    PersonRepairComponent::Education => $this->education->current(...),
+                    PersonRepairComponent::ContactAndAddresses => throw new \LogicException(
+                        'Expected a single projection.',
+                    ),
+                };
+                if ($recorded === null) {
+                    return 'unrecorded';
+                }
+                if ($original !== null && (string) $original['version'] !== (string) $recorded->version) {
+                    return 'unsupported_projection';
+                }
+
+                try {
+                    $matches = $read($person)?->facts() === $recorded->facts();
+                } catch (CorruptHistoryException) {
+                    $matches = false;
+                }
+                $plans[] = [$target, $original, $recorded, $read, $matches];
+                $missing = $missing || $original === null;
+                $allMatch = $allMatch && $matches;
+            }
+            $expectedRows = [];
+            foreach ($plans as [$target, $original, $recorded, $read, $matches]) {
+                [$table, $column] = $target->storage();
+                $expected = $original;
+                if (($this->sql->rows($table, $key, 1)[0] ?? null) !== $original) {
+                    throw new ConcurrentModificationException('The selected Person projection changed.');
+                }
+                if ($apply && !$matches) {
+                    $fields = $recorded->facts();
+                    $payload = match ($target) {
+                        PersonRepairComponent::Contact => array_diff_key($fields, ['version' => true]),
+                        PersonRepairComponent::Addresses => [
+                            'purpose' => 'person.addresses.v1', 'person_id' => $person->value, 'facts' => $fields,
+                        ],
+                        PersonRepairComponent::EmergencyContacts => $fields['contacts'],
+                        PersonRepairComponent::Education => $fields['entries'],
+                        PersonRepairComponent::ContactAndAddresses => throw new \LogicException(
+                            'Expected a single projection.',
+                        ),
+                    };
+                    $sealed = $this->cipher->seal(json_encode($payload, JSON_THROW_ON_ERROR));
+                    if ($original === null) {
+                        // The missing row is disposable. Its ID is not part of the recorded Person facts.
+                        $expected = ['id' => EntityId::generate()->value] + $key
+                            + [$column => $sealed, 'version' => $recorded->version];
+                        $this->sql->insert($table, $expected);
+                    } else {
+                        $expected[$column] = $sealed;
+                        $written = $this->sql->update(
+                            $table,
+                            [$column => $sealed],
+                            $key + ['id' => $original['id'], 'version' => $recorded->version],
+                        );
+                        if ($written !== 1) {
+                            throw new ConcurrentModificationException('The selected Person projection changed.');
+                        }
+                    }
+                    if ($read($person)?->facts() !== $recorded->facts()) {
                         throw new ConcurrentModificationException('The selected Person projection changed.');
                     }
                 }
-                if ($read($person)?->facts() !== $recorded->facts()) {
+                $expectedRows[$table] = $expected;
+            }
+
+            foreach ($expectedRows as $table => $expected) {
+                $current = $this->sql->rows($table, $key, 1)[0] ?? null;
+                if ($current !== null && $expected !== null) {
+                    $current['version'] = (string) $current['version'];
+                    $expected['version'] = (string) $expected['version'];
+                    ksort($current);
+                    ksort($expected);
+                }
+                if ($current !== $expected) {
                     throw new ConcurrentModificationException('The selected Person projection changed.');
                 }
             }
-            $current = $this->sql->rows($table, $key, 1)[0] ?? null;
-            if ($apply && $original === null && $current !== null) {
-                $current['version'] = (int) $current['version'];
-                ksort($current);
-                ksort($expected);
-            }
             if (
-                $current !== $expected ||
                 $this->history->latest($stream)?->hash !== $head->hash ||
                 $this->people->person($person) != $identity ||
                 ($related !== null && $related($person)?->facts() !== $relatedFacts) ||
@@ -168,10 +200,10 @@ final readonly class SqlPersonProfileReconciliation
             }
             $budget->checkTime();
 
-            if ($original === null) {
+            if ($missing) {
                 return $apply ? 'restored' : 'missing_projection';
             }
-            return $matches ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
+            return $allMatch ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
         });
     }
 }

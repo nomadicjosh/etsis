@@ -20,12 +20,15 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
     public const string NAME = 'sis:projections:person-profile';
 
     protected string $name = self::NAME;
-    protected string $description = 'Inspect or repair one profile projection from verified Person history.';
+    protected string $description = 'Inspect or repair selected profile projections from verified Person history.';
     protected array $options = [
         ['person', null, 'required', 'Internal Person ULID.'],
-        ['component', null, 'required', 'One of contact, addresses, emergency_contacts or education.'],
+        [
+            'component', null, 'required',
+            'One of contact, addresses, contact_addresses, emergency_contacts or education.',
+        ],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
-        ['apply', null, 'none', 'Replace the verified profile projection during maintenance.'],
+        ['apply', null, 'none', 'Replace verified profile projections during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
     ];
 

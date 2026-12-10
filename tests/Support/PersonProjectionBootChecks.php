@@ -438,6 +438,53 @@ try {
             throw new RuntimeException('Restoring a missing profile row changed other protected evidence.');
         }
     }
+
+    $pair = ['--component' => 'contact_addresses'];
+    $pairTables = array_column(array_intersect_key($projectionParts, array_flip(['contact', 'addresses'])), 0);
+    $readPair = static fn(): array => array_map(
+        static fn(string $table): array => $s->sql->rows($table, $contactKey, 1),
+        $pairTables,
+    );
+    $originalPair = $readPair();
+    $s->sql->update('sis_person_addresses', ['version' => -1], $contactKey);
+    $mismatchedPair = $readPair();
+    $repair($pair + ['--apply' => true], 1, 'unsupported_projection');
+    if ($mismatchedPair !== $readPair()) {
+        throw new RuntimeException('The coupled repair touched a view with a mismatched version.');
+    }
+    foreach ($pairTables as $table) {
+        $s->sql->execute('DELETE FROM ' . $s->sql->quote($table) . ' WHERE person_id = ?', [$person->id->value]);
+    }
+    $repair(['--component' => 'contact'], 1, 'not_verified');
+    $repair(['--component' => 'addresses'], 1, 'not_verified');
+    $s->connection->pdo->exec('PRAGMA query_only = ON');
+    try {
+        $repair($pair, 3, 'missing_projection');
+    } finally {
+        $s->connection->pdo->exec('PRAGMA query_only = OFF');
+    }
+    $s->connection->pdo->exec(
+        "CREATE TRIGGER fail_pair BEFORE INSERT ON sis_person_addresses
+            WHEN EXISTS (SELECT 1 FROM sis_portal_contacts WHERE person_id = NEW.person_id)
+            BEGIN SELECT RAISE(ABORT, 'fictional-private-pair-failure'); END",
+    );
+    $repair($pair + ['--apply' => true], 1, 'not_verified');
+    $s->connection->pdo->exec('DROP TRIGGER fail_pair');
+    if ($readPair() !== [[], []] || $beforeRestoration !== $journalAndIdentity()) {
+        throw new RuntimeException('The coupled repair left a partial write.');
+    }
+    $repair($pair + ['--apply' => true], 0, 'restored');
+    $restoredPair = $readPair();
+    $repair($pair + ['--apply' => true], 0, 'ready');
+    foreach ($restoredPair as $index => [$row]) {
+        $originalRow = $originalPair[$index][0];
+        if ($row['id'] === $originalRow['id'] || $row['version'] !== $originalRow['version']) {
+            throw new RuntimeException('The coupled repair did not restore the recorded version in a new view.');
+        }
+    }
+    if ($restoredPair !== $readPair() || $beforeRestoration !== $journalAndIdentity()) {
+        throw new RuntimeException('The coupled repair changed verified views or protected evidence on retry.');
+    }
 } finally {
     $mode->up();
     $repairConsole->setAutoExit($autoExit);
