@@ -333,6 +333,95 @@ final class ReportExportTest extends TestCase
         self::assertSame($history, $this->history($s));
     }
 
+    public function testAdvisingExportRecoversDatesWithoutRewritingTheAuthenticatedCheckIn(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student($s->user());
+        $pursuitRow = $s->sql->rows('sis_student_programs', ['student_id' => $student->id->value], 1)[0];
+        $pursuit = new EntityId($pursuitRow['id']);
+        $owner = $s->admissions->person($student->personId)->ownerUserId;
+        $repo = new \Infrastructure\Persistence\Repository\SqlAdvisingCheckInRepository($s->sql, $s->dropCipher);
+        $first = EntityId::generate();
+        $other = EntityId::generate();
+        foreach ([$first, $other] as $id) {
+            $checkIn = \Domain\Advising\AdvisingCheckIn::create(
+                $id,
+                $student->id,
+                $pursuit,
+                $owner,
+                $s->access->actor,
+                '2026-08-09',
+                '2026-08-20',
+                'Fictional private advising note.',
+                'Fictional private next step.',
+                '2026-08-10T00:30:00Z',
+            );
+            $repo->save($checkIn, null);
+            $checkIn->change('respond', $owner, 0, 'Fictional private response.', '2026-08-11T00:30:00Z');
+            $repo->save($checkIn, 0);
+        }
+        $table = 'sis_advising_checkins';
+        $firstKey = ['id' => $first->value];
+        $otherKey = ['id' => $other->value];
+        $original = $s->sql->one($table, $firstKey);
+        $otherRow = $s->sql->one($table, $otherKey);
+        $history = $this->history($s);
+        $report = $this->report($s, ['dataset' => 'advising_followups', 'columns' => [
+            ['field' => 'held_on', 'label' => 'Meeting date', 'aggregate' => 'none'],
+        ]]);
+        $exports = $this->service($s);
+        $failed = EntityId::generate();
+        $exports->request($report, $failed, 0);
+        $s->sql->update($table, ['held_on' => null, 'responded_on' => null], $firstKey);
+        $damaged = $s->sql->one($table, $firstKey);
+        $failure = $exports->work(true);
+        self::assertSame(1, $failure['failed']);
+        self::assertSame('advising_follow_up', $failure['projection_failures'][0]->value);
+        self::assertSame([], $s->sql->rows('sis_report_export_chunks'));
+        $audit = $s->sql->rows('sis_audit');
+
+        $app = \Codefy\Framework\Helpers\get_fresh_bootstrap();
+        $app->delegate(\Infrastructure\Projection\SqlAdvisingDateReconciliation::class, static fn () =>
+            new \Infrastructure\Projection\SqlAdvisingDateReconciliation($s->sql, $s->dropCipher, $s->transactions));
+        $repair = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileAdvisingDatesCommand($app),
+        );
+        $options = ['--check-in' => $first->value, '--json' => true];
+        $s->connection->pdo->exec('PRAGMA query_only = ON');
+        try {
+            self::assertSame(3, $repair->execute($options));
+            self::assertSame(['status' => 'needs_reconciliation'], json_decode($repair->getDisplay(), true));
+            self::assertSame($damaged, $s->sql->one($table, $firstKey));
+        } finally {
+            $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        }
+
+        $s->sql->update($table, ['sealed_data' => 'Fictional private damaged conversation'], $firstKey);
+        $badSource = $s->sql->one($table, $firstKey);
+        self::assertSame(1, $repair->execute($options + ['--apply' => true]));
+        self::assertSame(['status' => 'not_verified'], json_decode($repair->getDisplay(), true));
+        self::assertSame($badSource, $s->sql->one($table, $firstKey));
+        self::assertStringNotContainsString('Fictional', $repair->getDisplay());
+        $s->sql->update($table, ['sealed_data' => $original['sealed_data']], $firstKey);
+
+        self::assertSame(0, $repair->execute($options + ['--apply' => true]));
+        self::assertSame(['status' => 'applied'], json_decode($repair->getDisplay(), true));
+        self::assertSame($original, $s->sql->one($table, $firstKey));
+        self::assertSame($otherRow, $s->sql->one($table, $otherKey));
+        self::assertSame($audit, $s->sql->rows('sis_audit'));
+        self::assertSame(0, $repair->execute($options + ['--apply' => true]));
+        self::assertSame(['status' => 'ready'], json_decode($repair->getDisplay(), true));
+        self::assertSame('failed', $exports->request($report, $failed, 0)['status']);
+
+        $new = EntityId::generate();
+        self::assertSame('queued', $exports->request($report, $new, 0)['status']);
+        self::assertSame(1, $exports->work(true)['ready']);
+        $csv = implode('', $exports->download($report, $new)->chunks);
+        self::assertStringContainsString('2026-08-09', $csv);
+        self::assertStringNotContainsString('Fictional private', $csv);
+        self::assertSame($history, $this->history($s));
+    }
+
     public function testExportWorkerSeparatesJournalFailureFromProjectionReadiness(): void
     {
         $s = new SisFixture();

@@ -36,6 +36,7 @@ final class MaintenanceCommandPolicy
             'sis:database:postgres', 'sis:projections:account', 'sis:projections:academic-dates',
             'sis:projections:graduation-reports',
             \Application\Console\Commands\ReconcileCurriculumReportsCommand::NAME,
+            \Application\Console\Commands\ReconcileAdvisingDatesCommand::NAME,
             'sis:accounts:prune-setup', 'sis:payments:prune-reviews',
             'list', 'help', 'route:list', 'schedule:list',
             'migrate', 'migrate:check', 'migrate:status', 'migrate:up', 'migrate:down', 'migrate:rollback',

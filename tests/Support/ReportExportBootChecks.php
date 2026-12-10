@@ -10,7 +10,53 @@ $permissions->assign(
     $permissions->roleNamed('super')->id,
     true
 );
-$sis->student();
+$probeStudent = $sis->student();
+$probePursuit = $sis->sql->rows('sis_student_programs', ['student_id' => $probeStudent->id->value], 1)[0]['id'];
+$probeOwner = $sis->admissions->person($probeStudent->personId)->ownerUserId;
+$probeCheckIn = \Domain\Advising\AdvisingCheckIn::create(
+    \Domain\Shared\ValueObject\EntityId::generate(),
+    $probeStudent->id,
+    new \Domain\Shared\ValueObject\EntityId($probePursuit),
+    $probeOwner,
+    $sis->access->actor,
+    '2026-08-09',
+    null,
+    'Fictional private advising note.',
+    'Fictional private next step.',
+    '2026-08-10T00:30:00Z',
+);
+$probeKey = ['id' => $probeCheckIn->facts()['id']];
+$app->make(\Domain\Advising\Repository\AdvisingCheckInRepository::class)->save($probeCheckIn, null);
+$probeOriginal = $sis->sql->one('sis_advising_checkins', $probeKey);
+$sis->sql->update('sis_advising_checkins', ['held_on' => null], $probeKey);
+$probeName = 'sis:projections:advising-dates';
+$probeConsole = $kernel->all()[$probeName]->getApplication();
+$probeAutoExit = $probeConsole->isAutoExitEnabled();
+$probeConsole->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$mode->down();
+try {
+    $cases = [[[], 3, 'needs_reconciliation'], [['--apply' => true], 0, 'applied'], [[], 0, 'ready']];
+    foreach ($cases as [$options, $exit, $status]) {
+        $output = new \Symfony\Component\Console\Output\BufferedOutput();
+        $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options + [
+            'command' => $probeName, '--check-in' => $probeKey['id'], '--json' => true,
+        ]), $output);
+        if (
+            $code !== $exit || json_decode($output->fetch(), true) !== ['status' => $status] ||
+            !$mode->status()->paused()
+        ) {
+            throw new RuntimeException('Advising date repair failed through the real paused console.');
+        }
+    }
+} finally {
+    $mode->up();
+    $probeConsole->setAutoExit($probeAutoExit);
+}
+if ($sis->sql->one('sis_advising_checkins', $probeKey) !== $probeOriginal) {
+    throw new RuntimeException('Advising date repair did not preserve the actual original check-in.');
+}
+
 $report = \Domain\Shared\ValueObject\EntityId::generate();
 $app->make(\Domain\Reporting\Service\RelationalReportService::class)->save(
     $report,

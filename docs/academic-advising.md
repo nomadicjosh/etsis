@@ -141,6 +141,21 @@ Validation completed 2026-11-21: **45 focused PHP tests / 268 assertions**, sepa
 
 Applied **`20261121000002_CreateSisAdvisingCheckIns`** to the inspected `nomadicjosh_sis` MariaDB development database in **0.52 seconds**. All nine journal/support/student/advisor/audit/grant checksums matched before/after; twenty original journal events remain. The new working table is empty and the independent permission is protected, with existing grants unchanged. Compiler coverage is not live multi-engine/load/retention acceptance.
 
+### Recover missing advising report dates
+
+If a private export reports `projection=advising_follow_up`, identify the affected check-in through authorized records. The source for recovery is the authenticated original check-in envelope. It is not an event stream or the current reporting dates.
+
+During a [stable maintenance window](maintenance-mode.md#a-stable-maintenance-window), inspect one check-in with the internal check-in reference:
+
+```sh
+php codex sis:projections:advising-dates --check-in=CHECKIN_ULID --json
+```
+
+If it returns `needs_reconciliation`, review the scope and run the exact command with `--apply`, then confirm `ready`. It replaces only the check-in's five derived reporting date columns. The original encrypted conversation, action receipts, version, ownership and status stay intact. An unavailable or damaged original is a stop condition. The tool does not create a check-in or infer dates from a term, the current clock or an old export.
+
+After reopening, request a new export with normal report duties. The original failed job stays failed. The fresh report continues to exclude conversations pinned to a previous owner account and never exports conversation text.
+
+
 ## Follow-up reports and reviewed messaging
 
 Report Studio now provides **Advising follow-up**, **Advising responses to review** and **Advising follow-up by due date** starters. Open **Reports → Open Report Studio → Start from a template**. Detail starters select active open/responded follow-up or responded items respectively; the due-date summary counts distinct check-ins and distinct students by date/status. Set date conditions explicitly. A blank due date means no deadline, and a student may appear in several groups; do not add grouped headcounts into an institutional total.
