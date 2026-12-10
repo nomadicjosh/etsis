@@ -144,6 +144,12 @@ final class SectionWaitlist extends EventSourcedAggregate
             "action" => $policy ? "policy" : $p["action"],
             "entry_id" => $p["entry_id"] ?? null,
         ];
+        if ($policy) {
+            $this->receipts[$p["operation_id"]] += [
+                "policy" => WaitlistPolicy::from($this->policy())->describe(),
+                "recorded_at" => $context->effectiveAt->format(DATE_ATOM),
+            ];
+        }
         if (isset($p['priority_bypass'])) {
             $this->bypasses[] = [
                 'operation_id' => $p['operation_id'], 'entry_id' => $p['entry_id'],

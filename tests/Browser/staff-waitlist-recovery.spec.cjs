@@ -263,3 +263,58 @@ for (const kind of ['policy', 'removal']) test(`${kind} keyboard original recove
     await retry.focus(); await page.keyboard.press('Enter');
     await expect(body(page)).toContainText(kind === 'policy' ? 'original policy decision' : 'original selected request'); expect(f.errors).toEqual([]);
 });
+
+test('the saved policy finder works after a failed current read and preserves the unsubmitted draft', async ({ page }) => {
+    const f = await staffFixture(page);
+    await open(page, 'policy');
+    await page.getByLabel('Maximum active requests').fill('');
+    await page.getByLabel('Reason for this section policy').fill('Fictional unsubmitted draft.');
+    await page.route('**/waitlist/policy/', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await button(page, 'Reload section policy').click();
+    await expect(button(page, 'Retry section policy')).toBeVisible();
+    await button(page, 'Find a saved waitlist policy decision').press('Enter');
+    const field = page.getByLabel('Waitlist policy decision reference', { exact: true });
+    await expect(field).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 812 });
+    expect((await new AxeBuilder({ page }).include('#record-drawer')
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    let reads = 0;
+    await page.route('**/policy/receipts/*/', route => ++reads === 1 ? route.fulfill({ status: 404, json: {} })
+        : route.fulfill({ json: { status: 'recorded', action: 'policy', entry_id: null, operation_id: id(88),
+            section_id: section, accepted_position: 3, policy: { ...defaults(), maximum_active: 25 },
+            recorded_at: '2026-08-10T17:00:00Z' } }));
+    await field.fill(id(88));
+    await button(page, 'Check saved waitlist policy').press('Enter');
+    await expect(body(page)).toContainText('No saved waitlist policy matches that reference.');
+    await expect(field).toHaveValue(id(88));
+    await button(page, 'Check saved waitlist policy').press('Enter');
+    await expect(page.getByRole('region', { name: 'Original waitlist policy decision' })).toContainText('25');
+    await button(page, 'View policy').click();
+    await expect(page.getByLabel('Maximum active requests')).toHaveValue('');
+    await expect(page.getByLabel('Reason for this section policy')).toHaveValue('Fictional unsubmitted draft.');
+    expect(f.calls.filter(call => call.path.includes('/waitlist/policy/'))).toHaveLength(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('a policy receipt with different original settings cannot resolve a pending confirmation', async ({ page }) => {
+    const f = await staffFixture(page);
+    await open(page, 'policy');
+    await review(page, 'policy');
+    let operation;
+    await page.route('**/waitlist/policy/confirm/', route => {
+        operation = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')).operation_id;
+        return route.fulfill({ status: 503, json: {} });
+    });
+    await button(page, 'Confirm waitlist policy').click();
+    await expect(button(page, 'Check saved waitlist policy')).toBeEnabled();
+    await page.route('**/policy/receipts/*/', route => route.fulfill({ json: {
+        status: 'recorded', action: 'policy', entry_id: null, operation_id: operation, section_id: section,
+        accepted_position: 1, policy: { ...defaults(), enabled: true, maximum_active: 90 },
+        recorded_at: '2026-08-10T17:00:00Z',
+    } }));
+    await button(page, 'Check saved waitlist policy').press('Enter');
+    await denied(page);
+    await expect(page.getByRole('region', { name: 'Original waitlist policy decision' })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});

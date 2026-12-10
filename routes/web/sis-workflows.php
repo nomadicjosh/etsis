@@ -1064,6 +1064,7 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/sections/{id}/waitlist/bypass/review/', [$bypasses, 'review']);
     $router->post('/sis/sections/{id}/waitlist/bypass/confirm/', [$bypasses, 'confirm']);
     $router->get('/sis/sections/{id}/waitlist/policy/', [$waitlists, 'policy'])->name('sis.waitlist.policy');
+    $router->get('/sis/sections/{section}/waitlist/policy/receipts/{operation}/', [$waitlists, 'policyReceipt']);
     $router->post('/sis/sections/{id}/waitlist/policy/review/', [$waitlists, 'reviewPolicy']);
     $router->post('/sis/sections/{id}/waitlist/policy/confirm/', [$waitlists, 'confirmPolicy']);
     $router->get('/sis/sections/{id}/waitlist/', [$waitlists, 'listing'])->name('sis.waitlist.queue');

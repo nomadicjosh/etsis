@@ -298,6 +298,30 @@ final class WaitlistWorkflowTest extends TestCase
             self::assertSame($before, $this->allFacts($s));
         }
     }
+    public function testSavedPolicyReceiptKeepsTheEarlierLimitAndDoesNotChangeTheCurrentQueue(): void
+    {
+        [$s, $section] = $this->fixture();
+        $service = $s->waitlists();
+        $original = $this->policy($s, $section->id, false, 25);
+        $operation = new EntityId($original["operation_id"]);
+        $this->policy($s, $section->id, true, 40);
+        $this->join($s, $s->student()->id, $section->id);
+        $current = $service->policy($section->id);
+        $before = $this->allFacts($s);
+        $saved = $service->policyReceipt($section->id, $operation);
+        self::assertSame($original, array_intersect_key($saved, $original));
+        self::assertSame($section->id->value, $saved["section_id"]);
+        self::assertSame((new WaitlistPolicy(false, 25))->describe(), $saved["policy"]);
+        self::assertArrayNotHasKey("reason", $saved);
+        self::assertSame(40, $current["policy"]["maximum_active"]);
+        self::assertSame(1, $current["waiting_count"]);
+        self::assertSame($current, $service->policy($section->id));
+        self::assertSame(array_slice($before, 0, 10), array_slice($this->allFacts($s), 0, 10));
+        $s->access->actor = $s->user();
+        $this->expectException(RecordNotFoundException::class);
+        $service->policyReceipt($section->id, $operation);
+    }
+
     private function allFacts(SisFixture $s): array
     {
         return array_map($s->sql->rows(...), [

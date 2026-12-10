@@ -1771,3 +1771,11 @@ The connected registrar journey verifies the original billed enrollment after a 
 Focused checks cover transient or missing receipts, mismatched response identity, unchanged pending commands, keyboard access and the finder at narrow widths. The PHP integration checks include a different registrar's refusal and preservation of the protected journal, queue, enrollment, credit and account facts after the receipt read. The institutional audit records the read separately.
 
 Passed **two connected journeys**, **87 browser checks** and **79 PHP tests**. The receipt-specific PHP case also passed after adding the protected-facts comparison. No schema, institutional data, production grants or protected writers changed. Broader waitlist priorities, expiring offers, held seats and institutional-scale qualification remain open.
+
+## Saved section waitlist policy recovery
+
+The connected registrar journey discards the confirmation for a policy that disables joins and caps requests at 25. A second genuine policy enables joins with a limit of 40, and a student joins before the registrar checks the first receipt. Recovery reads the original decision without a second commit. A fresh workspace can find it by reference, and the current policy and student's queue place remain intact. Owners and staff without the current policy duty cannot retrieve the receipt. The related staff removal and bypass journeys cover later rejoin, later withdrawal and loss of independent authority.
+
+The focused UI tests exercise lookup after a failed current-policy read, a missing receipt, a mismatched saved policy, keyboard access, narrow-screen reflow and restoration of an unfinished draft. The PHP test verifies that policy receipt reads do not change protected history, queue, enrollment, credit or account facts and that another registrar cannot retrieve the original actor's decision.
+
+Passed **five connected journeys**, **77 browser checks** and **80 PHP tests / 605 assertions**. No schema, institutional data, production grants or protected writers changed. The larger priority, expiring-offer and held-seat workflows remain separate.

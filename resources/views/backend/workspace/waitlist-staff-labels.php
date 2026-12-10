@@ -5,6 +5,13 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'policy_find' => trans('Find a saved waitlist policy decision'),
+    'policy_reference' => trans('Waitlist policy decision reference'),
+    'policy_check' => trans('Check saved waitlist policy'),
+    'policy_receipt_title' => trans('Original waitlist policy decision'),
+    'policy_receipt_loading' => trans('Checking the saved waitlist policy…'),
+    'policy_receipt_missing' => trans('No saved waitlist policy matches that reference.'),
+    'policy_receipt_failed' => trans('The saved waitlist policy could not be checked. Try checking again.'),
     'eyebrow' => trans('SECTION WAITLIST'),
     'queue' => trans('Section waitlist'),
     'queue_loading' => trans('Loading accepted requests…'),

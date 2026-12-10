@@ -21,6 +21,11 @@ final readonly class SisWaitlistController
     {
         return new JsonResponse($this->service->policy(new EntityId($id)));
     }
+    public function policyReceipt(string $section, string $operation): ResponseInterface
+    {
+        return new JsonResponse($this->service->policyReceipt(new EntityId($section), new EntityId($operation)));
+    }
+
     public function reviewPolicy(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);

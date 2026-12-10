@@ -150,10 +150,61 @@ window.createStaffWaitlists = function (ui) {
         const s = open(t.policy_title, { refresh: t.policy_refresh }); if (!s) return;
         const base = `/sis/sections/${section.id}/waitlist/policy/`;
         let knownSource = null;
+        const receiptPath = operation => base + `receipts/${operation}/`;
+        const reference = operation => node('p', { class: 'text-break' }, t.policy_reference + ' ',
+            node('code', { class: 'text-body' }, operation));
+        const validReceipt = (receipt, operation) => receipt?.status === 'recorded' && receipt.operation_id === operation
+            && receipt.action === 'policy' && receipt.entry_id === null && integer(receipt.accepted_position, 1900)
+            && receipt.accepted_position > 0;
+        const validSaved = (receipt, operation) => validReceipt(receipt, operation) && receipt.section_id === section.id
+            && validPolicy(receipt.policy) && typeof receipt.recorded_at === 'string'
+            && Number.isFinite(Date.parse(receipt.recorded_at));
+        function savedDecision(receipt, originalPolicy, draft = null) {
+            const turn = s.next(); if (turn === null) return;
+            const original = node('section', { class: 'record-section', 'aria-label': t.policy_receipt_title },
+                node('h3', { class: 'h6' }, t.policy_receipt_title),
+                paragraph(t.policy_original), reference(receipt.operation_id), paragraph(policyText(originalPolicy)),
+                ...(receipt.recorded_at ? [node('time', { datetime: receipt.recorded_at },
+                    new Date(receipt.recorded_at).toLocaleString())] : []));
+            s.root.replaceChildren(s.status, original, button(s, turn, t.policy_view, () => load(draft)),
+                ...back ? [button(s, turn, t.back_section, () => handoff(s, back))] : []);
+            s.announce(t.policy_saved); s.status.focus({ preventScroll: true });
+        }
+        function lookup(draft) {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const field = node('input', { id: 'staff-waitlist-policy-reference', class: 'form-control',
+                maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t.policy_check);
+            const form = node('form', { class: 'record-form' },
+                node('label', { for: field.id, class: 'form-label' }, t.policy_reference), field, submit);
+            s.root.replaceChildren(s.status, node('h3', { class: 'h5' }, t.policy_find), form,
+                button(s, turn, t.policy_view, () => load(draft)));
+            field.focus({ preventScroll: true });
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled || !form.reportValidity()) return;
+                const operation = field.value.trim().toUpperCase();
+                if (!id(operation)) { s.announce(common.receipt_invalid_reference, true); return; }
+                field.value = operation; field.disabled = submit.disabled = true;
+                s.announce(t.policy_receipt_loading);
+                try {
+                    const receipt = await request(receiptPath(operation));
+                    if (!s.current(turn)) return;
+                    if (!validSaved(receipt, operation)) { s.deny(); return; }
+                    savedDecision(receipt, receipt.policy, draft);
+                } catch (error) {
+                    if (!s.current(turn)) return;
+                    if ([401, 403].includes(error.status)) s.deny();
+                    else s.announce(error.status === 404 ? t.policy_receipt_missing : t.policy_receipt_failed, true);
+                } finally { if (s.current(turn)) field.disabled = submit.disabled = false; }
+            });
+        }
+
         function load(draft = null) {
             return read(s, { loading: t.policy_loading, retry: t.policy_retry, failed: t.policy_failed,
                 load: () => request(base), valid: validContext,
-                controls: turn => back ? [button(s, turn, t.back_section, () => handoff(s, back))] : [],
+                controls: turn => [button(s, turn, t.policy_find, () => lookup(draft)),
+                    ...(back ? [button(s, turn, t.back_section, () => handoff(s, back))] : [])],
                 present: (data, turn) => { knownSource = data; requestAnimationFrame(() => { if (s.current(turn)) edit(data, draft); }); return []; },
             });
         }
@@ -176,6 +227,7 @@ window.createStaffWaitlists = function (ui) {
             else form.append(paragraph(t.policy_limit));
             s.root.replaceChildren(s.status, paragraph(t.explanation), paragraph(t.policy_existing.replace('{count}', source.waiting_count)),
                 form, button(s, turn, t.policy_reload, () => load(capture())),
+                button(s, turn, t.policy_find, () => lookup(capture())),
                 ...back ? [button(s, turn, t.back_section, () => handoff(s, back))] : []);
             s.announce('');
             (draft ? reason : enabled).focus({ preventScroll: true });
@@ -197,20 +249,21 @@ window.createStaffWaitlists = function (ui) {
                 valid: plan => validContext(source) && plan && id(plan.operation_id) && validPolicy(plan.policy) && samePolicy(plan.policy, proposed)
                     && plan.version === source.version && integer(plan.waiting_count, 100) && plan.waiting_count === source.waiting_count
                     && plan.reason === trim(draft.reason) && token(plan.review_token),
-                present: plan => [node('h3', {}, t.policy_review_title), paragraph(t.current_policy + ' ' + policyText(source.policy)),
+                present: plan => [node('h3', {}, t.policy_review_title), reference(plan.operation_id), paragraph(t.current_policy + ' ' + policyText(source.policy)),
                     paragraph(t.proposed_policy + ' ' + policyText(plan.policy)), paragraph(t.policy_existing.replace('{count}', plan.waiting_count)),
                     paragraph(plan.reason), paragraph(t.expires)],
                 command: plan => ({ operation_id: plan.operation_id, policy: plan.policy, version: plan.version, reason: plan.reason, review_token: plan.review_token }),
                 refresh: () => compare(draft), returns: [[t.policy_revise, () => edit(knownSource, draft)],
                     ...back ? [[t.back_section, () => handoff(s, back)]] : []],
                 submit: proof => request(base + 'confirm/', 'POST', proof),
-                validReceipt: (receipt, proof) => receipt && receipt.status === 'recorded' && receipt.operation_id === proof.operation_id
-                    && receipt.action === 'policy' && receipt.entry_id === null && receipt.accepted_position === proof.version + 1,
-                done: () => { const turn = s.next(); if (turn === null) return;
-                    s.root.replaceChildren(s.status, paragraph(t.policy_original), button(s, turn, t.policy_view, () => load()),
-                        ...back ? [button(s, turn, t.back_section, () => handoff(s, back))] : []);
-                    s.announce(t.policy_saved); s.status.focus({ preventScroll: true });
+                checkReceipt: async proof => {
+                    const receipt = await request(receiptPath(proof.operation_id));
+                    return validSaved(receipt, proof.operation_id) && samePolicy(receipt.policy, proof.policy) ? receipt : null;
                 },
+                checkLabel: t.policy_check, checkingLabel: t.policy_receipt_loading, checkFailed: t.policy_receipt_failed,
+                validReceipt: (receipt, proof) => validReceipt(receipt, proof.operation_id)
+                    && receipt.accepted_position === proof.version + 1,
+                done: receipt => savedDecision(receipt, proposed),
             });
         }
         s.begin(() => load());

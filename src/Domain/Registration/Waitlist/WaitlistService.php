@@ -189,6 +189,32 @@ final readonly class WaitlistService
             return $this->result($operation, $root->receipt($operation));
         });
     }
+    public function policyReceipt(EntityId $section, EntityId $operation): array
+    {
+        $actor = $this->policyAuthority();
+        return $this->transactions->run(function () use ($section, $operation, $actor): array {
+            $this->roles->lock();
+            $this->registration->lockSection($section);
+            $this->registration->section($section);
+            $this->policyAuthority($actor);
+            $receipt = $this->ledger->load($section, WaitlistLedger::budget())->receipt($operation);
+            if (
+                $receipt === null || $receipt["action"] !== "policy" || $receipt["actor_id"] !== $actor->value
+            ) {
+                throw new RecordNotFoundException(
+                    \Codefy\Framework\Helpers\trans("Saved waitlist policy decision not found.")
+                );
+            }
+            $this->audit->record($actor, "waitlist.policy_receipt_read", $section);
+            $this->policyAuthority($actor);
+            return $this->result($operation, $receipt) + [
+                "section_id" => $section->value,
+                "policy" => $receipt["policy"],
+                "recorded_at" => $receipt["recorded_at"],
+            ];
+        });
+    }
+
     public function view(EntityId $student, EntityId $section, bool $staff): array
     {
         $actor = $this->authorize($student, $staff);

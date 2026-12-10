@@ -660,6 +660,12 @@ The [connected staff waitlist evidence](student-browser-qualification.md#staff-w
 
 For a reviewed removal, keep the **Waitlist removal reference** shown before confirmation. If the reply is interrupted, **Check saved waitlist removal** reads the original result without sending another removal. If the receipt is missing, the exact retry stays available. After leaving the drawer, use **Find saved waitlist removal** in that section’s queue. The receipt is limited to the submitting registrar with current waitlist and registration-management duties. It identifies the original removed request without revealing the reason or acting on a later rejoin. **View current waitlist** separately reloads the live queue.
 
+### Find the original section waitlist policy decision
+
+Keep the **Waitlist policy decision reference** shown in the review. After an interrupted confirmation, choose **Check saved waitlist policy**. The read returns only the original policy settings, accepted position and recorded time. A missing receipt leaves the exact confirmation guarded. **Retry original request** still resends only that original reviewed command.
+
+To reopen an earlier decision, go to the same section's **Waitlist policy** and choose **Find a saved waitlist policy decision**. This lookup remains available if the current settings fail to load. Only the registrar who submitted the decision and still has both policy and registration-management duties can retrieve it. The receipt omits the reason and review proof. **View policy** reads current settings separately and restores any unfinished draft. Neither lookup nor return changes policy, priority, enrollment or charges. See the [connected qualification](student-browser-qualification.md#saved-section-waitlist-policy-recovery).
+
 ### Check a waitlist request's history
 
 Authorized support staff can choose **Check waitlist request history** beside a request in **Section waitlist**, then deliberately choose **Run history check**. The shared drawer compares the retained request with protected queue history and its current projection. It displays a minimized result and restricted previous check receipts. It changes no request, seat, enrollment, charge or personal notification. A prior receipt describes that observation, not a guarantee about the current queue.

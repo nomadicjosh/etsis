@@ -43369,3 +43369,27 @@ msgstr ""
 
 msgid "Saved waitlist bypass not found."
 msgstr ""
+
+msgid "Find a saved waitlist policy decision"
+msgstr ""
+
+msgid "Waitlist policy decision reference"
+msgstr ""
+
+msgid "Check saved waitlist policy"
+msgstr ""
+
+msgid "Original waitlist policy decision"
+msgstr ""
+
+msgid "Checking the saved waitlist policy…"
+msgstr ""
+
+msgid "No saved waitlist policy matches that reference."
+msgstr ""
+
+msgid "The saved waitlist policy could not be checked. Try checking again."
+msgstr ""
+
+msgid "Saved waitlist policy decision not found."
+msgstr ""
