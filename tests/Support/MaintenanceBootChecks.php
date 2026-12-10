@@ -40,6 +40,33 @@ foreach (
 if ($maintenanceKernel->call('sis:moodle:sync') !== 75 || $app->hasBeenBootstrapped()) {
     throw new RuntimeException('Programmatic console dispatch bypassed maintenance.');
 }
+$probeLog = tempnam(sys_get_temp_dir(), 'etsis-maintenance-probe-');
+if ($probeLog === false) {
+    throw new RuntimeException('Could not create the isolated maintenance probe log.');
+}
+$originalLog = ini_set('error_log', $probeLog);
+try {
+    $probeOutput = new \Symfony\Component\Console\Output\BufferedOutput();
+    $probeStatus = $maintenanceKernel->handle(
+        new \Symfony\Component\Console\Input\ArrayInput([
+            'command' => 'sis:diagnostics:php-log', '--json' => true,
+        ]),
+        $probeOutput,
+    );
+    $probe = json_decode($probeOutput->fetch(), true, flags: JSON_THROW_ON_ERROR);
+    if (
+        $probeStatus !== 0 || $probe['status'] !== 'submitted' || $probe['delivery_confirmed'] !== false ||
+        !$mode->status()->paused() || $app->hasBeenBootstrapped() ||
+        !str_contains((string) file_get_contents($probeLog), 'etsis.php_log_probe reference=' . $probe['reference'])
+    ) {
+        throw new RuntimeException('The PHP log probe did not work independently of the paused application.');
+    }
+} finally {
+    if (is_string($originalLog)) {
+        ini_set('error_log', $originalLog);
+    }
+    unlink($probeLog);
+}
 $runMaintenance(['action' => 'up']);
 if ($mode->status()->paused()) {
     throw new RuntimeException('The explicit reopen command did not restore admission.');

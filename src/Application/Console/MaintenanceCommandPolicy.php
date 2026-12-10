@@ -31,6 +31,7 @@ final class MaintenanceCommandPolicy
         }
         return in_array($input->getFirstArgument() ?? 'list', [
             'sis:operations:run',
+            \Application\Console\Commands\PhpLogProbeCommand::NAME,
             'sis:maintenance', 'sis:history:verify', 'sis:history:anchor', 'sis:backup', 'sis:access:bootstrap',
             'sis:database:postgres', 'sis:projections:account', 'sis:projections:academic-dates',
             'sis:accounts:prune-setup', 'sis:payments:prune-reviews',

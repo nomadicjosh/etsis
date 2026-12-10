@@ -16,6 +16,18 @@ If a protected request reaches the privacy middleware with a journal integrity e
 
 The application log line contains fixed failure codes and the reference, never a request URL, record identifier, request body, key, ciphertext or exception text. The reference is not a record selector or proof that a log was delivered. If no entry is available, don't block triage on it. Use the authorized affected record reference with the read-only checks below. A generic error without a support reference is not proof that the journal passed or failed. Worker/scheduled-command logging must be checked separately.
 
+## Verify the scheduled or worker PHP log path
+
+Run a one-shot probe with the same PHP binary, configuration, service account, working directory and log collector as the scheduled command or worker you are checking. For a service or container, use its normal launch environment, not a developer shell with unrelated settings.
+
+```sh
+php codex sis:diagnostics:php-log --json
+```
+
+The probe sends one line with the prefix `etsis.php_log_probe` and a random `reference=` value. It does not connect to the database, consume jobs or send notifications, and can run during maintenance. It does not print the configured log path. Have the authorized operator find the exact reference in the intended destination and record whether it arrived. `submitted` means PHP returned success from its logging call, not that the intended file or collector received it. `unavailable` means the probe could not submit the marker. Either way, the JSON reports `delivery_confirmed: false`.
+
+If the marker does not arrive, investigate runtime configuration, file or service permissions, fallback stderr and collector routing before relying on that log. Re-run the probe after correcting the destination. This verifies the CLI process path only, not a separate web PHP runtime or an already-running worker with different settings. Keep the read-only incident commands available even when log delivery fails.
+
 ## Run the smallest useful check
 
 A quiet `storage/logs` is not evidence of a healthy system. Use the affected deployment's configured PHP CLI and confirm privately that CLI, web and workers point at the intended installation and key source. The checks below return directly to the operator. Follow the site's log custody policy when checking web-server, PHP and worker destinations. Keep outputs private, especially references and continuation tokens.

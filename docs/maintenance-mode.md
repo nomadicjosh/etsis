@@ -41,6 +41,7 @@ New application/background command launches return exit code **75** while mainte
 The exact-name recovery allowlist includes the following bounded tools and modes; each retains its own authority and effect checks:
 
 - `sis:maintenance`, the bounded read-only `sis:history:verify` tool and the closed `sis:operations:run` browser-operation runner;
+- the [one-shot PHP log probe](emergency-history-recovery.md#verify-the-scheduled-or-worker-php-log-path), which processes no jobs and requires no database connection;
 - the existing, console-only `sis:access:bootstrap` recovery command, which retains its own transactional/audited safeguards and refuses a new bootstrap when a super account already exists;
 - `migrate`, `migrate:check`, `migrate:status`, `migrate:up`, `migrate:down` and `migrate:rollback`;
 - exact setup-notice and payment-review cleanup commands, plus email-verification `--prune` without `--send`; ordinary delivery remains paused;

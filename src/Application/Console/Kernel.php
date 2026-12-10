@@ -7,6 +7,7 @@ namespace Application\Console;
 use Codefy\Framework\Console\ConsoleKernel;
 use Codefy\Framework\Scheduler\Schedule;
 use Application\Console\Commands\MaintenanceCommand;
+use Application\Console\Commands\PhpLogProbeCommand;
 use Application\Provider\MaintenanceServiceProvider;
 use Qubus\Exception\Data\TypeException;
 use Symfony\Component\Console\Command\SignalableCommandInterface;
@@ -24,6 +25,13 @@ final class Kernel extends ConsoleKernel
      */
     public function handle(InputInterface $input, ?OutputInterface $output = null): int
     {
+        if ($input->getFirstArgument() === PhpLogProbeCommand::NAME) {
+            // The probe must be available without ordinary providers or maintenance storage.
+            $console = new ConsoleApplication($this->codefy);
+            $console->setAutoExit(false);
+            $console->addCommand(new PhpLogProbeCommand());
+            return $console->run($input, $output);
+        }
         $mode = MaintenanceServiceProvider::mode($this->codefy);
         if ($input->getFirstArgument() === 'sis:modules') {
             $console = new ConsoleApplication($this->codefy);
@@ -66,7 +74,7 @@ final class Kernel extends ConsoleKernel
      *
      * @var array<class-string<SignalableCommandInterface>|callable>
      */
-    protected array $commands = [];
+    protected array $commands = [PhpLogProbeCommand::class];
 
     /**
      * Place all your scheduled tasks here.
