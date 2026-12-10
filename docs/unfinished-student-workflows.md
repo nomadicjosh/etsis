@@ -86,6 +86,7 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [x] Distinguish a failed stream head, an unverifiable recorded event and a broken chain link in the global CLI. [Operator diagnostic](event-history-foundation.md#read-a-failed-journal-diagnostic)
 - [ ] Qualify [emergency recovery for protected event history](development-roadmap.md#emergency-recovery-for-protected-event-history). Diagnose isolated or shared failures across event-backed workflows even without application logs, restore verified read and write access where possible, and contain unrecoverable cases without reinstalling. Keep the Person incident as a dedicated regression case.
 - [ ] Finish supported database and realistic scale acceptance, including contention, long histories and failed or retried jobs.
+- [x] Verify both transfer-award duties against a complete confirmation and verify exact recovery after a later catalog edit. [Transfer workflow](transfer-credit-history.md)
 - [ ] Complete independent authorization, ownership, privacy, upload and security review, plus keyboard and screen-reader acceptance against WCAG 2.2 AA.
 - [ ] Run connected admissions-to-graduation and registration-to-billing-to-refund journeys with fictional records, then obtain institution-led acceptance of the agreed scope.
 

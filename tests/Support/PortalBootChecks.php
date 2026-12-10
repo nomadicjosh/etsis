@@ -1110,6 +1110,7 @@ $transferGet = $get->withUri(new \Laminas\Diactoros\Uri("https://campus.example.
 $transferResponse = $app->router->match($transferGet);
 $reviewed = json_decode((string) $transferResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
 $awardData = [
+    "operation_id" => \Domain\Shared\ValueObject\EntityId::generate()->value,
     "student_id" => $teachingStudent->id->value,
     "institution_id" => $institutionId,
     "equivalency_id" => $equivalencyId,
@@ -1131,20 +1132,29 @@ if (
 ) {
     throw new RuntimeException("Curated course choices failed transfer-office provider boundaries.");
 }
-$sis->access->grants = ["sis:transfer:manage"];
-if (
-    $teachingPost($courseChoicesPath, [])->getStatusCode() !== 403 ||
-    $teachingPost("/sis/transfer-awards/", $awardData + ["revision" => $reviewed["revision"]])->getStatusCode() !== 403
-) {
-    throw new RuntimeException("Transfer-only access exposed or created protected student awards.");
+$awardPath = "/sis/transfer-awards/";
+$confirmation = $awardData + ["revision" => $reviewed["revision"]];
+$studentFacts = static fn(): array => [
+    EventStoreFixture::historyDigest($sis->sql),
+    $sis->sql->rows("sis_academic_credits", ["student_id" => $teachingStudent->id->value]),
+];
+$beforeAward = $studentFacts();
+foreach ([["sis:transfer:manage"], ["sis:student:read"]] as $grants) {
+    $sis->access->grants = $grants;
+    if (
+        $teachingPost($courseChoicesPath, [])->getStatusCode() !== 403 ||
+        $teachingPost($awardPath, $confirmation)->getStatusCode() !== 403 ||
+        $beforeAward !== $studentFacts()
+    ) {
+        throw new RuntimeException("A single duty allowed transfer award access or changed protected facts.");
+    }
 }
-$sis->access->staff = true;
-$sis->access->grants = [];
-$withoutPublication = $awardData + ["revision" => $reviewed["revision"]];
+
+$sis->access->grants = ["sis:transfer:manage", "sis:student:read"];
+$withoutPublication = $confirmation;
 unset($withoutPublication["course_version_id"]);
-if ($teachingPost("/sis/transfer-awards/", $withoutPublication)->getStatusCode() !== 422) {
-    throw new RuntimeException("A new transfer award omitted its selected course publication.");
-}
+$withoutReference = $confirmation;
+unset($withoutReference["operation_id"]);
 if (
     $institutionResponse->getStatusCode() !== 201 ||
     $externalResponse->getStatusCode() !== 201 ||
@@ -1153,28 +1163,52 @@ if (
     !isset($reviewed["revision"]) ||
     $reviewed["awarded_grade"] !== "TR" ||
     !str_contains($transferResponse->getHeaderLine("Cache-Control"), "no-store") ||
-    $teachingPost("/sis/transfer-awards/", $awardData)->getStatusCode() !== 422 ||
-    $teachingPost(
-        "/sis/transfer-awards/",
-        $awardData + ["revision" => $reviewed["revision"]],
-    )->getStatusCode() !== 201 ||
-    $teachingPost($transferPath . "edit/", [
-        "starts_on" => "2020-01-01",
-        "minimum_grade_rank" => 2,
-        "credits_milli" => 3125,
-        "awarded_grade" => "TR",
-        "revision" => $reviewed["revision"],
-    ])->getStatusCode() !== 200 ||
-    $teachingPost(
-        "/sis/transfer-awards/",
-        $awardData + ["revision" => $reviewed["revision"]],
-    )->getStatusCode() !== 409 ||
-    $teachingPost($transferPath . "awards/", [])->getStatusCode() !== 200 ||
-    $teachingPost("/sis/ui/transfer/institutions/" . $institutionId . "/children/", [])->getStatusCode() !==
-        200
+    $teachingPost($awardPath, $withoutPublication)->getStatusCode() !== 422 ||
+    $teachingPost($awardPath, $withoutReference)->getStatusCode() !== 422 ||
+    $teachingPost($awardPath, $awardData)->getStatusCode() !== 422 ||
+    $beforeAward !== $studentFacts()
 ) {
-    throw new RuntimeException("Transfer catalog revisions, CSRF, private reads or reviewed awards failed.");
+    throw new RuntimeException("An incomplete transfer confirmation succeeded or changed protected facts.");
 }
+$acceptedAward = $teachingPost($awardPath, $confirmation);
+if ($acceptedAward->getStatusCode() !== 201 || $beforeAward === $studentFacts()) {
+    throw new RuntimeException("Transfer staff with both duties could not confirm a reviewed award.");
+}
+$acceptedBody = (string) $acceptedAward->getBody();
+$sis->access->staff = true;
+$sis->access->grants = [];
+$editedEquivalency = $teachingPost($transferPath . "edit/", [
+    "starts_on" => "2020-01-01",
+    "minimum_grade_rank" => 2,
+    "credits_milli" => 3125,
+    "awarded_grade" => "TR",
+    "revision" => $reviewed["revision"],
+]);
+if ($editedEquivalency->getStatusCode() !== 200) {
+    throw new RuntimeException("The later reviewed catalog edit failed.");
+}
+$afterEdit = $studentFacts();
+$newReference = array_replace($confirmation, [
+    "operation_id" => \Domain\Shared\ValueObject\EntityId::generate()->value,
+]);
+$sis->access->staff = false;
+$sis->access->grants = ["sis:transfer:manage"];
+if ($teachingPost($awardPath, $confirmation)->getStatusCode() !== 403 || $afterEdit !== $studentFacts()) {
+    throw new RuntimeException("An earlier confirmation bypassed current transfer award duties.");
+}
+$sis->access->grants = ["sis:transfer:manage", "sis:student:read"];
+$retryAward = $teachingPost($awardPath, $confirmation);
+if (
+    $retryAward->getStatusCode() !== 201 ||
+    (string) $retryAward->getBody() !== $acceptedBody ||
+    $teachingPost($awardPath, $newReference)->getStatusCode() !== 409 ||
+    $afterEdit !== $studentFacts() ||
+    $teachingPost($transferPath . "awards/", [])->getStatusCode() !== 200 ||
+    $teachingPost("/sis/ui/transfer/institutions/" . $institutionId . "/children/", [])->getStatusCode() !== 200
+) {
+    throw new RuntimeException("Transfer recovery or stale catalog revision handling failed.");
+}
+$sis->access->grants = [];
 $sis->access->staff = false;
 if (
     $app->router->match($transferGet)->getStatusCode() !== 403 ||
@@ -2586,7 +2620,10 @@ if (
     $academicInputResponse->getStatusCode() !== 200 ||
     ($academicInputBody["status"] ?? null) !== "verified" ||
     !is_int($academicInputBody["current_record_count"] ?? null) ||
-    count($academicInputBody) !== 2 ||
+    ($academicInputBody["read_mode"] ?? null) !== "academic_verification" ||
+    ($academicInputBody["student_id"] ?? null) !== $catalogStudent->id->value ||
+    ($academicInputBody["assignment_id"] ?? null) !== $catalogAssignment["id"] ||
+    array_keys($academicInputBody) !== ["student_id", "assignment_id", "read_mode", "status", "current_record_count"] ||
     !str_contains($academicInputResponse->getHeaderLine("Cache-Control"), "no-store") ||
     $app->router->match($academicInputNoCsrf)->getStatusCode() !== 403
 ) {
