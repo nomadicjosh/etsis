@@ -72,6 +72,12 @@ A selected chain pass is not a global pass. Neither is proof of archive complete
 | No receipt is found, or the evidence is unavailable or incomplete | Do not tell users the action failed or retry external effects. Compare authorized current records and independent evidence. Escalate if the result cannot be established. |
 | A matched key or authenticated history cannot be recovered | Document the unverified scope and unresolved decisions and escalate to institutional incident owners. Do not reopen affected writes by accepting current rows as history. |
 
+## Triage a Person account-link mismatch
+
+Use `php codex sis:history:verify --person=PERSON_ULID --json` to check the selected Person. If the result includes `account_link`, read `account_link_check` before deciding what to investigate. `recorded_owner_mismatch` means the current owner differs from the owner in verified history, even if the names match. `owner_not_linked`, `account_missing`, and `link_not_unique` point to current routing evidence. `account_name_mismatch` means the current link resolved but its displayed names disagreed. When journal verification fails or the comparison changes mid-read, no account-link detail is reported.
+
+Keep the record contained and compare the original account evidence through the institution’s authorized identity process. This diagnostic does not relink a Person, repair credentials, establish sign-in eligibility, or authorize a new account.
+
 ## Repair a Person profile view
 
 When the selected Person check identifies `contact`, `addresses`, `emergency_contacts`, or `education` and journal verification succeeds, specify the affected area and the internal Person reference. For example:

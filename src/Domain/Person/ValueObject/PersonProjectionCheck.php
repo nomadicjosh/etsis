@@ -24,6 +24,7 @@ final readonly class PersonProjectionCheck
         public ?bool $earlierHistoryUnknown = null,
         public ?HistoryFailureKind $failureKind = null,
         public ?HistoryChainCheck $chainCheck = null,
+        public ?PersonAccountLinkIssue $accountLinkIssue = null,
     ) {
         $complete = in_array($status, ['verified', 'history_gaps'], true);
         if (
@@ -40,6 +41,7 @@ final readonly class PersonProjectionCheck
             ($status === 'verified' && ($position === 0 || $unrecordedComponents !== [] || $earlierHistoryUnknown)) ||
             ($failureKind !== null && $issues !== ['journal']) ||
             ($chainCheck !== null && $failureKind === null) ||
+            ($accountLinkIssue !== null && !in_array('account_link', $issues, true)) ||
             ($status === 'history_gaps' && !$earlierHistoryUnknown && $unrecordedComponents === [])
         ) {
             throw new InvalidArgumentException('Use a bounded, consistent person-verification result.');
@@ -55,6 +57,7 @@ final readonly class PersonProjectionCheck
             'earlier_history_unknown' => $this->earlierHistoryUnknown, 'records_changed' => false,
             ...$this->failureKind === null ? [] : ['failure_kind' => $this->failureKind->value],
             ...$this->chainCheck === null ? [] : ['chain_check' => $this->chainCheck->value],
+            ...$this->accountLinkIssue === null ? [] : ['account_link_check' => $this->accountLinkIssue->value],
         ];
     }
 }

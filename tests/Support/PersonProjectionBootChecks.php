@@ -148,6 +148,47 @@ foreach ($failureKeys as $kind => $keys) {
     }
 }
 $s->sql->update('sis_persons', ['directory_restricted' => $directory], $personKey);
+$ownerKey = ['user_id' => $person->ownerUserId->value];
+$s->sql->update('users', ['first_name' => 'Fictional linked account drift'], $ownerKey);
+$otherOwner = $s->user();
+$s->sql->update(
+    'users',
+    ['first_name' => $person->givenName, 'last_name' => $person->familyName],
+    ['user_id' => $otherOwner->value],
+);
+$linkCases = [
+    ['account_name_mismatch', ['account_link'], $person->ownerUserId],
+    ['recorded_owner_mismatch', ['identity', 'account_link'], $otherOwner],
+];
+foreach ($linkCases as [$linkIssue, $issues, $owner]) {
+    $s->sql->update('sis_persons', ['owner_user_id' => $owner->value], $personKey);
+    $before = $digest();
+    $s->connection->pdo->exec('PRAGMA query_only = ON');
+    try {
+        $code = $test->execute($options);
+        $display = $test->getDisplay();
+        $result = json_decode($display, true, flags: JSON_THROW_ON_ERROR);
+        if (
+            $code !== 1 || $result['issues'] !== $issues || ($result['account_link_check'] ?? null) !== $linkIssue ||
+            array_key_exists('failure_kind', $result) || $before !== $digest() ||
+            str_contains($display, 'Fictional') || str_contains($display, $owner->value) ||
+            $test->execute(['--person' => $person->id->value]) !== 1 ||
+            !str_contains($test->getDisplay(), 'Account link check: ' . $linkIssue . '.')
+        ) {
+            throw new RuntimeException('Account-link triage misclassified, exposed, or changed a profile.');
+        }
+    } finally {
+        $s->connection->pdo->exec('PRAGMA query_only = OFF');
+    }
+}
+$s->sql->update('sis_persons', ['owner_user_id' => $person->ownerUserId->value], $personKey);
+$s->sql->update('users', ['first_name' => $person->givenName], $ownerKey);
+if (
+    $test->execute($options) !== 0 ||
+    array_key_exists('account_link_check', json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR))
+) {
+    throw new RuntimeException('A healthy account link retained a stale diagnostic.');
+}
 $contactKey = ['person_id' => $person->id->value];
 $originalContact = $s->sql->one('sis_portal_contacts', $contactKey);
 $s->sql->update('sis_portal_contacts', ['encrypted_contact' => 'Fictional private damaged contact'], $contactKey);

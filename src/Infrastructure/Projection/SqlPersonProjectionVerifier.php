@@ -11,6 +11,7 @@ use Domain\Person\Repository\EducationBackgroundRepository;
 use Domain\Person\Repository\EmergencyContactsRepository;
 use Domain\Person\Repository\PersonContactRepository;
 use Domain\Person\Repository\PersonProjectionVerifier;
+use Domain\Person\ValueObject\PersonAccountLinkIssue;
 use Domain\Person\ValueObject\PersonProfileId;
 use Domain\Person\ValueObject\PersonProjectionCheck;
 use Domain\Person\ValueObject\ProfileFacts;
@@ -58,6 +59,7 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
         $issues = $unrecorded = [];
         $earlier = null;
         $failureKind = $chainCheck = null;
+        $accountIssue = null;
         $status = 'unverified';
         try {
             if ($this->sql->inTransaction() || $this->sql->tableExists('event_store')) {
@@ -108,7 +110,8 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
                     } catch (CorruptHistoryException) {
                         $issues[] = 'identity';
                     }
-                    if (!$this->accountMatches($before)) {
+                    $accountIssue = $this->accountIssue($before, $root->person());
+                    if ($accountIssue !== null) {
                         $issues[] = 'account_link';
                     }
                     foreach (
@@ -179,6 +182,7 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
             $complete ? $earlier : null,
             $failureKind,
             $chainCheck,
+            in_array('account_link', $issues, true) ? $accountIssue : null,
         );
     }
 
@@ -204,13 +208,32 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
     }
 
     /** @param array<string,mixed> $snapshot */
-    private function accountMatches(#[\SensitiveParameter] array $snapshot): bool
-    {
-        $person = $snapshot['person'][0] ?? null;
-        $user = $snapshot['account'][0] ?? null;
-        return count($snapshot['account']) === 1 && count($snapshot['linked_people']) === 1 &&
-        $person['owner_user_id'] === $user['user_id'] && $snapshot['linked_people'][0]['id'] === $person['id'] &&
-        $person['given_name'] === $user['first_name'] && $person['family_name'] === $user['last_name'];
+    private function accountIssue(
+        #[\SensitiveParameter] array $snapshot,
+        ?Person $recorded,
+    ): ?PersonAccountLinkIssue {
+        $person = $snapshot['person'][0];
+        $owner = $person['owner_user_id'];
+        if ($recorded !== null && $recorded->ownerUserId?->value !== $owner) {
+            return PersonAccountLinkIssue::RecordedOwnerMismatch;
+        }
+        if ($owner === null) {
+            return PersonAccountLinkIssue::OwnerNotLinked;
+        }
+        if ($snapshot['account'] === []) {
+            return PersonAccountLinkIssue::AccountMissing;
+        }
+        $user = $snapshot['account'][0];
+        if (
+            count($snapshot['account']) !== 1 || count($snapshot['linked_people']) !== 1 ||
+            $owner !== $user['user_id'] || $snapshot['linked_people'][0]['id'] !== $person['id']
+        ) {
+            return PersonAccountLinkIssue::LinkNotUnique;
+        }
+        if ($person['given_name'] !== $user['first_name'] || $person['family_name'] !== $user['last_name']) {
+            return PersonAccountLinkIssue::AccountNameMismatch;
+        }
+        return null;
     }
 
     /** Current scalar rows and bounded encrypted projections. Kept only in this request; never returned.
