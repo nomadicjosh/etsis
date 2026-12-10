@@ -138,7 +138,7 @@ final class ReportExportTest extends TestCase
         $service->download($report, $job);
     }
 
-    public function testMissingGraduationProjectionCannotBecomeAPartialBackgroundArtifact(): void
+    public function testProtectedGraduationExportFailureIsCorrelatedAndASeparateRequestCanSucceedAfterRecovery(): void
     {
         require_once dirname(__DIR__) . '/Support/GraduationFixture.php';
         $f = new \Tests\Support\GraduationFixture();
@@ -150,13 +150,70 @@ final class ReportExportTest extends TestCase
         $service = $this->service($s);
         $job = EntityId::generate();
         $service->request($report, $job, 0);
+        $index = $s->sql->one('sis_graduation_report_index', ['id' => $f->curriculum->assignment->value]);
         $s->sql->execute('DELETE FROM sis_graduation_report_index WHERE id = ?', [$f->curriculum->assignment->value]);
         $before = $this->history($s);
-        self::assertSame(1, $service->work(true)['failed']);
+        $app = \Codefy\Framework\Helpers\get_fresh_bootstrap();
+        $app->delegate(ReportExportService::class, static fn() => $service);
+        $command = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ExportReportsCommand($app),
+        );
+        $path = tempnam(sys_get_temp_dir(), 'etsis-report-incident-');
+        self::assertIsString($path);
+        $previousLog = ini_set('error_log', $path);
+        self::assertIsString($previousLog);
+        try {
+            self::assertSame(1, $command->execute(['--apply' => true]));
+            $output = $command->getDisplay();
+            $log = (string) file_get_contents($path);
+            self::assertStringContainsString('0 ready; 1 failed', $output);
+            self::assertSame(1, preg_match('/Support reference: ([0-9a-f]{32})/', $output, $matches));
+            self::assertStringContainsString(
+                'etsis.report_export_projection_failure incident=' . $matches[1] . ' projection=graduation',
+                $log,
+            );
+            foreach ([$report->value, $job->value, $f->curriculum->assignment->value, 'Fictional'] as $private) {
+                self::assertStringNotContainsString($private, $output . $log);
+            }
+        } finally {
+            ini_set('error_log', $previousLog);
+            unlink($path);
+        }
+        self::assertSame('failed', $service->latest($report)['status']);
         self::assertSame([], $s->sql->rows('sis_report_export_chunks'));
+        try {
+            $service->download($report, $job);
+            self::fail('A failed export exposed an artifact.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $this->history($s));
+        }
+
+        // Restore the fictional pre-failure projection, then request a distinct export.
+        $s->sql->insert('sis_graduation_report_index', $index);
+        self::assertSame('failed', $service->request($report, $job, 0)['status']);
+        $next = EntityId::generate();
+        self::assertSame('queued', $service->request($report, $next, 0)['status']);
+        self::assertSame(0, $command->execute(['--apply' => true]));
+        self::assertStringContainsString('Status', implode('', $service->download($report, $next)->chunks));
         self::assertSame($before, $this->history($s));
-        $this->expectException(RecordNotFoundException::class);
-        $service->download($report, $job);
+    }
+
+    public function testExportWorkerSeparatesJournalFailureFromProjectionReadiness(): void
+    {
+        $s = new SisFixture();
+        $report = $this->report($s);
+        $capture = $this->createStub(ReportExportCapture::class);
+        $kind = \Domain\Shared\EventSourcing\HistoryFailureKind::KeyUnavailable;
+        $capture->method('capture')->willThrowException(
+            new \Domain\Shared\EventSourcing\CorruptHistoryException($kind),
+        );
+        $service = $this->service($s, $capture);
+        $service->request($report, EntityId::generate(), 0);
+        $result = $service->work(true);
+        self::assertSame(1, $result['failed']);
+        self::assertSame([['kind' => $kind, 'chain_check' => null]], $result['history_failures']);
+        self::assertArrayNotHasKey('projection_failures', $result);
+        self::assertSame([], $s->sql->rows('sis_report_export_chunks'));
     }
 
     public function testAccountChargeComponentsUseTheExistingEncryptedBackgroundExport(): void
@@ -367,7 +424,10 @@ final class ReportExportTest extends TestCase
         $service->request($report, $job, 0);
         $s->access->staff = false;
         $s->access->grants = ['sis:reporting:run'];
-        self::assertSame(1, $service->work(true)['failed']);
+        $failed = $service->work(true);
+        self::assertSame(1, $failed['failed']);
+        self::assertArrayNotHasKey('projection_failures', $failed);
+        self::assertArrayNotHasKey('history_failures', $failed);
         self::assertSame([], $s->sql->rows('sis_report_export_chunks'));
         $s->access->staff = true;
         $next = EntityId::generate();

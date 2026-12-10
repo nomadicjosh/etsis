@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Infrastructure\Reporting;
 
-use Domain\Shared\Exception\ValidationException;
+use Domain\Reporting\Exception\ReportProjectionIssue;
+use Domain\Reporting\Exception\ReportProjectionUnavailableException;
 use Infrastructure\Persistence\SqlRecords;
 
 use function Codefy\Framework\Helpers\trans;
@@ -78,9 +79,9 @@ final readonly class GraduationReportSql
 
     private static function unavailable(): never
     {
-        throw new ValidationException([['field' => 'report', 'message' => trans(
+        throw new ReportProjectionUnavailableException(ReportProjectionIssue::Graduation, trans(
             'Graduation reporting needs reconciliation before this report can run. No partial result was returned. '
             . 'Ask a system administrator to verify the graduation reporting projection.',
-        )]]);
+        ));
     }
 }

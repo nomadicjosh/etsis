@@ -4,7 +4,8 @@ declare(strict_types=1);
 
 namespace Infrastructure\Reporting;
 
-use Domain\Shared\Exception\ValidationException;
+use Domain\Reporting\Exception\ReportProjectionIssue;
+use Domain\Reporting\Exception\ReportProjectionUnavailableException;
 use Infrastructure\Persistence\SqlRecords;
 
 /** Check index completion and stream positions; ordinary reports never decrypt/replay academic history. */
@@ -104,15 +105,12 @@ final readonly class CurriculumReportSql
             );
         }
         if ($bad !== []) {
-            throw new ValidationException([
-                [
-                    "field" => "report",
-                    "message" =>
-                        "Selected curriculum reporting needs projection verification. No " .
-                        "partial report was returned. Ask an administrator to complete the " .
-                        "curriculum projection migration or investigate its checkpoint.",
-                ],
-            ]);
+            throw new ReportProjectionUnavailableException(
+                ReportProjectionIssue::Curriculum,
+                "Selected curriculum reporting needs projection verification. No " .
+                "partial report was returned. Ask an administrator to complete the " .
+                "curriculum projection migration or investigate its checkpoint.",
+            );
         }
     }
 }

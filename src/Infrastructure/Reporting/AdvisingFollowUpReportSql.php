@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Infrastructure\Reporting;
 
+use Domain\Reporting\Exception\ReportProjectionIssue;
+use Domain\Reporting\Exception\ReportProjectionUnavailableException;
 use Infrastructure\Persistence\SqlRecords;
 
 /** A report cannot re-open conversations pinned to a different canonical account. */
@@ -70,14 +72,11 @@ final readonly class AdvisingFollowUpReportSql
                 1,
             ) !== []
         ) {
-            throw new \Domain\Shared\Exception\ValidationException([
-                [
-                    "field" => "report",
-                    "message" =>
-                        "Advising dates need verified conversion before reporting. " .
-                        "No partial result was returned. Ask an administrator to finish the advising report migration.",
-                ],
-            ]);
+            throw new ReportProjectionUnavailableException(
+                ReportProjectionIssue::AdvisingFollowUp,
+                "Advising dates need verified conversion before reporting. " .
+                "No partial result was returned. Ask an administrator to finish the advising report migration.",
+            );
         }
     }
 }

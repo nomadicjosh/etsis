@@ -6,8 +6,9 @@ namespace Application\Console\Commands;
 
 use Codefy\Framework\Console\ConsoleCommand;
 use Domain\Reporting\Service\ReportExportService;
+use Infrastructure\Operations\ProtectedWorkerIncident;
 
-/** Count-only operator output. Browser requests only enqueue authorized references. */
+/** Minimized operator output. Browser requests only enqueue authorized references. */
 final class ExportReportsCommand extends ConsoleCommand
 {
     protected string $name = 'sis:reports:export';
@@ -41,6 +42,23 @@ final class ExportReportsCommand extends ConsoleCommand
         }
         $this->terminalRaw(($result['apply'] ? 'Applied' : 'Preview only') . ': ' . $result['examined']
             . ' export jobs; ' . $result['ready'] . ' ready; ' . $result['failed'] . ' failed.');
-        return $result['failed'] > 0 ? self::FAILURE : self::SUCCESS;
+        $historyFailures = $result['history_failures'] ?? [];
+        foreach ($historyFailures as $failure) {
+            $reference = ProtectedWorkerIncident::ReportExport->record($failure['kind'], $failure['chain_check']);
+            $this->terminalError(
+                'A report export could not verify protected history. Failure kind: ' . $failure['kind']->value . '.'
+                . ($reference === null ? '' : ' Support reference: ' . $reference),
+            );
+        }
+        $projectionFailures = $result['projection_failures'] ?? [];
+        foreach ($projectionFailures as $projection) {
+            $reference = ProtectedWorkerIncident::ReportProjection->record($projection);
+            $this->terminalError(
+                'A report export needs projection reconciliation. Projection: ' . $projection->value . '.'
+                . ($reference === null ? '' : ' Support reference: ' . $reference),
+            );
+        }
+        $failed = $result['failed'] > 0 || $historyFailures !== [] || $projectionFailures !== [];
+        return $failed ? self::FAILURE : self::SUCCESS;
     }
 }

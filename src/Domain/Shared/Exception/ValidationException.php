@@ -6,7 +6,7 @@ namespace Domain\Shared\Exception;
 
 use InvalidArgumentException;
 
-final class ValidationException extends InvalidArgumentException
+class ValidationException extends InvalidArgumentException
 {
     /** @param list<array{field: string, message: string}> $errors */
     public function __construct(public readonly array $errors)

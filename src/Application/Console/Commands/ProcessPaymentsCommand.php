@@ -8,6 +8,7 @@ use Codefy\Framework\Console\ConsoleCommand;
 use Domain\Payments\Service\CaptureWorker;
 use Domain\Shared\EventSourcing\HistoryChainCheck;
 use Domain\Shared\EventSourcing\HistoryFailureKind;
+use Infrastructure\Operations\ProtectedWorkerIncident;
 use Throwable;
 
 final class ProcessPaymentsCommand extends ConsoleCommand
@@ -47,14 +48,7 @@ final class ProcessPaymentsCommand extends ConsoleCommand
 
     private function historyFailure(HistoryFailureKind $kind, ?HistoryChainCheck $check): void
     {
-        $reference = null;
-        try {
-            $reference = bin2hex(random_bytes(16));
-            @error_log('etsis.payment_history_failure incident=' . $reference . ' failure_kind=' . $kind->value
-                . ($check === null ? '' : ' chain_check=' . $check->value));
-        } catch (Throwable) {
-            // The safe terminal result still matters when the logging destination is unavailable.
-        }
+        $reference = ProtectedWorkerIncident::Payment->record($kind, $check);
 
         $this->terminalError(
             'A payment job was deferred because protected history could not be verified. Failure kind: '

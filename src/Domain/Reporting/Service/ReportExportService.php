@@ -8,6 +8,8 @@ use DateTimeZone;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
+use Domain\Reporting\Exception\ReportProjectionIssue;
+use Domain\Reporting\Exception\ReportProjectionUnavailableException;
 use Domain\Reporting\Repository\RelationalReportRepository;
 use Domain\Reporting\Repository\RelationalReportSource;
 use Domain\Reporting\Repository\ReportExportCapture;
@@ -17,6 +19,9 @@ use Domain\Reporting\Repository\ReportRepository;
 use Domain\Reporting\ValueObject\ReportExportArtifact;
 use Domain\Reporting\ValueObject\ReportExportDownload;
 use Domain\Reporting\ValueObject\ReportQuery;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryChainCheck;
+use Domain\Shared\EventSourcing\HistoryFailureKind;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -183,7 +188,9 @@ final readonly class ReportExportService
     }
 
     /** Trusted deployment worker. Does not create a session or use browser authority.
-     * @return array{examined:int,ready:int,failed:int,apply:bool} */
+     * @return array{examined:int,ready:int,failed:int,apply:bool,
+     *     history_failures?:list<array{kind:HistoryFailureKind,chain_check:?HistoryChainCheck}>,
+     *     projection_failures?:list<ReportProjectionIssue>} */
     public function work(bool $apply = false, int $limit = 1): array
     {
         if ($limit < 1 || $limit > 5) {
@@ -191,6 +198,7 @@ final readonly class ReportExportService
         }
         $ids = $this->jobs->pending($this->now(), $limit);
         $ready = $failed = 0;
+        $historyFailures = $projectionFailures = [];
         if ($apply) {
             foreach ($ids as $value) {
                 $id = new EntityId($value);
@@ -213,13 +221,22 @@ final readonly class ReportExportService
                     $context = $this->authorize($report, $actor, $job);
                     $artifact = $this->capture->capture($id, $report, $context['query'], $context['static']);
                     $ready += $this->publish($id, $lease, $job, $artifact) ? 1 : 0;
+                } catch (ReportProjectionUnavailableException $failure) {
+                    $projectionFailures[] = $failure->projection;
+                    $failed += $this->fail($id, $lease);
+                } catch (CorruptHistoryException $failure) {
+                    $historyFailures[] = ['kind' => $failure->kind, 'chain_check' => $failure->chainCheck];
+                    $failed += $this->fail($id, $lease);
                 } catch (Throwable) {
                     // Fixed state only: no SQL, reasons, result cells or upstream exception details in jobs/logs.
                     $failed += $this->fail($id, $lease);
                 }
             }
         }
-        return ['examined' => count($ids), 'ready' => $ready, 'failed' => $failed, 'apply' => $apply];
+        return ['examined' => count($ids), 'ready' => $ready, 'failed' => $failed, 'apply' => $apply,
+            ...$historyFailures === [] ? [] : ['history_failures' => $historyFailures],
+            ...$projectionFailures === [] ? [] : ['projection_failures' => $projectionFailures],
+        ];
     }
 
     private function fail(EntityId $id, EntityId $lease): int

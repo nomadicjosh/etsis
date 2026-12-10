@@ -40,6 +40,12 @@ For `sis:payments:process`, a protected-history exception while processing a cla
 
 A deferred job retains the normal retry delay and any earlier protected reservation or accepted facts. This signal is not evidence that a prior provider action failed or that money should be sent, collected, reversed, or posted again. Inspect the authorized account or fee workflow and, where applicable, reconcile with provider evidence. Follow the [selected account check](event-history-foundation.md#selected-financial-account-verification) and the decision table below. Ordinary pending provider work remains distinct from a protected-history failure. This is not a repair tool, and it does not describe every possible worker failure.
 
+## When a private report export fails source verification
+
+The scheduled `sis:reports:export` command separates a failed protected-journal check from a current reporting view that needs reconciliation. The latter applies to graduation, academic dates, selected curriculum and advising follow-up readiness checks. A readiness failure does not establish that encrypted history is corrupt. Ordinary input, authorization and other export failures do not receive these diagnostic classifications.
+
+Match the terminal support reference to an `etsis.report_export_history_failure` or `etsis.report_export_projection_failure` entry in the worker PHP log. The entry has only the reference and a fixed failure or projection code, not report definitions, names, results or job identifiers. The failed job does not publish a partial download. Verify and reconcile the specific source using its documented procedure before requesting a new export. An original failed job stays failed. Do not bypass readiness or export raw journal contents.
+
 ## Run the smallest useful check
 
 A quiet `storage/logs` is not evidence of a healthy system. Use the affected deployment's configured PHP CLI and confirm privately that CLI, web and workers point at the intended installation and key source. The checks below return directly to the operator. Follow the site's log custody policy when checking web-server, PHP and worker destinations. Keep outputs private, especially references and continuation tokens.
