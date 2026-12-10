@@ -22,6 +22,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\EventSourcing\SqlStreamPositionBoundary;
 use Infrastructure\Persistence\SqlRecords;
 use InvalidArgumentException;
 use Throwable;
@@ -100,6 +101,9 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
                 if ($status !== 'changed') {
                     if ($root->playhead() !== $position || ($position > 0 && $root->person() === null)) {
                         throw new CorruptHistoryException();
+                    }
+                    if ($head !== null) {
+                        SqlStreamPositionBoundary::assertCommitted($this->sql, new EntityId($head['id']));
                     }
                     $earlier = $earlier || $root->earlierHistoryUnknown();
                     if ($root->person() === null) {

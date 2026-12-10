@@ -656,6 +656,44 @@ $head = $s->sql->rows('sis_history_streams', [
     'stream_type' => 'person_profile', 'aggregate_id' => $person->id->value,
 ])[0];
 $event = $s->sql->rows('sis_history_events', ['stream_id' => $head['id'], 'position' => 2])[0];
+$repairConsole->setAutoExit(false);
+$mode->down();
+try {
+    foreach ([0, (int) $head['version'] + 1] as $position) {
+        $extra = array_replace($event, [
+            'id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+            'event_id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+            'position' => $position,
+        ]);
+        $s->sql->insert('sis_history_events', $extra);
+        $beforeExtra = $digest();
+        $s->connection->pdo->exec('PRAGMA query_only = ON');
+        try {
+            $refused = $test->execute($options);
+            $output = $test->getDisplay();
+            $check = json_decode($output, true, flags: JSON_THROW_ON_ERROR);
+            if (
+                $refused !== 1 || $check['issues'] !== ['journal'] ||
+                ($check['chain_check'] ?? null) !== 'chain_continuity' ||
+                array_key_exists('profile_view_checks', $check) || str_contains($output, $extra['id'])
+            ) {
+                throw new RuntimeException('Person diagnosis accepted a journal row outside the committed range.');
+            }
+        } finally {
+            $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        }
+        $failure = $repair(['--apply' => true], 1, 'not_verified');
+        if (($failure['chain_check'] ?? null) !== 'chain_continuity' || $digest() !== $beforeExtra) {
+            throw new RuntimeException('Person repair accepted or changed an out-of-range journal row.');
+        }
+        $s->sql->execute('DELETE FROM sis_history_events WHERE id = ?', [$extra['id']]);
+    }
+    $repair(['--apply' => true], 0, 'ready');
+} finally {
+    $mode->up();
+    $repairConsole->setAutoExit($autoExit);
+}
+
 $s->sql->update('sis_history_events', ['sealed_event' => 'fictional-private-damaged-event'], ['id' => $event['id']]);
 $damaged = $digest();
 $s->connection->pdo->exec('PRAGMA query_only = ON');

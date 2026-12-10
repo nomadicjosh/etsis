@@ -21,6 +21,7 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\EventSourcing\SqlStreamPositionBoundary;
 use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlPersonProfileReconciliation
@@ -71,6 +72,8 @@ final readonly class SqlPersonProfileReconciliation
                 $originals[$target->value] = $this->singleRow($table, $key);
             }
             $stream = new StreamReference(new PersonProfileId($person->value), 'person_profile');
+            $streamKey = ['stream_type' => $stream->type, 'aggregate_id' => $person->value];
+            $streamRow = $this->singleRow('sis_history_streams', $streamKey);
             $head = $this->history->latest($stream);
             if ($head === null) {
                 return 'unrecorded';
@@ -93,9 +96,14 @@ final readonly class SqlPersonProfileReconciliation
                 $cursor = $page->nextCursor;
             } while ($cursor !== null);
 
-            if ($root->playhead() !== $head->event->playhead()) {
+            if (
+                $streamRow === null || (string) $streamRow['version'] !== (string) $root->playhead() ||
+                $root->playhead() !== $head->event->playhead()
+            ) {
                 throw new ConcurrentModificationException('The Person profile history changed.');
             }
+            $streamId = new EntityId($streamRow['id']);
+            SqlStreamPositionBoundary::assertCommitted($this->sql, $streamId);
             $recordedRelated = match ($component) {
                 PersonRepairComponent::Contact => $root->addresses()?->facts(),
                 PersonRepairComponent::Addresses => $root->contact()?->facts(),
@@ -203,7 +211,9 @@ final readonly class SqlPersonProfileReconciliation
                     throw new ConcurrentModificationException('The selected Person projection changed.');
                 }
             }
+            SqlStreamPositionBoundary::assertCommitted($this->sql, $streamId);
             if (
+                $this->singleRow('sis_history_streams', $streamKey) !== $streamRow ||
                 $this->history->latest($stream)?->hash !== $head->hash ||
                 $this->people->person($person) != $identity ||
                 $this->singleRow('sis_person_identifiers', $key) !== $identityRow ||
@@ -222,7 +232,7 @@ final readonly class SqlPersonProfileReconciliation
         });
     }
 
-    /** @param array{person_id: string} $key
+    /** @param array<string, string> $key
      * @return array<string, mixed>|null */
     private function singleRow(string $table, array $key): ?array
     {

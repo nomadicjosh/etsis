@@ -59,7 +59,11 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
         } catch (ConcurrentModificationException) {
             $result = ['status' => 'changed'];
         } catch (CorruptHistoryException $failure) {
-            $result = ['status' => 'not_verified', 'failure_kind' => $failure->kind->value];
+            $result = [
+                'status' => 'not_verified',
+                'failure_kind' => $failure->kind->value,
+                ...$failure->chainCheck === null ? [] : ['chain_check' => $failure->chainCheck->value],
+            ];
         } catch (Throwable) {
             $result = ['status' => 'not_verified'];
         }
@@ -70,6 +74,9 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
             $this->terminalRaw('Person profile projection: ' . $result['status'] . '.');
             if (isset($result['failure_kind'])) {
                 $this->terminalRaw('Failure kind: ' . $result['failure_kind'] . '.');
+            }
+            if (isset($result['chain_check'])) {
+                $this->terminalRaw('Chain check: ' . $result['chain_check'] . '.');
             }
         }
 

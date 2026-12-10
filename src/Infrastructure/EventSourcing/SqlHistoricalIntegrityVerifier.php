@@ -110,7 +110,7 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
                 );
                 $events += count($page->events);
                 if ($page->nextCursor === null) {
-                    $this->assertNoUncommittedPositions($reference);
+                    SqlStreamPositionBoundary::assertCommitted($this->sql, $reference);
                     $completed++;
                     $state["after"] = $reference->value;
                     $state["active"] = null;
@@ -173,7 +173,7 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
                 $checked += count($page->events);
                 $cursor = $page->nextCursor;
                 if ($cursor === null) {
-                    $this->assertNoUncommittedPositions($reference);
+                    SqlStreamPositionBoundary::assertCommitted($this->sql, $reference);
                     if ($checked !== $page->throughVersion || $checked !== (int) $head["version"]) {
                         throw new CorruptHistoryException(chainCheck: HistoryChainCheck::ChainContinuity);
                     }
@@ -391,46 +391,6 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
             $after === null ? [] : [$after],
             1,
         )[0] ?? null;
-    }
-    /** One indexed statement compares against the currently committed head, allowing concurrent atomic appends. */
-    private function assertNoUncommittedPositions(EntityId $stream): void
-    {
-        $q = $this->sql->quote(...);
-        $conditions = [
-            "< 1",
-            "> (SELECT " .
-            $q("version") .
-            " FROM " .
-            $q("sis_history_streams") .
-            " WHERE " .
-            $q("id") .
-            " = ?)",
-        ];
-        foreach ($conditions as $condition) {
-            $parameters = [$stream->value];
-            if ($condition !== "< 1") {
-                $parameters[] = $stream->value;
-            }
-            $rows = $this->sql->fetch(
-                "SELECT " .
-                    $q("position") .
-                    " FROM " .
-                    $q("sis_history_events") .
-                    " WHERE " .
-                    $q("stream_id") .
-                    " = ? AND " .
-                    $q("position") .
-                    " " .
-                    $condition .
-                    " ORDER BY " .
-                    $q("position"),
-                $parameters,
-                1,
-            );
-            if ($rows !== []) {
-                throw new CorruptHistoryException(chainCheck: HistoryChainCheck::ChainContinuity);
-            }
-        }
     }
     /** @return array<string,mixed>|null */
     private function nextHead(?string $after): ?array
