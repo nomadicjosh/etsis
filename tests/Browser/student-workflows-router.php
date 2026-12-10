@@ -1484,15 +1484,16 @@ try {
         $accountState = $account === null ? null : $httpSis->accounts->get(
             new Domain\Finance\ValueObject\AccountId($account['id'])
         );
-        $contactOffering = null;
-        if (isset($state['contact_faculty']) && $enrollment !== null) {
-            $contactOffering = new Infrastructure\Persistence\Repository\SqlSectionVersionRepository($httpSis->sql)
+        $acceptedOffering = null;
+        if ((isset($state['contact_faculty']) || isset($state['eligibility_other'])) && $enrollment !== null) {
+            $acceptedOffering = new Infrastructure\Persistence\Repository\SqlSectionVersionRepository($httpSis->sql)
                 ->enrollmentVersion($enrollment->id)?->value;
         }
         header('Cache-Control: private, no-store');
         header('Content-Type: application/json');
         echo json_encode([
-            ...(isset($state['contact_faculty']) ? ['contact_offering_id' => $contactOffering] : []),
+            ...(isset($state['contact_faculty']) ? ['contact_offering_id' => $acceptedOffering] : []),
+            ...(isset($state['eligibility_other']) ? ['accepted_offering_id' => $acceptedOffering] : []),
             'enrollment_id' => $enrollment?->id->value,
             'enrollment_status' => $enrollment?->status->value,
             'credit_id' => $credit['id'] ?? null,

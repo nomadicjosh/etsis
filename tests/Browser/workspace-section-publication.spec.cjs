@@ -378,8 +378,8 @@ test('future offering amendments show prior and proposed terms without rebinding
     await page.getByRole('button', { name: 'Review future offering amendment', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Previously selected offering');
     await expect(page.locator('#drawer-body')).toContainText('3 currently enrolled students keep their recorded offering references and charges');
-    await expect(page.locator('#drawer-body')).toContainText('2026-08-24');
-    await expect(page.locator('#drawer-body')).toContainText('2026-09-01');
+    await expect(page.getByRole('region', { name: 'Previously selected offering' })).toContainText('2026-08-24');
+    await expect(page.getByRole('region', { name: 'Offering for future registrations' })).toContainText('2026-09-01');
     expect(f.calls.some(call => call.path.endsWith('/amend/'))).toBe(false);
     await page.getByRole('button', { name: 'Revise future offering amendment', exact: true }).click();
     await expect(page.getByLabel('Reason for future offering amendment')).toHaveValue('Fictional future-cohort approval');

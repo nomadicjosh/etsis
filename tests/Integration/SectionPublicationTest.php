@@ -1251,10 +1251,13 @@ final class SectionPublicationTest extends TestCase
         );
     }
 
-    private function futurePublication(bool $changeFee = true): EntityId
+    private function futurePublication(bool $changeFee = true, ?string $delivery = null): EntityId
     {
         if ($changeFee) {
-            $this->catalog->save("sections", $this->section->id, ["capacity" => 30, "fee_minor" => 15000]);
+            $this->catalog->save("sections", $this->section->id, [
+                "capacity" => 30,
+                "fee_minor" => 15000,
+            ] + ($delivery === null ? [] : ["delivery_mode" => $delivery]));
         }
         $review = $this->review("2026-09-01");
         return new EntityId(
@@ -1264,18 +1267,34 @@ final class SectionPublicationTest extends TestCase
 
     public function testFutureOfferingAmendmentPreservesEarlierStudentsAndPricesOnlyNewRegistrations(): void
     {
+        $priorInstructor = $this->f->user();
+        $nextInstructor = $this->f->user();
+        $priorPerson = $this->f->student($priorInstructor)->personId;
+        $nextPerson = $this->f->student($nextInstructor)->personId;
+        $this->catalog->save("sections", $this->section->id, ["faculty_user_id" => $priorInstructor->value]);
         [$first, $initial] = $this->selectedOffering();
         $this->service->select($this->section->id, $initial["review_token"]);
         $oldStudent = $this->f->student();
         $oldEnrollment = $this->f->service->register($oldStudent->id, $this->section->id, true);
         $oldCredit = $this->f->sql->rows("sis_academic_credits");
         $before = $this->f->sql->rows("sis_history_events");
-        $next = $this->futurePublication();
+        $this->catalog->save("sections", $this->section->id, ["faculty_user_id" => $nextInstructor->value]);
+        $next = $this->futurePublication(delivery: "online");
         $service = $this->amendments();
         $review = $service->review($this->section->id, $next, "Future cohort pricing");
         self::assertSame(1, $review["enrolled"]);
         self::assertSame($first["operation_id"], $review["previous"]["version_id"]);
         self::assertSame(1, $review["expected_version"]);
+        $earlier = $review["previous"]["definition"];
+        $later = $review["selected"]["definition"];
+        self::assertNotSame("online", $earlier["delivery_mode"]);
+        self::assertSame("online", $later["delivery_mode"]);
+        self::assertSame($priorPerson->value, $earlier["faculty_person_id"]);
+        self::assertSame($nextPerson->value, $later["faculty_person_id"]);
+        self::assertSame("2026-08-24", $earlier["instruction_starts_on"]);
+        self::assertSame("2026-09-01", $later["instruction_starts_on"]);
+        self::assertSame(10000, $earlier["fee_minor"]);
+        self::assertSame(15000, $later["fee_minor"]);
         $this->f->clock->time = $this->f->clock->time->modify("+1 minute");
         $receipt = $service->commit($this->section->id, $review["review_token"]);
         self::assertSame(2, $receipt["last_version"]);
@@ -1296,6 +1315,10 @@ final class SectionPublicationTest extends TestCase
         }
         $history = $service->history($this->section->id);
         self::assertSame(["selected", "amended"], array_column($history["items"], "action"));
+        self::assertEquals([$earlier, $later], array_map(
+            static fn (array $item): array => $item["selected"]["definition"],
+            $history["items"],
+        ));
         self::assertStringNotContainsString(
             "Future cohort pricing",
             json_encode($history, JSON_THROW_ON_ERROR),

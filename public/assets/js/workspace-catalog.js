@@ -1918,19 +1918,22 @@ window.createWorkspaceCatalog = function (ui) {
                     amend ? "Review future offering amendment" : "Review offering selection",
                     "REVIEW → CONFIRM",
                 );
-                if (amend)
+                if (amend) {
+                    const prior = node("h3", { class: "h5", id: "offering-amendment-prior" }, "Previously selected offering");
+                    const next = node("h3", { class: "h5", id: "offering-amendment-next" }, "Offering for future registrations");
                     target.append(
-                        node("h3", { class: "h5" }, "Previously selected offering"),
-                        offeringDetails(reviewed.previous.definition, null, reviewed.previous.classifications ?? null),
-                        node(
-                            "p",
-                            {},
-                            `${reviewed.enrolled} currently enrolled students keep their recorded offering references and charges.`,
-                        ),
-                        node("h3", { class: "h5" }, "Offering for future registrations"),
+                        node("section", { class: "record-section", "aria-labelledby": prior.id }, prior,
+                            offeringDetails(reviewed.previous.definition, null, reviewed.previous.classifications ?? null)),
+                        node("p", {},
+                            `${reviewed.enrolled} currently enrolled students keep their recorded offering references and charges.`),
+                        node("section", { class: "record-section", "aria-labelledby": next.id }, next,
+                            offeringDetails(reviewed.selected.definition, reviewed.faculty_label, reviewed.selected.classifications ?? null)),
                     );
+                } else {
+                    target.append(offeringDetails(reviewed.selected.definition, reviewed.faculty_label,
+                        reviewed.selected.classifications ?? null));
+                }
                 target.append(
-                    offeringDetails(reviewed.selected.definition, reviewed.faculty_label, reviewed.selected.classifications ?? null),
                     node("p", {}, `Selected publication: version ${reviewed.selected.version}.`),
                     node("p", {}, `Reason: ${reviewed.reason}`),
                     node(

@@ -240,6 +240,20 @@ The three additional POST endpoints under `/sis/sections/{id}/publication/` are 
 Fictional checks cover old/new student references and separate charges, preserved event bytes, confirmation time, Unicode reasons, framework/incremental replay, expiry, actor/permission rechecks, audit rollback, conflicting setup, selection-position drift, registration/drop races, stale reviews after a return to an earlier selection, exact retries and frozen history pages. Actual provider/router checks exercise all three endpoints and their CSRF/privacy/permission guards. Browser checks cover before/after review, revision, keyboard confirmation, history, narrow-screen reflow, accessibility scans and no browser storage. No working database migrations or DDEV services were run.
 
 
+
+### Compare and verify future offering changes
+
+In the amendment review, **Previously selected offering** and **Offering for future registrations**
+are separately named sections. Compare dates, delivery, instructor identity and fee before
+confirming. The enrollment count explains how many current records will keep their earlier offering.
+Publishing a version by itself does not select it. An explicit amendment changes the offering
+reference for new registrations, not the academic credit or charge from an earlier acceptance.
+
+**Offering selection history** shows both retained definitions. The [qualification](student-browser-qualification.md#future-offering-amendment-qualification)
+covers a changed instructional start followed by early removal and separate re-registration, plus
+changed delivery, a different single instructor and two distinct charges. It does not qualify
+dated teaching teams or all possible grading and registration policies.
+
 ## Offering-plan activation
 
 The saved-plan **Review publication** workflow now includes per-section instructional dates and offering definitions. On confirmation, unselected empty drafts receive their reviewed section publication and initial selection before activation, within the same transaction. Matching independent selections are reused; a newer publication is never silently substituted. Drafts with student records require separate review and cannot receive a retrospectively inferred version. See [plan setup, safeguards and compatibility](course-publication.md#publish-offering-plans-with-retained-definitions).

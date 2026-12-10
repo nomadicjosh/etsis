@@ -81,3 +81,57 @@ test('stale campus eligibility and actual catalog-duty loss preserve empty unche
     await expect(search(office)).toHaveValue('');await expect(campus(office)).toBeChecked();await campus(office).uncheck();await button(office,'Save eligible programs').click();await expect(office.locator('#drawer-body')).toContainText('Program eligibility draft saved');
     await amend(state);await register(page);const restored=await facts(page);expect(restored.balance_minor).toBe(10000);expect(restored.enrollment_id).not.toBe(before.enrollment_id);await owner(page,state);
 });
+
+test('a future instructional-date amendment preserves the earlier billed attempt and its published dates', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids, before, registration } = state;
+    const base = `/sis/sections/${ids.section}/publication/`;
+    const source = await json(office, base + 'setup/', {});
+    const prior = source.selected_offering;
+    expect(before.accepted_offering_id).toBe(prior.version_id);
+    const start = new Date(prior.definition.instruction_starts_on + 'T00:00:00Z');
+    start.setUTCDate(start.getUTCDate() + 1);
+    const nextDate = start.toISOString().slice(0, 10);
+    const review = await json(office, base + 'review/', {
+        instruction_starts_on: nextDate, instruction_ends_on: prior.definition.instruction_ends_on,
+        reason: 'Fictional future instructional date.', create_in_moodle: false,
+    });
+    const published = await json(office, base + 'commit/', { review_token: review.review_token });
+    expect((await json(office, base + 'setup/', {})).selected_offering.version_id).toBe(prior.version_id);
+
+    await open(state);
+    await button(office, 'Review offering publication').click();
+    const version = office.locator('details').filter({ has: office.getByText(
+        `Version ${published.last_version} · ${prior.definition.code} · ${nextDate}`, { exact: true },
+    ) });
+    await version.locator('summary').click();
+    await version.getByRole('button', { name: 'Use this version for future registrations', exact: true }).click();
+    await office.getByLabel('Reason for future offering amendment').fill('Fictional future cohorts only.');
+    await button(office, 'Review future offering amendment').click();
+    await expect(office.getByRole('region', { name: 'Previously selected offering' }))
+        .toContainText(prior.definition.instruction_starts_on);
+    await expect(office.getByRole('region', { name: 'Offering for future registrations' })).toContainText(nextDate);
+    await expect(office.locator('#drawer-body')).toContainText('1 currently enrolled');
+    await button(office, 'Confirm future offering amendment').press('Enter');
+    await expect(office.locator('#drawer-title')).toHaveText('Published section details');
+
+    const amended = await facts(page);
+    expect(amended.enrollment_id).toBe(before.enrollment_id);
+    expect(amended.credit_id).toBe(before.credit_id);
+    expect(amended.accepted_offering_id).toBe(prior.version_id);
+    expect(amended.financial_digest).toBe(before.financial_digest);
+    await owner(page, state);
+    const history = await json(office, base + 'selection-page/', {});
+    expect(history.items.map(item => [item.selected.version_id, item.selected.definition.instruction_starts_on]))
+        .toEqual([[prior.version_id, prior.definition.instruction_starts_on], [published.operation_id, nextDate]]);
+
+    await drop(page);
+    expect(await facts(page)).toMatchObject({ enrollment_id: null, balance_minor: 0 });
+    await register(page);
+    const later = await facts(page);
+    expect(later.enrollment_id).not.toBe(before.enrollment_id);
+    expect(later.balance_minor).toBe(10000);
+    expect(later.accepted_offering_id).toBe(published.operation_id);
+    expect(await json(page, '/portal/api/register/', registration.original, {})).toEqual(registration.receipt);
+    expect(await facts(page)).toEqual(later);
+});

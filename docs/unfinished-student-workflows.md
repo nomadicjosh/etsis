@@ -14,7 +14,8 @@ Updated **2026-12-09**. This is the follow-along checklist for the non-Pell stud
 - [ ] Decide when an attempt can be restored or corrected after a later academic decision. Verify the original and later records, the student-facing result, and any separately authorized financial resolution.
 - [x] Reconcile a revoked CEU award with the verified early removal of the same enrollment and academic attempt. Show both dates without adopting the history into a later enrollment. [Workflow](earned-ceu-records.md#find-retained-ceu-decisions-after-early-removal)
 - [ ] Define reviewed resolution for removed-attempt CEUs when the award itself needs correction. The archive and its cross-check do not authorize a new award or change billing.
-- [ ] Qualify remaining historically meaningful section-publication changes, including instructional dates, grading and registration rules, delivery, teaching assignments and fee references. Review the impact on already registered students.
+- [x] Qualify future offering amendments for instructional dates, delivery, single-instructor assignments and section fees. Verify that earlier enrollments, academic credit and charges retain their original offering. [Workflow](section-publication.md#compare-and-verify-future-offering-changes)
+- [ ] Qualify the remaining section-publication rules, including grading and registration policies not covered by the existing workflows, and define dated or team teaching. Review the impact on already registered students.
 - [ ] Extend prerequisite overrides and course articulation beyond the supported rules and explicit equivalents. Keep the reviewed publication and actual evidence attached to the decision.
 - [ ] Extend waitlists beyond FIFO where institutionally required. Define priority or lottery rules, expiring offers and held seats, and verify delivery and recovery for large or long-running queues.
 

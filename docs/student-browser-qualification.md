@@ -1578,3 +1578,20 @@ containing a separately accepted award rolls back without claiming it as part of
 
 The graduation bundle passed six connected journeys, 74 focused browser checks, and 64 PHP
 integration tests with 395 assertions.
+
+## Future offering amendment qualification
+
+A fictional student registers with a $100 charge. Staff publish a later instructional start,
+confirm that publication alone did not replace the selection, compare both definitions in
+separately named sections, and confirm the future-only amendment by keyboard. The original
+enrollment, credit identity, offering reference and financial record remain unchanged. An early
+drop reverses the original charge. A new registration gets its own enrollment, charge and
+offering reference. Exact retry of the earlier acceptance leaves those later facts unchanged.
+
+The integration scenario holds two enrollments on the same section at once. The first keeps the
+earlier date, delivery and instructor and a $100 balance. The second binds to the amended online
+offering, different instructor and $150 balance. Retained selection history reproduces both
+complete definitions and omits protected reasons. This does not change billing or academic policy.
+
+Qualification passed three connected browser journeys, 15 focused browser checks, and 109 PHP
+integration tests with 371 assertions.
