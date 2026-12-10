@@ -64,6 +64,26 @@ return [
         'The result could not be confirmed. Retry the original decision or check the current record '
         . 'before starting another review.',
     ),
+    'check_saved_evaluation' => trans('Check saved graduation evaluation'),
+    'check_saved_evaluation_failed' => trans(
+        'The saved evaluation could not be verified. Check again or retry the original decision.'
+    ),
+    'find_evaluation' => trans('Find recorded evaluation'),
+    'back_evaluation_lookup' => trans('Back to the history page'),
+    'back_current_graduation' => trans('Back to current graduation record'),
+    'evaluation_version' => trans('Evaluation version: {version}'),
+    'evaluation_reference' => trans('Evaluation reference: {reference}'),
+    'evaluation_keep_reference' => trans(
+        'Keep this reference to find your saved evaluation in credential decision history.'
+    ),
+    'evaluation_lookup_staff' => trans('Evaluation version or your saved reference'),
+    'evaluation_lookup_owner' => trans('Evaluation version'),
+    'evaluation_invalid_staff' => trans(
+        'Enter an evaluation version from 1 to 2,000 or a valid 26-character reference.'
+    ),
+    'evaluation_invalid_owner' => trans('Enter an evaluation version from 1 to 2,000.'),
+    'evaluation_not_found' => trans('No recorded evaluation was found for this selection.'),
+    'evaluation_lookup_failed' => trans('This evaluation could not be read. Retry the same selection.'),
     'view_evaluation' => trans('View recorded evaluation'),
     'recorded_evaluation' => trans('Recorded graduation evaluation'),
     'loading_evaluation' => trans('Loading the recorded evaluation…'),

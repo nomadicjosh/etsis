@@ -83,6 +83,15 @@ final readonly class SisGraduationController
         ), 200, ['Cache-Control' => 'private, no-store']);
     }
 
+    public function evaluationReceipt(string $student, string $assignment, string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->service->evaluationReceipt(
+            new EntityId($student),
+            new EntityId($assignment),
+            new EntityId($reference),
+        ), 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function ownerEvaluation(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         return new JsonResponse($this->service->evaluation(

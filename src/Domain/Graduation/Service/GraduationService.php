@@ -170,13 +170,27 @@ final readonly class GraduationService
     /** Curated original result only; no current-coursework calculation or raw frozen inputs. */
     public function evaluation(EntityId $student, EntityId $pursuit, int $version, string $channel): array
     {
+        return $this->selectedEvaluation($student, $pursuit, $version, $channel);
+    }
+
+    public function evaluationReceipt(EntityId $student, EntityId $pursuit, EntityId $reference): array
+    {
+        return $this->selectedEvaluation($student, $pursuit, $reference, 'staff');
+    }
+
+    private function selectedEvaluation(
+        EntityId $student,
+        EntityId $pursuit,
+        int|EntityId $selector,
+        string $channel,
+    ): array {
         $actor = $this->authorizeEvaluation($student, $pursuit, $channel, null);
-        if ($version < 1 || $version > 2000) {
+        if (is_int($selector) && ($selector < 1 || $selector > 2000)) {
             throw new ValidationException([
                 ['field' => 'version', 'message' => trans('Choose a recorded eligibility version.')],
             ]);
         }
-        return $this->transactions->run(function () use ($student, $pursuit, $version, $channel, $actor): array {
+        return $this->transactions->run(function () use ($student, $pursuit, $selector, $channel, $actor): array {
             $this->students->lock($student);
             $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
             $personId = $this->admissions->student($student)->personId;
@@ -184,14 +198,23 @@ final readonly class GraduationService
             $person = $this->admissions->person($personId);
             $this->profiles->coreReference($person, $budget);
             $this->authorizeEvaluation($student, $pursuit, $channel, $actor);
-            $root = $this->reader->load($student, $pursuit, $budget, $version);
+            $root = $this->reader->load($student, $pursuit, $budget, $selector);
             $retained = $root->evaluation()
                 ?? throw new RecordNotFoundException(trans('Recorded eligibility not found.'));
+            if (
+                $selector instanceof EntityId &&
+                ($root->receipt($selector->value)['actor'] ?? null) !== $actor->value
+            ) {
+                throw new RecordNotFoundException(trans('Recorded eligibility not found.'));
+            }
             $details = $retained['details'];
             $result = ['student_id' => $student->value, 'pursuit_id' => $pursuit->value, 'channel' => $channel,
                 'version' => $retained['version'], 'recorded_at' => $retained['recorded_at'],
                 'eligible' => $details['eligible'], 'proposal' => $details['proposal'],
                 'summary' => new DegreeProgressSnapshot($details['snapshot'])->summary()];
+            if ($selector instanceof EntityId) {
+                $result['evaluation_reference'] = $selector->value;
+            }
             if ($channel === 'staff') {
                 $result['institutional_review'] = ['attested' => $details['attested'],
                     'history_acknowledged' => $details['history_acknowledged']];

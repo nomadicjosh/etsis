@@ -1389,7 +1389,7 @@
             },
             views: {
                 graduation: (host, student, pursuit, guard) => window.createGraduation({ node: el,
-                    request: scopedRequest(guard, labels.view_failed, true), labels: config.graduation_labels,
+                    request: scopedRequest(guard, labels.view_failed, true, true), labels: config.graduation_labels,
                     invalidate: guard.denied, task: run => run().catch(() => { if (guard.active()) guard.failed(); }), buttonClass: 'btn campus-button-outline' })
                     .owner(host, `/portal/api/students/${student}/programs/${pursuit}/graduation/`),
                 records: (host, student, pursuit, guard) => {

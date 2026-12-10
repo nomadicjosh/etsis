@@ -80,6 +80,19 @@ In **Degree progress**, students can open **Graduation & credentials** for their
 
 Open **Credential decision history → View recorded evaluation** on an eligibility decision to inspect its original academic result. The view shows the recorded time, proposed credential and graduation date, eligibility outcome, retained requirement versions, academic minimums, GPA and course-group placement. It remains available after a later eligibility decision, conferral, wording correction or revocation. A later academic correction can make a fresh review unavailable without changing this earlier observation. Use current Degree progress for a fresh calculation; the recorded evaluation does not establish a current credential.
 
+### Recover the original evaluation without paging
+
+The eligibility review shows an **Evaluation reference** before confirmation. If the reply is lost,
+**Check saved graduation evaluation** reads the exact accepted result for the confirming account.
+If no result can be verified, the original confirmation retry remains available. The saved result
+does not re-run eligibility. **Back to current graduation record** reads the current decision separately.
+
+In **Credential decision history**, **Find recorded evaluation** opens a specific evaluation without
+paging. The same registrar can enter the saved reference after closing the tab; authorized staff
+and the student owner can also use the evaluation version shown on a saved evaluation. The lookup
+is scoped to the selected student and pursuit. A missing or failed read lets the reader check the
+same selection again. **Back to the history page** reads that page again and focuses the lookup.
+
 Staff need student-record access plus either graduation review or conferral authority. Staff additionally see the original institutional-clearance and history-gap confirmations. The actual student owner receives the curated academic summary without these staff confirmations. Individual historical coursework, protected reasons, actor identities, proof tokens and raw frozen inputs are withheld. Loading the selected result is audited and bounded; it adds no graduation or academic event. The browser loads it only on request, provides close/retry controls, clears private graduation context after denied access and ignores responses after closure or navigation.
 
 New official academic transcripts retain currently conferred credentials, their graduation dates/terms, honors and curriculum labels. Their preparation fingerprint includes the verified credential revisions. A correction or revocation invalidates an unaccepted preparation review; it does not rewrite an earlier prepared document. Earlier protected HTML/PDF documents retain their original content. CEU transcript layouts continue to represent continuing education and do not receive academic degree credentials.

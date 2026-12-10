@@ -9,7 +9,9 @@ use SisFixture;
 use TranscriptFixture;
 use RuntimeException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use PHPUnit\Framework\TestCase;
 
@@ -48,6 +50,34 @@ final class GraduationTest extends TestCase
         $f->confirm($conferral);
         self::assertSame($before, $f->sis->sql->rows("sis_history_events"));
         self::assertCount(0, $f->service->queue()["items"]);
+    }
+
+    public function testEvaluationReferenceSelectsTheOriginalReviewAndRequiresItsActor(): void
+    {
+        $f = new GraduationFixture();
+        $student = $f->curriculum->student;
+        $pursuit = $f->curriculum->assignment;
+        $review = $f->review();
+        $reference = new EntityId($review['operation_id']);
+        try {
+            $f->service->evaluationReceipt($student, $pursuit, $reference);
+            self::fail('An unconfirmed eligibility reference returned a saved evaluation.');
+        } catch (RecordNotFoundException) {
+            self::assertTrue(true);
+        }
+        $f->confirm($review);
+        $f->confirm($f->review());
+        $events = $f->sis->sql->rows('sis_history_events');
+        $original = $f->service->evaluationReceipt($student, $pursuit, $reference);
+        self::assertSame($reference->value, $original['evaluation_reference']);
+        self::assertSame(1, $original['version']);
+        $numbered = $f->service->evaluation($student, $pursuit, 1, 'staff');
+        unset($original['evaluation_reference']);
+        self::assertSame($numbered, $original);
+        self::assertSame($events, $f->sis->sql->rows('sis_history_events'));
+        $f->sis->access->actor = $f->sis->user();
+        $this->expectException(RecordNotFoundException::class);
+        $f->service->evaluationReceipt($student, $pursuit, $reference);
     }
 
     public function testIncompleteCurriculumAndUnconfirmedInstitutionRequirementsCannotConfer(): void

@@ -9,6 +9,7 @@ use Domain\Graduation\Event\GraduationDecisionWasRecorded;
 use Domain\Graduation\ValueObject\GraduationSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\StoredEvent;
+use Domain\Shared\ValueObject\EntityId;
 
 /** Eligibility is evidence; only a separate conferral creates a credential. */
 final class GraduationCase extends EventSourcedAggregate
@@ -22,16 +23,16 @@ final class GraduationCase extends EventSourcedAggregate
     private array $awardedWork = [];
     private bool $everAwarded = false;
     private array $receipts = [];
-    private ?int $evaluationVersion = null;
+    private int|string|null $evaluationSelector = null;
     private ?array $selectedEvaluation = null;
 
     /** Select one retained observation during replay; this does not enter durable state. */
-    public function selectEvaluation(int $version): void
+    public function selectEvaluation(int|EntityId $selector): void
     {
-        if ($this->playhead() !== 0 || $version < 1 || $version > 2000) {
+        if ($this->playhead() !== 0 || is_int($selector) && ($selector < 1 || $selector > 2000)) {
             throw new \InvalidArgumentException('Choose one bounded recorded eligibility version before replay.');
         }
-        $this->evaluationVersion = $version;
+        $this->evaluationSelector = is_int($selector) ? $selector : $selector->value;
     }
 
     public function evaluation(): ?array
@@ -93,7 +94,10 @@ final class GraduationCase extends EventSourcedAggregate
         }
         $this->applyThat($event);
         $this->playhead = $event->playhead();
-        if ($p['action'] === 'eligibility' && $event->playhead() === $this->evaluationVersion) {
+        if (
+            $p['action'] === 'eligibility' &&
+            ($event->playhead() === $this->evaluationSelector || $p['decision_id'] === $this->evaluationSelector)
+        ) {
             $this->selectedEvaluation = ['version' => $event->playhead(),
                 'recorded_at' => $stored->recordedAt->format(DATE_ATOM), 'details' => $p['details']];
         }

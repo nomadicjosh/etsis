@@ -31,7 +31,7 @@ final readonly class GraduationReader
         EntityId $student,
         EntityId $pursuit,
         HistoryReadBudget $budget,
-        ?int $evaluationVersion = null,
+        int|EntityId|null $evaluationVersion = null,
     ): GraduationCase {
         if (
             $this->students->assignment($pursuit)->studentId->value !==

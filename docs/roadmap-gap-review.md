@@ -504,6 +504,8 @@ The open student roadmap parents group into the following completion work. These
 
 **Exact recorded degree-progress recovery (2026-12-09).** A recording officer can check the original observation after an interrupted confirmation or follow-up read. Staff and owner views can find a known reference in the same pursuit without paging and return to their original list position. These are authorized reads of the retained summary, not a recalculation or a final graduation decision. See [recorded progress reviews](student-degree-progress.md#recorded-progress-reviews).
 
+**Exact graduation eligibility recovery (2026-12-09).** Staff can check an interrupted eligibility confirmation and reopen their own accepted evaluation by reference. Authorized staff and students can find the exact evaluation by version within the selected pursuit. The original evaluation remains distinct from later credentials, and a read does not repeat a decision or recalculate eligibility. This closes recovery of a retained evaluation, not broader final-evaluation rules. See [evaluation recovery](graduation-and-credentials.md#recover-the-original-evaluation-without-paging).
+
 ## Earlier completion evidence
 
 **Prospect Apply completion (2026-12-02):** the user confirmed existing-account/email matching with private staff review; public entry is for prospects and staff accounts are administrator-created. The final UI is **Login** and **Apply**. Both use email/password, and Apply also collects names; the server generates a random internal username, and neither form exposes a username control. Login remains email-only, including direct authenticated-route rejection of an internal username.
