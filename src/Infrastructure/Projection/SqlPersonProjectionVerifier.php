@@ -57,6 +57,7 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
         $position = null;
         $issues = $unrecorded = [];
         $earlier = null;
+        $failureKind = $chainCheck = null;
         $status = 'unverified';
         try {
             if ($this->sql->inTransaction() || $this->sql->tableExists('event_store')) {
@@ -140,9 +141,11 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
         } catch (HistoryReadLimitException) {
             $status = 'limited';
             $issues = [];
-        } catch (CorruptHistoryException) {
+        } catch (CorruptHistoryException $failure) {
             $status = 'unverified';
             $issues = ['journal'];
+            $failureKind = $failure->kind;
+            $chainCheck = $failure->chainCheck;
         } catch (Throwable) {
             $status = 'unverified';
             $issues = ['unavailable'];
@@ -163,6 +166,9 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
             }
         }
         $complete = in_array($status, ['verified', 'history_gaps'], true);
+        if ($issues !== ['journal']) {
+            $failureKind = $chainCheck = null;
+        }
         return new PersonProjectionCheck(
             $status,
             $person,
@@ -170,7 +176,9 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
             $position,
             $issues,
             $complete ? $unrecorded : [],
-            $complete ? $earlier : null
+            $complete ? $earlier : null,
+            $failureKind,
+            $chainCheck,
         );
     }
 

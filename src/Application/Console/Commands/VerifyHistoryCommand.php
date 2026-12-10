@@ -636,6 +636,12 @@ final class VerifyHistoryCommand extends ConsoleCommand
             if ($result->issues !== []) {
                 $this->terminalRaw('Unverified components: ' . implode(', ', $result->issues) . '.');
             }
+            if ($result->failureKind !== null) {
+                $this->terminalRaw('Failure kind: ' . $result->failureKind->value . '.');
+            }
+            if ($result->chainCheck !== null) {
+                $this->terminalRaw('Chain check: ' . $result->chainCheck->value . '.');
+            }
             if ($result->unrecordedComponents !== []) {
                 $this->terminalRaw('Components without retained evidence: '
                     . implode(', ', $result->unrecordedComponents) . '.');

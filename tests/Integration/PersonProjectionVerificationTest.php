@@ -370,6 +370,29 @@ final class PersonProjectionVerificationTest extends TestCase
         self::assertSame($before, $this->digest($c));
     }
 
+    public function testConcurrentChangeWithholdsOldJournalFailureDetail(): void
+    {
+        $c = new CampusFixture();
+        $person = $this->person($c);
+        $store = $this->createStub(HistoricalEventStore::class);
+        $store->method('page')->willReturnCallback(static function () use ($c, $person): never {
+            $c->sis->sql->update(
+                'users',
+                ['first_name' => 'Fictional concurrent name'],
+                ['user_id' => $person->ownerUserId->value],
+            );
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException(
+                \Domain\Shared\EventSourcing\HistoryFailureKind::EnvelopeAuthentication,
+                \Domain\Shared\EventSourcing\HistoryChainCheck::StreamHead,
+            );
+        });
+        $result = $this->service($c, $store)->verify($person->id);
+        self::assertSame('changed', $result->status);
+        self::assertSame([], $result->issues);
+        self::assertArrayNotHasKey('failure_kind', $result->describe());
+        self::assertArrayNotHasKey('chain_check', $result->describe());
+    }
+
     public function testOversizedPayloadAndUnfinishedReplayNeverReturnPartialChecks(): void
     {
         $c = new CampusFixture();

@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Domain\Person\ValueObject;
 
+use Domain\Shared\EventSourcing\HistoryChainCheck;
+use Domain\Shared\EventSourcing\HistoryFailureKind;
 use Domain\Shared\ValueObject\EntityId;
 use InvalidArgumentException;
 
@@ -20,6 +22,8 @@ final readonly class PersonProjectionCheck
         public array $issues = [],
         public array $unrecordedComponents = [],
         public ?bool $earlierHistoryUnknown = null,
+        public ?HistoryFailureKind $failureKind = null,
+        public ?HistoryChainCheck $chainCheck = null,
     ) {
         $complete = in_array($status, ['verified', 'history_gaps'], true);
         if (
@@ -34,6 +38,8 @@ final readonly class PersonProjectionCheck
             ($complete && ($position === null || $earlierHistoryUnknown === null)) ||
             (!$complete && ($unrecordedComponents !== [] || $earlierHistoryUnknown !== null)) ||
             ($status === 'verified' && ($position === 0 || $unrecordedComponents !== [] || $earlierHistoryUnknown)) ||
+            ($failureKind !== null && $issues !== ['journal']) ||
+            ($chainCheck !== null && $failureKind === null) ||
             ($status === 'history_gaps' && !$earlierHistoryUnknown && $unrecordedComponents === [])
         ) {
             throw new InvalidArgumentException('Use a bounded, consistent person-verification result.');
@@ -46,6 +52,9 @@ final readonly class PersonProjectionCheck
         return ['status' => $this->status, 'scope' => 'person_profile', 'person_reference' => $this->person->value,
             'position' => $this->position, 'events_checked' => $this->events, 'issues' => $this->issues,
             'unrecorded_components' => $this->unrecordedComponents,
-            'earlier_history_unknown' => $this->earlierHistoryUnknown, 'records_changed' => false];
+            'earlier_history_unknown' => $this->earlierHistoryUnknown, 'records_changed' => false,
+            ...$this->failureKind === null ? [] : ['failure_kind' => $this->failureKind->value],
+            ...$this->chainCheck === null ? [] : ['chain_check' => $this->chainCheck->value],
+        ];
     }
 }

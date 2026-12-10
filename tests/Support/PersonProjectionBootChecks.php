@@ -63,7 +63,8 @@ if ($test->execute($options) !== 0) {
 $result = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
 if (
     $result['status'] !== 'verified' || $result['events_checked'] !== 3 ||
-    $result['scope'] !== 'person_profile' || $result['records_changed'] !== false
+    $result['scope'] !== 'person_profile' || $result['records_changed'] !== false ||
+    array_key_exists('failure_kind', $result) || array_key_exists('chain_check', $result)
 ) {
     throw new RuntimeException('Person verification returned incorrect minimized evidence.');
 }
@@ -106,9 +107,55 @@ if (
 }
 $s->sql->update('sis_persons', ['directory_restricted' => 0], ['id' => $person->id->value]);
 $before = $digest();
+$code = $test->execute($options);
+$result = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
 if (
-    $test->execute($options) !== 1 || json_decode($test->getDisplay(), true)['issues'] !== ['identity'] ||
+    $code !== 1 || $result['issues'] !== ['identity'] ||
+    array_key_exists('failure_kind', $result) || array_key_exists('chain_check', $result) ||
     $before !== $digest()
 ) {
     throw new RuntimeException('Profile privacy drift was silently repaired or not identified.');
+}
+
+$config = EventStoreFixture::config($s->connection->queryBuilder());
+$originalKeys = $config->getConfigKey('event_history');
+$replacement = \Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString();
+$failureKeys = ['key_unavailable' => ['retired' => $replacement], 'envelope_authentication' => ['v1' => $replacement]];
+foreach ($failureKeys as $kind => $keys) {
+    $config->setConfigKey('event_history', ['active_key_id' => 'v1', 'keys' => $keys]);
+    $s->connection->pdo->exec('PRAGMA query_only = ON');
+    try {
+        $code = $test->execute($options);
+        $result = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+        if (
+            $code !== 1 || $result['issues'] !== ['journal'] ||
+            ($result['failure_kind'] ?? null) !== $kind || ($result['chain_check'] ?? null) !== 'stream_head' ||
+            str_contains($test->getDisplay(), $replacement) || $before !== $digest()
+        ) {
+            throw new RuntimeException('The selected Person key diagnostic leaked data or changed recorded facts.');
+        }
+    } finally {
+        $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        $config->setConfigKey('event_history', $originalKeys);
+    }
+}
+$head = $s->sql->rows('sis_history_streams', [
+    'stream_type' => 'person_profile', 'aggregate_id' => $person->id->value,
+])[0];
+$event = $s->sql->rows('sis_history_events', ['stream_id' => $head['id'], 'position' => 2])[0];
+$s->sql->update('sis_history_events', ['sealed_event' => 'fictional-private-damaged-event'], ['id' => $event['id']]);
+$damaged = $digest();
+$s->connection->pdo->exec('PRAGMA query_only = ON');
+if ($test->execute($options) !== 1) {
+    throw new RuntimeException('A damaged Person event returned success.');
+}
+$result = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $result['issues'] !== ['journal'] || ($result['failure_kind'] ?? null) !== 'journal_integrity' ||
+    ($result['chain_check'] ?? null) !== 'recorded_event' || str_contains($test->getDisplay(), $event['id']) ||
+    str_contains($test->getDisplay(), 'fictional-private-damaged-event') ||
+    $test->execute(['--person' => $person->id->value]) !== 1 ||
+    !str_contains($test->getDisplay(), 'Chain check: recorded_event.') || $damaged !== $digest()
+) {
+    throw new RuntimeException('The selected Person event diagnostic misclassified, exposed or changed history.');
 }
