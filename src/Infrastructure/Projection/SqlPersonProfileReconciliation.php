@@ -51,8 +51,12 @@ final readonly class SqlPersonProfileReconciliation
                 $this->profiles->lock($person);
             }
             $identity = $this->people->person($person);
-            $isContact = $component === PersonRepairComponent::Contact;
-            $address = $isContact ? $this->addresses->current($person)?->facts() : null;
+            $related = match ($component) {
+                PersonRepairComponent::Contact => $this->addresses->current(...),
+                PersonRepairComponent::Addresses => $this->contacts->current(...),
+                default => null,
+            };
+            $relatedFacts = $related === null ? null : $related($person)?->facts();
             [$table, $column] = $component->storage();
             $key = ['person_id' => $person->value];
             $original = $this->sql->rows($table, $key, 1)[0] ?? null;
@@ -79,17 +83,24 @@ final readonly class SqlPersonProfileReconciliation
             if ($root->playhead() !== $head->event->playhead()) {
                 throw new ConcurrentModificationException('The Person profile history changed.');
             }
-            if ($root->person() === null || ($isContact && $root->addresses()?->facts() !== $address)) {
+            $recordedRelated = match ($component) {
+                PersonRepairComponent::Contact => $root->addresses()?->facts(),
+                PersonRepairComponent::Addresses => $root->contact()?->facts(),
+                default => null,
+            };
+            if ($root->person() === null || $recordedRelated !== $relatedFacts) {
                 throw new CorruptHistoryException();
             }
             $root->verifyPerson($identity);
             $recorded = match ($component) {
                 PersonRepairComponent::Contact => $root->contact(),
+                PersonRepairComponent::Addresses => $root->addresses(),
                 PersonRepairComponent::EmergencyContacts => $root->emergency(),
                 PersonRepairComponent::Education => $root->education(),
             };
             $read = match ($component) {
                 PersonRepairComponent::Contact => $this->contacts->current(...),
+                PersonRepairComponent::Addresses => $this->addresses->current(...),
                 PersonRepairComponent::EmergencyContacts => $this->emergency->current(...),
                 PersonRepairComponent::Education => $this->education->current(...),
             };
@@ -113,6 +124,9 @@ final readonly class SqlPersonProfileReconciliation
                 $fields = $recorded->facts();
                 $payload = match ($component) {
                     PersonRepairComponent::Contact => array_diff_key($fields, ['version' => true]),
+                    PersonRepairComponent::Addresses => [
+                        'purpose' => 'person.addresses.v1', 'person_id' => $person->value, 'facts' => $fields,
+                    ],
                     PersonRepairComponent::EmergencyContacts => $fields['contacts'],
                     PersonRepairComponent::Education => $fields['entries'],
                 };
@@ -132,7 +146,7 @@ final readonly class SqlPersonProfileReconciliation
                 ($this->sql->rows($table, $key, 1)[0] ?? null) !== $expected ||
                 $this->history->latest($stream)?->hash !== $head->hash ||
                 $this->people->person($person) != $identity ||
-                ($isContact && $this->addresses->current($person)?->facts() !== $address) ||
+                ($related !== null && $related($person)?->facts() !== $relatedFacts) ||
                 ($maintenance !== null && $this->maintenance->status()->revision() !== $maintenance->revision())
             ) {
                 throw new ConcurrentModificationException('The Person recovery boundary changed.');

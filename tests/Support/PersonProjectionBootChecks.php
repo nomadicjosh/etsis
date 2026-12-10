@@ -312,6 +312,85 @@ if (
     throw new RuntimeException('Normal edits failed after the independent profile repairs.');
 }
 
+$mailing = [[
+    'id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+    'purpose' => 'mailing', 'lines' => 'Fictional dated mailing line',
+    'locality' => 'Example', 'region' => 'MA', 'postal_code' => '00123', 'country_code' => 'US',
+    'valid_from' => '2026-01-01', 'valid_until' => null,
+]];
+$c->addresses->save($mailing, 0);
+$originalBook = $c->addresses->view($person->id);
+$addressRow = $s->sql->one('sis_person_addresses', $contactKey);
+$contactAfterMailing = $s->sql->one('sis_portal_contacts', $contactKey);
+if (
+    !$originalBook['mailing_managed'] || $c->contacts->view($person->id)['address'] !== $originalBook['mailing_address']
+) {
+    throw new RuntimeException('The fictional address did not establish dated mailing.');
+}
+$s->sql->update('sis_person_addresses', ['encrypted_addresses' => 'Fictional private damaged address'], $contactKey);
+try {
+    $c->contacts->view($person->id);
+    throw new RuntimeException('A damaged address view did not block the dependent contact reader.');
+} catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+    // Contact uses the dated address projection after mailing management is accepted.
+}
+$addressFacts = static fn(): array => array_map($s->sql->rows(...), [
+    'sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_persons', 'sis_person_identifiers',
+    'sis_portal_contacts', 'sis_person_emergency_contacts', 'sis_person_education', 'users', 'sis_audit',
+]);
+$recordedFacts = $addressFacts();
+$unrepaired = $s->sql->one('sis_person_addresses', $contactKey);
+$selected = ['--component' => 'addresses'];
+$repairConsole->setAutoExit(false);
+$mode->down();
+try {
+    $s->connection->pdo->exec('PRAGMA query_only = ON');
+    try {
+        $repair($selected, 3, 'needs_reconciliation');
+    } finally {
+        $s->connection->pdo->exec('PRAGMA query_only = OFF');
+    }
+    $s->sql->update('sis_portal_contacts', ['encrypted_contact' => 'Fictional private contact damage'], $contactKey);
+    $repair($selected + ['--apply' => true], 1, 'not_verified');
+    if ($unrepaired !== $s->sql->one('sis_person_addresses', $contactKey)) {
+        throw new RuntimeException('A damaged companion contact row did not stop address repair.');
+    }
+    $s->sql->update('sis_portal_contacts', [
+        'encrypted_contact' => $contactAfterMailing['encrypted_contact'],
+    ], $contactKey);
+    $repair($selected + ['--apply' => true], 0, 'applied');
+    $repaired = $s->sql->one('sis_person_addresses', $contactKey);
+    $repair($selected + ['--apply' => true], 0, 'ready');
+    if (
+        $repaired !== $s->sql->one('sis_person_addresses', $contactKey) ||
+        $repaired['version'] !== $addressRow['version'] || $repaired['id'] !== $addressRow['id'] ||
+        $recordedFacts !== $addressFacts()
+    ) {
+        throw new RuntimeException('Address repair changed protected facts, contact data, or row identity.');
+    }
+} finally {
+    $mode->up();
+    $repairConsole->setAutoExit($autoExit);
+}
+$recovered = $c->addresses->view($person->id);
+if (
+    $recovered['addresses'] !== $originalBook['addresses'] || !$recovered['mailing_managed'] ||
+    $c->contacts->view($person->id)['address'] !== $originalBook['mailing_address']
+) {
+    throw new RuntimeException('Address repair lost the recorded mailing choice or blocked the original editor.');
+}
+$changedAddress = $mailing;
+$changedAddress[0]['lines'] = 'Fictional later mailing line';
+$c->addresses->save($changedAddress, $recovered['version']);
+$laterFacts = $digest();
+$c->addresses->save($mailing, 0);
+if (
+    $digest() !== $laterFacts || !str_contains($c->contacts->view($person->id)['address'], 'later mailing line') ||
+    $s->sql->one('sis_portal_contacts', $contactKey) !== $contactAfterMailing || $test->execute($options) !== 0
+) {
+    throw new RuntimeException('A later address edit or the original accepted retry did not preserve current facts.');
+}
+
 $head = $s->sql->rows('sis_history_streams', [
     'stream_type' => 'person_profile', 'aggregate_id' => $person->id->value,
 ])[0];
