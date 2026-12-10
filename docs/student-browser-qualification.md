@@ -1741,3 +1741,11 @@ institutional data or production grant changed.
 Qualification passed three connected journeys, 69 distinct focused browser checks, and 121 PHP
 integration tests with 560 assertions. The saved receipt passed keyboard focus, 320-pixel
 doubled-text reflow and an automated WCAG scan.
+
+## Saved appointment action recovery
+
+The December 9, 2026 selection verifies lost replies for advisor rescheduling, owner cancellation after the advisor relationship ends, and office scheduling, no-show and both directions of attendance correction. Each recovery verifies the original action by GET through the production route. When the required current read fails, only that read is retried. The browser sends no second mutation, and the receipt excludes wording, actor identity and internal policy or intent data. The protected responses are private and no-store with debug collection suppressed.
+
+The office journey reopens a prior Held correction by reference after a later No-show and then verifies denial after the independent correction duty is revoked. The owner journey rejects a different user and keeps the self-booking receipt separate from the cancellation receipt. Connected facts preserve the genuinely charged registration. The PHP integration test also verifies that the original schedule and rescheduled time survive later cancellation, different actors cannot retrieve each other's receipts, and reads leave the encrypted appointment row unchanged.
+
+Passed **three connected journeys**, **71 focused UI checks** including keyboard activation, doubled-text reflow, automated accessibility and malformed or missing receipt handling, and **168 PHP tests / 716 assertions**. No schema, institution data, production grants or protected appointment writers changed. Institution-approved retention and manual accessibility acceptance remain open.

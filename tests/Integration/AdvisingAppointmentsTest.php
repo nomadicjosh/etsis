@@ -10,6 +10,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -96,6 +97,58 @@ final class AdvisingAppointmentsTest extends TestCase
             json_encode($s->sql->rows('sis_advising_appointments'))
         );
         self::assertStringNotContainsString('Fictional new meeting.', json_encode($s->sql->rows('sis_audit')));
+    }
+
+    public function testActionReadPreservesOriginalResultsAfterCancellationAndDoesNotExposeAnotherActor(): void
+    {
+        $f = $this->fixture();
+        $id = EntityId::generate();
+        $creation = $f->schedule($id);
+        $reschedule = EntityId::generate();
+        $time = $f->time('2026-08-12T11:00', '2026-08-12T12:00');
+        $moved = $f->service()->act(
+            $f->student,
+            $f->pursuit,
+            'staff',
+            $id,
+            $reschedule,
+            'reschedule',
+            0,
+            $time,
+            'Fictional private rescheduling wording.'
+        );
+        $f->sis->access->actor = $f->owner;
+        $cancel = EntityId::generate();
+        $cancelled = $f->service()->act(
+            $f->student,
+            $f->pursuit,
+            'owner',
+            $id,
+            $cancel,
+            'cancel',
+            1,
+            null,
+            'Fictional private cancellation wording.'
+        );
+        $read = fn(string $channel, EntityId $op) => $f->service()
+            ->actionReceipt($f->student, $f->pursuit, $channel, $id, $op);
+        $before = $f->sis->sql->rows('sis_advising_appointments');
+        self::assertSame($cancelled, array_intersect_key($read('owner', $cancel), $cancelled));
+        self::assertNull($read('owner', $cancel)['time']);
+        $this->rejects(fn() => $read('owner', $reschedule), RecordNotFoundException::class);
+        $this->rejects(fn() => $read('owner', EntityId::generate()), RecordNotFoundException::class);
+        $f->sis->access->actor = $f->staff;
+        $original = $read('staff', $id);
+        self::assertSame($creation, array_intersect_key($original, $creation));
+        self::assertNotSame($time->facts(), $original['time']);
+        $receipt = $read('staff', $reschedule);
+        self::assertSame($moved, array_intersect_key($receipt, $moved));
+        self::assertSame($time->facts(), $receipt['time']);
+        self::assertSame($reschedule->value, $receipt['operation_id']);
+        self::assertArrayNotHasKey('message', $receipt);
+        self::assertArrayNotHasKey('actor_id', $receipt);
+        $this->rejects(fn() => $read('staff', $cancel), RecordNotFoundException::class);
+        self::assertSame($before, $f->sis->sql->rows('sis_advising_appointments'));
     }
 
     public function testDutyIsIndependentFromAssignmentManagementAndOwnerPrivileges(): void

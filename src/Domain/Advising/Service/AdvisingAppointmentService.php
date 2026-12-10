@@ -533,6 +533,67 @@ final readonly class AdvisingAppointmentService
         });
     }
 
+    public function actionReceipt(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        EntityId $operation,
+    ): array {
+        $actor = $this->authorize($student, $pursuit, $channel);
+        return $this->transactions->run(function () use ($student, $pursuit, $channel, $id, $operation, $actor): array {
+            $this->lockStudent($student);
+            $missing = static fn() => new RecordNotFoundException(trans('Saved appointment action not found.'));
+            $item = $this->records->find($student, $pursuit, $id) ?? throw $missing();
+            $facts = $item->facts();
+            $host = new EntityId($facts['host_person_id']);
+            $this->lockParticipants($student, $host);
+            $this->authorize($student, $pursuit, $channel, $actor);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            $context = $this->context($student, $pursuit, $budget);
+            $this->verify($item);
+            $index = array_search($operation->value, array_column($facts['actions'], 'operation_id'), true);
+            if ($index === false || $facts['actions'][$index]['actor_id'] !== $actor->value) {
+                throw $missing();
+            }
+            $entry = $facts['actions'][$index];
+            $action = $entry['action'];
+            if (
+                ($action === 'schedule' && isset($facts['booking']))
+                || ($channel === 'owner' && $action !== 'cancel')
+            ) {
+                throw $missing();
+            }
+            $correction = in_array($action, ['correct_held', 'correct_no_show'], true);
+            $checkAccess = function () use ($channel, $actor, $host, $facts, $context, $action, $correction): void {
+                if (
+                    ($channel === 'owner' && $facts['owner_user_id'] !== $actor->value)
+                    || ($channel === 'advisor' && $facts['host_user_id'] !== $actor->value)
+                    || ($facts['owner_user_id'] !== $context['owner'] && ($channel !== 'staff' || $action !== 'cancel'))
+                    || ($action !== 'cancel'
+                        && $facts['host_user_id'] !== $this->admissions->person($host)->ownerUserId?->value)
+                    || ($correction && !$this->canCorrect($channel, $actor))
+                ) {
+                    throw new AccessDeniedException();
+                }
+            };
+            $checkAccess();
+            $this->audit->record($actor, 'advising.appointment_action_receipt_read', $id);
+            $this->verify($item);
+            $this->finish($student, $pursuit, $channel, $actor, $context, $budget);
+            $checkAccess();
+            $budget->checkTime();
+            return $entry['result'] + [
+                'student_id' => $student->value,
+                'pursuit_id' => $pursuit->value,
+                'operation_id' => $operation->value,
+                'action' => $action,
+                'time' => $entry['time'],
+                'recorded_at' => $entry['at'],
+            ];
+        });
+    }
+
     /** Minimized chronological calendar; global reads are strictly the signed-in student's own appointments. */
     public function calendar(
         string $channel,

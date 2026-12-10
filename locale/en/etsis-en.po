@@ -58287,3 +58287,36 @@ msgstr "This is the original time you booked. Your current appointment may diffe
 #: src/Domain/Advising/Service/AdvisingAppointmentService.php:510
 msgid "Saved advising booking not found."
 msgstr "Saved advising booking not found."
+
+msgid "Check saved appointment action"
+msgstr "Check saved appointment action"
+
+msgid "Find a saved appointment action"
+msgstr "Find a saved appointment action"
+
+msgid "Appointment identifier"
+msgstr "Appointment identifier"
+
+msgid "Appointment action reference"
+msgstr "Appointment action reference"
+
+msgid "Checking the saved appointment action…"
+msgstr "Checking the saved appointment action…"
+
+msgid "Original appointment action"
+msgstr "Original appointment action"
+
+msgid "This is the result when the action was recorded. It is not the current appointment status."
+msgstr "This is the result when the action was recorded. It is not the current appointment status."
+
+msgid "Saved appointment action verified."
+msgstr "Saved appointment action verified."
+
+msgid "No saved appointment action was found for those references."
+msgstr "No saved appointment action was found for those references."
+
+msgid "The saved appointment action could not be checked. Try checking again."
+msgstr "The saved appointment action could not be checked. Try checking again."
+
+msgid "Saved appointment action not found."
+msgstr "Saved appointment action not found."

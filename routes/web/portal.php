@@ -395,6 +395,13 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/portal/api/advising-availability/{action}/', [$availability, 'mine'])
         ->name('advising.availability.mine');
     $appointments = \Application\Http\Controller\AdvisingAppointmentController::class;
+    $router->get('/portal/api/students/{student}/programs/{pursuit}/appointments/{appointment}/receipts/{reference}/', [
+        $appointments, 'ownerReceipt',
+    ])->name('owner.appointments.receipt');
+    $router->get(
+        '/portal/api/advising/students/{student}/programs/{pursuit}/appointments/{appointment}/receipts/{reference}/',
+        [$appointments, 'advisorReceipt']
+    )->name('advisor.appointments.receipt');
     $router->map(['POST'], '/portal/api/students/{student}/programs/{pursuit}/appointments/calendar/', [
         $appointments, 'ownerCalendar',
     ])->name('owner.appointments.calendar');

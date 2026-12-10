@@ -5,6 +5,18 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'receipt_check' => trans_html('Check saved appointment action'),
+    'receipt_find' => trans_html('Find a saved appointment action'),
+    'receipt_appointment' => trans_html('Appointment identifier'),
+    'receipt_reference' => trans_html('Appointment action reference'),
+    'receipt_loading' => trans_html('Checking the saved appointment action…'),
+    'receipt_title' => trans_html('Original appointment action'),
+    'receipt_help' => trans_html(
+        'This is the result when the action was recorded. It is not the current appointment status.'
+    ),
+    'receipt_verified' => trans_html('Saved appointment action verified.'),
+    'receipt_missing' => trans_html('No saved appointment action was found for those references.'),
+    'receipt_failed' => trans_html('The saved appointment action could not be checked. Try checking again.'),
     'policy' => trans_html('Current booking limits'),
     'applied_policy' => trans_html('Booking limits used for this change'),
     'policy_maximum' => trans_html('Maximum active appointments per program pursuit'),

@@ -95,6 +95,36 @@ async function recoverAppointment(page, saved) {
 }
 
 
+async function recoverAppointmentByReceipt(page, saved) {
+    const pattern = '**/appointments/list/';
+    const panel = page.locator('.advising-appointments').last();
+    const check = panel.getByRole('button', { name: 'Check saved appointment action', exact: true });
+    const original = panel.getByRole('region', { name: 'Original appointment action', exact: true });
+    await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional interrupted current read.' } }));
+    await expect(check).toBeEnabled();
+    const response = page.waitForResponse(r => r.url().includes('/appointments/') && r.url().includes('/receipts/'));
+    await check.press('Enter');
+    const read = await response;
+    expect(read.request().method()).toBe('GET');
+    expect(read.status()).toBe(200);
+    expect(read.headers()['cache-control']).toContain('no-store');
+    expect(read.headers()['phpdebugbar-id']).toBeUndefined();
+    const data = await read.json();
+    expect(data).toMatchObject({ ...saved.receipt, action: saved.command.action ?? 'schedule',
+        operation_id: saved.command.operation_id ?? saved.command.appointment_id });
+    for (const privateField of ['message', 'actor_id', 'booking_policy', 'intent', 'host_user_id']) {
+        expect(data).not.toHaveProperty(privateField);
+    }
+    await expect(original).toBeVisible();
+    await expect(panel).toContainText('action was saved');
+    await expect(panel.getByRole('button', { name: 'Retry original request', exact: true })).toBeHidden();
+    await page.unroute(pattern);
+    await panel.getByRole('button', { name: 'Refresh appointments', exact: true }).last().press('Enter');
+    await expect(panel).not.toHaveAttribute('data-private-confirmation-pending', '');
+    expect(saved.attempts).toBe(1);
+    await page.unroute(saved.pattern);
+}
+
 async function recoverBooking(page, saved) {
     const pattern = '**/appointments/list/';
     await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional required current booking interruption.' } }));
@@ -179,7 +209,7 @@ test('assigned advising connects offered booking, rescheduling, attendance and p
     const moved = await lose(page, '**/portal/api/advising/students/*/programs/*/appointments/act/');
     await page.getByRole('button', { name: 'Save appointment change', exact: true }).click();
     await expect(page.getByLabel('Starts at', { exact: true })).toBeDisabled();
-    await recoverAppointment(page, moved);
+    await recoverAppointmentByReceipt(page, moved);
     await expect(page.locator('main')).toContainText('2026-08-12 11:00');
     expect((await page.request.get(`/sis/students/${ids.student}/record/`, { headers: { ...advisor, Accept: 'application/json' } })).status()).toBe(403);
     await page.request.post('/fixture/advance/?phase=withdrawal');
@@ -287,8 +317,15 @@ test('ending an advisor relationship removes scoped access while owner cancellat
     const cancelled = await lose(page, '**/portal/api/students/*/programs/*/appointments/act/');
     await page.getByRole('button', { name: 'Save appointment change', exact: true }).click();
     await expect(page.getByLabel('Appointment details or reason visible to the student', { exact: true })).toBeDisabled();
-    await recoverAppointment(page, cancelled);
+    await recoverAppointmentByReceipt(page, cancelled);
     const base = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
+    const savedAction = `${base}${cancelled.command.appointment_id}/receipts/`;
+    const read = reference => page.request.get(savedAction + reference + '/', { headers: { Accept: 'application/json' } });
+    expect((await read(cancelled.command.operation_id)).status()).toBe(200);
+    expect((await read(booking.command.appointment_id)).status()).toBe(404);
+    expect((await page.request.get(savedAction + cancelled.command.operation_id + '/', {
+        headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' },
+    })).status()).toBe(403);
     expect((await post(page, base + 'book/', booking.command)).status()).toBe(200);
     const data = await (await post(page, base + 'list/', { finished: true })).json();
     expect(data.items).toHaveLength(1); expect(data.items[0].status).toBe('cancelled');
@@ -312,7 +349,7 @@ test('office scheduling and attendance corrections recover original commands whi
     await page.getByLabel('Ends at', { exact: true }).fill('2026-08-12T11:30');
     await wording.fill('Fictional office appointment for actual attendance review.');
     const scheduled = await lose(page, '**/sis/students/*/programs/*/appointments/schedule/');
-    await page.getByRole('button', { name: 'Save appointment', exact: true }).click(); await recoverAppointment(page, scheduled);
+    await page.getByRole('button', { name: 'Save appointment', exact: true }).click(); await recoverAppointmentByReceipt(page, scheduled);
     await page.request.post('/fixture/advance/?phase=withdrawal'); await page.clock.setFixedTime(new Date('2026-08-20T17:00:00Z'));
     await open(); const accepted = [scheduled];
     for (const [label, reason] of [
@@ -322,11 +359,22 @@ test('office scheduling and attendance corrections recover original commands whi
     ]) {
         await page.getByRole('button', { name: label, exact: true }).click(); await wording.fill(reason);
         const saved = await lose(page, '**/sis/students/*/programs/*/appointments/act/');
-        await page.getByRole('button', { name: 'Save appointment change', exact: true }).click(); await recoverAppointment(page, saved); accepted.push(saved);
+        await page.getByRole('button', { name: 'Save appointment change', exact: true }).click(); await recoverAppointmentByReceipt(page, saved); accepted.push(saved);
         if (label === 'Record no-show') await page.getByRole('button', { name: 'Finished appointments', exact: true }).click();
     }
+    await open(); await page.getByRole('button', { name: 'Finished appointments', exact: true }).click();
+    await page.getByText('Find a saved appointment action', { exact: true }).press('Enter');
+    await page.getByLabel('Appointment identifier', { exact: true }).fill(scheduled.command.appointment_id);
+    await page.getByLabel('Appointment action reference', { exact: true }).fill(accepted[2].command.operation_id);
+    await page.getByRole('button', { name: 'Check saved appointment action', exact: true }).press('Enter');
+    const proof = page.getByRole('region', { name: 'Original appointment action', exact: true });
+    await expect(proof).toContainText('Held');
+    await expect(proof).not.toContainText('Fictional verified attendance correction');
+    await expect(drawer(page).locator('article')).toContainText('No-show');
     await page.getByRole('button', { name: 'Correct attendance to held', exact: true }).click(); await wording.fill('Fictional unfinished correction after duty revocation.');
     expect((await page.request.post('/fixture/appointment-correction-authority/')).status()).toBe(200);
+    const correctionReceipt = `/sis/students/${ids.student}/programs/${ids.pursuit}/appointments/${scheduled.command.appointment_id}/receipts/${accepted[2].command.operation_id}/`;
+    expect((await page.request.get(correctionReceipt, { headers: { ...staff, Accept: 'application/json' } })).status()).toBe(403);
     await page.getByRole('button', { name: 'Save appointment change', exact: true }).click();
     await expect(drawer(page)).toContainText('Appointment access is unavailable'); await expect(wording).toHaveCount(0);
     expect(await facts(page)).toEqual(assigned);

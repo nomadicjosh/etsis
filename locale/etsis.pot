@@ -43237,3 +43237,36 @@ msgstr ""
 #: src/Domain/Advising/Service/AdvisingAppointmentService.php:510
 msgid "Saved advising booking not found."
 msgstr ""
+
+msgid "Check saved appointment action"
+msgstr ""
+
+msgid "Find a saved appointment action"
+msgstr ""
+
+msgid "Appointment identifier"
+msgstr ""
+
+msgid "Appointment action reference"
+msgstr ""
+
+msgid "Checking the saved appointment action…"
+msgstr ""
+
+msgid "Original appointment action"
+msgstr ""
+
+msgid "This is the result when the action was recorded. It is not the current appointment status."
+msgstr ""
+
+msgid "Saved appointment action verified."
+msgstr ""
+
+msgid "No saved appointment action was found for those references."
+msgstr ""
+
+msgid "The saved appointment action could not be checked. Try checking again."
+msgstr ""
+
+msgid "Saved appointment action not found."
+msgstr ""

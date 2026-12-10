@@ -903,3 +903,45 @@ test('owner program return honors the nested unconfirmed booking and recovery gu
     await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); expect(commands).toHaveLength(3); expect(commands[2]).toEqual(commands[0]);
     await review.click(); await expect(page.getByRole('button', { name: 'Advising appointments', exact: true })).toBeVisible(); expect(f.errors).toEqual([]);
 });
+
+test('an unverified appointment reference leaves the original request guarded and retryable', async ({ page }) => {
+    const f = await fixture(page);
+    const commands = await interruptWorkingAction(page, '**/appointments/schedule/');
+    let method;
+    await page.route('**/appointments/*/receipts/*/', route => {
+        method = route.request().method();
+        return route.fulfill({ status: 404, json: { error: 'Fictional private upstream detail.' } });
+    });
+    await openStaff(page); await create(page);
+    const panel = page.locator('.advising-appointments');
+    await panel.getByRole('button', { name: 'Check saved appointment action', exact: true }).click();
+    await expect(panel).toContainText('No saved appointment action was found for those references.');
+    await expect(panel).not.toContainText('Fictional private upstream detail.');
+    await expect(panel.getByLabel('Starts at', { exact: true })).toBeDisabled();
+    expect(method).toBe('GET');
+    expect(commands).toHaveLength(1);
+    await panel.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await expect(panel).toContainText('Appointment saved.');
+    expect(commands).toHaveLength(2);
+    expect(f.errors).toEqual([]);
+});
+
+test('the appointment finder is accessible and clears private context on a mismatched receipt', async ({ page }) => {
+    const f = await fixture(page, 'staff', { seed: true });
+    await openStaff(page);
+    const panel = page.locator('.advising-appointments');
+    await panel.getByText('Find a saved appointment action', { exact: true }).press('Enter');
+    await accessible(page);
+    await page.evaluate(() => { document.documentElement.style.fontSize = '200%'; });
+    await panel.getByLabel('Appointment identifier', { exact: true }).fill(id(10));
+    await panel.getByLabel('Appointment action reference', { exact: true }).fill(id(10));
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.route('**/appointments/*/receipts/*/', route => route.fulfill({ json: {
+        id: id(10), operation_id: id(11), version: 0, action: 'schedule', status: 'scheduled',
+        time: time(), recorded_at: '2026-08-10T17:00:00Z',
+    } }));
+    await panel.getByRole('button', { name: 'Check saved appointment action', exact: true }).press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('Appointment access is unavailable');
+    await expect(panel.getByLabel('Appointment identifier', { exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});

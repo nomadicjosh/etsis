@@ -7,6 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Domain\Advising\AppointmentTime;
 use Domain\Advising\Service\AdvisingAppointmentService;
+use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -124,6 +125,49 @@ final readonly class AdvisingAppointmentController
             new \Domain\Shared\ValueObject\EntityId($student),
             new \Domain\Shared\ValueObject\EntityId($pursuit),
             new \Domain\Shared\ValueObject\EntityId($reference),
+        ));
+    }
+
+    public function ownerReceipt(
+        string $student,
+        string $pursuit,
+        string $appointment,
+        string $reference,
+    ): ResponseInterface {
+        return $this->actionReceipt($student, $pursuit, $appointment, $reference, 'owner');
+    }
+
+    public function advisorReceipt(
+        string $student,
+        string $pursuit,
+        string $appointment,
+        string $reference,
+    ): ResponseInterface {
+        return $this->actionReceipt($student, $pursuit, $appointment, $reference, 'advisor');
+    }
+
+    public function staffReceipt(
+        string $student,
+        string $pursuit,
+        string $appointment,
+        string $reference,
+    ): ResponseInterface {
+        return $this->actionReceipt($student, $pursuit, $appointment, $reference, 'staff');
+    }
+
+    private function actionReceipt(
+        string $student,
+        string $pursuit,
+        string $appointment,
+        string $reference,
+        string $channel,
+    ): ResponseInterface {
+        return new JsonResponse($this->service->actionReceipt(
+            new EntityId($student),
+            new EntityId($pursuit),
+            $channel,
+            new EntityId($appointment),
+            new EntityId($reference),
         ));
     }
 

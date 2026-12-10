@@ -35,6 +35,27 @@
             const previous = button(t.previous, () => changePage({ ...view, after: view.stack.at(-1), stack: view.stack.slice(0, -1) }), 'arrow-left');
             const more = button(t.more, () => changePage({ ...view, after: packet.next_after, stack: [...view.stack, view.after] }));
             const add = button(t.schedule, () => begin(null, 'schedule'), 'calendar2-plus', true);
+            const receipt = node('div', { class: 'mb-3 text-break' });
+            const check = button(t.receipt_check, () => readPending(), 'search');
+            const finder = node('details', { class: 'mb-3' }, node('summary', {}, t.receipt_find));
+            const references = body => [body.appointment_id, body.operation_id ?? body.appointment_id];
+            const idPattern = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+            const findForm = node('form', { class: 'mt-2' });
+            const lookup = [t.receipt_appointment, t.receipt_reference].map(label => {
+                const id = `appointment-reference-${++sequence}`;
+                const input = node('input', { id, class: 'form-control mb-2', required: true,
+                    maxlength: 26, pattern: idPattern.source, autocomplete: 'off', spellcheck: 'false' });
+                findForm.append(node('label', { for: id, class: 'form-label' }, label), input);
+                return input;
+            });
+            const findSubmit = node('button', { type: 'submit', class: 'btn btn-outline-primary' }, t.receipt_check);
+            findForm.append(findSubmit); finder.append(findForm);
+            findForm.addEventListener('submit', event => {
+                event.preventDefault();
+                if (live() && !busy && !pending && !child && findForm.reportValidity()) {
+                    void readReceipt(...lookup.map(input => input.value));
+                }
+            });
             const retry = button(t.retry, () => send(), 'arrow-clockwise');
             if (onBack) controls.append(button(t.back_calendar, () => beforeLeave() && onBack(), 'arrow-left'));
             controls.append(refresh, ...(selectedAppointment ? [] : [switcher, previous, more]), ...(owner ? [] : [add]));
@@ -42,14 +63,14 @@
                 const labels = JSON.parse(document.getElementById('advising-availability-labels').textContent);
                 const book = button(labels.book, async () => {
                     if (!beforeLeave()) return;
-                    draft = null; controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
+                    draft = null; finder.open = false; finder.hidden = true; receipt.replaceChildren(); controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
                     child = window.createAdvisingAvailability({ node, request, labels }).book(content, endpoint, {
                         back: () => { child = null; controls.hidden = false; void load(view); },
                     });
                 }, 'calendar2-plus', true); book.dataset.ownerBooking = ''; controls.append(book);
                 controls.append(button(labels.booking_receipt_find, () => {
                     if (!beforeLeave()) return;
-                    draft = null; controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
+                    draft = null; finder.open = false; finder.hidden = true; receipt.replaceChildren(); controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
                     child = window.createAdvisingAvailability({node,request,labels}).book(content,endpoint,{
                         receiptOnly:true, back:() => {child = null; controls.hidden = false; void load(view);},
                     });
@@ -57,14 +78,14 @@
             }
             if (!selectedAppointment) controls.append(button(t.calendar, () => {
                 if (!beforeLeave()) return;
-                draft = null; controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
+                draft = null; finder.open = false; finder.hidden = true; receipt.replaceChildren(); controls.hidden = true; editor.replaceChildren(); content.replaceChildren(); policyInfo.replaceChildren();
                 child = window.createAdvisingAppointmentCalendar({ node, request, labels: t }).mount(content, endpoint + 'calendar/', {
                     owner, portal, detailEndpoint: () => endpoint,
                     onDenied: () => deny(),
                     onBack: () => { child = null; controls.hidden = false; void load(view); },
                 });
             }, 'calendar3'));
-            root.append(node('h3', { class: 'h5' }, t.title), node('p', { class: 'form-text' }, t.intro), controls, status, retry, policyInfo, fields); container.append(root);
+            root.append(node('h3', { class: 'h5' }, t.title), node('p', { class: 'form-text' }, t.intro), controls, finder, status, check, retry, receipt, policyInfo, fields); container.append(root);
             function sync() {
                 if (!live()) return;
                 fields.disabled = busy || !!pending || needsRefresh;
@@ -74,7 +95,12 @@
                 more.hidden = !packet?.next_after; previous.hidden = !view.stack.length;
                 add.hidden = owner || !packet?.can_schedule || draft?.action === 'schedule';
                 const book = controls.querySelector('[data-owner-booking]'); if (book) book.hidden = !packet?.can_book;
-                retry.hidden = !pending; retry.disabled = busy;
+                retry.disabled = busy;
+                check.hidden = !pending; check.disabled = busy;
+                retry.hidden = !pending || !!pending.verified;
+                check.lastChild.textContent = pending?.verified ? t.refresh : t.receipt_check;
+                finder.hidden = !!pending || !!child;
+                [...lookup, findSubmit].forEach(control => { control.disabled = busy; });
                 root.toggleAttribute('data-private-confirmation-pending', !!pending);
             }
             function deny() {
@@ -123,6 +149,46 @@
                     if (!current(ticket)) return;
                     if ([401, 403, 404].includes(error.status)) deny(); else announce(accepted ? 'refresh_pending' : 'load_failed');
                 } finally { busy = false; if (current(ticket)) sync(); }
+            }
+            const receiptRefs = (id, reference) => node('p', {}, t.receipt_appointment + ' ',
+                node('code', {}, id), node('br'), t.receipt_reference + ' ', node('code', {}, reference));
+            async function readPending() {
+                if (!pending || busy || !live()) return;
+                const command = pending;
+                if (command.verified) await load(command.target, command);
+                else await readReceipt(...references(command.body), command);
+            }
+            async function readReceipt(id, reference, command = null) {
+                const ticket = ++generation;
+                let found = false;
+                busy = true; sync(); announce('receipt_loading', false);
+                if (!command) receipt.replaceChildren();
+                try {
+                    const data = await request(endpoint + `${id}/receipts/${reference}/`);
+                    if (!current(ticket)) return;
+                    const timed = ['schedule', 'reschedule'].includes(data?.action);
+                    if (!data || data.id !== id || data.operation_id !== reference ||
+                        !Object.hasOwn(t.actions, data.action) || !Object.hasOwn(t.status, data.status) ||
+                        (command && data.action !== (command.body.action ?? 'schedule')) ||
+                        !Number.isSafeInteger(data.version) || data.version < 0 ||
+                        typeof data.recorded_at !== 'string' ||
+                        (timed ? !data.time || !['start', 'end', 'timezone'].every(key =>
+                            typeof data.time[key] === 'string') : data.time !== null)) {
+                        deny(); return;
+                    }
+                    receipt.replaceChildren(node('section', { class: 'border rounded p-3', 'aria-label': t.receipt_title },
+                        node('h4', { class: 'h6' }, t.receipt_title), receiptRefs(id, reference),
+                        node('p', {}, `${t.actions[data.action]} · ${t.status[data.status]} · ${data.recorded_at}`),
+                        ...(timed ? [node('p', {}, `${data.time.start.replace('T', ' ')} – ${data.time.end.slice(11)} · ${data.time.timezone}`)] : []),
+                        node('p', { class: 'form-text' }, t.receipt_help)));
+                    if (command) command.verified = true;
+                    found = true; announce('receipt_verified', false);
+                } catch (error) {
+                    if (!current(ticket)) return;
+                    if ([401, 403].includes(error.status)) deny();
+                    else announce(error.status === 404 ? 'receipt_missing' : 'receipt_failed');
+                } finally { busy = false; if (current(ticket)) sync(); }
+                if (found && command && current(ticket)) await load(command.target, command);
             }
             async function send() {
                 if (!live() || busy || !pending) return;
@@ -194,6 +260,7 @@
                     else Object.assign(body, { operation_id: proposal.operation, version: proposal.version, action: proposal.action });
                     pending = { path: proposal.action === 'schedule' ? 'schedule/' : 'act/', body: structuredClone(body),
                         target: proposal.action === 'schedule' ? { finished: false, after: null, stack: [] } : { ...view, stack: [...view.stack] } };
+                    receipt.replaceChildren(receiptRefs(...references(body)));
                     sync(); void send();
                 }); parent.append(form);
             }

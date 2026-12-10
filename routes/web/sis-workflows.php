@@ -948,6 +948,9 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/sis/advising-availability/{host}/{action}/', [$availability, 'staff'])
         ->name('advising.availability.staff');
     $appointments = \Application\Http\Controller\AdvisingAppointmentController::class;
+    $router->get('/sis/students/{student}/programs/{pursuit}/appointments/{appointment}/receipts/{reference}/', [
+        $appointments, 'staffReceipt',
+    ])->name('staff.appointments.receipt');
     $router->map(['POST'], '/sis/students/{student}/programs/{pursuit}/appointments/calendar/', [
         $appointments, 'staffCalendar',
     ])->name('staff.appointments.calendar');
