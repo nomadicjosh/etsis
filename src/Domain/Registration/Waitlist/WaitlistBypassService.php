@@ -14,6 +14,7 @@ use Domain\Registration\Service\RegistrationService;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -118,6 +119,44 @@ final readonly class WaitlistBypassService
         $this->authorize($actor);
         return ['section_code' => $offering->code, 'items' => $items, 'through' => $through,
             'next_before' => count($rows) > 20 ? $items[19]['accepted_position'] : null];
+    }
+
+    public function receipt(EntityId $section, EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        $missing = static fn() => new RecordNotFoundException(
+            \Codefy\Framework\Helpers\trans('Saved waitlist bypass not found.')
+        );
+        $this->records->section($section);
+        $candidate = $this->ledger->load($section, WaitlistLedger::budget())->receipt($operation);
+        if (
+            $candidate === null || $candidate['actor_id'] !== $actor->value ||
+            $candidate['action'] !== 'registered' || !isset($candidate['bypass_revision'])
+        ) {
+            throw $missing();
+        }
+        return $this->transactions->run(function () use ($section, $operation, $actor, $candidate, $missing): array {
+            $student = new EntityId($candidate['student_id']);
+            $person = $this->lock($student, $section);
+            $this->authorize($actor);
+            $root = $this->ledger->load($section, WaitlistLedger::budget());
+            if ($root->receipt($operation) !== $candidate || $candidate['person_id'] !== $person->value) {
+                throw $missing();
+            }
+            $this->audit->record($actor, 'waitlist.bypass_receipt_read', $section);
+            $this->authorize($actor);
+            if ($this->people->student($student)->personId->value !== $person->value) {
+                throw $missing();
+            }
+            return [
+                'operation_id' => $operation->value,
+                'section_id' => $section->value,
+                'student_id' => $student->value,
+                'entry_id' => $candidate['entry_id'],
+                'enrollment_id' => $candidate['enrollment_id'],
+                'accepted_position' => $candidate['version'],
+            ];
+        });
     }
 
     public function confirm(#[\SensitiveParameter] WaitlistBypass $bypass): array

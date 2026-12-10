@@ -13,14 +13,69 @@ window.createWaitlistBypass = function (ui) {
         return formatter.format(minor / 10 ** formatter.resolvedOptions().maximumFractionDigits);
     };
     let session = null;
-    function start(section, item, back) {
-        if (!id(section.id) || !id(item.student_id) || !id(item.entry_id)) return;
-        if (session && !session.beforeLeave()) return;
+    const receiptPath = (section, operation) => `/sis/sections/${section}/waitlist/bypass/receipts/${operation}/`;
+    const validSaved = (saved, section, operation) => saved && saved.section_id === section
+        && saved.operation_id === operation && id(saved.student_id) && id(saved.entry_id) && id(saved.enrollment_id)
+        && integer(saved.accepted_position, 2000) && saved.accepted_position > 0;
+    const reference = operation => node('p', { class: 'text-break' }, t.receipt_reference + ' ',
+        node('code', { class: 'text-body' }, operation));
+    function open(title) {
+        if (session && !session.beforeLeave()) return null;
         session?.dispose();
         session = window.createRegistrationChangeSession({ node, request, task, open: ui.open,
             labels: { ...common, refresh: t.refresh, loading: t.loading_review, read_failed: t.review_failed,
-                fresh: t.fresh, pending: t.pending, saved: t.success, return: t.back_queue } }, t.title);
-        const s = session, base = `/sis/sections/${section.id}/waitlist/bypass/`;
+                fresh: t.fresh, pending: t.pending, saved: t.success, return: t.back_queue } }, title);
+        return session;
+    }
+    function result(s, receipt, back, recovered = false) {
+        s.root.replaceChildren(s.status, node('p', { class: 'text-break' }, t.original_result),
+            reference(receipt.operation_id),
+            node('dl', { class: 'row' }, node('dt', { class: 'col-sm-4' }, t.enrollment),
+                node('dd', { class: 'col-sm-8 text-break' }, receipt.enrollment_id)),
+            s.button(t.back_queue, () => { if (s.beforeLeave()) { s.dispose(); back(); } }));
+        s.announce(recovered ? t.receipt_saved : t.success);
+        s.status.focus({ preventScroll: true });
+    }
+    function find(section, back) {
+        if (!id(section.id)) return;
+        const s = open(t.receipt_find);
+        if (!s) return;
+        s.begin(() => {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const input = node('input', { id: 'bypass-reference', class: 'form-control', required: true,
+                maxlength: 26, autocomplete: 'off', spellcheck: 'false' });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t.receipt_check);
+            const form = node('form', { class: 'record-form' },
+                node('label', { for: input.id, class: 'form-label' }, t.receipt_reference), input, submit);
+            s.root.replaceChildren(s.status, form, s.button(t.back_queue, () => { if (s.beforeLeave()) { s.dispose(); back(); } }));
+            input.focus({ preventScroll: true });
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled || !form.reportValidity()) return;
+                const operation = input.value.trim().toUpperCase();
+                if (!id(operation)) { s.announce(common.receipt_invalid_reference, true); return; }
+                input.value = operation;
+                submit.disabled = input.disabled = true;
+                s.announce(t.receipt_loading);
+                void task(async () => {
+                    try {
+                        const saved = await request(receiptPath(section.id, operation));
+                        if (!s.current(turn)) return;
+                        if (!validSaved(saved, section.id, operation)) { s.deny(); return; }
+                        result(s, saved, back, true);
+                    } catch (error) {
+                        if (!s.current(turn)) return;
+                        if ([401, 403].includes(error.status)) s.deny();
+                        else s.announce(error.status === 404 ? t.receipt_missing : t.receipt_failed, true);
+                    } finally { if (s.current(turn)) submit.disabled = input.disabled = false; }
+                });
+            });
+        });
+    }
+    function start(section, item, back) {
+        if (!id(section.id) || !id(item.student_id) || !id(item.entry_id)) return;
+        const s = open(t.title), base = `/sis/sections/${section.id}/waitlist/bypass/`;
+        if (!s) return;
         // The session owns lifecycle disposal, including hidden and reattached controls.
         function valid(plan, reason) {
             if (!plan || plan.student_id !== item.student_id || plan.entry_id !== item.entry_id || !id(plan.person_id)
@@ -54,7 +109,7 @@ window.createWaitlistBypass = function (ui) {
                 [t.credits, credits === null ? t.unavailable : String(credits / 1000)],
                 [t.earlier, String(plan.earlier_requests)], [t.seats, String(plan.section.seats_remaining)], [t.reason, plan.reason],
             ]) details.append(node('dt', { class: 'col-sm-4' }, label), node('dd', { class: 'col-sm-8 text-break' }, value));
-            return [node('p', {}, t.review_help), node('section', { class: 'record-section' }, details),
+            return [node('p', {}, t.review_help), ...(plan.can_confirm ? [reference(plan.operation_id)] : []), node('section', { class: 'record-section' }, details),
                 node('section', { class: 'record-section', 'aria-label': t.charges }, node('h3', { class: 'h6' }, t.charges),
                     node('ul', {}, ...charges.items.map(charge => node('li', {},
                         `${charge.name} · ${money(charge.minor, charge.currency)} · ${charge.status === 'new' ? t.new_charge : t.not_due}`))),
@@ -73,16 +128,15 @@ window.createWaitlistBypass = function (ui) {
                 refresh: () => compare(reason),
                 returns: [[t.revise, () => edit(reason)], [t.back_queue, back]],
                 submit: proof => request(`${base}confirm/`, 'POST', proof),
+                checkReceipt: async proof => {
+                    const saved = await request(receiptPath(section.id, proof.operation_id));
+                    return validSaved(saved, section.id, proof.operation_id) && saved.student_id === proof.student_id ? saved : null;
+                },
+                checkLabel: t.receipt_check, checkingLabel: t.receipt_loading, checkFailed: t.receipt_failed,
                 validReceipt: (receipt, proof) => receipt && receipt.operation_id === proof.operation_id
                     && receipt.entry_id === proof.entry_id && id(receipt.enrollment_id)
                     && receipt.accepted_position === proof.version + 1,
-                done: receipt => {
-                    s.root.replaceChildren(s.status, node('p', { class: 'text-break' }, t.original_result),
-                        node('dl', { class: 'row' }, node('dt', { class: 'col-sm-4' }, t.enrollment),
-                            node('dd', { class: 'col-sm-8 text-break' }, receipt.enrollment_id)),
-                        s.button(t.back_queue, () => { if (s.beforeLeave()) { s.dispose(); back(); } }));
-                    s.announce(t.success); s.status.focus({ preventScroll: true });
-                },
+                done: receipt => result(s, receipt, back),
             });
         }
         function edit(draft = '') {
@@ -105,5 +159,5 @@ window.createWaitlistBypass = function (ui) {
         }
         s.begin(() => edit());
     }
-    return { start };
+    return { start, find };
 };

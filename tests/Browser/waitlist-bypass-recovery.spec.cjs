@@ -179,3 +179,45 @@ test('keyboard original recovery reflows at 320 pixels with measured doubled tex
     await expect(page.locator('#drawer-body')).toContainText('original accepted registration result');
     expect(f.errors).toEqual([]);
 });
+
+test('missing bypass receipt preserves the pending command and a later check does not repeat registration', async ({ page }) => {
+    const f = await fixture(page, { confirmStatus: 503 });
+    await review(page);
+    await button(page, 'Confirm bypass and register').click();
+    const command = f.calls.find(call => call.path.endsWith('/bypass/confirm/')).data;
+    const reads = [];
+    await page.route('**/bypass/receipts/*/', route => {
+        reads.push(route.request().method());
+        return reads.length === 1 ? route.fulfill({ status: 404, json: { error: 'Fictional internal detail' } })
+            : route.fulfill({ json: { operation_id: command.operation_id, section_id: section,
+                student_id: command.student_id, entry_id: entry, enrollment_id: id(99), accepted_position: 26 } });
+    });
+    await button(page, 'Check saved waitlist bypass').click();
+    await expect(page.locator('#drawer-body')).toContainText('The saved waitlist bypass could not be checked');
+    await expect(button(page, 'Revise reason')).toBeDisabled();
+    await button(page, 'Check saved waitlist bypass').press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('original accepted registration result');
+    expect(f.calls.filter(call => call.path.endsWith('/bypass/confirm/'))).toHaveLength(1);
+    expect(reads).toEqual(['GET', 'GET']);
+    expect(f.errors).toEqual([]);
+});
+
+test('a mismatched bypass receipt clears the private finder at narrow width', async ({ page }) => {
+    const f = await fixture(page);
+    await button(page, 'Back to queue').click();
+    await button(page, 'Find a saved waitlist bypass').press('Enter');
+    const reference = page.getByLabel('Waitlist bypass reference', { exact: true });
+    await expect(reference).toBeFocused();
+    await page.setViewportSize({ width: 320, height: 812 });
+    const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(scan.violations.map(v => v.id)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await reference.fill(id(21));
+    await page.route('**/bypass/receipts/*/', route => route.fulfill({ json: { operation_id: id(22),
+        section_id: section, student_id: f.student, entry_id: entry, enrollment_id: id(99), accepted_position: 26 } }));
+    await button(page, 'Check saved waitlist bypass').press('Enter');
+    await denied(page);
+    await expect(reference).toHaveCount(0);
+    expect(f.calls.some(call => call.path.endsWith('/bypass/confirm/'))).toBe(false);
+    expect(f.errors).toEqual([]);
+});

@@ -562,10 +562,18 @@ test('staff bypass recovery retains an original billed registration after the ow
     expect((await json(page, `/portal/api/waitlists/${ids.student}/`)).items[0].status).toBe('registered');
     await page.goto('/portal/student/registration/'); await drop(page);
     const withdrawn = await facts(page); expect(withdrawn).not.toEqual(accepted);
-    await retry.focus(); await office.keyboard.press('Enter');
+    const proofResponse = office.waitForResponse(r => r.url().includes('/bypass/receipts/'));
+    await office.getByRole('button', { name: 'Check saved waitlist bypass', exact: true }).press('Enter');
+    const verified = await proofResponse;
+    expect(verified.status()).toBe(200);
+    expect(verified.request().method()).toBe('GET');
+    expect(verified.headers()['cache-control']).toContain('no-store');
+    expect(verified.headers()['phpdebugbar-id']).toBeUndefined();
+    const recovered = await verified.json();
+    expect(recovered).toEqual({ ...receipt, section_id: ids.section, student_id: ids.student });
     await expect(office.locator('#drawer-body')).toContainText('original accepted registration result');
     await expect(office.locator('#drawer-body')).toContainText(receipt.enrollment_id);
-    expect(count).toBe(2); expect(await facts(page)).toEqual(withdrawn);
+    expect(count).toBe(1); expect(await facts(page)).toEqual(withdrawn);
     await office.unroute('**/bypass/confirm/');
     expect(await json(office, base + 'bypass/confirm/', original, staff)).toEqual(receipt);
     expect(await facts(page)).toEqual(withdrawn);
@@ -575,6 +583,17 @@ test('staff bypass recovery retains an original billed registration after the ow
     await office.getByRole('button', { name: 'Back to queue', exact: true }).click();
     await expect(office.locator('#drawer-body')).toContainText('Fictional Later Student');
     await expect(office.getByRole('button', { name: 'Review priority bypass', exact: true })).toHaveCount(0);
+    const finder = office.getByRole('button', { name: 'Find a saved waitlist bypass', exact: true });
+    await finder.press('Enter');
+    await office.getByLabel('Waitlist bypass reference', { exact: true }).fill(original.operation_id);
+    await office.getByRole('button', { name: 'Check saved waitlist bypass', exact: true }).press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText(receipt.enrollment_id);
+    await expect(office.locator('#drawer-body')).not.toContainText('Fictional confidential reviewed priority exception.');
+    await office.getByRole('button', { name: 'Back to queue', exact: true }).click();
+    await expect(finder).toBeFocused();
+    expect((await page.request.get(base + 'bypass/receipts/' + original.operation_id + '/', {
+        headers: { Accept: 'application/json' },
+    })).status()).toBe(403);
     const ownerRequests = await json(page, `/portal/api/waitlists/${ids.student}/`);
     expect(JSON.stringify(ownerRequests)).not.toMatch(/confidential|priority_bypass|actor_id/);
     expect((await post(office, base + 'bypass/confirm/', original, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
@@ -605,7 +624,7 @@ test('staff bypass recovery clears a genuinely revoked confirmation and preserve
     await expect(office.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
     const accepted = await facts(page); await office.unroute('**/bypass/confirm/');
     await page.request.post('/fixture/waitlist-bypass-authority/');
-    await office.getByRole('button', { name: 'Retry original request', exact: true }).click();
+    await office.getByRole('button', { name: 'Check saved waitlist bypass', exact: true }).click();
     await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(office.locator('#drawer-body')).not.toContainText('confidential'); expect(await facts(page)).toEqual(accepted);
     await page.request.post('/fixture/waitlist-bypass-authority/?restore=1');

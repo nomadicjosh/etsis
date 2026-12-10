@@ -43345,3 +43345,27 @@ msgstr ""
 
 msgid "The prerequisite exception changed while reading its decision."
 msgstr ""
+
+msgid "Find a saved waitlist bypass"
+msgstr ""
+
+msgid "Waitlist bypass reference"
+msgstr ""
+
+msgid "Check saved waitlist bypass"
+msgstr ""
+
+msgid "Checking the saved waitlist bypass…"
+msgstr ""
+
+msgid "No saved waitlist bypass matches that reference."
+msgstr ""
+
+msgid "The saved waitlist bypass could not be checked. Try checking again."
+msgstr ""
+
+msgid "Original waitlist bypass verified."
+msgstr ""
+
+msgid "Saved waitlist bypass not found."
+msgstr ""

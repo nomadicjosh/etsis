@@ -5,6 +5,13 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_find' => trans('Find a saved waitlist bypass'),
+    'receipt_reference' => trans('Waitlist bypass reference'),
+    'receipt_check' => trans('Check saved waitlist bypass'),
+    'receipt_loading' => trans('Checking the saved waitlist bypass…'),
+    'receipt_missing' => trans('No saved waitlist bypass matches that reference.'),
+    'receipt_failed' => trans('The saved waitlist bypass could not be checked. Try checking again.'),
+    'receipt_saved' => trans('Original waitlist bypass verified.'),
     'title' => trans('Waitlist priority bypass'),
     'open' => trans('Review priority bypass'),
     'reason_label' => trans('Institutional reason for this bypass'),

@@ -22,6 +22,7 @@ Updated **2026-12-09**. This is the follow-along checklist for the non-Pell stud
 - [ ] Qualify the remaining section-publication rules, including grading and registration policies not covered by the existing workflows, and define dated or team teaching. Review the impact on already registered students.
 - [x] Verify and reopen saved prerequisite approvals, renewals and revocations without resubmitting. Keep current eligibility and earlier charged enrollment distinct. [Workflow](registration-history.md#find-the-original-prerequisite-decision)
 - [ ] Extend prerequisite overrides and course articulation beyond the supported rules and explicit equivalents. Keep the reviewed publication and actual evidence attached to the decision.
+- [x] Verify and reopen a saved staff waitlist bypass without resubmitting. Keep the earlier enrollment and billing decision distinct from later withdrawal and current queue priority. [Workflow](registration-history.md#find-the-original-waitlist-bypass)
 - [ ] Extend waitlists beyond FIFO where institutionally required. Define priority or lottery rules, expiring offers and held seats, and verify delivery and recovery for large or long-running queues.
 
 See [registration history](registration-history.md), [earned CEU records](earned-ceu-records.md), and the [registrar roadmap](development-roadmap.md#2-registrar-and-registration-completeness).

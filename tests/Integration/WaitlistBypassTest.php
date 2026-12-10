@@ -152,6 +152,22 @@ final class WaitlistBypassTest extends TestCase
         self::assertSame($result, $service->confirm($input));
         self::assertSame($after, $this->facts($f));
         self::assertNull($f->registration->enrollment($students[1]->id, $section));
+        $saved = $service->receipt($section, new EntityId($r['operation_id']));
+        $expected = $result + ['section_id' => $section->value, 'student_id' => $students[1]->id->value];
+        ksort($expected);
+        ksort($saved);
+        self::assertSame($expected, $saved);
+        self::assertNull($f->registration->enrollment($students[1]->id, $section));
+        self::assertSame(array_slice($after, 0, 9), array_slice($this->facts($f), 0, 9));
+        $f->access->actor = $f->user();
+        try {
+            $service->receipt($section, new EntityId($r['operation_id']));
+            self::fail('A different registrar must not read the bypass receipt.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertTrue(true);
+        } finally {
+            $f->access->actor = $stored->context->actor;
+        }
         $history = $service->history($section);
         self::assertSame($r['reason'], $history['items'][0]['reason']);
         self::assertSame($result['enrollment_id'], $history['items'][0]['enrollment_id']);

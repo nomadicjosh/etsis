@@ -28,6 +28,11 @@ final readonly class SisWaitlistBypassController
         ));
     }
 
+    public function receipt(string $section, string $operation): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(new EntityId($section), new EntityId($operation)));
+    }
+
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);

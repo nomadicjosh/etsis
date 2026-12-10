@@ -1763,3 +1763,11 @@ The connected registrar journey verifies an approval from its original reference
 The focused cases verify a missing receipt leaves the exact confirmation guarded, an original revocation cannot override a later renewal, and mismatched or detached responses cannot restore private work. The integration test checks actor binding, the original approval and revocation, and unchanged journal events.
 
 Passed **two connected journeys**, **31 focused UI checks** including keyboard lookup, narrow-screen reflow and automated accessibility checks on the finder, and **53 PHP tests / 265 assertions**. No schema, institutional data, production grants or protected decision writers changed. Broader prerequisite and articulation policy, and independent institutional acceptance, remain open.
+
+## Saved waitlist bypass recovery
+
+The connected registrar journey verifies the original billed enrollment after a lost bypass confirmation and a genuine later student withdrawal. The browser reads the original reference without sending a second registration. Reopening the receipt after returning to the queue preserves the original enrollment reference and omits the restricted reason. Returning again focuses the finder and keeps the earlier waiting request in place. An owner cannot read the registrar receipt, and revoking the independent bypass duty prevents even an originally authorized actor from recovering it.
+
+Focused checks cover transient or missing receipts, mismatched response identity, unchanged pending commands, keyboard access and the finder at narrow widths. The PHP integration checks include a different registrar's refusal and preservation of the protected journal, queue, enrollment, credit and account facts after the receipt read. The institutional audit records the read separately.
+
+Passed **two connected journeys**, **87 browser checks** and **79 PHP tests**. The receipt-specific PHP case also passed after adding the protected-facts comparison. No schema, institutional data, production grants or protected writers changed. Broader waitlist priorities, expiring offers, held seats and institutional-scale qualification remain open.

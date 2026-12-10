@@ -1060,6 +1060,7 @@ return static function (Psr7Router $router): void {
     $waitlists = \Application\Http\Controller\SisWaitlistController::class;
     $bypasses = \Application\Http\Controller\SisWaitlistBypassController::class;
     $router->get('/sis/sections/{id}/waitlist/bypass/history/', [$bypasses, 'history']);
+    $router->get('/sis/sections/{section}/waitlist/bypass/receipts/{operation}/', [$bypasses, 'receipt']);
     $router->post('/sis/sections/{id}/waitlist/bypass/review/', [$bypasses, 'review']);
     $router->post('/sis/sections/{id}/waitlist/bypass/confirm/', [$bypasses, 'confirm']);
     $router->get('/sis/sections/{id}/waitlist/policy/', [$waitlists, 'policy'])->name('sis.waitlist.policy');

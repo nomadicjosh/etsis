@@ -114,13 +114,18 @@ window.createStaffWaitlists = function (ui) {
                 const findRemoval = button(s, turn, t.remove_find, () => removalLookup(section, () => returnHere('removal-lookup')));
                 findRemoval.setAttribute('data-removal-lookup', '');
                 controls.append(findRemoval);
-                if (ui.can?.('sis:registration:waitlist:bypass')) controls.append(button(s, turn, b.history,
-                    () => history(section, () => returnHere(focus))));
+                if (ui.can?.('sis:registration:waitlist:bypass')) {
+                    const findBypass = button(s, turn, b.receipt_find, () => handoff(s,
+                        () => bypass.find(section, () => returnHere('bypass-lookup'))));
+                    findBypass.setAttribute('data-bypass-lookup', '');
+                    controls.append(findBypass, button(s, turn, b.history, () => history(section, () => returnHere(focus))));
+                }
                 if (ui.can?.('sis:registration:policy')) controls.append(button(s, turn, t.policy, () => policy(section, () => returnHere(focus))));
                 content.push(controls); return content;
             },
             focus: () => {
-                const target = focus === 'removal-lookup' ? '[data-removal-lookup]' : focus && `[data-waitlist-entry="${focus}"]`;
+                const target = focus === 'removal-lookup' ? '[data-removal-lookup]' : focus === 'bypass-lookup'
+                    ? '[data-bypass-lookup]' : focus && `[data-waitlist-entry="${focus}"]`;
                 if (target) s.root.querySelector(target)?.focus({ preventScroll: true });
             },
         });
