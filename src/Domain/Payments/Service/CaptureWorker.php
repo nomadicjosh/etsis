@@ -6,6 +6,9 @@ namespace Domain\Payments\Service;
 
 use Domain\Portal\Repository\PaymentRepository;
 use Domain\Portal\Service\PaymentGateway;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryChainCheck;
+use Domain\Shared\EventSourcing\HistoryFailureKind;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
@@ -22,6 +25,8 @@ final readonly class CaptureWorker
     ) {
     }
 
+    /** @return array{examined: int, done: int, waiting: int, review: int,
+     *     history_failures?: list<array{kind: HistoryFailureKind, chain_check: ?HistoryChainCheck}>} */
     public function run(int $limit = 1): array
     {
         if ($limit < 1 || $limit > 3) {
@@ -39,7 +44,10 @@ final readonly class CaptureWorker
             try {
                 $record = $this->payments->find($id) ?? throw new \DomainException('Missing checkout.');
                 $state = $this->process($record);
-            } catch (\Throwable $failure) {
+            } catch (CorruptHistoryException $failure) {
+                $result['history_failures'][] = ['kind' => $failure->kind, 'chain_check' => $failure->chainCheck];
+                $state = 'queued';
+            } catch (\Throwable) {
                 // No response, signature, credentials, financial values or exception is logged/queued.
                 $state = 'queued';
             }

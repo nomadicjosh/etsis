@@ -34,6 +34,12 @@ The probe sends one line with the prefix `etsis.php_log_probe` and a random `ref
 
 If the marker does not arrive, investigate runtime configuration, file or service permissions, fallback stderr and collector routing before relying on that log. Re-run the probe after correcting the destination. This verifies the CLI process path only, not a separate web PHP runtime or an already-running worker with different settings. Keep the read-only incident commands available even when log delivery fails.
 
+## When the scheduled payment processor reports a history failure
+
+For `sis:payments:process`, a protected-history exception while processing a claimed job now reports a failure kind and, when generated, a support reference. Search the worker PHP log for the same `incident=` value on an `etsis.payment_history_failure` line. The command exits nonzero even though it has safely deferred the job. It does not include a payment or account reference, amounts, secrets, provider output, or an exception trace.
+
+A deferred job retains the normal retry delay and any earlier protected reservation or accepted facts. This signal is not evidence that a prior provider action failed or that money should be sent, collected, reversed, or posted again. Inspect the authorized account or fee workflow and, where applicable, reconcile with provider evidence. Follow the [selected account check](event-history-foundation.md#selected-financial-account-verification) and the decision table below. Ordinary pending provider work remains distinct from a protected-history failure. This is not a repair tool, and it does not describe every possible worker failure.
+
 ## Run the smallest useful check
 
 A quiet `storage/logs` is not evidence of a healthy system. Use the affected deployment's configured PHP CLI and confirm privately that CLI, web and workers point at the intended installation and key source. The checks below return directly to the operator. Follow the site's log custody policy when checking web-server, PHP and worker destinations. Keep outputs private, especially references and continuation tokens.

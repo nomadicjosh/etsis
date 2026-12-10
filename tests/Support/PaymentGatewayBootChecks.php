@@ -94,9 +94,57 @@ if (
 ) {
     throw new RuntimeException('Payment processing ran without an explicit bounded action.');
 }
+$paymentHead = $sis->sql->one('sis_history_streams', [
+    'stream_type' => 'student_account', 'aggregate_id' => $paymentAccount->value,
+]);
+$sis->sql->update('sis_history_streams', [
+    'sealed_anchor' => 'fictional-private-payment-anchor',
+], ['id' => $paymentHead['id']]);
+$protectedBytes = EventStoreFixture::historyDigest($sis->sql);
+$gatewayCalls = $gatewayFixture->client->calls;
+$probeLog = tempnam(sys_get_temp_dir(), 'etsis-payment-diagnostic-');
+if ($probeLog === false) {
+    throw new RuntimeException('Could not create an isolated payment diagnostic log.');
+}
+$previousLog = ini_set('error_log', $probeLog);
+try {
+    $code = $process->execute(['--apply' => true, '--limit' => '1']);
+    $text = $process->getDisplay();
+    $log = (string) file_get_contents($probeLog);
+    if (
+        $code !== 1 || !str_contains($text, 'completed 0; waiting 1') ||
+        !preg_match('/Support reference: ([0-9a-f]{32})/', $text, $matches) ||
+        !str_contains($log, 'etsis.payment_history_failure incident=' . $matches[1]
+            . ' failure_kind=journal_integrity') ||
+        $gatewayFixture->campus->payments->find($paymentId)['status'] !== 'pending' ||
+        $protectedBytes !== EventStoreFixture::historyDigest($sis->sql) ||
+        $gatewayCalls !== $gatewayFixture->client->calls
+    ) {
+        throw new RuntimeException('A protected payment failure was not safely deferred and reported.');
+    }
+    $privateValues = [
+        $paymentId->value, $paymentAccount->value, $paymentHead['id'], 'fictional-private-payment-anchor',
+        'sk_test_', 'whsec_',
+    ];
+    foreach ($privateValues as $private) {
+        if (str_contains($text . $log, $private)) {
+            throw new RuntimeException('The payment diagnostic exposed a private value.');
+        }
+    }
+} finally {
+    if (is_string($previousLog)) {
+        ini_set('error_log', $previousLog);
+    }
+    unlink($probeLog);
+    $sis->sql->update('sis_history_streams', [
+        'sealed_anchor' => $paymentHead['sealed_anchor'],
+    ], ['id' => $paymentHead['id']]);
+}
+$sis->clock->time = $sis->clock->time->modify('+61 seconds');
 if (
     $process->execute(['--apply' => true, '--limit' => '1']) !== 0
     || $gatewayFixture->campus->payments->find($paymentId)['status'] !== 'paid'
+    || count(array_filter($gatewayFixture->client->calls, static fn(array $call): bool => $call[0] === 'capture')) !== 1
 ) {
     throw new RuntimeException('The actual payment worker did not finish its fictional authorization.');
 }
