@@ -1072,6 +1072,8 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/grade-changes/{id}/', [$gradeChanges, 'show'])->name('sis.grade-changes.show');
     $router->post('/sis/grade-changes/{id}/review/', [$gradeChanges, 'review'])->name('sis.grade-changes.review');
     $router->post('/sis/grade-changes/{id}/commit/', [$gradeChanges, 'commit'])->name('sis.grade-changes.commit');
+    $router->get('/sis/grade-changes/{id}/receipts/{reference}/', [$gradeChanges, 'decisionReceipt'])
+        ->name('sis.grade-changes.decision-receipt');
     $router->get('/sis/grade-change-policy/', [$gradeChanges, 'policy'])->name('sis.grade-changes.policy');
     $router->post('/sis/grade-change-policy/', [$gradeChanges, 'savePolicy'])->name('sis.grade-changes.policy.save');
     $router->get(

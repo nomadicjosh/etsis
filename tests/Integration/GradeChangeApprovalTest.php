@@ -96,6 +96,42 @@ final class GradeChangeApprovalTest extends TestCase
         self::assertSame($receipt, $ledger->resolveGradeChange($id, $approval["review_token"]));
         self::assertSame(2, $f->sql->rows("sis_academic_credits")[0]["version"]);
     }
+    public function testSavedApprovalIsOriginalAndRequiresTheResolvingActorAndCurrentDuty(): void
+    {
+        $fixture = $this->fixture();
+        [$f, $ledger] = $fixture;
+        [$request] = $this->request($fixture);
+        $resolver = $f->access->actor = $f->user();
+        $review = $ledger->reviewGradeChange($request, 'approved', 'Fictional verified approval.');
+        $reference = new EntityId($review['operation_id']);
+        try {
+            $ledger->gradeResolutionReceipt($request, $reference);
+            self::fail('A review was returned as a recorded resolution.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame('pending', $ledger->gradeChangeRequest($request)['status']);
+        }
+        $accepted = $ledger->resolveGradeChange($request, $review['review_token']);
+        $before = \EventStoreFixture::historyDigest($f->sql);
+        $saved = $ledger->gradeResolutionReceipt($request, $reference);
+        self::assertSame('approved', $saved['outcome']);
+        self::assertSame('A', $saved['grade_code']);
+        self::assertSame($accepted['first_version'], $saved['version']);
+        self::assertArrayNotHasKey('reason', $saved);
+        self::assertSame($before, \EventStoreFixture::historyDigest($f->sql));
+        $f->access->actor = $f->user();
+        try {
+            $ledger->gradeResolutionReceipt($request, $reference);
+            self::fail('Another registrar received the original resolution.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertNotSame($resolver->value, $f->access->actor->value);
+        }
+        $f->access->actor = $resolver;
+        $f->access->staff = false;
+        $f->access->grants = ['sis:gradebook:amend', 'sis:student:read'];
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $ledger->gradeResolutionReceipt($request, $reference);
+    }
+
     public function testEvenSuperCannotApproveTheirOwnRequest(): void
     {
         $fixture = $this->fixture();
@@ -148,6 +184,9 @@ final class GradeChangeApprovalTest extends TestCase
         $review = $ledger->reviewGradeChange($id, "cancelled", "Fictional request no longer needed.");
         $ledger->resolveGradeChange($id, $review["review_token"]);
         self::assertSame("cancelled", $ledger->gradeChangeRequest($id)["status"]);
+        $cancelled = $ledger->gradeResolutionReceipt($id, new EntityId($review['operation_id']));
+        self::assertSame('cancelled', $cancelled['outcome']);
+        self::assertNull($cancelled['grade_code']);
         [$next] = $this->request($fixture);
         $f->access->actor = $f->user();
         $review = $ledger->reviewGradeChange(
@@ -157,6 +196,9 @@ final class GradeChangeApprovalTest extends TestCase
         );
         $ledger->resolveGradeChange($next, $review["review_token"]);
         self::assertSame("rejected", $ledger->gradeChangeRequest($next)["status"]);
+        $rejected = $ledger->gradeResolutionReceipt($next, new EntityId($review['operation_id']));
+        self::assertSame('rejected', $rejected['outcome']);
+        self::assertNull($rejected['grade_code']);
         self::assertSame($before, $f->sql->rows("sis_academic_credits"));
         $f->access->actor = $requester;
         [$fresh] = $this->request($fixture);

@@ -58203,3 +58203,51 @@ msgstr "Could not read a saved certification. Check the reference and try again.
 #: src/Domain/Gradebook/Service/GradeCertificationService.php:280
 msgid "Saved class certification not found."
 msgstr "Saved class certification not found."
+
+#: resources/views/shared/grade-decision-labels.php:8
+msgid "Find saved grade correction decision"
+msgstr "Find saved grade correction decision"
+
+#: resources/views/shared/grade-decision-labels.php:9
+msgid "Check saved grade correction decision"
+msgstr "Check saved grade correction decision"
+
+#: resources/views/shared/grade-decision-labels.php:10
+msgid "Saved grade correction decision"
+msgstr "Saved grade correction decision"
+
+#: resources/views/shared/grade-decision-labels.php:11
+msgid "Grade correction decision reference"
+msgstr "Grade correction decision reference"
+
+#: resources/views/shared/grade-decision-labels.php:12
+msgid "Grade correction request reference"
+msgstr "Grade correction request reference"
+
+#: resources/views/shared/grade-decision-labels.php:13
+msgid "Could not read a saved grade correction decision. Check both references and try again."
+msgstr "Could not read a saved grade correction decision. Check both references and try again."
+
+#: resources/views/shared/grade-decision-labels.php:16
+msgid "This is the original decision. Later changes to the academic record remain separate."
+msgstr "This is the original decision. Later changes to the academic record remain separate."
+
+#: resources/views/shared/grade-decision-labels.php:19
+msgid "Decision outcome"
+msgstr "Decision outcome"
+
+#: resources/views/shared/grade-decision-labels.php:23
+msgid "Loading the saved grade correction decision…"
+msgstr "Loading the saved grade correction decision…"
+
+#: resources/views/shared/grade-decision-labels.php:26
+msgid "Grade recorded by this decision"
+msgstr "Grade recorded by this decision"
+
+#: resources/views/shared/grade-decision-labels.php:27
+msgid "Read current grade correction request"
+msgstr "Read current grade correction request"
+
+#: src/Domain/AcademicRecord/Service/InstitutionalCreditLedger.php:1136
+msgid "Saved grade correction decision not found."
+msgstr "Saved grade correction decision not found."

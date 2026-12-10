@@ -4,7 +4,7 @@ const id = n => String(n).padStart(26, '0');
 async function fixture(page, approval) {
     const state = { calls: [], errors: [], commitFailure: null, readFailure: null, reviewGate: null, commitGate: null,
         accepted: false, revision: 0 };
-    const section = id(1), student = id(2), requestId = id(3), grade = id(4);
+    const section = id(1), student = id(2), requestId = id(3), grade = id(4), decision = id(10);
     state.commit = approval ? `/sis/grade-changes/${requestId}/commit/` : `/sis/sections/${section}/final-grades/commit/`;
     state.read = approval ? `/sis/grade-changes/${requestId}/` : `/sis/sections/${section}/students/${student}/grade-choices/`;
     page.on('pageerror', error => state.errors.push(error.message));
@@ -29,9 +29,12 @@ async function fixture(page, approval) {
             else result = { enrollment_id: id(5), posted: true, can_amend: true, can_correct_credit_units: true,
                 current_grade_code: 'B', current_version: state.revision, effective_on_default: '2026-08-20',
                 current_credit_quantities: { attempted_milli: 3000 }, items: [{ id: grade, code: 'A', points_milli: 4000 }] };
+        } else if (path === `/sis/grade-changes/${requestId}/receipts/${decision}/` && state.accepted) {
+            result = {request_id:requestId,student_id:student,operation_id:decision,version:3,outcome:'approved',
+                effective_at:'2026-08-20T12:00:00Z',recorded_at:'2026-08-20T13:00:00Z',grade_code:'A'};
         } else if (path.endsWith('/review/')) {
             if (state.reviewGate) await state.reviewGate;
-            result = { ...data, request_id: requestId, student_id: student, grade: { code: 'A', points_milli: 4000 },
+            result = { ...data, request_id: requestId, student_id: student, operation_id:decision, version:3, grade: { code: 'A', points_milli: 4000 },
                 review_token: `fictional-proof-${state.revision}`, credit_unit_summary: approval ? null : {
                     previous_attempted_milli: 3000, previous_completed_milli: 3000, previous_grade_points_milli: 9000,
                     attempted_milli: 1500, completed_milli: 1500, grade_points_milli: 6000 } };
@@ -146,3 +149,21 @@ for (const approval of [false, true]) {
         expect(state.calls.filter(call => call.path === state.read)).toHaveLength(reads);
     });
 }
+
+
+test('saved approval is keyboard readable at narrow width and does not display the review narrative', async ({ page }) => {
+    const state = await fixture(page, true);
+    await review(page, state);state.readFailure = 503;
+    await page.getByRole('button',{name:'Confirm decision',exact:true}).click();
+    await expect(page.getByRole('button',{name:'Retry original request',exact:true})).toBeEnabled();
+    await page.getByRole('button',{name:'Check saved grade correction decision',exact:true}).press('Enter');
+    const body = page.locator('#drawer-body');
+    await expect(body.getByRole('heading',{name:'Saved grade correction decision',exact:true})).toBeFocused();
+    await expect(body).toContainText('Approved');
+    await expect(body).not.toContainText('Fictional private retained draft.');
+    expect(state.calls.filter(call => call.path === state.commit)).toHaveLength(1);
+    await page.setViewportSize({width:320,height:950});await page.addStyleTag({content:'html {font-size:200%}'});
+    expect(await body.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    const scan = await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+});

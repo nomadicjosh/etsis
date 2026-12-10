@@ -36,7 +36,7 @@ async function gradeReview(state, code, units = null) {
     await office.getByRole('button', { name: choices.posted ? 'Review request' : 'Review final grade', exact: true }).click();
     return (await (await review).json());
 }
-async function recover(page, path, label, loseRead = null) {
+async function recover(page, path, label, loseRead = null, savedPath = null) {
     let original, receipt, count = 0, failRead = false;
     if (loseRead) await page.route(loseRead, async route => {
         if (failRead) { failRead = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current read.' } }); }
@@ -55,8 +55,20 @@ async function recover(page, path, label, loseRead = null) {
     const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
     await expect(retry).toBeEnabled(); await expect(page.getByRole('button', { name: 'Change review', exact: true })).toBeDisabled();
     await page.keyboard.press('Escape'); await expect(page.locator('#record-drawer')).toBeVisible();
-    await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
-    expect(count).toBe(2); await page.unroute(path); if (loseRead) await page.unroute(loseRead);
+    if (savedPath) {
+        await page.route('**' + savedPath, route => route.fulfill({status:503,json:{}}), {times:1});
+        const check = page.getByRole('button',{name:'Check saved grade correction decision',exact:true});
+        await check.press('Enter');
+        await expect(page.locator('#drawer-body').getByRole('alert')
+            .filter({hasText:'Could not read a saved grade correction decision'})).toBeVisible();
+        await expect(retry).toBeEnabled();
+        await check.press('Enter');
+        await expect(page.locator('#drawer-body').getByRole('heading',{name:'Saved grade correction decision',exact:true})).toBeFocused();
+        await expect(page.locator('#drawer-body')).not.toContainText('Fictional confidential independent institutional review.');
+    } else {
+        await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
+    }
+    expect(count).toBe(savedPath ? 1 : 2); await page.unroute(path); if (loseRead) await page.unroute(loseRead);
     return { original, receipt };
 }
 async function requestRecord(reviewer, id) {
@@ -165,7 +177,10 @@ test('final grading and combined correction reach independent approval and priva
     await reviewer.setViewportSize({ width: 320, height: 950 }); await reviewer.addStyleTag({ content: 'html { font-size: 200%; }' });
     expect((await new AxeBuilder({ page: reviewer }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await reviewer.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-    const approved = await recover(reviewer, '**/grade-changes/*/commit/', 'Confirm decision', '**/grade-changes/' + requestId + '/');
+    const resolutionPath = requestBase + 'receipts/' + approval.operation_id + '/';
+    const approved = await recover(reviewer, '**/grade-changes/*/commit/', 'Confirm decision', '**/grade-changes/' + requestId + '/', resolutionPath);
+    expect((await json(reviewer, resolutionPath, undefined, approver)).grade_code).toBe('A');
+    await json(page, resolutionPath, undefined, {}, 403);
     const after = await facts(page); expect(preserved(after)).toEqual(preserved(graded));
     await ownerNotice(page, 'A'); await ownerRecord(page, 'A', '1.5');
     await page.goto(savedPath);
@@ -201,6 +216,17 @@ test('final grading and combined correction reach independent approval and priva
     await ownerRecord(page, 'B', '1.5');
     await json(office, `${base}/final-grades/commit/`, initialAccepted.original, officer);
     await json(office, `${base}/final-grades/commit/`, requested.original, officer);
+    await reviewer.goto('/admin/workspace/students/');
+    await reviewer.getByRole('button',{name:'Review requested grade corrections',exact:true}).click();
+    await reviewer.getByRole('button',{name:'Find saved grade correction decision',exact:true}).click();
+    const savedRequest = reviewer.getByRole('textbox',{name:'Grade correction request reference',exact:true});
+    const savedDecision = reviewer.getByRole('textbox',{name:'Grade correction decision reference',exact:true});
+    await savedRequest.fill(requestId);await savedDecision.fill(laterReview.operation_id);await savedDecision.press('Enter');
+    await expect(reviewer.locator('#drawer-body').getByRole('alert')).toContainText('Could not read a saved grade correction decision');
+    await savedDecision.fill(approval.operation_id);await savedDecision.press('Enter');
+    await expect(reviewer.locator('#drawer-body').getByRole('heading',{name:'Saved grade correction decision',exact:true})).toBeFocused();
+    await expect(reviewer.locator('#drawer-body')).toContainText('Grade recorded by this decision');
+    expect((await json(reviewer, resolutionPath, undefined, approver)).grade_code).toBe('A');
     expect(await json(reviewer, requestBase + 'commit/', approved.original, approver)).toEqual(approved.receipt);
     expect(await facts(page)).toEqual(final);
     const choices = await json(office, `${base}/students/${ids.student}/grade-choices/`, {}, officer);

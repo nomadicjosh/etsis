@@ -42,6 +42,8 @@ use InvalidArgumentException;
 use Qubus\Exception\Data\TypeException;
 use Throwable;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class InstitutionalCreditLedger
 {
     public const int REVIEW_TOKEN_LIMIT = 262144;
@@ -966,6 +968,8 @@ final readonly class InstitutionalCreditLedger
             return [
                 "request_id" => $id->value,
                 "student_id" => $row["student_id"],
+                "operation_id" => $data["operation_id"],
+                "version" => $data["expected_version"] + 1,
                 "outcome" => $outcome,
                 "reason" => $reason,
                 "before" => $request["before_grade"],
@@ -1101,6 +1105,73 @@ final readonly class InstitutionalCreditLedger
             return $receipt;
         });
     }
+    public function gradeResolutionReceipt(EntityId $id, EntityId $reference): array
+    {
+        $actor = $this->gradeChangeAuthority();
+        return $this->transactions->run(function () use ($id, $reference, $actor): array {
+            $routing = $this->changes->request($id);
+            $student = new EntityId($routing['student_id']);
+            $section = new EntityId($routing['section_id']);
+            $this->records->lockStudent($student);
+            $this->records->lockSection($section);
+            $this->actor($actor);
+            $row = $this->changes->request($id);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            [, , $events, $root] = $this->operationDecisionRecord(
+                $student,
+                $section,
+                new EntityId($row['enrollment_id']),
+                $reference,
+                $budget,
+                static fn (\Domain\Shared\EventSourcing\StoredEvent $stored): bool =>
+                    $stored->event instanceof \Domain\AcademicRecord\Event\GradeChangeWasResolved,
+            );
+            $this->verifyGradeChange($root, $row);
+            $stored = $events[0][0] ?? null;
+            $payload = $stored?->event->payload();
+            if (
+                $stored === null || ($payload['request_id'] ?? null) !== $id->value ||
+                $stored->context->actor?->value !== $actor->value
+            ) {
+                throw new RecordNotFoundException(trans('Saved grade correction decision not found.'));
+            }
+            $request = $root->gradeChange($id->value);
+            $outcome = $payload['outcome'];
+            $authorize = fn (): EntityId => $this->resolutionAuthority(
+                $row,
+                $outcome,
+                $request['withdrawn'],
+                $request['credit_unit_correction'] !== null,
+            );
+            if ($authorize()->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            $this->actor($actor);
+            if (
+                count($events) !== 1 || $payload['decision_id'] !== $reference->value ||
+                $payload['actor_id'] !== $actor->value || $row['status'] !== $outcome ||
+                $stored->event->playhead() !== $row['version'] ||
+                $stored->context->origin !== 'command' || $stored->context->causation?->value !== $id->value ||
+                $stored->context->effectiveAt === null || $this->history->verifyOperation($reference) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'academic.grade_change_resolution_receipt_read', $id);
+            $this->actor($actor);
+            if ($authorize()->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            $budget->checkTime();
+            return [
+                'request_id' => $id->value, 'student_id' => $student->value, 'operation_id' => $reference->value,
+                'outcome' => $outcome, 'version' => $row['version'],
+                'effective_at' => $stored->context->effectiveAt->format(DATE_ATOM),
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+                'grade_code' => $payload['grade']['code'] ?? null,
+            ];
+        });
+    }
+
     private function gradeChangeAuthority(): EntityId
     {
         $actor = $this->access->requirePermission("sis:gradebook:amend");
@@ -1810,7 +1881,7 @@ final readonly class InstitutionalCreditLedger
         ?\Closure $matches = null,
     ): array {
         $events = [];
-        [$id, , $facts] = $this->source(
+        [$id, $root, $facts] = $this->source(
             $enrollment,
             $student,
             $section,
@@ -1835,7 +1906,7 @@ final readonly class InstitutionalCreditLedger
                 $events[] = [$event, $root->credit()];
             },
         );
-        return [$id, $facts, $events];
+        return [$id, $facts, $events, $root];
     }
 
     /**

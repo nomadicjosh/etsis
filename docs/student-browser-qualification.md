@@ -1707,3 +1707,20 @@ academic credit, the account or the journal. No schema, event type or production
 Qualification passed three connected journeys, 34 focused browser checks, and 19 PHP integration
 tests with 84 assertions. Keyboard lookup, 320-pixel doubled-text reflow and automated WCAG
 checks also passed.
+
+## Saved grade correction resolution recovery
+
+An independent grade and credit-unit approval commits before its current-record reply fails.
+A temporary receipt-read failure keeps the original confirmation locked. A second read verifies
+the original approval by keyboard without resubmitting. A later independently approved correction
+then changes the grade again. The saved approval can be opened by both references after leaving
+the worklist. A different request's decision is refused, as is an owner read. The later grade,
+registered attempt and account facts remain unchanged.
+
+Integration tests verify approval, rejection, requester cancellation, current duty and original
+actor scope. The receipt omits review reasons and does not generate another grade or notification.
+No schema, event type, institutional data or production grant changed.
+
+Qualification passed two connected journeys, 42 focused browser checks, and 54 PHP integration
+tests with 291 assertions. The saved decision passed keyboard focus, 320-pixel doubled-text
+reflow and an automated WCAG scan.

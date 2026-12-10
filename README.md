@@ -21,7 +21,7 @@ Use the [etSIS system glossary](docs/glossary.md) for plain-language definitions
 
 ## Documentation
 
-The [documentation](https://support.edutracis.com/) is still a work in progress, but there's enough there to whet your appetite
+The [documentation](https://support.edutracsis.com/) is still a work in progress, but there's enough there to whet your appetite
 
 ## License
 

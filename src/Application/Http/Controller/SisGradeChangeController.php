@@ -46,6 +46,11 @@ final readonly class SisGradeChangeController
             ),
         );
     }
+    public function decisionReceipt(string $id, string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->ledger->gradeResolutionReceipt(new EntityId($id), new EntityId($reference)));
+    }
+
     public function policy(): ResponseInterface
     {
         return new JsonResponse($this->ledger->gradeChangePolicy());

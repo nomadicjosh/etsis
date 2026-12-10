@@ -1150,9 +1150,78 @@ window.createWorkspaceTeaching = function (ui) {
             }, reviewButton);
         });
     }
+    const gradeDecisionReference = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+
+    async function savedGradeResolution(id, reference, expected = null) {
+        const result = await request(`/sis/grade-changes/${id}/receipts/${reference}/`);
+        const validDate = value => typeof value === "string" && Number.isFinite(Date.parse(value));
+        if (result?.request_id !== id || result.operation_id !== reference || !gradeDecisionReference(result.student_id)
+            || !["approved","rejected","cancelled"].includes(result.outcome)
+            || !Number.isSafeInteger(result.version) || result.version < 1
+            || !validDate(result.effective_at) || !validDate(result.recorded_at)
+            || (result.outcome === "approved" ? typeof result.grade_code !== "string" || result.grade_code.length > 64
+                || !result.grade_code : result.grade_code !== null)
+            || expected && (result.student_id !== expected.student_id || result.outcome !== expected.outcome
+                || result.version !== expected.version
+                || result.outcome === "approved" && result.grade_code !== expected.grade?.code))
+            throw Object.assign(new Error(), {status:403});
+        return result;
+    }
+
+    function showGradeResolution(result, back) {
+        const L = gradeLabels;
+        const body = openDrawer(L.resolution_saved,L.resolution_help,{pendingPrivacy:true});
+        if (!ui.studentPrivacy.bind(body,result.student_id)) return;
+        const title = node("h3",{class:"h5",tabindex:"-1"},L.resolution_saved);
+        body.append(title,node("p",{},L.resolution_help),recordSummary([
+            [L.resolution_request,result.request_id],
+            [L.resolution_reference,result.operation_id],
+            [L.resolution_outcome,L[`resolution_${result.outcome}`]],
+            [L.resolution_recorded,result.recorded_at],
+            [L.resolution_effective,result.effective_at],
+            ...(result.grade_code ? [[L.resolution_grade,result.grade_code]] : []),
+        ]),button(L.resolution_current,() => gradeChangeRecord(result.request_id,back)),button("Back",back,"btn-link"));
+        title.focus();
+    }
+
+    function findGradeResolution(back = gradeChanges) {
+        const L = gradeLabels, body = openDrawer(L.resolution_find,L.resolution_help,{skipPrivacy:true});
+        const input = name => node("input",{id:`grade-resolution-${name}`,class:"form-control",type:"text",
+            required:true,maxlength:26,pattern:"[0-7][0-9A-HJKMNP-TV-Z]{25}",autocomplete:"off",spellcheck:"false"});
+        const requestId = input("request"), reference = input("reference");
+        const label = (control,text) => node("label",{for:control.id,class:"form-label mt-2"},text);
+        const submit = node("button",{type:"submit",class:"btn btn-primary mt-3"},L.resolution_check);
+        const form = node("form",{},label(requestId,L.resolution_request),requestId,label(reference,L.resolution_reference),reference,submit);
+        const notice = node("p",{role:"status",tabindex:"-1"});
+        let busy = false;
+        body.append(form,notice,button("Back",back,"btn-link"));requestId.focus();
+        const active = () => window.privateWorkflowActive(body) && body.contains(form);
+        form.addEventListener("submit",event => {
+            event.preventDefault();
+            if (!active() || busy || !form.reportValidity() || ![requestId,reference].every(control => gradeDecisionReference(control.value))) return;
+            const id = requestId.value, ref = reference.value;
+            busy = true;requestId.readOnly = reference.readOnly = submit.disabled = true;
+            notice.setAttribute("role","status");notice.textContent = L.resolution_loading;
+            task(async () => {
+                try {
+                    const result = await decisionControls(body).guard(async () => {
+                        try {return await savedGradeResolution(id,ref);}
+                        catch (error) {if (!active() || error.status === 404) return null;throw error;}
+                    });
+                    if (!active()) return;
+                    if (result) {showGradeResolution(result,back);return;}
+                    notice.setAttribute("role","alert");notice.textContent = L.resolution_failed;notice.focus();
+                } catch {
+                    if (active()) {notice.setAttribute("role","alert");notice.textContent = L.resolution_failed;notice.focus();}
+                } finally {busy = false;requestId.readOnly = reference.readOnly = submit.disabled = false;}
+            },submit);
+        });
+    }
+
     async function gradeChanges() {
         const body = openDrawer("Grade corrections", "ACADEMIC RECORDS", { skipPrivacy: true });
-        body.append(button("Refresh", gradeChanges, "btn-outline-secondary btn-sm"));
+        body.append(button("Refresh", gradeChanges, "btn-outline-secondary btn-sm"),
+            button(gradeLabels.resolution_find,() => findGradeResolution()));
         body.append(
             node(
                 "p",
@@ -1358,6 +1427,8 @@ window.createWorkspaceTeaching = function (ui) {
                         `${record.before?.code || "Unknown definition"} → ${record.grade.code} · ${resultReview.outcome}`,
                     ),
                     node("p", { class: "text-break" }, resultReview.reason),
+                    node("p", {class:"text-break"},gradeLabels.resolution_request + " ",node("code",{},id)),
+                    node("p", {class:"text-break"},gradeLabels.resolution_reference + " ",node("code",{},resultReview.operation_id)),
                     node(
                         "p",
                         { class: "form-text" },
@@ -1375,6 +1446,8 @@ window.createWorkspaceTeaching = function (ui) {
                 confirmation.append(revise);
                 controls.mount(confirmation, {
                     label: gradeLabels.confirm_decision, revise: [revise],
+                    checkSaved:{label:gradeLabels.resolution_check,failed:gradeLabels.resolution_failed,
+                        read:async () => ({decision:await savedGradeResolution(id,resultReview.operation_id,resultReview)})},
                     commit: () => controls.guard(async () => {
                         const result = await request(`/sis/grade-changes/${id}/commit/`, "POST", {
                             review_token: resultReview.review_token,
@@ -1383,7 +1456,11 @@ window.createWorkspaceTeaching = function (ui) {
                         await readAfterGrade(() => request(`/sis/grade-changes/${id}/`));
                         return result;
                     }),
-                    saved: async () => { if (active(confirmation)) await back(); },
+                    saved: async result => {
+                        if (!active(confirmation)) return;
+                        if (result?.decision) showGradeResolution(result.decision,back);
+                        else await back();
+                    },
                 });
             }, review);
         });

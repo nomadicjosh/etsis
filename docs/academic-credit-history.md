@@ -351,6 +351,23 @@ A definite command refusal disables that obsolete confirmation. **Change review*
 
 These controls reuse the existing academic writers, expiring proofs, independent duties and original receipts. They create no new event, schema, permission grant or automatic student-account adjustment. See the [connected grading qualification](student-browser-qualification.md#final-grading-correction-and-independent-approval-bundle) for the actual owner/officer continuations and remaining acceptance limits.
 
+### Find the original grade correction decision
+
+Keep the **Grade correction request reference** and **Grade correction decision reference** shown
+during the resolution review. After an interrupted confirmation or required current-record read,
+**Check saved grade correction decision** opens the accepted approval, rejection or cancellation
+without resubmitting. A missing or temporarily unavailable result leaves the original command
+available for retry.
+
+After reopening **Grade corrections**, choose **Find saved grade correction decision** and enter
+both references. Only the original resolving account with current duties can retrieve it.
+Approvals retain the independent approval, withdrawn-grade and credit-unit duties where applicable.
+Only the requester can retrieve a cancellation they recorded. The receipt shows its original
+outcome, recording and effective times, and the recorded grade for an approval. It excludes
+the review reason and proof. The original approval stays readable after a separate later grade
+correction. A receipt lookup is audited but posts no grade or notice and changes no credits,
+registration or charges. Removed attempts remain outside this lookup.
+
 ## Correct a withdrawn grade
 
 Authorized registrar staff use **Students → Student record → View transcript → Correct withdrawn grade**. This action is available for a withdrawn institutional enrollment. Inconsistent quantities require the explicit reconciliation review below. When its grading definition is missing, the action is **Resolve withdrawn grade**, with the evidence review described below. It reuses the final-grade editor, review and confirmation, and the institution's direct-correction or independent-approval policy. The editor and confirmation explain the withdrawal boundary before staff commit a change.
