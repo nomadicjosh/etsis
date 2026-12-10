@@ -105,7 +105,8 @@ final readonly class SqlPersonProfileReconciliation
                     PersonRepairComponent::Addresses => $root->addresses(),
                     PersonRepairComponent::EmergencyContacts => $root->emergency(),
                     PersonRepairComponent::Education => $root->education(),
-                    PersonRepairComponent::ContactAndAddresses => throw new \LogicException(
+                    PersonRepairComponent::ContactAndAddresses,
+                    PersonRepairComponent::AllProfileViews => throw new \LogicException(
                         'Expected a single projection.',
                     ),
                 };
@@ -114,7 +115,8 @@ final readonly class SqlPersonProfileReconciliation
                     PersonRepairComponent::Addresses => $this->addresses->current(...),
                     PersonRepairComponent::EmergencyContacts => $this->emergency->current(...),
                     PersonRepairComponent::Education => $this->education->current(...),
-                    PersonRepairComponent::ContactAndAddresses => throw new \LogicException(
+                    PersonRepairComponent::ContactAndAddresses,
+                    PersonRepairComponent::AllProfileViews => throw new \LogicException(
                         'Expected a single projection.',
                     ),
                 };
@@ -150,7 +152,8 @@ final readonly class SqlPersonProfileReconciliation
                         ],
                         PersonRepairComponent::EmergencyContacts => $fields['contacts'],
                         PersonRepairComponent::Education => $fields['entries'],
-                        PersonRepairComponent::ContactAndAddresses => throw new \LogicException(
+                        PersonRepairComponent::ContactAndAddresses,
+                        PersonRepairComponent::AllProfileViews => throw new \LogicException(
                             'Expected a single projection.',
                         ),
                     };

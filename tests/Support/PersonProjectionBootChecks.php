@@ -485,6 +485,52 @@ try {
     if ($restoredPair !== $readPair() || $beforeRestoration !== $journalAndIdentity()) {
         throw new RuntimeException('The coupled repair changed verified views or protected evidence on retry.');
     }
+
+    $all = ['--component' => 'all_profile_views'];
+    $readViews = static fn(): array => array_map($s->sql->rows(...), array_column($projectionParts, 0));
+    $originalViews = $readViews();
+    $repair($all + ['--person' => $legacy->id->value, '--apply' => true], 1, 'unrecorded');
+    if ($originalViews !== $readViews()) {
+        throw new RuntimeException('An unrecorded profile was changed by grouped recovery.');
+    }
+
+    $educationTable = $projectionParts['education'][0];
+    $educationRow = $s->sql->one($educationTable, $contactKey);
+    $s->sql->update($educationTable, ['encrypted_background' => 'fictional-damaged-education'], $contactKey);
+    $s->sql->execute('DELETE FROM sis_portal_contacts WHERE person_id = ?', [$person->id->value]);
+    $damagedViews = $readViews();
+    $s->connection->pdo->exec('PRAGMA query_only = ON');
+    try {
+        $repair($all, 3, 'missing_projection');
+    } finally {
+        $s->connection->pdo->exec('PRAGMA query_only = OFF');
+    }
+    $repair($all + ['--apply' => true, '--events' => '1'], 3, 'limited');
+    if ($readViews() !== $damagedViews) {
+        throw new RuntimeException('Inspecting or limiting grouped recovery changed a view.');
+    }
+    $s->connection->pdo->exec(
+        "CREATE TRIGGER fail_full_profile BEFORE UPDATE ON sis_person_education
+            WHEN EXISTS (SELECT 1 FROM sis_portal_contacts WHERE person_id = NEW.person_id)
+            BEGIN SELECT RAISE(ABORT, 'Fictional private projection failure'); END",
+    );
+    $repair($all + ['--apply' => true], 1, 'not_verified');
+    $s->connection->pdo->exec('DROP TRIGGER fail_full_profile');
+    if ($readViews() !== $damagedViews || $beforeRestoration !== $journalAndIdentity()) {
+        throw new RuntimeException('A later failure did not roll back the entire profile view repair.');
+    }
+    $repair($all + ['--apply' => true], 0, 'restored');
+    $repairedViews = $readViews();
+    $repair($all + ['--apply' => true], 0, 'ready');
+    if (
+        $repairedViews !== $readViews() ||
+        $repairedViews[1] !== $originalViews[1] ||
+        $repairedViews[2] !== $originalViews[2] ||
+        $educationRow['id'] !== $s->sql->one($educationTable, $contactKey)['id'] ||
+        $beforeRestoration !== $journalAndIdentity()
+    ) {
+        throw new RuntimeException('Grouped recovery changed healthy views, row identity or protected evidence.');
+    }
 } finally {
     $mode->up();
     $repairConsole->setAutoExit($autoExit);

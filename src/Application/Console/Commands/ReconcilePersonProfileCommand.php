@@ -25,7 +25,7 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
         ['person', null, 'required', 'Internal Person ULID.'],
         [
             'component', null, 'required',
-            'One of contact, addresses, contact_addresses, emergency_contacts or education.',
+            'One of contact, addresses, contact_addresses, emergency_contacts, education or all_profile_views.',
         ],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Replace verified profile projections during maintenance.'],
