@@ -363,19 +363,21 @@ final class PersonProjectionVerificationTest extends TestCase
             \Domain\Shared\Operations\MaintenanceState::down(300, $s->clock->now()),
             \Domain\Shared\Operations\MaintenanceState::down(300, $s->clock->now()->modify('+1 minute')),
         );
-        $repair = new \Infrastructure\Projection\SqlPersonContactReconciliation(
+        $repair = new \Infrastructure\Projection\SqlPersonProfileReconciliation(
             $s->sql,
             EventStoreFixture::history($s->connection->queryBuilder()),
             $s->admissions,
             new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($s->sql),
             new SqlPersonContactRepository($s->sql, $c->cipher),
             new SqlAddressBookRepository($s->sql, $c->cipher),
+            new SqlEmergencyContactsRepository($s->sql, $c->cipher),
+            new SqlEducationBackgroundRepository($s->sql, $c->cipher),
             $c->cipher,
             $mode,
             $s->transactions,
         );
         try {
-            $repair->run($person->id, true, 500);
+            $repair->run($person->id, \Infrastructure\Projection\PersonRepairComponent::Contact, true, 500);
             self::fail('Repair committed after the maintenance boundary changed.');
         } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
             self::assertSame($before, $this->digest($c));

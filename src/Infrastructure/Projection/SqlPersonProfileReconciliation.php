@@ -8,6 +8,8 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Person\ProfileHistory;
 use Domain\Person\Repository\AddressBookRepository;
+use Domain\Person\Repository\EducationBackgroundRepository;
+use Domain\Person\Repository\EmergencyContactsRepository;
 use Domain\Person\Repository\PersonContactRepository;
 use Domain\Person\Repository\PersonProfileRepository;
 use Domain\Person\ValueObject\PersonProfileId;
@@ -21,7 +23,7 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\SqlRecords;
 
-final readonly class SqlPersonContactReconciliation
+final readonly class SqlPersonProfileReconciliation
 {
     public function __construct(
         private SqlRecords $sql,
@@ -30,26 +32,30 @@ final readonly class SqlPersonContactReconciliation
         private PersonProfileRepository $profiles,
         private PersonContactRepository $contacts,
         private AddressBookRepository $addresses,
+        private EmergencyContactsRepository $emergency,
+        private EducationBackgroundRepository $education,
         private MessageCipher $cipher,
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
     ) {
     }
 
-    public function run(EntityId $person, bool $apply, int $limit): string
+    public function run(EntityId $person, PersonRepairComponent $component, bool $apply, int $limit): string
     {
         $maintenance = $apply ? $this->maintenance->status() : null;
         if ($apply && $maintenance?->status !== 'down') {
             return 'maintenance_required';
         }
-        return $this->transactions->run(function () use ($person, $apply, $limit, $maintenance): string {
+        return $this->transactions->run(function () use ($person, $component, $apply, $limit, $maintenance): string {
             if ($apply) {
                 $this->profiles->lock($person);
             }
             $identity = $this->people->person($person);
-            $address = $this->addresses->current($person)?->facts();
+            $isContact = $component === PersonRepairComponent::Contact;
+            $address = $isContact ? $this->addresses->current($person)?->facts() : null;
+            [$table, $column] = $component->storage();
             $key = ['person_id' => $person->value];
-            $original = $this->sql->rows('sis_portal_contacts', $key, 1)[0] ?? null;
+            $original = $this->sql->rows($table, $key, 1)[0] ?? null;
             $stream = new StreamReference(new PersonProfileId($person->value), 'person_profile');
             $head = $this->history->latest($stream);
             if ($head === null) {
@@ -73,47 +79,60 @@ final readonly class SqlPersonContactReconciliation
             if ($root->playhead() !== $head->event->playhead()) {
                 throw new ConcurrentModificationException('The Person profile history changed.');
             }
-            if ($root->person() === null || $root->addresses()?->facts() !== $address) {
+            if ($root->person() === null || ($isContact && $root->addresses()?->facts() !== $address)) {
                 throw new CorruptHistoryException();
             }
             $root->verifyPerson($identity);
-            $contact = $root->contact();
-            if ($contact === null) {
+            $recorded = match ($component) {
+                PersonRepairComponent::Contact => $root->contact(),
+                PersonRepairComponent::EmergencyContacts => $root->emergency(),
+                PersonRepairComponent::Education => $root->education(),
+            };
+            $read = match ($component) {
+                PersonRepairComponent::Contact => $this->contacts->current(...),
+                PersonRepairComponent::EmergencyContacts => $this->emergency->current(...),
+                PersonRepairComponent::Education => $this->education->current(...),
+            };
+            if ($recorded === null) {
                 return 'unrecorded';
             }
-            if ($original === null || (string) $original['version'] !== (string) $contact->version) {
+            if ($original === null || (string) $original['version'] !== (string) $recorded->version) {
                 return 'unsupported_projection';
             }
 
             try {
-                $matches = $this->contacts->current($person)?->facts() === $contact->facts();
+                $matches = $read($person)?->facts() === $recorded->facts();
             } catch (CorruptHistoryException) {
                 $matches = false;
             }
             $expected = $original;
-            if (($this->sql->rows('sis_portal_contacts', $key, 1)[0] ?? null) !== $original) {
-                throw new ConcurrentModificationException('The Person contact projection changed.');
+            if (($this->sql->rows($table, $key, 1)[0] ?? null) !== $original) {
+                throw new ConcurrentModificationException('The selected Person projection changed.');
             }
             if ($apply && !$matches) {
-                $fields = $contact->facts();
-                unset($fields['version']);
-                $expected['encrypted_contact'] = $this->cipher->seal(json_encode($fields, JSON_THROW_ON_ERROR));
+                $fields = $recorded->facts();
+                $payload = match ($component) {
+                    PersonRepairComponent::Contact => array_diff_key($fields, ['version' => true]),
+                    PersonRepairComponent::EmergencyContacts => $fields['contacts'],
+                    PersonRepairComponent::Education => $fields['entries'],
+                };
+                $expected[$column] = $this->cipher->seal(json_encode($payload, JSON_THROW_ON_ERROR));
                 if (
                     $this->sql->update(
-                        'sis_portal_contacts',
-                        ['encrypted_contact' => $expected['encrypted_contact']],
-                        $key + ['id' => $original['id'], 'version' => $contact->version]
+                        $table,
+                        [$column => $expected[$column]],
+                        $key + ['id' => $original['id'], 'version' => $recorded->version]
                     ) !== 1
-                    || $this->contacts->current($person)?->facts() !== $contact->facts()
+                    || $read($person)?->facts() !== $recorded->facts()
                 ) {
-                    throw new ConcurrentModificationException('The Person contact projection changed.');
+                    throw new ConcurrentModificationException('The selected Person projection changed.');
                 }
             }
             if (
-                ($this->sql->rows('sis_portal_contacts', $key, 1)[0] ?? null) !== $expected ||
+                ($this->sql->rows($table, $key, 1)[0] ?? null) !== $expected ||
                 $this->history->latest($stream)?->hash !== $head->hash ||
                 $this->people->person($person) != $identity ||
-                $this->addresses->current($person)?->facts() !== $address ||
+                ($isContact && $this->addresses->current($person)?->facts() !== $address) ||
                 ($maintenance !== null && $this->maintenance->status()->revision() !== $maintenance->revision())
             ) {
                 throw new ConcurrentModificationException('The Person recovery boundary changed.');

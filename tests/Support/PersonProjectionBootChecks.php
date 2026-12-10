@@ -39,6 +39,12 @@ $s->access->actor = $person->ownerUserId;
 $c->contacts->save('Fictional private preferred', '00012345', 'Fictional private mailing', 0);
 $c->emergency->save([['name' => 'Fictional private contact', 'phone' => '00098765',
     'relationship' => 'Parent', 'email' => 'contact@example.invalid']], 0);
+$c->education->save([[
+    'key' => 'fictional_school', 'institution' => 'Fictional private school',
+    'institution_code' => 'EXAMPLE', 'start_date' => '2020-08-01', 'end_date' => '2024-05-31',
+    'major' => 'Arts', 'degree' => 'Diploma', 'conferred_date' => '2024-06-01',
+    'gpa' => '3.75', 'gpa_max' => '4.0',
+]], 0, '');
 $app->delegate(\Qubus\Expressive\Connection::class, static fn() => $s->connection);
 $app->delegate(\Qubus\Expressive\Database::class, static fn() => $s->connection->queryBuilder());
 $app->delegate(\Infrastructure\Persistence\SqlRecords::class, static fn() => $s->sql);
@@ -62,7 +68,7 @@ if ($test->execute($options) !== 0) {
 }
 $result = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
 if (
-    $result['status'] !== 'verified' || $result['events_checked'] !== 3 ||
+    $result['status'] !== 'verified' || $result['events_checked'] !== 4 ||
     $result['scope'] !== 'person_profile' || $result['records_changed'] !== false ||
     array_key_exists('failure_kind', $result) || array_key_exists('chain_check', $result)
 ) {
@@ -151,7 +157,7 @@ try {
 } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
     // The normal editor refuses the damaged projection until the verified repair is applied.
 }
-$repairName = 'sis:projections:person-contact';
+$repairName = 'sis:projections:person-profile';
 $repairConsole = $kernel->all()[$repairName]->getApplication();
 $autoExit = $repairConsole->isAutoExitEnabled();
 $repairConsole->setAutoExit(false);
@@ -159,7 +165,7 @@ $mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
 $repair = static function (array $extra, int $exit, string $status) use ($kernel, $repairName, $person): array {
     $out = new \Symfony\Component\Console\Output\BufferedOutput();
     $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($extra + [
-        'command' => $repairName, '--person' => $person->id->value, '--json' => true,
+        'command' => $repairName, '--person' => $person->id->value, '--component' => 'contact', '--json' => true,
     ]), $out);
     $text = $out->fetch();
     $result = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
@@ -233,6 +239,77 @@ if ($restored['version'] !== 1 || $restored['phone'] !== '00012345' || $test->ex
 $c->contacts->save('Fictional new preferred name', '00045678', $restored['address'], $restored['version']);
 if ($c->contacts->view($person->id)['phone'] !== '00045678' || $test->execute($options) !== 0) {
     throw new RuntimeException('A repaired Person contact could not accept a normal later edit.');
+}
+
+$emergency = $c->emergency->view($person->id);
+$education = $c->education->view($person->id);
+$priorContact = $s->sql->one('sis_portal_contacts', $contactKey);
+$parts = [
+    'emergency_contacts' => ['sis_person_emergency_contacts', 'encrypted_contacts', $emergency, $c->emergency],
+    'education' => ['sis_person_education', 'encrypted_background', $education, $c->education],
+];
+$originalParts = [];
+$independentFacts = static fn(): array => array_map($s->sql->rows(...), [
+    'sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_persons', 'sis_person_identifiers',
+    'sis_person_addresses', 'sis_portal_contacts', 'users', 'sis_audit',
+]);
+$originalFacts = $independentFacts();
+foreach ($parts as $part => [$table, $column, $facts, $editor]) {
+    $originalParts[$part] = $s->sql->one($table, $contactKey);
+    $s->sql->update($table, [$column => 'Fictional private unusable projection'], $contactKey);
+    try {
+        $editor->view($person->id);
+        throw new RuntimeException('A damaged profile area returned an editor view.');
+    } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+        // The ordinary view refuses damaged data until an authorized repair restores the projection.
+    }
+}
+$repairConsole->setAutoExit(false);
+$mode->down();
+try {
+    $repair(['--component' => 'sis_person_addresses', '--apply' => true], 2, 'invalid_input');
+    foreach ($parts as $part => [$table, $column, $facts, $editor]) {
+        $selected = ['--component' => $part];
+        $s->connection->pdo->exec('PRAGMA query_only = ON');
+        try {
+            $repair($selected, 3, 'needs_reconciliation');
+        } finally {
+            $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        }
+        $repair($selected + ['--apply' => true], 0, 'applied');
+        $fixed = $s->sql->one($table, $contactKey);
+        $repair($selected + ['--apply' => true], 0, 'ready');
+        if (
+            $fixed !== $s->sql->one($table, $contactKey) ||
+            array_diff_key($fixed, [$column => true]) !== array_diff_key($originalParts[$part], [$column => true]) ||
+            $editor->view($person->id) !== $facts ||
+            $originalFacts !== $independentFacts()
+        ) {
+            throw new RuntimeException('Repair changed the original profile facts or the other protected records.');
+        }
+        if (
+            $part === 'emergency_contacts' &&
+            $s->sql->one('sis_person_education', $contactKey)['encrypted_background']
+            !== 'Fictional private unusable projection'
+        ) {
+            throw new RuntimeException('The emergency repair also changed educational background.');
+        }
+    }
+} finally {
+    $mode->up();
+    $repairConsole->setAutoExit($autoExit);
+}
+$emergency['contacts'][0]['phone'] = '00089213';
+$c->emergency->save($emergency['contacts'], $emergency['version']);
+$education['entries'][0]['major'] = 'History';
+unset($education['entries'][0]['review_status'], $education['entries'][0]['feedback']);
+$c->education->save($education['entries'], $education['version'], 'Fictional normal follow-up edit.');
+if (
+    $c->emergency->view($person->id)['contacts'][0]['phone'] !== '00089213' ||
+    $c->education->view($person->id)['entries'][0]['major'] !== 'History' ||
+    $s->sql->one('sis_portal_contacts', $contactKey) !== $priorContact || $test->execute($options) !== 0
+) {
+    throw new RuntimeException('Normal edits failed after the independent profile repairs.');
 }
 
 $head = $s->sql->rows('sis_history_streams', [

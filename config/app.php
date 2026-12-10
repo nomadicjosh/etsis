@@ -186,7 +186,7 @@ return [
         \Application\Console\Commands\ReconcileGraduationReportsCommand::class,
         \Application\Console\Commands\ReconcileCurriculumReportsCommand::class,
         \Application\Console\Commands\ReconcileAdvisingDatesCommand::class,
-        \Application\Console\Commands\ReconcilePersonContactCommand::class,
+        \Application\Console\Commands\ReconcilePersonProfileCommand::class,
         \Application\Console\Commands\HistoryAnchorCommand::class,
         \Application\Console\Commands\BackupCommand::class,
         \Application\Console\Commands\RecoverAccountProjectionsCommand::class,
