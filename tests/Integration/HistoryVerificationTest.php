@@ -76,6 +76,36 @@ final class HistoryVerificationTest extends TestCase
         self::assertSame(3, (int) $f->sis->sql->rows("sis_history_streams", [], 1)[0]["version"]);
     }
 
+    public function testSelectedReceiptDoesNotClaimSuccessAcrossAChangedReceipt(): void
+    {
+        $f = new HistoryVerificationFixture();
+        $f->stream(2);
+        $receipt = $f->sis->sql->rows("sis_history_operations", [], 1)[0];
+        $store = $this->createMock(\Domain\Shared\EventSourcing\HistoricalEventStore::class);
+        $store->expects(self::once())->method("verifyOperation")->willReturnCallback(
+            static function (EntityId $operation) use ($f): int {
+                $checked = $f->store->verifyOperation($operation);
+                $f->sis->sql->update(
+                    "sis_history_operations",
+                    ["sealed_receipt" => "fictional-replaced-receipt"],
+                    ["id" => $operation->value],
+                );
+
+                return $checked;
+            },
+        );
+        $verifier = new \Infrastructure\EventSourcing\SqlHistoricalIntegrityVerifier(
+            $f->sis->sql,
+            $store,
+            $f->codec,
+            new \Infrastructure\EventSourcing\HistoricalSchemaRegistry(),
+        );
+        self::assertSame(
+            ["status" => "changed", "events_checked" => 0],
+            $verifier->verifyReceipt(new EntityId($receipt["id"])),
+        );
+    }
+
     public function testContinuationDoesNotDumpFactsAndAnotherPurposeCannotBeUsedAsACursor(): void
     {
         $f = new HistoryVerificationFixture();

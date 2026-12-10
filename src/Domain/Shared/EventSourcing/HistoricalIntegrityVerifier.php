@@ -17,4 +17,7 @@ interface HistoricalIntegrityVerifier
 
     /** @return array{status: 'verified'|'limited'|'changed'|'not_found', events_checked: int} */
     public function verifyStream(EntityId $reference, int $eventLimit = 500): array;
+
+    /** @return array{status: 'verified'|'changed'|'not_found', events_checked: int} */
+    public function verifyReceipt(EntityId $operation): array;
 }

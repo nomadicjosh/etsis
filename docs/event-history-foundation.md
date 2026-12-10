@@ -308,6 +308,20 @@ Use the stream support reference, not a Person, student, or account ID. The chec
 
 Use this to compare a known affected stream with a known healthy one, or to recheck an affected chain after an isolated restore. It does not check global inventory, operation receipts, projections, or the completeness of a backup. It does not run event handlers or repair records.
 
+## Recheck one journal operation receipt
+
+If an authorized operator already has the journal operation reference, verify the saved receipt and its associated events without replaying the original command:
+
+```sh
+php codex sis:history:verify --operation-receipt=JOURNAL_OPERATION_ULID --json
+```
+
+Use the original journal operation reference. A business workflow reference is not necessarily its journal operation reference. The global diagnostic intentionally does not supply receipt IDs. Keep input and output inside the institution's trusted maintenance process, including terminal or process histories.
+
+`verified` (exit 0) means the selected receipt and up to fifty associated events passed the journal's existing receipt verification. `changed` (exit 3) is inconclusive. Retry in a stable maintenance window. `not_found` or a verification failure exits 1. A missing receipt establishes only that the selected journal support row was not found, not whether other related records were committed. JSON and terminal output do not repeat the input reference or report an award, payment, or other business outcome.
+
+Do not combine the selector with replay limits, a continuation, or another selector. It does not verify the entire stream or current views, run event handlers, reconstruct a receipt, or determine whether an external side effect occurred.
+
 ## Selected financial account verification
 
 Use the same command to compare **one** student account's identity, balance and posting read models with its authenticated recorded history:

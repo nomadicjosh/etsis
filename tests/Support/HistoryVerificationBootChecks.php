@@ -333,6 +333,20 @@ if (
 ) {
     throw new RuntimeException("The text diagnostic did not identify the receipt check safely.");
 }
+$receiptOptions = ["--operation-receipt" => $operation["id"], "--json" => true];
+if ($test->execute($receiptOptions) !== 1) {
+    throw new RuntimeException("A selected damaged receipt returned success.");
+}
+$selectedFailure = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    ($selectedFailure["failure_stage"] ?? null) !== "operation_receipt" ||
+    ($selectedFailure["failure_kind"] ?? null) !== "journal_integrity" ||
+    str_contains($test->getDisplay(), $operation["id"]) ||
+    str_contains($test->getDisplay(), "fictional-private-receipt") ||
+    $badReceipt !== $f->digest()
+) {
+    throw new RuntimeException("The selected receipt check leaked details or changed stored facts.");
+}
 $f->sis->sql->update(
     "sis_history_operations",
     ["sealed_receipt" => $operation["sealed_receipt"]],
@@ -387,6 +401,37 @@ $selected = ["--stream-reference" => $healthyHead["id"], "--json" => true];
 $selectedFacts = $f->digest();
 $f->sis->connection->pdo->exec('PRAGMA query_only = ON');
 try {
+    $healthyReceipt = $f->sis->sql->rows("sis_history_operations", ["stream_id" => $healthyHead["id"]], 1)[0];
+    $knownReceipt = ["--operation-receipt" => $healthyReceipt["id"], "--json" => true];
+    $expectedReceipt = [
+        "status" => "verified", "events_checked" => 2, "scope" => "operation_receipt", "records_changed" => false,
+    ];
+    if (
+        $test->execute($knownReceipt) !== 0 ||
+        json_decode($test->getDisplay(), true) !== $expectedReceipt ||
+        str_contains($test->getDisplay(), $healthyReceipt["id"])
+    ) {
+        throw new RuntimeException("A known receipt could not be verified independently of unrelated damage.");
+    }
+    if (
+        $test->execute(["--operation-receipt" => $healthyHead["id"], "--json" => true]) !== 1 ||
+        (json_decode($test->getDisplay(), true)["status"] ?? null) !== "not_found" ||
+        str_contains($test->getDisplay(), $healthyHead["id"])
+    ) {
+        throw new RuntimeException("A missing receipt was treated as verified or exposed its provided reference.");
+    }
+    if (
+        $test->execute($receiptOptions) !== 1 ||
+        (json_decode($test->getDisplay(), true)["failure_stage"] ?? null) !== "operation_receipt" ||
+        str_contains($test->getDisplay(), $operation["id"])
+    ) {
+        throw new RuntimeException("A selected receipt ignored damage to an associated event.");
+    }
+    foreach ([["--events" => "1"], ["--streams" => "1"], ["--cursor" => "fictional-secret"], $selected] as $extra) {
+        if ($test->execute($knownReceipt + $extra) !== 2 || str_contains($test->getDisplay(), "fictional-secret")) {
+            throw new RuntimeException("A selected receipt allowed incompatible options.");
+        }
+    }
     $expected = ["status" => "verified", "events_checked" => 2, "scope" => "stream_chain", "records_changed" => false];
     if ($test->execute($selected) !== 0 || json_decode($test->getDisplay(), true) !== $expected) {
         throw new RuntimeException("A selected healthy stream was not independently verified.");

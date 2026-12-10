@@ -201,6 +201,34 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
         ];
     }
 
+    public function verifyReceipt(EntityId $operation): array
+    {
+        if ($this->sql->tableExists("event_store")) {
+            throw new \LogicException("Complete the single-store migration before checking protected history.");
+        }
+        $criteria = ["id" => $operation->value];
+        $row = $this->sql->rows("sis_history_operations", $criteria, 1)[0] ?? null;
+        if ($row === null) {
+            return ["status" => "not_found", "events_checked" => 0];
+        }
+        try {
+            $checked = $this->history->verifyOperation($operation);
+        } catch (Throwable $failure) {
+            if (($this->sql->rows("sis_history_operations", $criteria, 1)[0] ?? null) !== $row) {
+                return ["status" => "changed", "events_checked" => 0];
+            }
+            throw new HistoryVerificationFailedException(
+                kind: self::failureKind($failure),
+                stage: HistoryVerificationStage::OperationReceipt,
+            );
+        }
+        if (($this->sql->rows("sis_history_operations", $criteria, 1)[0] ?? null) !== $row) {
+            return ["status" => "changed", "events_checked" => 0];
+        }
+
+        return ["status" => "verified", "events_checked" => $checked];
+    }
+
     /** @return array{stage:'streams'|'inventory'|'receipts',after:?string,active:?array{id:string,cursor:?string}} */
     private function state(#[\SensitiveParameter] ?string $cursor): array
     {
