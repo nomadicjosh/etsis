@@ -6,6 +6,7 @@ namespace Application\Console\Commands;
 
 use Codefy\Framework\Console\ConsoleCommand;
 use Domain\Graduation\Repository\GraduationReportReconciliation;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -55,6 +56,10 @@ final class ReconcileGraduationReportsCommand extends ConsoleCommand
             $result = ['status' => 'limited'];
         } catch (ConcurrentModificationException) {
             $result = ['status' => 'changed'];
+        } catch (CorruptHistoryException $failure) {
+            $result = ['status' => 'not_verified', 'failure_kind' => $failure->kind->value,
+                ...$failure->chainCheck === null ? [] : ['chain_check' => $failure->chainCheck->value],
+            ];
         } catch (Throwable) {
             $result = ['status' => 'not_verified'];
         }
@@ -76,6 +81,12 @@ final class ReconcileGraduationReportsCommand extends ConsoleCommand
                 default => 'Graduation reporting was not verified. ' .
                     'Check keys, source history and current graduation projections.',
             });
+            if (isset($result['failure_kind'])) {
+                $this->terminalRaw('Failure kind: ' . $result['failure_kind'] . '.');
+            }
+            if (isset($result['chain_check'])) {
+                $this->terminalRaw('Chain check: ' . $result['chain_check'] . '.');
+            }
             if (isset($result['pursuit_reference'])) {
                 $this->terminalRaw('Pursuit reference: ' . $result['pursuit_reference']);
             }

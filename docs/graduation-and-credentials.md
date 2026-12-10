@@ -170,6 +170,12 @@ The first command is read-only. Review its fixed outcome before deliberately usi
 
 Omit `--pursuit` to inspect one next stream. Resume only with the returned `next_after` using `--after=ULID`; do not combine both selectors. Each invocation handles one stream, defaults to 500 events and accepts `--events=1..2000`, with shared four-MiB/five-second checked replay bounds. An exhausted allowance or changed source refuses promotion. Output contains fixed status, a routing reference, position and continuation only, never credential wording or evidence. Use an explicit suitable memory cap and outer process deadline on the deployment server. The migration creates an empty reconstructible index without historical conversion or grants; reconcile genuine earlier streams deliberately before using this reporting source.
 
+### Recover a failed private graduation export
+
+If the worker reports a graduation projection failure, identify the affected pursuit through authorized records and inspect it using the exact reconciliation command above. During a [stable maintenance window](maintenance-mode.md#a-stable-maintenance-window), that command remains available while the export worker is paused. Proceed with `--apply` only after reviewing the selected scope and a `needs_reconciliation` result. Recheck for `ready` before resuming jobs. A `not_verified` result with a journal failure code is a stop condition, not permission to reconstruct an award from the report or header.
+
+After reopening, request a **new** export using the normal report duties. The failed job stays failed and has no downloadable artifact. The recovered reporting row is derived from verified events and does not change credentials, academic records, or event receipts.
+
 ## Private decision updates
 
 Each new accepted eligibility, conferral, wording correction or revocation produces a private notice for the canonical person's current linked account. The account bell includes the latest notice for each pursuit, including closed pursuits, with the program label and decision date. Reviews alone, projection replay and original accepted retries create no notice. A later decision replaces that pursuit's earlier notice; it does not replace notices for another pursuit.

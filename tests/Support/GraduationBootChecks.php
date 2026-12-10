@@ -156,23 +156,37 @@ if (
     throw new RuntimeException('Default graduation reporting inspection wrote data or could not resolve providers.');
 }
 $sis->connection->pdo->exec('PRAGMA query_only = OFF');
-foreach (
-    [
-    [['--events' => '1', '--apply' => true], 3, 'limited'],
-    [['--after' => $graduationPursuit], 2, 'invalid_input'],
-    [['--events' => '0'], 2, 'invalid_input'],
-    [['--apply' => true], 0, 'applied'],
-    [[], 0, 'ready'],
-    ] as [$options, $exit, $status]
-) {
-    if (
-        $graduationCommand->execute($options + ['--pursuit' => $graduationPursuit, '--json' => true]) !== $exit
-        || json_decode($graduationCommand->getDisplay(), true, flags: JSON_THROW_ON_ERROR)['status'] !== $status
-        || str_contains($graduationCommand->getDisplay(), $f->proposal['title'])
-    ) {
-        throw new RuntimeException('Graduation reporting command lost bounded, value-free recovery.');
+$recoveryConsole = $kernel->all()['sis:projections:graduation-reports']->getApplication();
+$recoveryAutoExit = $recoveryConsole->isAutoExitEnabled();
+$recoveryConsole->setAutoExit(false);
+$recoveryMode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recoveryMode->down();
+try {
+    $recoveryCases = [
+        [['--events' => '1', '--apply' => true], 3, 'limited'],
+        [['--after' => $graduationPursuit], 2, 'invalid_input'],
+        [['--events' => '0'], 2, 'invalid_input'],
+        [['--apply' => true], 0, 'applied'],
+        [[], 0, 'ready'],
+    ];
+    foreach ($recoveryCases as [$options, $exit, $status]) {
+        $output = new \Symfony\Component\Console\Output\BufferedOutput();
+        $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options + [
+            'command' => 'sis:projections:graduation-reports', '--pursuit' => $graduationPursuit, '--json' => true,
+        ]), $output);
+        $text = $output->fetch();
+        if (
+            $code !== $exit || json_decode($text, true, flags: JSON_THROW_ON_ERROR)['status'] !== $status ||
+            str_contains($text, $f->proposal['title']) || !$recoveryMode->status()->paused()
+        ) {
+            throw new RuntimeException('Graduation reporting recovery lost its safe maintenance boundary.');
+        }
     }
+} finally {
+    $recoveryMode->up();
+    $recoveryConsole->setAutoExit($recoveryAutoExit);
 }
+
 if (
     $graduationFacts !== array_map($sis->sql->rows(...), $graduationTables)
     || $graduationPreview()->getStatusCode() !== 200

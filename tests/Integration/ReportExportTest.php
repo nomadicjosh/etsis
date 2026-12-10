@@ -188,8 +188,54 @@ final class ReportExportTest extends TestCase
             self::assertSame($before, $this->history($s));
         }
 
-        // Restore the fictional pre-failure projection, then request a distinct export.
-        $s->sql->insert('sis_graduation_report_index', $index);
+        $projection = $s->graduationReporting();
+        $reconcile = new \Infrastructure\Projection\SqlGraduationReportReconciliation(
+            $s->sql,
+            $f->curriculum->r->history,
+            new \Infrastructure\Persistence\Repository\SqlGraduationRepository($s->sql, $projection),
+            $s->graduationReader(),
+            new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+            $projection,
+            $s->transactions,
+        );
+        $app->delegate(\Domain\Graduation\Repository\GraduationReportReconciliation::class, static fn() => $reconcile);
+        $repair = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileGraduationReportsCommand($app),
+        );
+        $selection = ['--pursuit' => $f->curriculum->assignment->value, '--json' => true];
+        $businessTables = ['sis_graduation_cases', 'sis_student_programs', 'sis_academic_credits', 'sis_audit'];
+        $businessFacts = array_map($s->sql->rows(...), $businessTables);
+        $s->connection->pdo->exec('PRAGMA query_only = ON');
+        try {
+            self::assertSame(3, $repair->execute($selection));
+            self::assertSame('needs_reconciliation', json_decode($repair->getDisplay(), true)['status']);
+            self::assertSame([], $s->sql->rows('sis_graduation_report_index'));
+        } finally {
+            $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        }
+
+        $head = $s->sql->one('sis_history_streams', [
+            'stream_type' => 'graduation', 'aggregate_id' => $f->curriculum->assignment->value,
+        ]);
+        $s->sql->update('sis_history_streams', [
+            'sealed_anchor' => 'Fictional private corrupted graduation anchor',
+        ], ['id' => $head['id']]);
+        $damagedHistory = $this->history($s);
+        self::assertSame(1, $repair->execute($selection + ['--apply' => true]));
+        self::assertSame('journal_integrity', json_decode($repair->getDisplay(), true)['failure_kind']);
+        self::assertStringNotContainsString('private corrupted', $repair->getDisplay());
+        self::assertSame([], $s->sql->rows('sis_graduation_report_index'));
+        self::assertSame($damagedHistory, $this->history($s));
+        $s->sql->update('sis_history_streams', ['sealed_anchor' => $head['sealed_anchor']], ['id' => $head['id']]);
+
+        self::assertSame(0, $repair->execute($selection + ['--apply' => true]));
+        self::assertSame('applied', json_decode($repair->getDisplay(), true)['status']);
+        $rebuilt = $s->sql->one('sis_graduation_report_index', ['id' => $f->curriculum->assignment->value]);
+        self::assertSame($projection->verified($index), $projection->verified($rebuilt));
+        self::assertSame(0, $repair->execute($selection + ['--apply' => true]));
+        self::assertSame('ready', json_decode($repair->getDisplay(), true)['status']);
+        self::assertSame($rebuilt, $s->sql->one('sis_graduation_report_index', ['id' => $selection['--pursuit']]));
+        self::assertSame($businessFacts, array_map($s->sql->rows(...), $businessTables));
         self::assertSame('failed', $service->request($report, $job, 0)['status']);
         $next = EntityId::generate();
         self::assertSame('queued', $service->request($report, $next, 0)['status']);
