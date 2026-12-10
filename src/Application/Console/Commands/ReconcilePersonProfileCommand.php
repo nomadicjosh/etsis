@@ -20,7 +20,7 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
     public const string NAME = 'sis:projections:person-profile';
 
     protected string $name = self::NAME;
-    protected string $description = 'Inspect or repair one existing profile projection from verified Person history.';
+    protected string $description = 'Inspect or repair one profile projection from verified Person history.';
     protected array $options = [
         ['person', null, 'required', 'Internal Person ULID.'],
         ['component', null, 'required', 'One of contact, addresses, emergency_contacts or education.'],
@@ -71,9 +71,9 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
         }
 
         return match ($result['status']) {
-            'ready', 'applied' => self::SUCCESS,
+            'ready', 'applied', 'restored' => self::SUCCESS,
             'invalid_input' => self::INVALID,
-            'needs_reconciliation', 'changed', 'limited' => 3,
+            'missing_projection', 'needs_reconciliation', 'changed', 'limited' => 3,
             default => self::FAILURE,
         };
     }

@@ -391,6 +391,71 @@ if (
     throw new RuntimeException('A later address edit or the original accepted retry did not preserve current facts.');
 }
 
+$projectionParts = [
+    'contact' => ['sis_portal_contacts', 'encrypted_contact'],
+    'addresses' => ['sis_person_addresses', 'encrypted_addresses'],
+    'emergency_contacts' => ['sis_person_emergency_contacts', 'encrypted_contacts'],
+    'education' => ['sis_person_education', 'encrypted_background'],
+];
+$journalAndIdentity = static fn(): array => array_map($s->sql->rows(...), [
+    'sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_persons',
+    'sis_person_identifiers', 'users', 'sis_audit',
+]);
+$beforeRestoration = $journalAndIdentity();
+$repairConsole->setAutoExit(false);
+$mode->down();
+try {
+    $repair(['--person' => $legacy->id->value, '--apply' => true], 1, 'unrecorded');
+    if ($s->sql->rows('sis_portal_contacts', ['person_id' => $legacy->id->value], 1) !== []) {
+        throw new RuntimeException('Missing earlier contact history became an invented projection.');
+    }
+    foreach ($projectionParts as $part => [$table, $column]) {
+        $otherTables = array_values(array_diff(array_column($projectionParts, 0), [$table]));
+        $otherState = array_map($s->sql->rows(...), $otherTables);
+        $original = $s->sql->one($table, $contactKey);
+        $s->sql->execute('DELETE FROM ' . $s->sql->quote($table) . ' WHERE person_id = ?', [$person->id->value]);
+        $selected = ['--component' => $part];
+        $s->connection->pdo->exec('PRAGMA query_only = ON');
+        try {
+            $repair($selected, 3, 'missing_projection');
+            if ($s->sql->rows($table, $contactKey, 1) !== []) {
+                throw new RuntimeException('Read-only inspection installed a missing projection.');
+            }
+        } finally {
+            $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        }
+        $repair($selected + ['--apply' => true], 0, 'restored');
+        $restoredRow = $s->sql->one($table, $contactKey);
+        $repair($selected + ['--apply' => true], 0, 'ready');
+        if (
+            $restoredRow !== $s->sql->one($table, $contactKey) ||
+            $restoredRow['id'] === $original['id'] ||
+            array_diff_key($restoredRow, ['id' => true, $column => true]) !==
+                array_diff_key($original, ['id' => true, $column => true]) ||
+            $otherState !== array_map($s->sql->rows(...), $otherTables) ||
+            $beforeRestoration !== $journalAndIdentity()
+        ) {
+            throw new RuntimeException('Restoring a missing profile row changed other protected evidence.');
+        }
+    }
+} finally {
+    $mode->up();
+    $repairConsole->setAutoExit($autoExit);
+}
+if (
+    $test->execute($options) !== 0 ||
+    !str_contains($c->contacts->view($person->id)['address'], 'later mailing line') ||
+    $c->emergency->view($person->id)['contacts'][0]['phone'] !== '00089213' ||
+    $c->education->view($person->id)['entries'][0]['major'] !== 'History'
+) {
+    throw new RuntimeException('The restored views did not reopen with their retained values.');
+}
+$beforeAddressRetry = $digest();
+$c->addresses->save($mailing, 0);
+if ($digest() !== $beforeAddressRetry) {
+    throw new RuntimeException('A retry of the original address command changed the restored profile.');
+}
+
 $head = $s->sql->rows('sis_history_streams', [
     'stream_type' => 'person_profile', 'aggregate_id' => $person->id->value,
 ])[0];

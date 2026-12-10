@@ -107,7 +107,7 @@ final readonly class SqlPersonProfileReconciliation
             if ($recorded === null) {
                 return 'unrecorded';
             }
-            if ($original === null || (string) $original['version'] !== (string) $recorded->version) {
+            if ($original !== null && (string) $original['version'] !== (string) $recorded->version) {
                 return 'unsupported_projection';
             }
 
@@ -130,20 +130,35 @@ final readonly class SqlPersonProfileReconciliation
                     PersonRepairComponent::EmergencyContacts => $fields['contacts'],
                     PersonRepairComponent::Education => $fields['entries'],
                 };
-                $expected[$column] = $this->cipher->seal(json_encode($payload, JSON_THROW_ON_ERROR));
-                if (
-                    $this->sql->update(
+                $sealed = $this->cipher->seal(json_encode($payload, JSON_THROW_ON_ERROR));
+                if ($original === null) {
+                    // The missing row is disposable. Its ID is not part of the recorded Person facts.
+                    $expected = ['id' => EntityId::generate()->value] + $key
+                        + [$column => $sealed, 'version' => $recorded->version];
+                    $this->sql->insert($table, $expected);
+                } else {
+                    $expected[$column] = $sealed;
+                    $written = $this->sql->update(
                         $table,
-                        [$column => $expected[$column]],
-                        $key + ['id' => $original['id'], 'version' => $recorded->version]
-                    ) !== 1
-                    || $read($person)?->facts() !== $recorded->facts()
-                ) {
+                        [$column => $sealed],
+                        $key + ['id' => $original['id'], 'version' => $recorded->version],
+                    );
+                    if ($written !== 1) {
+                        throw new ConcurrentModificationException('The selected Person projection changed.');
+                    }
+                }
+                if ($read($person)?->facts() !== $recorded->facts()) {
                     throw new ConcurrentModificationException('The selected Person projection changed.');
                 }
             }
+            $current = $this->sql->rows($table, $key, 1)[0] ?? null;
+            if ($apply && $original === null && $current !== null) {
+                $current['version'] = (int) $current['version'];
+                ksort($current);
+                ksort($expected);
+            }
             if (
-                ($this->sql->rows($table, $key, 1)[0] ?? null) !== $expected ||
+                $current !== $expected ||
                 $this->history->latest($stream)?->hash !== $head->hash ||
                 $this->people->person($person) != $identity ||
                 ($related !== null && $related($person)?->facts() !== $relatedFacts) ||
@@ -153,6 +168,9 @@ final readonly class SqlPersonProfileReconciliation
             }
             $budget->checkTime();
 
+            if ($original === null) {
+                return $apply ? 'restored' : 'missing_projection';
+            }
             return $matches ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
         });
     }
