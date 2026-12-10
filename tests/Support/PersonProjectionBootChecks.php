@@ -688,6 +688,47 @@ try {
         }
         $s->sql->execute('DELETE FROM sis_history_events WHERE id = ?', [$extra['id']]);
     }
+    $tip = EventStoreFixture::history($s->connection->queryBuilder())->latest(
+        new \Domain\Shared\EventSourcing\StreamReference(
+            new \Domain\Person\ValueObject\PersonProfileId($person->id->value),
+            'person_profile',
+        ),
+    );
+    $receiptKey = ['id' => $tip->context->correlation->value];
+    $receipt = $s->sql->one('sis_history_operations', $receiptKey);
+    $s->sql->update('sis_portal_contacts', ['encrypted_contact' => 'Fictional damaged contact'], $contactKey);
+    $envelope = json_decode($receipt['sealed_receipt'], true, flags: JSON_THROW_ON_ERROR);
+    $lastByte = substr($envelope['ciphertext'], -1);
+    $envelope['ciphertext'] = substr($envelope['ciphertext'], 0, -1) . ($lastByte === '0' ? '1' : '0');
+    $s->sql->update(
+        'sis_history_operations',
+        ['sealed_receipt' => json_encode($envelope, JSON_THROW_ON_ERROR)],
+        $receiptKey,
+    );
+    $receiptFailure = [
+        'status' => 'not_verified', 'failure_kind' => 'envelope_authentication', 'failure_stage' => 'operation_receipt',
+    ];
+    $beforeReceiptRefusal = $digest();
+    $s->connection->pdo->exec('PRAGMA query_only = ON');
+    try {
+        $inspection = $repair([], 1, 'not_verified');
+    } finally {
+        $s->connection->pdo->exec('PRAGMA query_only = OFF');
+    }
+    if (
+        $inspection !== $receiptFailure || $repair(['--apply' => true], 1, 'not_verified') !== $receiptFailure ||
+        $beforeReceiptRefusal !== $digest()
+    ) {
+        throw new RuntimeException('A damaged tip receipt was misclassified or changed during Person recovery.');
+    }
+    $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receiptKey['id']]);
+    $beforeReceiptRefusal = $digest();
+    $receiptFailure['failure_kind'] = 'journal_integrity';
+    if ($repair(['--apply' => true], 1, 'not_verified') !== $receiptFailure || $beforeReceiptRefusal !== $digest()) {
+        throw new RuntimeException('Person recovery applied without the tip operation receipt.');
+    }
+    $s->sql->insert('sis_history_operations', $receipt);
+    $repair(['--apply' => true], 0, 'applied');
     $repair(['--apply' => true], 0, 'ready');
 } finally {
     $mode->up();

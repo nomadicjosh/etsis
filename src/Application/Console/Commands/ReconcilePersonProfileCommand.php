@@ -7,6 +7,7 @@ namespace Application\Console\Commands;
 use Codefy\Framework\Console\ConsoleCommand;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
+use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Projection\SqlPersonProfileReconciliation;
@@ -58,6 +59,12 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
             $result = ['status' => 'limited'];
         } catch (ConcurrentModificationException) {
             $result = ['status' => 'changed'];
+        } catch (HistoryVerificationFailedException $failure) {
+            $result = [
+                'status' => 'not_verified',
+                'failure_kind' => $failure->kind->value,
+                'failure_stage' => $failure->stage?->value,
+            ];
         } catch (CorruptHistoryException $failure) {
             $result = [
                 'status' => 'not_verified',
@@ -74,6 +81,9 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
             $this->terminalRaw('Person profile projection: ' . $result['status'] . '.');
             if (isset($result['failure_kind'])) {
                 $this->terminalRaw('Failure kind: ' . $result['failure_kind'] . '.');
+            }
+            if (isset($result['failure_stage'])) {
+                $this->terminalRaw('Failure stage: ' . $result['failure_stage'] . '.');
             }
             if (isset($result['chain_check'])) {
                 $this->terminalRaw('Chain check: ' . $result['chain_check'] . '.');

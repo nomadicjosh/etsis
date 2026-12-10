@@ -16,6 +16,8 @@ use Domain\Person\ValueObject\PersonProfileId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
+use Domain\Shared\EventSourcing\HistoryVerificationStage;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
@@ -113,6 +115,21 @@ final readonly class SqlPersonProfileReconciliation
                 throw new CorruptHistoryException();
             }
             $root->verifyPerson($identity);
+            $operation = new EntityId($root->operation() ?? throw new CorruptHistoryException());
+            try {
+                $receipt = $this->singleRow('sis_history_operations', ['id' => $operation->value]);
+                if ($receipt === null || $receipt['stream_id'] !== $streamId->value) {
+                    throw new CorruptHistoryException();
+                }
+                if ($this->history->verifyOperation($operation) !== 1) {
+                    throw new CorruptHistoryException();
+                }
+            } catch (CorruptHistoryException $failure) {
+                throw new HistoryVerificationFailedException(
+                    kind: $failure->kind,
+                    stage: HistoryVerificationStage::OperationReceipt,
+                );
+            }
             $plans = [];
             $missing = false;
             $allMatch = true;
@@ -213,6 +230,7 @@ final readonly class SqlPersonProfileReconciliation
             }
             SqlStreamPositionBoundary::assertCommitted($this->sql, $streamId);
             if (
+                $this->singleRow('sis_history_operations', ['id' => $operation->value]) !== $receipt ||
                 $this->singleRow('sis_history_streams', $streamKey) !== $streamRow ||
                 $this->history->latest($stream)?->hash !== $head->hash ||
                 $this->people->person($person) != $identity ||
