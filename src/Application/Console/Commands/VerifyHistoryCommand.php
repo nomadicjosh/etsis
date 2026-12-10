@@ -241,6 +241,7 @@ final class VerifyHistoryCommand extends ConsoleCommand
                 $exception->streamReference?->value,
                 $exception->kind->value,
                 $exception->stage?->value,
+                $exception->chainCheck?->value,
             );
         } catch (Throwable) {
             return $this->failure(
@@ -628,6 +629,7 @@ final class VerifyHistoryCommand extends ConsoleCommand
         ?string $reference = null,
         ?string $failureKind = null,
         ?string $failureStage = null,
+        ?string $chainCheck = null,
     ): int {
         if ($json) {
             $this->output->writeln(
@@ -639,6 +641,7 @@ final class VerifyHistoryCommand extends ConsoleCommand
                         "stream_reference" => $reference,
                         ...$failureKind === null ? [] : ["failure_kind" => $failureKind],
                         ...$failureStage === null ? [] : ["failure_stage" => $failureStage],
+                        ...$chainCheck === null ? [] : ["chain_check" => $chainCheck],
                     ],
                     JSON_THROW_ON_ERROR,
                 ),
@@ -648,6 +651,7 @@ final class VerifyHistoryCommand extends ConsoleCommand
             $this->terminalError(
                 $message . ($failureKind === null ? "" : " Failure kind: " . $failureKind . ".")
                     . ($failureStage === null ? "" : " Failed check: " . $failureStage . ".")
+                    . ($chainCheck === null ? "" : " Chain check: " . $chainCheck . ".")
                     . ($reference === null ? "" : " Stream support reference: " . $reference),
             );
         }

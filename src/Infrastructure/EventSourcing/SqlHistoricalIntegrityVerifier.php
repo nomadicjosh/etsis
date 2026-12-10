@@ -122,6 +122,7 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
                     $reference,
                     self::failureKind($failure),
                     HistoryVerificationStage::StreamChain,
+                    $failure instanceof CorruptHistoryException ? $failure->chainCheck : null,
                 );
             }
         }

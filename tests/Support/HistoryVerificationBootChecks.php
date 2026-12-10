@@ -261,6 +261,7 @@ foreach (
         if (
             $code !== 1 || ($failure["failure_kind"] ?? null) !== $kind ||
             ($failure["failure_stage"] ?? null) !== "stream_chain" ||
+            ($failure["chain_check"] ?? null) !== "stream_head" ||
             str_contains($display, $replacement) || str_contains($display, "separate-key") ||
             $before !== $f->digest()
         ) {
@@ -272,6 +273,34 @@ foreach (
 }
 if ($test->execute(["--json" => true]) !== 0 || $before !== $f->digest()) {
     throw new RuntimeException("Verification with the original keys failed after a diagnostic read.");
+}
+$head = $f->sis->sql->rows("sis_history_streams", [], 1)[0];
+$f->sis->sql->update(
+    "sis_history_streams",
+    ["sealed_anchor" => "fictional-damaged-head"],
+    ["id" => $head["id"]],
+);
+$badHead = $f->digest();
+if ($test->execute(["--json" => true]) !== 1) {
+    throw new RuntimeException("A damaged stream head returned success.");
+}
+$failed = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
+    ($failed["failure_stage"] ?? null) !== "stream_chain" ||
+    ($failed["chain_check"] ?? null) !== "stream_head" ||
+    str_contains($test->getDisplay(), "fictional-damaged-head") ||
+    $badHead !== $f->digest()
+) {
+    throw new RuntimeException("The stream head diagnostic leaked data, changed history, or was misclassified.");
+}
+$f->sis->sql->update(
+    "sis_history_streams",
+    ["sealed_anchor" => $head["sealed_anchor"]],
+    ["id" => $head["id"]],
+);
+if ($test->execute(["--json" => true]) !== 0 || $before !== $f->digest()) {
+    throw new RuntimeException("Verification failed after restoring the fictional original head.");
 }
 $operation = $f->sis->sql->rows("sis_history_operations", [], 1)[0];
 $f->sis->sql->update(
@@ -289,6 +318,7 @@ if (
     ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
     $failed["stream_reference"] !== null ||
     ($failed["failure_stage"] ?? null) !== "operation_receipt" ||
+    array_key_exists("chain_check", $failed) ||
     str_contains($test->getDisplay(), $operation["id"]) ||
     str_contains($test->getDisplay(), "fictional-private-receipt") ||
     $badReceipt !== $f->digest()
@@ -311,6 +341,26 @@ $f->sis->sql->update(
 $row = $f->sis->sql->rows("sis_history_events", ["position" => 2], 1)[0];
 $f->sis->sql->update(
     "sis_history_events",
+    ["previous_hash" => str_repeat("f", 64)],
+    ["id" => $row["id"]],
+);
+$discontinuous = $f->digest();
+if (
+    $test->execute([]) !== 1 ||
+    !str_contains($test->getDisplay(), "Chain check: chain_continuity.") ||
+    str_contains($test->getDisplay(), $row["event_id"]) ||
+    str_contains($test->getDisplay(), str_repeat("f", 64)) ||
+    $discontinuous !== $f->digest()
+) {
+    throw new RuntimeException("The continuity diagnostic leaked details or changed the journal.");
+}
+$f->sis->sql->update(
+    "sis_history_events",
+    ["previous_hash" => $row["previous_hash"]],
+    ["id" => $row["id"]],
+);
+$f->sis->sql->update(
+    "sis_history_events",
     ["sealed_event" => "fictional-confidential-error"],
     ["id" => $row["id"]],
 );
@@ -324,6 +374,7 @@ if (
     ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
     $failed["stream_reference"] !== $row["stream_id"] ||
     ($failed["failure_stage"] ?? null) !== "stream_chain" ||
+    ($failed["chain_check"] ?? null) !== "recorded_event" ||
     str_contains($test->getDisplay(), "fictional-confidential-error") ||
     $broken !== $f->digest()
 ) {
@@ -341,6 +392,7 @@ if (
     ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
     $failed["stream_reference"] !== null ||
     ($failed["failure_stage"] ?? null) !== "event_inventory" ||
+    array_key_exists("chain_check", $failed) ||
     str_contains($test->getDisplay(), $row["stream_id"]) ||
     str_contains($test->getDisplay(), "fictional-confidential-error") ||
     $orphans !== $f->digest()

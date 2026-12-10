@@ -9,6 +9,7 @@ use Codefy\Domain\Metadata;
 use DateTimeImmutable;
 use DateTimeZone;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryChainCheck;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\EventPage;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
@@ -279,11 +280,15 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                 )[0] ?? null;
             if ($head === null) {
                 if ($cursor !== null) {
-                    throw new CorruptHistoryException();
+                    throw new CorruptHistoryException(chainCheck: HistoryChainCheck::StreamHead);
                 }
                 return new EventPage([], null, 0);
             }
-            $this->verifyHead($head, $stream);
+            try {
+                $this->verifyHead($head, $stream);
+            } catch (CorruptHistoryException $failure) {
+                throw new CorruptHistoryException($failure->kind, HistoryChainCheck::StreamHead);
+            }
             $state =
                 $cursor === null
                     ? [
@@ -326,20 +331,24 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                 $limit,
             );
             if (count($rows) !== min($limit, $state["through_version"] - $state["after"])) {
-                throw new CorruptHistoryException();
+                throw new CorruptHistoryException(chainCheck: HistoryChainCheck::ChainContinuity);
             }
             $events = [];
             foreach ($rows as $row) {
                 if ((int) $row["position"] !== $state["after"] + 1 || $row["previous_hash"] !== $state["after_hash"]) {
-                    throw new CorruptHistoryException();
+                    throw new CorruptHistoryException(chainCheck: HistoryChainCheck::ChainContinuity);
                 }
-                $events[] = $this->decode($stream, $row);
+                try {
+                    $events[] = $this->decode($stream, $row);
+                } catch (CorruptHistoryException $failure) {
+                    throw new CorruptHistoryException($failure->kind, HistoryChainCheck::RecordedEvent);
+                }
                 $state["after"]++;
                 $state["after_hash"] = $row["event_hash"];
             }
             $done = $state["after"] === $state["through_version"];
             if ($done && $state["after_hash"] !== $state["through_hash"]) {
-                throw new CorruptHistoryException();
+                throw new CorruptHistoryException(chainCheck: HistoryChainCheck::ChainContinuity);
             }
             return new EventPage(
                 $events,

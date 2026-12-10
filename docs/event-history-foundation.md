@@ -280,6 +280,16 @@ The global command also reports the failed check directly in terminal output and
 | `event_inventory` | A recorded event or its stream reference could not be verified during the inventory pass. No damaged reference is printed. |
 | `operation_receipt` | An operation receipt or the evidence it references could not be verified. No operation ID is printed. |
 
+For a `stream_chain` failure, the command can also report a narrower `chain_check`:
+
+| Chain check | Operator interpretation |
+| --- | --- |
+| `stream_head` | The stream head could not be verified. This can be an authentication, key-availability, or integrity failure. It does not mean the events beneath it are damaged. |
+| `recorded_event` | An event in the verified traversal failed its row digest, envelope, binding, or schema check. The command does not print the event identifier or position. |
+| `chain_continuity` | The expected page count, positions, predecessor links, or terminal hash did not agree. This does not establish which record is wrong. |
+
+If a failure occurs outside those checks, the narrower code is omitted. Use the codes together with `failure_kind` to choose what to inspect on a preserved copy. Do not treat a code as a repair instruction.
+
 A failure before one of these specific checks can still return an unavailable result without a stage. Selected projection checks keep their separate result formats. The diagnostic goes only to the trusted operator command. It does not include a key ID, key material, decrypted values, database errors or an exception chain. Private browser responses remain unchanged. The check never rewrites the journal or repairs a record.
 
 A pass is not a global database snapshot. Each stream is checked through the boundary captured when it is opened; later appends are outside that prefix. Concurrently committed heads, event rows or receipts behind a traversal position can also require a fresh pass. Reference or receipt checks of later appends do not extend a previously captured chain boundary. Previously checked rows changing between batches require a fresh check to detect. Follow the [maintenance-window procedure](maintenance-mode.md#a-stable-maintenance-window) and coordinate super-administrator edits when assessing a stable dataset; maintenance admission alone does not freeze the database.
