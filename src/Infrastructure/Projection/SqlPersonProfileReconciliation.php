@@ -56,12 +56,19 @@ final readonly class SqlPersonProfileReconciliation
                 PersonRepairComponent::Addresses => $this->contacts->current(...),
                 default => null,
             };
-            $relatedFacts = $related === null ? null : $related($person)?->facts();
+            $relatedTable = match ($component) {
+                PersonRepairComponent::Contact => PersonRepairComponent::Addresses->storage()[0],
+                PersonRepairComponent::Addresses => PersonRepairComponent::Contact->storage()[0],
+                default => null,
+            };
             $key = ['person_id' => $person->value];
+            $identityRow = $this->singleRow('sis_person_identifiers', $key);
+            $relatedRow = $relatedTable === null ? null : $this->singleRow($relatedTable, $key);
+            $relatedFacts = $related === null ? null : $related($person)?->facts();
             $originals = [];
             foreach ($component->targets() as $target) {
                 [$table] = $target->storage();
-                $originals[$target->value] = $this->sql->rows($table, $key, 1)[0] ?? null;
+                $originals[$target->value] = $this->singleRow($table, $key);
             }
             $stream = new StreamReference(new PersonProfileId($person->value), 'person_profile');
             $head = $this->history->latest($stream);
@@ -77,6 +84,9 @@ final readonly class SqlPersonProfileReconciliation
             $cursor = null;
             do {
                 $page = $budget->page($this->history, $stream, $cursor);
+                if ($page->throughVersion !== $head->event->playhead()) {
+                    throw new ConcurrentModificationException('The Person profile history changed.');
+                }
                 foreach ($page->events as $event) {
                     $root->acceptRecorded($event);
                 }
@@ -140,7 +150,7 @@ final readonly class SqlPersonProfileReconciliation
             foreach ($plans as [$target, $original, $recorded, $read, $matches]) {
                 [$table, $column] = $target->storage();
                 $expected = $original;
-                if (($this->sql->rows($table, $key, 1)[0] ?? null) !== $original) {
+                if ($this->singleRow($table, $key) !== $original) {
                     throw new ConcurrentModificationException('The selected Person projection changed.');
                 }
                 if ($apply && !$matches) {
@@ -182,7 +192,7 @@ final readonly class SqlPersonProfileReconciliation
             }
 
             foreach ($expectedRows as $table => $expected) {
-                $current = $this->sql->rows($table, $key, 1)[0] ?? null;
+                $current = $this->singleRow($table, $key);
                 if ($current !== null && $expected !== null) {
                     $current['version'] = (string) $current['version'];
                     $expected['version'] = (string) $expected['version'];
@@ -196,6 +206,8 @@ final readonly class SqlPersonProfileReconciliation
             if (
                 $this->history->latest($stream)?->hash !== $head->hash ||
                 $this->people->person($person) != $identity ||
+                $this->singleRow('sis_person_identifiers', $key) !== $identityRow ||
+                ($relatedTable !== null && $this->singleRow($relatedTable, $key) !== $relatedRow) ||
                 ($related !== null && $related($person)?->facts() !== $relatedFacts) ||
                 ($maintenance !== null && $this->maintenance->status()->revision() !== $maintenance->revision())
             ) {
@@ -208,5 +220,16 @@ final readonly class SqlPersonProfileReconciliation
             }
             return $allMatch ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
         });
+    }
+
+    /** @param array{person_id: string} $key
+     * @return array<string, mixed>|null */
+    private function singleRow(string $table, array $key): ?array
+    {
+        $rows = $this->sql->rows($table, $key, 2);
+        if (count($rows) > 1) {
+            throw new CorruptHistoryException();
+        }
+        return $rows[0] ?? null;
     }
 }

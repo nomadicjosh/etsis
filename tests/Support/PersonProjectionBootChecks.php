@@ -600,6 +600,58 @@ if ($digest() !== $beforeAddressRetry) {
     throw new RuntimeException('A retry of the original address command changed the restored profile.');
 }
 
+// Simulate damaged installations without the normal uniqueness constraint.
+$repairConsole->setAutoExit(false);
+$mode->down();
+try {
+    foreach (['sis_portal_contacts', 'sis_person_addresses', 'sis_person_identifiers'] as $table) {
+        $s->sql->execute("ALTER TABLE $table RENAME TO saved_projection");
+        $s->sql->execute("CREATE TABLE $table AS SELECT * FROM saved_projection");
+        try {
+            $s->sql->execute(
+                "INSERT INTO $table SELECT * FROM saved_projection WHERE person_id = ?",
+                [$person->id->value],
+            );
+            $ambiguous = $digest();
+            $repair([], 1, 'not_verified');
+            $repair(['--apply' => true], 1, 'not_verified');
+            if ($ambiguous !== $digest()) {
+                throw new RuntimeException('Repair selected or changed a row from an ambiguous profile.');
+            }
+        } finally {
+            $s->sql->execute("DROP TABLE $table");
+            $s->sql->execute("ALTER TABLE saved_projection RENAME TO $table");
+        }
+    }
+
+    $contactRow = $s->sql->one('sis_portal_contacts', $contactKey);
+    $s->sql->update('sis_portal_contacts', ['encrypted_contact' => 'Fictional damaged contact'], $contactKey);
+    $beforeCompanionChange = $digest();
+    $replacementId = $s->connection->pdo->quote(\Domain\Shared\ValueObject\EntityId::generate()->value);
+    $s->connection->pdo->exec(
+        "CREATE TRIGGER replace_companion AFTER UPDATE ON sis_portal_contacts
+            BEGIN UPDATE sis_person_addresses SET id = $replacementId WHERE person_id = NEW.person_id; END",
+    );
+    try {
+        $repair(['--apply' => true], 3, 'changed');
+        if ($beforeCompanionChange !== $digest()) {
+            throw new RuntimeException('Repair committed despite a replacement of the companion row.');
+        }
+    } finally {
+        $s->connection->pdo->exec('DROP TRIGGER replace_companion');
+    }
+    $repair(['--apply' => true], 0, 'applied');
+    if (
+        $contactRow['id'] !== $s->sql->one('sis_portal_contacts', $contactKey)['id'] ||
+        $test->execute($options) !== 0
+    ) {
+        throw new RuntimeException('Profile repair did not reopen after the controlled failure.');
+    }
+} finally {
+    $mode->up();
+    $repairConsole->setAutoExit($autoExit);
+}
+
 $head = $s->sql->rows('sis_history_streams', [
     'stream_type' => 'person_profile', 'aggregate_id' => $person->id->value,
 ])[0];
