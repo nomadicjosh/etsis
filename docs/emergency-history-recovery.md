@@ -68,9 +68,23 @@ A selected chain pass is not a global pass. Neither is proof of archive complete
 | Required key is missing or unusable | Check the effective key source and deployment configuration privately. Test the original key and matching database copy in isolation. Do not replace an unavailable key with a new one. |
 | An envelope fails authentication | The diagnostic cannot tell wrong key material from changed ciphertext. Compare other records whose keys are known and verify a matched backup on an isolated host. Do not declare a key change from the error alone. |
 | The journal or receipt fails integrity verification | Preserve the suspect records and use an isolated restore. Do not rebuild views from an unverified source or recreate lost receipt evidence. |
-| The journal verifies but a current projection disagrees | If the exact projection has a supported rebuild, stage and compare before approval. The [selected account rebuild](account-projection-recovery.md) supports balances, posting rows and its posting checkpoint. A Person verifier result is not a Person repair tool. For unsupported projections, keep the affected workflow contained and escalate. |
+| The journal verifies but a current projection disagrees | If the exact projection has a supported rebuild, stage and compare before approval. The [selected account rebuild](account-projection-recovery.md) supports balances, posting rows and its posting checkpoint. Use [selected Person contact recovery](#repair-an-existing-person-contact-view) only for a matching-version contact row with verified history. Other Person profile projections remain unsupported. Keep unsupported failures contained and escalate. |
 | No receipt is found, or the evidence is unavailable or incomplete | Do not tell users the action failed or retry external effects. Compare authorized current records and independent evidence. Escalate if the result cannot be established. |
 | A matched key or authenticated history cannot be recovered | Document the unverified scope and unresolved decisions and escalate to institutional incident owners. Do not reopen affected writes by accepting current rows as history. |
+
+## Repair an existing Person contact view
+
+When the selected Person check identifies `contact` and journal verification succeeds, use this operator command with the internal Person reference:
+
+```sh
+php codex sis:projections:person-contact --person=PERSON_ULID --json
+```
+
+Inspection is read-only. If it returns `needs_reconciliation`, preserve the original evidence, review scope and prepare a stable maintenance window. Then rerun with `--apply` and verify `ready`. Apply requires maintenance to be active and rolls back if the maintenance window changes before its final check. It replaces only the encrypted data in an **existing contact row at the same recorded version**, using the authenticated current contact facts. It preserves the row ID, version, history, and existing accepted receipts. A repeated apply to a matching row does nothing.
+
+The command refuses unverified journal, identity or address evidence. It will not create a missing contact row, change a mismatched version, or infer unrecorded contact facts. Address, education and emergency-contact views are outside this repair. Preserve the source and escalate rather than bypass the refusal. The replay accepts `--events=1..2000` and is bounded by four MiB of decoded data and five seconds of cooperative work. A limited or changed result requires a new controlled inspection.
+
+After reopening, verify the authorized contact editor can read the original values and use the normal correction workflow for any intentional new edit. Keep the operator's approval and result in the deployment incident record. The repair does not act as an editor or append a business event.
 
 ## Qualify an isolated restore and reopen deliberately
 

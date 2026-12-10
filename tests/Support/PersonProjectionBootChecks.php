@@ -105,7 +105,9 @@ if (
 ) {
     throw new RuntimeException('Earlier unknown profiles were adopted or claimed complete.');
 }
-$s->sql->update('sis_persons', ['directory_restricted' => 0], ['id' => $person->id->value]);
+$personKey = ['id' => $person->id->value];
+$directory = $s->sql->one('sis_persons', $personKey)['directory_restricted'];
+$s->sql->update('sis_persons', ['directory_restricted' => 0], $personKey);
 $before = $digest();
 $code = $test->execute($options);
 $result = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
@@ -139,6 +141,100 @@ foreach ($failureKeys as $kind => $keys) {
         $config->setConfigKey('event_history', $originalKeys);
     }
 }
+$s->sql->update('sis_persons', ['directory_restricted' => $directory], $personKey);
+$contactKey = ['person_id' => $person->id->value];
+$originalContact = $s->sql->one('sis_portal_contacts', $contactKey);
+$s->sql->update('sis_portal_contacts', ['encrypted_contact' => 'Fictional private damaged contact'], $contactKey);
+try {
+    $c->contacts->view($person->id);
+    throw new RuntimeException('A damaged contact editor exposed a view.');
+} catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+    // The normal editor refuses the damaged projection until the verified repair is applied.
+}
+$repairName = 'sis:projections:person-contact';
+$repairConsole = $kernel->all()[$repairName]->getApplication();
+$autoExit = $repairConsole->isAutoExitEnabled();
+$repairConsole->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$repair = static function (array $extra, int $exit, string $status) use ($kernel, $repairName, $person): array {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($extra + [
+        'command' => $repairName, '--person' => $person->id->value, '--json' => true,
+    ]), $out);
+    $text = $out->fetch();
+    $result = json_decode($text, true, flags: JSON_THROW_ON_ERROR);
+    if (
+        $code !== $exit || ($result['status'] ?? null) !== $status ||
+        str_contains($text, 'Fictional') || str_contains($text, $person->id->value)
+    ) {
+        throw new RuntimeException('Person contact repair returned unexpected or private output.');
+    }
+    return $result;
+};
+$businessState = static fn(): array => array_map($s->sql->rows(...), [
+    'sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_persons',
+    'sis_person_identifiers', 'sis_person_addresses', 'sis_person_emergency_contacts', 'sis_person_education',
+    'users', 'sis_audit',
+]);
+$unchanged = $businessState();
+$brokenContact = $s->sql->one('sis_portal_contacts', $contactKey);
+try {
+    $repair(['--apply' => true], 1, 'maintenance_required');
+    $s->connection->pdo->exec('PRAGMA query_only = ON');
+    try {
+        $repair([], 3, 'needs_reconciliation');
+    } finally {
+        $s->connection->pdo->exec('PRAGMA query_only = OFF');
+    }
+    $mode->down();
+    $s->sql->update('sis_portal_contacts', ['version' => 99], $contactKey);
+    $repair(['--apply' => true], 1, 'unsupported_projection');
+    $mismatched = $s->sql->one('sis_portal_contacts', $contactKey);
+    if (
+        (int) $mismatched['version'] !== 99 || $mismatched['encrypted_contact'] !== $brokenContact['encrypted_contact']
+    ) {
+        throw new RuntimeException('A mismatched contact version was silently adopted.');
+    }
+    $s->sql->update('sis_portal_contacts', ['version' => $originalContact['version']], $contactKey);
+    $repair(['--apply' => true, '--events' => '1'], 3, 'limited');
+    if ($brokenContact !== $s->sql->one('sis_portal_contacts', $contactKey)) {
+        throw new RuntimeException('Inspecting or limiting a Person repair changed its target.');
+    }
+    $config->setConfigKey('event_history', ['active_key_id' => 'v1', 'keys' => ['v1' => $replacement]]);
+    try {
+        $refusal = $repair(['--apply' => true], 1, 'not_verified');
+        if (
+            ($refusal['failure_kind'] ?? null) !== 'envelope_authentication' ||
+            $brokenContact !== $s->sql->one('sis_portal_contacts', $contactKey)
+        ) {
+            throw new RuntimeException('Unverified Person history did not stop contact repair.');
+        }
+    } finally {
+        $config->setConfigKey('event_history', $originalKeys);
+    }
+    $repair(['--apply' => true], 0, 'applied');
+    $fixed = $s->sql->one('sis_portal_contacts', $contactKey);
+    $repair(['--apply' => true], 0, 'ready');
+    if (
+        $fixed !== $s->sql->one('sis_portal_contacts', $contactKey) || $fixed['id'] !== $originalContact['id'] ||
+        $fixed['version'] !== $originalContact['version'] || !$mode->status()->paused() ||
+        $unchanged !== $businessState()
+    ) {
+        throw new RuntimeException('Contact repair changed original identifiers, facts, or later retries.');
+    }
+} finally {
+    $mode->up();
+    $repairConsole->setAutoExit($autoExit);
+}
+$restored = $c->contacts->view($person->id);
+if ($restored['version'] !== 1 || $restored['phone'] !== '00012345' || $test->execute($options) !== 0) {
+    throw new RuntimeException('The repaired Person contact could not be verified and read.');
+}
+$c->contacts->save('Fictional new preferred name', '00045678', $restored['address'], $restored['version']);
+if ($c->contacts->view($person->id)['phone'] !== '00045678' || $test->execute($options) !== 0) {
+    throw new RuntimeException('A repaired Person contact could not accept a normal later edit.');
+}
+
 $head = $s->sql->rows('sis_history_streams', [
     'stream_type' => 'person_profile', 'aggregate_id' => $person->id->value,
 ])[0];

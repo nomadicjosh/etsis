@@ -22,6 +22,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:history:anchor --action=compare', 'sis:backup --action=capture --quiesced',
             'sis:database:postgres --switch',
             'sis:projections:academic-dates --apply',
+            'sis:projections:person-contact --person=01K00000000000000000000001 --apply',
             'sis:projections:advising-dates --check-in=01K00000000000000000000001 --apply',
             'sis:projections:curriculum-reports --pursuit=01K00000000000000000000001 --apply',
             'sis:projections:graduation-reports --pursuit=01K00000000000000000000001 --apply',
@@ -33,7 +34,8 @@ final class MaintenanceCommandPolicyTest extends TestCase
             self::assertTrue(MaintenanceCommandPolicy::permits(new StringInput($command)), $command);
         }
         foreach (
-            ['sis:projections:advising-d --apply', 'sis:projections:curriculum-r --apply',
+            ['sis:projections:person-c --apply',
+            'sis:projections:advising-d --apply', 'sis:projections:curriculum-r --apply',
             'sis:projections:graduation-r --apply', 'sis:operations:r --apply',
             'sis:admissions:storage --mode=offload --apply',
             'sis:admissions:storage --mode offload --apply',

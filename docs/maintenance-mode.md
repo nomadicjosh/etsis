@@ -41,6 +41,7 @@ New application/background command launches return exit code **75** while mainte
 The exact-name recovery allowlist includes the following bounded tools and modes; each retains its own authority and effect checks:
 
 - `sis:maintenance`, the bounded read-only `sis:history:verify` tool and the closed `sis:operations:run` browser-operation runner;
+- [selected Person contact repair](emergency-history-recovery.md#repair-an-existing-person-contact-view), which only replaces the ciphertext of the verified existing contact row during maintenance;
 - [selected advising date reconciliation](academic-advising.md#recover-missing-advising-report-dates), which verifies the original check-in before repairing its reporting dates;
 - [selected curriculum reporting reconciliation](curriculum-reporting.md#recover-a-failed-selected-curriculum-export), which only rebuilds one verified reporting index;
 - [selected graduation reporting reconciliation](graduation-and-credentials.md#recover-a-failed-private-graduation-export), which only rebuilds the verified reporting row;

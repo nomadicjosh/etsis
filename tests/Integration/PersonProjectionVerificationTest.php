@@ -349,6 +349,39 @@ final class PersonProjectionVerificationTest extends TestCase
         }
     }
 
+    public function testContactRepairRollsBackWhenTheMaintenanceWindowChanges(): void
+    {
+        $c = new CampusFixture();
+        $person = $this->fullProfile($c);
+        $s = $c->sis;
+        $s->sql->update('sis_portal_contacts', [
+            'encrypted_contact' => 'Fictional damaged projection',
+        ], ['person_id' => $person->id->value]);
+        $before = $this->digest($c);
+        $mode = $this->createMock(\Domain\Shared\Operations\MaintenanceMode::class);
+        $mode->expects(self::exactly(2))->method('status')->willReturnOnConsecutiveCalls(
+            \Domain\Shared\Operations\MaintenanceState::down(300, $s->clock->now()),
+            \Domain\Shared\Operations\MaintenanceState::down(300, $s->clock->now()->modify('+1 minute')),
+        );
+        $repair = new \Infrastructure\Projection\SqlPersonContactReconciliation(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->admissions,
+            new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($s->sql),
+            new SqlPersonContactRepository($s->sql, $c->cipher),
+            new SqlAddressBookRepository($s->sql, $c->cipher),
+            $c->cipher,
+            $mode,
+            $s->transactions,
+        );
+        try {
+            $repair->run($person->id, true, 500);
+            self::fail('Repair committed after the maintenance boundary changed.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame($before, $this->digest($c));
+        }
+    }
+
     public function testIncidentTriageDistinguishesProjectionDamageFromJournalDamageWithUnchangedKeys(): void
     {
         $c = new CampusFixture();
