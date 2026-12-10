@@ -1989,6 +1989,9 @@ return static function (Psr7Router $router): void {
     $router->get('/sis/students/{student}/programs/{assignment}/graduation/evaluation-receipts/{reference}/', [
         $graduation, 'evaluationReceipt',
     ]);
+    $router->get('/sis/students/{student}/programs/{assignment}/graduation/credential-receipts/{reference}/', [
+        $graduation, 'credentialDecisionReceipt',
+    ]);
     foreach (['history', 'evaluation', 'review', 'confirm'] as $action) {
         $router->post(
             '/sis/students/{student}/programs/{assignment}/graduation/' . $action . '/',

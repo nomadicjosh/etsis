@@ -64,6 +64,24 @@ return [
         'The result could not be confirmed. Retry the original decision or check the current record '
         . 'before starting another review.',
     ),
+    'check_saved_credential_decision' => trans('Check saved credential decision'),
+    'check_saved_credential_failed' => trans(
+        'The saved decision could not be verified. Check again or retry the original request.'
+    ),
+    'find_credential_decision' => trans('Find saved credential decision'),
+    'credential_lookup_label' => trans('Credential decision reference'),
+    'credential_decision_reference' => trans('Credential decision reference: {reference}'),
+    'credential_keep_reference' => trans(
+        'Keep this reference to find your saved decision in credential decision history.'
+    ),
+    'credential_reference_invalid' => trans('Enter a valid 26-character credential decision reference.'),
+    'loading_credential_receipt' => trans('Loading the saved credential decision…'),
+    'credential_receipt_missing' => trans('No saved credential decision was found for this reference.'),
+    'credential_receipt_failed' => trans('This decision could not be read. Check the same reference again.'),
+    'saved_credential_decision' => trans('Original credential decision'),
+    'saved_credential_help' => trans(
+        'This is the original accepted decision, not the current credential. Later decisions remain separate.'
+    ),
     'check_saved_evaluation' => trans('Check saved graduation evaluation'),
     'check_saved_evaluation_failed' => trans(
         'The saved evaluation could not be verified. Check again or retry the original decision.'

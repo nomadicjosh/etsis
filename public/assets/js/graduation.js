@@ -137,7 +137,7 @@ window.createGraduation = function (ui) {
         recovery.mount(host, {
             label: options.label || t.confirm, revise: [change, inspect],
             ...(options.checkSaved ? { checkSaved: {
-                label: t.check_saved_evaluation, failed: t.check_saved_evaluation_failed, read: options.checkSaved,
+                ...options.checkSaved,
             } } : {}),
             commit: () => recovery.guard(async () => {
                 host.setAttribute('data-private-confirmation-pending', '');
@@ -171,6 +171,27 @@ window.createGraduation = function (ui) {
         if (!validEvaluation(data, path, data?.version) || !integer(data.version) || data.version < 1
             || data.version > 2000 || data.evaluation_reference !== reference) invalid();
         return data;
+    }
+
+    async function readCredentialDecision(path, reference, expectedAction = null) {
+        if (!id(reference)) invalid();
+        const data = await request(path + `credential-receipts/${reference}/`);
+        if (!bound(data,path) || data.operation_id !== reference
+            || !['confer','correct','revoke'].includes(data.action) || expectedAction && data.action !== expectedAction
+            || !integer(data.version) || data.version < 1 || data.version > 2000
+            || typeof data.recorded_at !== 'string' || !Number.isFinite(Date.parse(data.recorded_at))
+            || (data.action === 'revoke' ? data.credential !== null : !validCredential(data.credential))) invalid();
+        return data;
+    }
+
+    function credentialDecisionCard(data, headingTag = 'h4') {
+        const names = { confer:t.conferred, correct:t.corrected, revoke:t.revoked };
+        const heading = node(headingTag,{ class:'h5',tabindex:'-1' },t.saved_credential_decision);
+        const result = card(heading,text(names[data.action]),text(`${t.recorded}: ${data.recorded_at}`),
+            text(format('credential_decision_reference',{reference:data.operation_id})),
+            text(t.saved_credential_help),
+            data.credential ? credential(data.credential,'h5') : null);
+        return {result,heading};
     }
 
     function evaluationCard(data, headingTag = 'h4') {
@@ -263,7 +284,7 @@ window.createGraduation = function (ui) {
         await load();
     }
 
-    function history(host, path, scope, onClose, lookupAllowed) {
+    function history(host, path, scope, onClose, lookupAllowed, credentialLookupAllowed) {
         const root = node('section', { 'data-graduation-history': '' }); host.replaceChildren(root);
         const notice = node('p', { role:'status',tabindex:'-1','aria-live':'polite',class:'form-text' });
         const navigation = node('nav', { class:'inline-actions mb-3','aria-label':t.history_pages }), content = node('div');
@@ -298,17 +319,19 @@ window.createGraduation = function (ui) {
             control.disabled = busy && !canClose; return control;
         }
         function close() { life.stop(); root.remove(); onClose(); }
-        function lookup(query) {
+        function lookup(query, kind) {
             if (!life.live() || busy) return;
-            const ticket = ++generation, staff = path.startsWith('/sis/');
+            const ticket = ++generation, staff = path.startsWith('/sis/'), credentialLookup = kind === 'credential';
+            const title = credentialLookup ? t.find_credential_decision : t.find_evaluation;
             const fieldId = `graduation-evaluation-search-${++window.graduationEvaluationSequence}`;
             const field = node('input',{ id:fieldId, class:'form-control', type:'text', maxlength:26,
                 autocomplete:'off', spellcheck:'false', required:true });
-            const submit = node('button',{ type:'submit',class:'btn btn-primary mt-2' },t.find_evaluation);
+            const submit = node('button',{ type:'submit',class:'btn btn-primary mt-2' },title);
             const form = node('form',{ class:'record-section' },
-                node('label',{ for:fieldId,class:'form-label' },staff ? t.evaluation_lookup_staff : t.evaluation_lookup_owner),
+                node('label',{ for:fieldId,class:'form-label' },credentialLookup ? t.credential_lookup_label
+                    : staff ? t.evaluation_lookup_staff : t.evaluation_lookup_owner),
                 field,submit);
-            const back = () => load(query,true,true);
+            const back = () => load(query,true,kind);
             navigation.replaceChildren(local(t.close_history,close,true),local(t.back_evaluation_lookup,back));
             content.replaceChildren(form);
             notice.textContent = '';
@@ -319,41 +342,53 @@ window.createGraduation = function (ui) {
                 const live = () => life.live() && generation === ticket && form.isConnected;
                 if (!live() || submit.disabled) return;
                 const input = field.value.trim().toUpperCase();
-                const version = /^[1-9][0-9]{0,3}$/.test(input) && Number(input) <= 2000 ? Number(input) : null;
+                const version = !credentialLookup && /^[1-9][0-9]{0,3}$/.test(input) && Number(input) <= 2000 ? Number(input) : null;
                 if (version === null && (!staff || !id(input))) {
-                    notice.textContent = staff ? t.evaluation_invalid_staff : t.evaluation_invalid_owner;
+                    notice.textContent = credentialLookup ? t.credential_reference_invalid
+                        : staff ? t.evaluation_invalid_staff : t.evaluation_invalid_owner;
                     notice.setAttribute('role','alert'); focusRead(notice); return;
                 }
                 field.value = input; field.disabled = submit.disabled = true;
-                notice.textContent = t.loading_evaluation; notice.setAttribute('role','status');
+                notice.textContent = credentialLookup ? t.loading_credential_receipt : t.loading_evaluation;
+                notice.setAttribute('role','status');
                 void task(async () => {
                     try {
-                        const data = version === null ? await readEvaluationReference(path,input)
-                            : await request(path + 'evaluation/','POST',{version});
+                        const data = credentialLookup ? await readCredentialDecision(path,input)
+                            : version === null ? await readEvaluationReference(path,input)
+                                : await request(path + 'evaluation/','POST',{version});
                         if (!live()) return;
                         if (version !== null && !validEvaluation(data,path,version)) invalid();
-                        const {result,heading} = evaluationCard(data);
+                        const {result,heading} = credentialLookup ? credentialDecisionCard(data) : evaluationCard(data);
                         content.replaceChildren(result);
                         notice.textContent = '';
                         focusRead(heading);
                     } catch (error) {
                         if (!live()) return;
                         if (error.status !== 404 && denied(error,scope,root)) return;
-                        notice.textContent = error.status === 404 ? t.evaluation_not_found : t.evaluation_lookup_failed;
+                        notice.textContent = credentialLookup
+                            ? error.status === 404 ? t.credential_receipt_missing : t.credential_receipt_failed
+                            : error.status === 404 ? t.evaluation_not_found : t.evaluation_lookup_failed;
                         notice.setAttribute('role','alert'); focusRead(notice);
                     } finally { field.disabled = submit.disabled = false; }
                 });
             });
         }
-        function paint(message, alert = false, focus = false, focusLookup = false) {
+        function paint(message, alert = false, focus = false, focusLookup = null) {
             generation++; notice.textContent = message; notice.setAttribute('role',alert ? 'alert' : 'status');
             root.setAttribute('aria-busy',String(busy)); navigation.replaceChildren(); content.replaceChildren();
             navigation.append(local(t.close_history,close,true));
             if (failed) navigation.append(local(t.retry_history,() => load(failed,true)));
-            let finder = null;
+            const finders = {};
             if (accepted) {
                 const { query,data } = accepted;
-                if (lookupAllowed) { finder = local(t.find_evaluation,() => lookup(query)); navigation.append(finder); }
+                if (lookupAllowed) {
+                    finders.evaluation = local(t.find_evaluation,() => lookup(query,'evaluation'));
+                    navigation.append(finders.evaluation);
+                }
+                if (credentialLookupAllowed) {
+                    finders.credential = local(t.find_credential_decision,() => lookup(query,'credential'));
+                    navigation.append(finders.credential);
+                }
                 navigation.append(local(t.refresh_history,() => load(query,true)));
                 if (query.stack.length) navigation.append(local(t.previous_history,() => {
                     accepted = query.stack.at(-1); failed = null; paint(format('history_ready',{count:accepted.data.items.length}),false,true);
@@ -377,9 +412,9 @@ window.createGraduation = function (ui) {
                 content.append(list);
             }
             navigation.append(local(t.fresh_history,() => load(fresh(),true)));
-            if (focus) focusRead(focusLookup && finder ? finder : notice);
+            if (focus) focusRead(finders[focusLookup] || notice);
         }
-        async function load(query, focus = false, focusLookup = false) {
+        async function load(query, focus = false, focusLookup = null) {
             if (!life.live() || busy) return;
             busy = true; failed = null; paint(t.history_loading);
             try {
@@ -399,14 +434,14 @@ window.createGraduation = function (ui) {
         void load(fresh()); return { close };
     }
 
-    function historyAction(host,path,scope,isCurrent,initial = false, lookupAllowed = true) {
+    function historyAction(host,path,scope,isCurrent,initial = false, lookupAllowed = true, credentialLookupAllowed = false) {
         let view = null;
         const toggle = () => {
             if (!isCurrent()) return;
             if (view) view.close();
             else { launch.setAttribute('aria-expanded','true'); view = history(host,path,scope,() => {
                 view = null; launch.setAttribute('aria-expanded','false'); if (launch.isConnected) launch.focus();
-            },lookupAllowed); }
+            },lookupAllowed,credentialLookupAllowed); }
         };
         const launch = btn(t.history,toggle);
         launch.setAttribute('aria-expanded','false');
@@ -444,7 +479,7 @@ window.createGraduation = function (ui) {
                     btn(t.revoke,guarded(() => edit(student,pursuit,data,'revoke',back,null,returnLabel))));
                 actions.append(btn(t.queue,guarded(() => queue(() => open(student,pursuit,back,returnLabel)))));
             }
-            const historyHost = node('div'); actions.append(historyAction(historyHost,base(student,pursuit),body,isCurrent,false,data.can_review || data.can_confer));
+            const historyHost = node('div'); actions.append(historyAction(historyHost,base(student,pursuit),body,isCurrent,false,data.can_review || data.can_confer,data.can_confer));
             root.append(actions,historyHost);
         },observed);
     }
@@ -515,7 +550,10 @@ window.createGraduation = function (ui) {
                     confirmation(confirm, base(student, pursuit) + 'confirm/', reviewed,
                         [summary(reviewed), text(reviewed.reason), ...(action === 'eligibility' ? [
                             text(format('evaluation_reference', { reference: reviewed.operation_id })), text(t.evaluation_keep_reference),
-                        ] : [])], {
+                        ] : [
+                            text(format('credential_decision_reference',{reference:reviewed.operation_id})),
+                            text(t.credential_keep_reference),
+                        ])], {
                             revise: async host => {
                                 const fresh = await controls(host).guard(async () => {
                                     const current = await currentRecord(host, student, pursuit);
@@ -526,13 +564,19 @@ window.createGraduation = function (ui) {
                                 if (active(host)) return edit(student, pursuit, fresh, action, back, values, returnLabel);
                             }, inspect,
                             verify: host => currentRecord(host, student, pursuit),
-                            checkSaved: action === 'eligibility' ? async () => ({
-                                evaluation: await readEvaluationReference(base(student,pursuit),reviewed.operation_id),
-                            }) : null,
+                            checkSaved: action === 'eligibility' ? {
+                                label: t.check_saved_evaluation, failed: t.check_saved_evaluation_failed,
+                                read: async () => ({evaluation:await readEvaluationReference(base(student,pursuit),reviewed.operation_id)}),
+                            } : {
+                                label: t.check_saved_credential_decision, failed: t.check_saved_credential_failed,
+                                read: async () => ({decision:await readCredentialDecision(base(student,pursuit),reviewed.operation_id,action)}),
+                            },
                             saved: fresh => {
-                                if (!fresh?.evaluation) return open(student, pursuit, back, returnLabel, fresh);
-                                const {result,heading} = evaluationCard(fresh.evaluation,'h3');
-                                confirm.replaceChildren(text(t.historical_evaluation_help),result,btn(t.back_current_graduation,
+                                if (!fresh?.evaluation && !fresh?.decision) return open(student, pursuit, back, returnLabel, fresh);
+                                const {result,heading} = fresh.evaluation ? evaluationCard(fresh.evaluation,'h3')
+                                    : credentialDecisionCard(fresh.decision,'h3');
+                                confirm.replaceChildren(fresh.evaluation ? text(t.historical_evaluation_help) : null,
+                                    result,btn(t.back_current_graduation,
                                     () => open(student,pursuit,back,returnLabel)));
                                 focusRead(heading);
                             },

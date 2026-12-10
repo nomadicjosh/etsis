@@ -506,6 +506,8 @@ The open student roadmap parents group into the following completion work. These
 
 **Exact graduation eligibility recovery (2026-12-09).** Staff can check an interrupted eligibility confirmation and reopen their own accepted evaluation by reference. Authorized staff and students can find the exact evaluation by version within the selected pursuit. The original evaluation remains distinct from later credentials, and a read does not repeat a decision or recalculate eligibility. This closes recovery of a retained evaluation, not broader final-evaluation rules. See [evaluation recovery](graduation-and-credentials.md#recover-the-original-evaluation-without-paging).
 
+**Individual credential decision recovery (2026-12-09).** The confirming registrar can read the exact accepted conferral, wording correction, or revocation after an interrupted reply or tab closure. The receipt requires current authority and keeps original wording separate from the current credential. It cannot reissue, revoke, or reopen a pursuit. Group confirmation retains its existing exact retry. See [credential decision recovery](graduation-and-credentials.md#recover-an-original-credential-decision).
+
 ## Earlier completion evidence
 
 **Prospect Apply completion (2026-12-02):** the user confirmed existing-account/email matching with private staff review; public entry is for prospects and staff accounts are administrator-created. The final UI is **Login** and **Apply**. Both use email/password, and Apply also collects names; the server generates a random internal username, and neither form exposes a username control. Login remains email-only, including direct authenticated-route rejection of an internal username.

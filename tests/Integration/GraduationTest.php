@@ -80,6 +80,34 @@ final class GraduationTest extends TestCase
         $f->service->evaluationReceipt($student, $pursuit, $reference);
     }
 
+    public function testCredentialDecisionReceiptsPreserveOriginalWordingAndRequireTheActor(): void
+    {
+        $f = new GraduationFixture();
+        $student = $f->curriculum->student;
+        $pursuit = $f->curriculum->assignment;
+        $f->confirm($f->review());
+        $award = $f->review('confer');
+        $f->confirm($award);
+        $correction = $f->review('correct', ['title' => 'Corrected fictional title', 'honors' => '']);
+        $f->confirm($correction);
+        $revocation = $f->review('revoke');
+        $f->confirm($revocation);
+        $events = $f->sis->sql->rows('sis_history_events');
+        $read = fn (array $decision) => $f->service->credentialDecisionReceipt(
+            $student,
+            $pursuit,
+            new EntityId($decision['operation_id']),
+        );
+        self::assertSame('Bachelor of Science', $read($award)['credential']['proposal']['title']);
+        self::assertSame('Corrected fictional title', $read($correction)['credential']['proposal']['title']);
+        self::assertNull($read($revocation)['credential']);
+        self::assertSame('revoke', $read($revocation)['action']);
+        self::assertSame($events, $f->sis->sql->rows('sis_history_events'));
+        $f->sis->access->actor = $f->sis->user();
+        $this->expectException(RecordNotFoundException::class);
+        $read($award);
+    }
+
     public function testIncompleteCurriculumAndUnconfirmedInstitutionRequirementsCannotConfer(): void
     {
         foreach ([false, true] as $complete) {

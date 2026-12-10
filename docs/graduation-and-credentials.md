@@ -74,6 +74,21 @@ For a material date, term or curriculum change, **Revoke credential**, independe
 
 Original accepted retries return their original receipt, including after later correction, revocation or expiry of the original review. They do not repeat closure, confer a second credential or replace a later decision. Unaccepted reviews expire after twenty minutes and require the same authenticated reviewer, action, scope, evidence and current sources.
 
+### Recover an original credential decision
+
+The individual conferral, wording correction, and revocation reviews show a **Credential decision
+reference** before confirmation. After an interrupted reply, **Check saved credential decision**
+reads the exact accepted decision without submitting it again. If the check cannot verify a result,
+the original proof remains available for retry.
+
+After closing the tab, the registrar who confirmed the decision can select **Find saved credential
+decision** in **Credential decision history** for the same student and pursuit. The lookup requires
+current conferral and student-record access. It shows the wording saved by the original conferral
+or correction, or the accepted revocation. It does not show private reasons or reopen the pursuit.
+A failed lookup can be retried with the same reference. Returning to the history page refreshes
+that page and focuses the lookup. **Back to current graduation record** reads the current result
+separately. Group conferral still uses its existing exact reviewed retry.
+
 ## Student portal and transcripts
 
 In **Degree progress**, students can open **Graduation & credentials** for their own pursuit. They see current credential details and a bounded decision history. Original conferrals remain visible after correction/revocation. Protected reasons, actor identities, full audit inputs and raw events are withheld.

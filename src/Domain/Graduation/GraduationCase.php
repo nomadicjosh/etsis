@@ -23,21 +23,21 @@ final class GraduationCase extends EventSourcedAggregate
     private array $awardedWork = [];
     private bool $everAwarded = false;
     private array $receipts = [];
-    private int|string|null $evaluationSelector = null;
-    private ?array $selectedEvaluation = null;
+    private int|string|null $decisionSelector = null;
+    private ?array $selectedDecision = null;
 
     /** Select one retained observation during replay; this does not enter durable state. */
-    public function selectEvaluation(int|EntityId $selector): void
+    public function selectDecision(int|EntityId $selector): void
     {
         if ($this->playhead() !== 0 || is_int($selector) && ($selector < 1 || $selector > 2000)) {
-            throw new \InvalidArgumentException('Choose one bounded recorded eligibility version before replay.');
+            throw new \InvalidArgumentException('Choose one bounded graduation decision before replay.');
         }
-        $this->evaluationSelector = is_int($selector) ? $selector : $selector->value;
+        $this->decisionSelector = is_int($selector) ? $selector : $selector->value;
     }
 
-    public function evaluation(): ?array
+    public function selectedDecision(): ?array
     {
-        return $this->selectedEvaluation;
+        return $this->selectedDecision;
     }
 
     public static function validate(array $p): void
@@ -94,12 +94,11 @@ final class GraduationCase extends EventSourcedAggregate
         }
         $this->applyThat($event);
         $this->playhead = $event->playhead();
-        if (
-            $p['action'] === 'eligibility' &&
-            ($event->playhead() === $this->evaluationSelector || $p['decision_id'] === $this->evaluationSelector)
-        ) {
-            $this->selectedEvaluation = ['version' => $event->playhead(),
-                'recorded_at' => $stored->recordedAt->format(DATE_ATOM), 'details' => $p['details']];
+        if ($event->playhead() === $this->decisionSelector || $p['decision_id'] === $this->decisionSelector) {
+            $this->selectedDecision = [
+                'version' => $event->playhead(), 'action' => $p['action'], 'operation_id' => $p['decision_id'],
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM), 'details' => $p['details'],
+            ];
         }
         $this->receipts[$p["decision_id"]] = [
             "intent" => $p["intent"],

@@ -29,6 +29,7 @@ See [registration history](registration-history.md), [earned CEU records](earned
 - [ ] Carry approved pursuit-specific waivers, substitutions and minimum reductions through the remaining requirement rules and retained final evaluations.
 - [x] Recover an accepted degree-progress observation without resubmitting, and let staff and student owners reopen the exact saved summary without paging. [Workflow](student-degree-progress.md#recorded-progress-reviews)
 - [x] Recover a saved graduation eligibility evaluation without resubmitting or paging, separately from the current credential. [Workflow](graduation-and-credentials.md#recover-the-original-evaluation-without-paging)
+- [x] Recover individual conferral, wording correction and revocation receipts without resubmitting, and reopen the accepted decision by reference after tab closure. [Workflow](graduation-and-credentials.md#recover-an-original-credential-decision)
 - [ ] Retain enough verified input and policy detail to reproduce the final evaluation and carry its result into a separate graduation eligibility decision. Reading selected original graduation evaluations is already supported.
 - [ ] Implement institution-approved transcript release rules and qualify electronic delivery or signatures where selected.
 

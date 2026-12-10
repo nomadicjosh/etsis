@@ -31,7 +31,7 @@ final readonly class GraduationReader
         EntityId $student,
         EntityId $pursuit,
         HistoryReadBudget $budget,
-        int|EntityId|null $evaluationVersion = null,
+        int|EntityId|null $decisionSelector = null,
     ): GraduationCase {
         if (
             $this->students->assignment($pursuit)->studentId->value !==
@@ -40,8 +40,8 @@ final readonly class GraduationReader
             throw new CorruptHistoryException();
         }
         $root = GraduationCase::root(new GraduationId($pursuit->value));
-        if ($evaluationVersion !== null) {
-            $root->selectEvaluation($evaluationVersion);
+        if ($decisionSelector !== null) {
+            $root->selectDecision($decisionSelector);
         }
         $cursor = null;
         $through = null;

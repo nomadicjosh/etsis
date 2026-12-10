@@ -4,6 +4,30 @@ const { start, facts, post } = require('./student-workflows-helpers.cjs');
 const { recordAction } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 
+async function recoverCredentialByReading(page, base, reference, action) {
+    const drawer = page.locator('#drawer-body');
+    let submissions = 0;
+    await page.route(`**${base}confirm/`, async route => {
+        submissions++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort('failed');
+    });
+    await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'Retry original request', exact: true })).toBeEnabled();
+    await page.getByRole('button', { name: 'Check saved credential decision', exact: true }).click();
+    await expect(drawer.getByRole('heading', { name: 'Original credential decision', exact: true })).toBeFocused();
+    await expect(drawer).toContainText(reference);
+    expect(submissions).toBe(1);
+    await page.unroute(`**${base}confirm/`);
+    const response = await page.request.get(`${base}credential-receipts/${reference}/`, { headers: staff });
+    expect(response.status()).toBe(200);
+    expect((await response.json()).action).toBe(action);
+    await drawer.getByRole('button', { name: 'Back to current graduation record', exact: true }).press('Enter');
+}
+const credentialReference = async page =>
+    (await page.getByText(/^Credential decision reference: /).textContent()).split(' ').at(-1);
+
 test('registrar graduation survives a lost response and owners retain original evidence after correction and revocation', async ({ page }) => {
     test.setTimeout(90000);
     const errors = [];
@@ -74,8 +98,14 @@ test('registrar graduation survives a lost response and owners retain original e
     const reviewedResponse = page.waitForResponse(r => new URL(r.url()).pathname === `${base}review/`);
     await page.getByRole('button', { name: 'Review decision', exact: true }).click();
     const reviewed = await (await reviewedResponse).json();
+    const conferralReference = await credentialReference(page);
+    expect(conferralReference).toBe(reviewed.operation_id);
+    const conferralReceiptPath = `${base}credential-receipts/${conferralReference}/`;
+    expect((await page.request.get(conferralReceiptPath, { headers: staff })).status()).toBe(404);
+    let conferralPosts = 0;
     let accepted;
     await page.route(`**${base}confirm/`, async route => {
+        conferralPosts++;
         const response = await route.fetch();
         expect(response.status()).toBe(200);
         expect(response.headers()['cache-control']).toContain('no-store');
@@ -93,10 +123,15 @@ test('registrar graduation survives a lost response and owners retain original e
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(scan.violations).toEqual([]);
     expect(await page.locator('#drawer-body').evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+    await page.route(`**${conferralReceiptPath}`, route => route.fulfill({ status: 404, json: {} }), { times: 1 });
+    const checkConferral = page.getByRole('button', { name: 'Check saved credential decision', exact: true });
+    await checkConferral.click();
+    await expect(page.locator('#drawer-body')).toContainText('The saved decision could not be verified.');
+    await checkConferral.click();
+    await expect(page.getByRole('heading', { name: 'Original credential decision', exact: true })).toBeFocused();
+    expect(conferralPosts).toBe(1);
     await page.unroute(`**${base}confirm/`);
-    const retry = page.waitForRequest(r => new URL(r.url()).pathname === `${base}confirm/`);
-    await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
-    expect(JSON.parse(new URLSearchParams((await retry).postData()).get('_workspace_json'))).toEqual(reviewed);
+    await page.getByRole('button', { name: 'Back to current graduation record', exact: true }).press('Enter');
     await expect(page.getByRole('button', { name: 'Correct title or honors', exact: true })).toBeVisible();
     expect(await facts(page)).toEqual(conferred);
     const read = async () => {
@@ -112,7 +147,8 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.getByLabel('Honors (optional)', { exact: true }).fill('With distinction');
     await page.getByLabel('Reason and supporting evidence', { exact: false }).fill('Fictional verified credential wording.');
     await page.getByRole('button', { name: 'Review decision', exact: true }).click();
-    await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+    const correctionReference = await credentialReference(page);
+    await recoverCredentialByReading(page, base, correctionReference, 'correct');
     await expect(page.locator('#drawer-body')).toContainText('Fictional corrected certificate');
     await page.setExtraHTTPHeaders({});
     await page.goto('/portal/student/progress/');
@@ -135,7 +171,8 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.getByRole('button', { name: 'Revoke credential', exact: true }).click();
     await page.getByLabel('Reason and supporting evidence', { exact: false }).fill('Fictional reasoned institutional revocation.');
     await page.getByRole('button', { name: 'Review decision', exact: true }).click();
-    await page.getByRole('button', { name: 'Confirm decision', exact: true }).click();
+    const revocationReference = await credentialReference(page);
+    await recoverCredentialByReading(page, base, revocationReference, 'revoke');
     await expect(page.locator('#drawer-body')).toContainText('No current credential');
     const revoked = await facts(page);
     const retryAccepted = await post(page, `${base}confirm/`, reviewed, staff);
@@ -157,6 +194,29 @@ test('registrar graduation survives a lost response and owners retain original e
     await expect(staffHistory).toContainText(reference);
     await staffHistory.getByRole('button', { name: 'Back to the history page', exact: true }).press('Enter');
     await expect(staffFinder).toBeFocused();
+    const fresh = await page.context().newPage();
+    await fresh.setExtraHTTPHeaders(staff);
+    await fresh.goto('/admin/workspace/students/');
+    await fresh.locator('#directory-search').fill('Fictional'); await fresh.locator('#directory-search').press('Enter');
+    await fresh.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(fresh, 'Graduation & credentials');
+    await fresh.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    const newHistory = fresh.locator('[data-graduation-history]');
+    const findDecision = newHistory.getByRole('button', { name: 'Find saved credential decision', exact: true });
+    for (const [key, wording] of [[conferralReference, original.proposal.title],
+        [correctionReference, 'Fictional corrected certificate'], [revocationReference, 'Credential revoked']]) {
+        await findDecision.press('Enter');
+        const field = newHistory.getByLabel('Credential decision reference', { exact: true });
+        await field.fill(key.toLowerCase());
+        await newHistory.locator('form').getByRole('button', { name: 'Find saved credential decision', exact: true }).press('Enter');
+        await expect(newHistory.getByRole('heading', { name: 'Original credential decision', exact: true })).toBeFocused();
+        await expect(newHistory).toContainText(wording);
+        await expect(newHistory).not.toContainText('Fictional verified credential wording.');
+        await newHistory.getByRole('button', { name: 'Back to the history page', exact: true }).press('Enter');
+        await expect(findDecision).toBeFocused();
+    }
+    expect((await owner.request.get(conferralReceiptPath)).status()).toBe(403);
+    await fresh.close();
     expect(await facts(page)).toEqual(revoked);
     await page.setExtraHTTPHeaders({});
     await page.goto('/portal/student/progress/');

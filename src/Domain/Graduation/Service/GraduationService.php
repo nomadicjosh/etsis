@@ -170,68 +170,101 @@ final readonly class GraduationService
     /** Curated original result only; no current-coursework calculation or raw frozen inputs. */
     public function evaluation(EntityId $student, EntityId $pursuit, int $version, string $channel): array
     {
-        return $this->selectedEvaluation($student, $pursuit, $version, $channel);
+        return $this->readRetainedDecision($student, $pursuit, $version, $channel);
     }
 
     public function evaluationReceipt(EntityId $student, EntityId $pursuit, EntityId $reference): array
     {
-        return $this->selectedEvaluation($student, $pursuit, $reference, 'staff');
+        return $this->readRetainedDecision($student, $pursuit, $reference, 'staff');
     }
 
-    private function selectedEvaluation(
+    public function credentialDecisionReceipt(EntityId $student, EntityId $pursuit, EntityId $reference): array
+    {
+        return $this->readRetainedDecision($student, $pursuit, $reference, 'staff', credentialReceipt: true);
+    }
+
+    private function readRetainedDecision(
         EntityId $student,
         EntityId $pursuit,
         int|EntityId $selector,
         string $channel,
+        bool $credentialReceipt = false,
     ): array {
-        $actor = $this->authorizeEvaluation($student, $pursuit, $channel, null);
+        $authorize = fn (?EntityId $expected): EntityId => $credentialReceipt
+            ? $this->authorize($student, $pursuit, 'confer', $expected)
+            : $this->authorizeEvaluation($student, $pursuit, $channel, $expected);
+        $actor = $authorize(null);
         if (is_int($selector) && ($selector < 1 || $selector > 2000)) {
             throw new ValidationException([
                 ['field' => 'version', 'message' => trans('Choose a recorded eligibility version.')],
             ]);
         }
-        return $this->transactions->run(function () use ($student, $pursuit, $selector, $channel, $actor): array {
+        return $this->transactions->run(function () use (
+            $student,
+            $pursuit,
+            $selector,
+            $channel,
+            $actor,
+            $authorize,
+            $credentialReceipt,
+        ): array {
             $this->students->lock($student);
             $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
             $personId = $this->admissions->student($student)->personId;
             $this->people->lock($personId);
             $person = $this->admissions->person($personId);
             $this->profiles->coreReference($person, $budget);
-            $this->authorizeEvaluation($student, $pursuit, $channel, $actor);
+            $authorize($actor);
             $root = $this->reader->load($student, $pursuit, $budget, $selector);
-            $retained = $root->evaluation()
-                ?? throw new RecordNotFoundException(trans('Recorded eligibility not found.'));
+            $retained = $root->selectedDecision();
+            $actions = $credentialReceipt ? ['confer', 'correct', 'revoke'] : ['eligibility'];
             if (
-                $selector instanceof EntityId &&
-                ($root->receipt($selector->value)['actor'] ?? null) !== $actor->value
+                !in_array($retained['action'] ?? null, $actions, true) ||
+                $selector instanceof EntityId && ($root->receipt($selector->value)['actor'] ?? null) !== $actor->value
             ) {
-                throw new RecordNotFoundException(trans('Recorded eligibility not found.'));
+                throw new RecordNotFoundException($credentialReceipt
+                    ? trans('Recorded credential decision not found.')
+                    : trans('Recorded eligibility not found.'));
             }
             $details = $retained['details'];
             $result = ['student_id' => $student->value, 'pursuit_id' => $pursuit->value, 'channel' => $channel,
-                'version' => $retained['version'], 'recorded_at' => $retained['recorded_at'],
-                'eligible' => $details['eligible'], 'proposal' => $details['proposal'],
-                'summary' => new DegreeProgressSnapshot($details['snapshot'])->summary()];
-            if ($selector instanceof EntityId) {
-                $result['evaluation_reference'] = $selector->value;
+                'version' => $retained['version'], 'recorded_at' => $retained['recorded_at']];
+            if ($credentialReceipt) {
+                $result += [
+                    'operation_id' => $retained['operation_id'],
+                    'action' => $retained['action'],
+                    'credential' => $details['credential'] ?? null,
+                ];
+            } else {
+                $result += [
+                    'eligible' => $details['eligible'], 'proposal' => $details['proposal'],
+                    'summary' => new DegreeProgressSnapshot($details['snapshot'])->summary(),
+                ];
+                if ($selector instanceof EntityId) {
+                    $result['evaluation_reference'] = $selector->value;
+                }
+                if ($channel === 'staff') {
+                    $result['institutional_review'] = ['attested' => $details['attested'],
+                        'history_acknowledged' => $details['history_acknowledged']];
+                }
             }
-            if ($channel === 'staff') {
-                $result['institutional_review'] = ['attested' => $details['attested'],
-                    'history_acknowledged' => $details['history_acknowledged']];
-            }
-            $this->audit->record($actor, 'graduation.evaluation_read', $pursuit);
-            $this->authorizeEvaluation($student, $pursuit, $channel, $actor);
+            $this->audit->record(
+                $actor,
+                $credentialReceipt ? 'graduation.credential_decision_receipt_read' : 'graduation.evaluation_read',
+                $pursuit,
+            );
+            $authorize($actor);
             $this->profiles->coreReference($this->admissions->person($personId), $budget);
             $current = $this->reader->load($student, $pursuit, $budget);
             if (
-                $current->playhead() !== $root->playhead()
-                || !hash_equals(GraduationSchema::hash($root->state()), GraduationSchema::hash($current->state()))
+                $current->playhead() !== $root->playhead() ||
+                !hash_equals(GraduationSchema::hash($root->state()), GraduationSchema::hash($current->state()))
             ) {
                 throw new ConcurrentModificationException(
-                    trans('Graduation history changed. Open the recorded evaluation again.'),
+                    trans('Graduation history changed. Open the recorded decision again.'),
                 );
             }
-            $this->authorizeEvaluation($student, $pursuit, $channel, $actor);
+            $authorize($actor);
             return $result;
         });
     }
