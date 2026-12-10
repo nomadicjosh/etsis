@@ -78,6 +78,12 @@ Use `php codex sis:history:verify --person=PERSON_ULID --json` to check the sele
 
 Keep the record contained and compare the original account evidence through the institution’s authorized identity process. This diagnostic does not relink a Person, repair credentials, establish sign-in eligibility, or authorize a new account.
 
+## Classify Person profile view damage
+
+Run `php codex sis:history:verify --person=PERSON_ULID --json` and read `profile_view_checks` for the affected views. The command distinguishes missing rows, mismatched versions, unreadable rows, readable facts that disagree with history, unexpected rows without matching facts, and duplicate rows. A single check can describe different failures in different views.
+
+An unreadable view is not evidence of a journal key change. Follow the selected recovery procedure for missing or damaged matching-version views when the journal verifies. Escalate version mismatches, duplicate rows and unexpected rows. If the journal cannot be verified or the check is interrupted or changed, the command withholds view details. The diagnostic makes no repairs and prints no view contents.
+
 ## Repair a Person profile view
 
 When the selected Person check identifies `contact`, `addresses`, `emergency_contacts`, or `education` and journal verification succeeds, specify the affected area and the internal Person reference. For example:

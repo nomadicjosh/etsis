@@ -543,6 +543,16 @@ try {
     $s->connection->pdo->exec('PRAGMA query_only = ON');
     try {
         $repair($all, 3, 'missing_projection');
+        if (
+            $test->execute($options) !== 1 ||
+            (json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR)['profile_view_checks'] ?? null) !== [
+                'contact' => 'missing_projection', 'education' => 'unreadable_projection',
+            ] ||
+            $test->execute(['--person' => $person->id->value]) !== 1 ||
+            !str_contains($test->getDisplay(), 'Profile view check: education (unreadable_projection).')
+        ) {
+            throw new RuntimeException('The selected diagnostic did not distinguish the two damaged views.');
+        }
     } finally {
         $s->connection->pdo->exec('PRAGMA query_only = OFF');
     }

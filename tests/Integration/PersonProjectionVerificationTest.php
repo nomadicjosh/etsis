@@ -148,11 +148,14 @@ final class PersonProjectionVerificationTest extends TestCase
             $result = $this->service($c)->verify($person->id);
             self::assertSame('unverified', $result->status, $component);
             self::assertSame([$component], $result->issues);
+            self::assertSame([$component => 'version_mismatch'], $result->describe()['profile_view_checks']);
             self::assertNull($result->earlierHistoryUnknown);
             self::assertSame($before, $this->digest($c));
             $c->sis->sql->execute('DELETE FROM ' . $table . ' WHERE person_id = ?', [$person->id->value]);
             $before = $this->digest($c);
-            self::assertSame([$component], $this->service($c)->verify($person->id)->issues);
+            $missing = $this->service($c)->verify($person->id);
+            self::assertSame([$component], $missing->issues);
+            self::assertSame([$component => 'missing_projection'], $missing->describe()['profile_view_checks']);
             self::assertSame($before, $this->digest($c));
         }
     }
@@ -206,6 +209,7 @@ final class PersonProjectionVerificationTest extends TestCase
             $before = $this->digest($c);
             $result = $this->service($c)->verify($person->id);
             self::assertSame([$component], $result->issues);
+            self::assertSame([$component => 'unreadable_projection'], $result->describe()['profile_view_checks']);
             self::assertSame($before, $this->digest($c));
             self::assertStringNotContainsString('damaged payload', json_encode($result->describe()));
         }
@@ -216,7 +220,27 @@ final class PersonProjectionVerificationTest extends TestCase
             \Domain\Person\ValueObject\EducationBackground::fromInput([], 1),
             0
         );
-        self::assertSame(['education'], $this->service($c)->verify($person->id)->issues);
+        $unexpected = $this->service($c)->verify($person->id);
+        self::assertSame(['education'], $unexpected->issues);
+        self::assertSame(['education' => 'unexpected_projection'], $unexpected->describe()['profile_view_checks']);
+    }
+
+    public function testReadableMatchingVersionContactCanStillDisagreeWithRecordedFacts(): void
+    {
+        $c = new CampusFixture();
+        $person = $this->fullProfile($c);
+        $key = ['person_id' => $person->id->value];
+        $row = $c->sis->sql->one('sis_portal_contacts', $key);
+        $payload = json_decode($c->cipher->open($row['encrypted_contact']), true, flags: JSON_THROW_ON_ERROR);
+        $payload['phone'] = '00011223';
+        $c->sis->sql->update('sis_portal_contacts', [
+            'encrypted_contact' => $c->cipher->seal(json_encode($payload, JSON_THROW_ON_ERROR)),
+        ], $key);
+        $before = $this->digest($c);
+        $result = $this->service($c)->verify($person->id)->describe();
+        self::assertSame(['contact' => 'facts_mismatch'], $result['profile_view_checks']);
+        self::assertStringNotContainsString('00011223', json_encode($result, JSON_THROW_ON_ERROR));
+        self::assertSame($before, $this->digest($c));
     }
 
     public function testExistingUntrackedContactIsExplicitlyUnknownAndNeverAdopted(): void

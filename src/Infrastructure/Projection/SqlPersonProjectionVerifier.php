@@ -13,6 +13,7 @@ use Domain\Person\Repository\PersonContactRepository;
 use Domain\Person\Repository\PersonProjectionVerifier;
 use Domain\Person\ValueObject\PersonAccountLinkIssue;
 use Domain\Person\ValueObject\PersonProfileId;
+use Domain\Person\ValueObject\PersonProfileViewIssue;
 use Domain\Person\ValueObject\PersonProjectionCheck;
 use Domain\Person\ValueObject\ProfileFacts;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
@@ -56,7 +57,7 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
         );
         $before = null;
         $position = null;
-        $issues = $unrecorded = [];
+        $issues = $unrecorded = $viewIssues = [];
         $earlier = null;
         $failureKind = $chainCheck = null;
         $accountIssue = null;
@@ -122,19 +123,32 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
                         'education' => [$this->education->current(...), $root->education()],
                         ] as $component => [$read, $expected]
                     ) {
-                        try {
-                            if (count($before[$component]) > 1) {
-                                throw new CorruptHistoryException();
+                        $rows = $before[$component];
+                        $viewIssue = null;
+                        if (count($rows) > 1) {
+                            $viewIssue = PersonProfileViewIssue::Duplicate;
+                        } elseif ($expected !== null && $rows === []) {
+                            $viewIssue = PersonProfileViewIssue::Missing;
+                        } elseif ($expected !== null && (string) $rows[0]['version'] !== (string) $expected->version) {
+                            $viewIssue = PersonProfileViewIssue::VersionMismatch;
+                        } else {
+                            try {
+                                $actual = $read($person);
+                                if ($expected === null && $actual !== null && $component === 'contact') {
+                                    // Freeform contacts can predate this stream and are not adopted.
+                                    $unrecorded[] = 'contact';
+                                } elseif ($expected === null && $actual !== null) {
+                                    $viewIssue = PersonProfileViewIssue::Unexpected;
+                                } elseif ($expected?->facts() !== $actual?->facts()) {
+                                    $viewIssue = PersonProfileViewIssue::FactsMismatch;
+                                }
+                            } catch (CorruptHistoryException) {
+                                $viewIssue = PersonProfileViewIssue::Unreadable;
                             }
-                            $actual = $read($person);
-                            if ($component === 'contact' && $expected === null && $actual !== null) {
-                                // Freeform contact rows predate this stream; they cannot be adopted by a diagnostic.
-                                $unrecorded[] = 'contact';
-                            } elseif ($expected?->facts() !== $actual?->facts()) {
-                                throw new CorruptHistoryException();
-                            }
-                        } catch (CorruptHistoryException) {
+                        }
+                        if ($viewIssue !== null) {
                             $issues[] = $component;
+                            $viewIssues[$component] = $viewIssue;
                         }
                     }
                     $status = $issues !== [] ? 'unverified' :
@@ -183,6 +197,7 @@ final readonly class SqlPersonProjectionVerifier implements PersonProjectionVeri
             $failureKind,
             $chainCheck,
             in_array('account_link', $issues, true) ? $accountIssue : null,
+            array_intersect_key($viewIssues, array_fill_keys($issues, true)),
         );
     }
 

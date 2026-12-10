@@ -645,6 +645,9 @@ final class VerifyHistoryCommand extends ConsoleCommand
             if ($result->accountLinkIssue !== null) {
                 $this->terminalRaw('Account link check: ' . $result->accountLinkIssue->value . '.');
             }
+            foreach ($result->viewIssues as $component => $issue) {
+                $this->terminalRaw('Profile view check: ' . $component . ' (' . $issue->value . ').');
+            }
             if ($result->unrecordedComponents !== []) {
                 $this->terminalRaw('Components without retained evidence: '
                     . implode(', ', $result->unrecordedComponents) . '.');

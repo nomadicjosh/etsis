@@ -13,7 +13,8 @@ use InvalidArgumentException;
 final readonly class PersonProjectionCheck
 {
     /** @param list<string> $issues
-     * @param list<string> $unrecordedComponents */
+     * @param list<string> $unrecordedComponents
+     * @param array<string,PersonProfileViewIssue> $viewIssues */
     public function __construct(
         public string $status,
         public EntityId $person,
@@ -25,6 +26,7 @@ final readonly class PersonProjectionCheck
         public ?HistoryFailureKind $failureKind = null,
         public ?HistoryChainCheck $chainCheck = null,
         public ?PersonAccountLinkIssue $accountLinkIssue = null,
+        public array $viewIssues = [],
     ) {
         $complete = in_array($status, ['verified', 'history_gaps'], true);
         if (
@@ -42,6 +44,12 @@ final readonly class PersonProjectionCheck
             ($failureKind !== null && $issues !== ['journal']) ||
             ($chainCheck !== null && $failureKind === null) ||
             ($accountLinkIssue !== null && !in_array('account_link', $issues, true)) ||
+            array_diff(array_keys($viewIssues), $issues) !== [] ||
+            array_diff(array_keys($viewIssues), ['contact', 'addresses', 'emergency_contacts', 'education']) !== [] ||
+            array_filter(
+                $viewIssues,
+                static fn(mixed $issue): bool => !$issue instanceof PersonProfileViewIssue,
+            ) !== [] ||
             ($status === 'history_gaps' && !$earlierHistoryUnknown && $unrecordedComponents === [])
         ) {
             throw new InvalidArgumentException('Use a bounded, consistent person-verification result.');
@@ -58,6 +66,12 @@ final readonly class PersonProjectionCheck
             ...$this->failureKind === null ? [] : ['failure_kind' => $this->failureKind->value],
             ...$this->chainCheck === null ? [] : ['chain_check' => $this->chainCheck->value],
             ...$this->accountLinkIssue === null ? [] : ['account_link_check' => $this->accountLinkIssue->value],
+            ...$this->viewIssues === [] ? [] : [
+                'profile_view_checks' => array_map(
+                    static fn(PersonProfileViewIssue $issue): string => $issue->value,
+                    $this->viewIssues,
+                ),
+            ],
         ];
     }
 }
