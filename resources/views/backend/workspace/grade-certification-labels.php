@@ -5,6 +5,11 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_find' => trans('Find saved certification'),
+    'receipt_check' => trans('Check saved certification'),
+    'receipt_reference' => trans('Class certification reference'),
+    'receipt_failed' => trans('Could not read a saved certification. Check the reference and try again.'),
+
     'title' => trans('Class grade certification'),
     'roster' => trans('Class final grades'),
     'student' => trans('Student (current identity)'),

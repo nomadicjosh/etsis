@@ -87,7 +87,8 @@ window.createGradeCertification = function (ui) {
                 s.root.replaceChildren(s.status, title, node('p', { class: 'form-text' }, L.scope),
                     node('p', { role: 'status', class: data.ready ? 'alert alert-info' : 'alert alert-warning' }, data.ready ? L.ready : L.blocked),
                     data.latest ? node('p', { role: 'status' }, data.latest.matches_current === true ? tr('matches', { version: data.latest.version }) : L.previous) : null,
-                    rows(data), form, actions(action(turn, L.refresh, readiness), action(turn, L.history, () => listing())), sourceActions(turn));
+                    rows(data), form, actions(action(turn, L.refresh, readiness), action(turn, L.history, () => listing()),
+                        action(turn, L.receipt_find, finder)), sourceActions(turn));
                 title.focus();
             }, readiness, []);
         }
@@ -100,12 +101,18 @@ window.createGradeCertification = function (ui) {
                     && plan.acknowledged_history_gaps === command.acknowledged_history_gaps && (!plan.history_gaps || plan.acknowledged_history_gaps)
                     && text(plan.review_token, 8192) && plan.review_token.length > 0,
                 present: plan => [heading(L.review_title), node('p', { class: 'form-text' }, L.scope), rows(plan),
-                    node('p', { class: 'text-break' }, tr('review_reason', { reason: plan.reason })), plan.history_gaps ? node('p', {}, L.gaps_confirmed) : null,
+                    node('p', { class: 'text-break' }, tr('review_reason', { reason: plan.reason })),
+                    node('p', { class: 'text-break' }, L.receipt_reference + ' ', node('code', {}, plan.operation_id)), plan.history_gaps ? node('p', {}, L.gaps_confirmed) : null,
                     node('p', { class: 'form-text' }, L.expiry)],
                 command: plan => Object.fromEntries(['operation_id', 'revision', 'expected_version', 'reason', 'acknowledged_history_gaps', 'review_token'].map(key => [key, plan[key]])),
                 submit: original => request(base + 'confirm/', 'POST', original),
-                validReceipt: (result, original) => result && result.status === 'recorded' && result.operation_id === original.operation_id
-                    && integer(result.version) && result.version === original.expected_version + 1,
+                checkReceipt: original => fetchReceipt(original.operation_id),
+                checkLabel: L.receipt_check, checkFailed: L.receipt_failed,
+                binding: plan => ({studentCount:plan.rows.length}),
+                validReceipt: (result, original, binding) => result && result.status === 'recorded'
+                    && result.operation_id === original.operation_id && integer(result.version)
+                    && result.version === original.expected_version + 1
+                    && (result.student_count === undefined || result.student_count === binding.studentCount),
                 returns: [[L.revise, readiness], [L.back_section, leave]], label: L.confirm,
                 done: result => { reason = ''; acknowledged = false; data = null; accepted = structuredClone(result); receipt(accepted); },
             });
@@ -114,8 +121,45 @@ window.createGradeCertification = function (ui) {
             const turn = s.next(); if (turn === null || !s.live()) return;
             const title = heading(L.recorded);
             s.root.replaceChildren(s.status, title, node('p', { class: 'text-break' }, tr('original', { version: result.version })),
+                node('p', { class: 'text-break' }, L.receipt_reference + ' ', node('code', {}, result.operation_id)),
+                ...(result.recorded_at ? [node('p', {}, tr('metadata', { date: result.recorded_at, count: result.student_count }))] : []),
                 actions(action(turn, L.refresh, readiness), action(turn, L.history, () => listing()), action(turn, L.back_section, leave)));
             s.announce(''); title.focus();
+        }
+        async function fetchReceipt(reference) {
+            const result = await request(base + `receipts/${reference}/`);
+            if (result?.section_id !== section.id || result.operation_id !== reference || result.status !== 'recorded'
+                || !integer(result.version) || result.version < 1 || !timestamp(result.recorded_at)
+                || !integer(result.student_count) || result.student_count < 1 || result.student_count > 50)
+                throw Object.assign(new Error(), {status:403});
+            return result;
+        }
+        function finder() {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const form = node('form', {class:'record-form'});
+            const input = node('input', {id:'certification-reference', class:'form-control', type:'text',
+                maxlength:26, required:true, pattern:'[0-7][0-9A-HJKMNP-TV-Z]{25}', autocomplete:'off', spellcheck:'false'});
+            const submit = node('button', {type:'submit',class:'btn btn-primary mt-2'}, L.receipt_check);
+            form.append(node('label', {for:input.id,class:'form-label'}, L.receipt_reference),input,submit);
+            s.root.replaceChildren(s.status,heading(L.receipt_find),form,actions(action(turn,L.back_readiness,readiness)));
+            s.announce('');input.focus();
+            let busy = false;
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || busy || !form.reportValidity() || !id(input.value)) return;
+                const reference = input.value;
+                busy = true; input.readOnly = true; submit.disabled = true; s.announce(L.loading);
+                task(async () => {
+                    try {
+                        const result = await fetchReceipt(reference);
+                        if (s.current(turn)) receipt(result);
+                    } catch (error) {
+                        if (!s.current(turn)) return;
+                        if ([401,403].includes(error.status)) s.deny();
+                        else s.announce(L.receipt_failed,true);
+                    } finally {busy = false;input.readOnly = false;submit.disabled = false;}
+                });
+            });
         }
         function listing(before = page.before, trail = page.trail, focus = null) {
             if (trail.length >= 50) { s.announce(L.limit, true); s.status.scrollIntoView({ block: 'nearest' }); return; }

@@ -186,3 +186,24 @@ test('an explicitly empty reason and unchecked acknowledgement survive history a
     await click(page, 'Review certification'); expect(state.requests.filter(call => call.stage === 'review')).toHaveLength(0);
     expect(state.errors).toEqual([]);
 });
+
+
+test('saved certification lookup preserves the draft and exposes metadata only at narrow width', async ({ page }) => {
+    const state = await prepared(page, 1), original = state.records[0];
+    await body(page).getByRole('button', {name:'Find saved certification',exact:true}).press('Enter');
+    const reference = body(page).getByRole('textbox',{name:'Class certification reference',exact:true});
+    await expect(reference).toBeFocused();
+    await reference.fill(id(999));await reference.press('Enter');
+    await expect(body(page).getByRole('alert')).toContainText('Could not read a saved certification');
+    await reference.fill(original.operation_id);await reference.press('Enter');
+    await expect(body(page).getByRole('heading',{name:'Class grade certification recorded.',exact:true})).toBeFocused();
+    await expect(body(page)).not.toContainText('Alex Example');
+    await expect(body(page)).not.toContainText(original.reason);
+    await page.setViewportSize({width:320,height:900});await page.addStyleTag({content:'html {font-size:200%}'});
+    expect(await body(page).evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    const scan = await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
+    await body(page).getByRole('button',{name:'Refresh readiness',exact:true}).click();
+    await draft(page);
+    expect(state.calls.filter(item => item.stage === 'confirm')).toHaveLength(0);
+});

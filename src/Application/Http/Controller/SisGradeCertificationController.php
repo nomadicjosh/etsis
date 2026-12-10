@@ -46,6 +46,11 @@ final readonly class SisGradeCertificationController
             ),
         );
     }
+    public function decisionReceipt(string $id, string $operation): ResponseInterface
+    {
+        return new JsonResponse($this->service->decisionReceipt(new EntityId($id), new EntityId($operation)));
+    }
+
     public function listing(ServerRequest $request, string $id): ResponseInterface
     {
         return new JsonResponse(

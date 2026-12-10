@@ -371,8 +371,16 @@ test('class certification original recovery preserves later approved grade quant
     const later = await recordCertification(state, 'Fictional later class observation after independent correction.');
     const afterLater = await facts(page); expect(later.receipt.version).toBe(receipt.version + 1);
     await office.keyboard.press('Escape'); await office.getByRole('button', { name: 'Close record', exact: true }).click(); await expect(retry).toBeVisible();
-    await retry.press('Enter'); await expect(office.locator('#drawer-body')).toContainText(`Certification ${receipt.version} confirms the original instruction.`);
-    expect(attempts).toBe(2); expect(await facts(page)).toEqual(afterLater); await office.unroute('**/grade-certification/confirm/');
+    const receiptPath = base + `/grade-certification/receipts/${original.operation_id}/`;
+    await office.route('**' + receiptPath, route => route.fulfill({status:503,json:{}}), {times:1});
+    const check = office.getByRole('button',{name:'Check saved certification',exact:true});
+    await check.press('Enter');
+    await expect(office.locator('#drawer-body').getByRole('alert').filter({hasText:'Could not read a saved certification'})).toBeVisible();
+    await expect(retry).toBeEnabled();await check.press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText(`Certification ${receipt.version} confirms the original instruction.`);
+    await expect(office.locator('#drawer-body').getByRole('table')).toHaveCount(0);
+    await expect(office.locator('#drawer-body')).not.toContainText(original.reason);
+    expect(attempts).toBe(1); expect(await facts(page)).toEqual(afterLater); await office.unroute('**/grade-certification/confirm/');
     let reads = 0;
     await office.route(`**${base}/grade-certification/`, async route => {
         if (++reads === 1) return route.fulfill({ status: 503, json: { error: 'Fictional interrupted current readiness.' } });
@@ -386,6 +394,18 @@ test('class certification original recovery preserves later approved grade quant
     await office.locator(`#drawer-body section[aria-label="Certification ${receipt.version}"]`).getByRole('button', { name: 'Open retained roster', exact: true }).click();
     await expect(office.locator('#drawer-body').getByRole('cell', { name: 'B', exact: true })).toBeVisible();
     await expect(office.locator('#drawer-body')).toContainText('3.000'); await expect(office.locator('#drawer-body')).not.toContainText('1.500');
+    await certificationOffice(state);
+    await office.getByRole('button',{name:'Find saved certification',exact:true}).click();
+    const reference = office.getByRole('textbox',{name:'Class certification reference',exact:true});
+    await expect(reference).toBeFocused();
+    await reference.fill('00000000000000000000000001');await reference.press('Enter');
+    await expect(office.locator('#drawer-body').getByRole('alert').filter({hasText:'Could not read a saved certification'})).toBeVisible();
+    await reference.fill(original.operation_id);await reference.press('Enter');
+    await expect(office.locator('#drawer-body')).toContainText(`Certification ${receipt.version} confirms the original instruction.`);
+    const saved = await json(office, receiptPath, undefined, officer);
+    expect(saved).toMatchObject({section_id:ids.section,student_count:1,version:receipt.version});
+    expect(saved).not.toHaveProperty('rows');
+    await json(page, receiptPath, undefined, {}, 403);
     expect(await json(office, base + '/grade-certification/confirm/', original, officer)).toEqual(receipt);
     expect(await json(office, base + '/grade-certification/confirm/', later.original, officer)).toEqual(later.receipt); expect(await facts(page)).toEqual(afterLater);
     await ownerRecord(page, 'A', '1.5');

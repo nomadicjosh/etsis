@@ -1690,3 +1690,20 @@ qualified. No schema, event type, institutional data or production grant changed
 
 Qualification passed two connected journeys, 37 focused browser checks, and 37 PHP integration
 tests with 217 assertions.
+
+## Saved class certification recovery
+
+The acceptance reply is discarded before a separate approved grade and attempted-credit
+correction and a later certification. A temporary saved-receipt failure leaves exact retry
+available. A second read verifies the original version by keyboard without another confirmation.
+Current readiness shows the later certification and the separately authorized archived roster
+still shows the earlier grade and attempted credits. The same reference works after reopening
+the workspace. Unknown references remain retryable. Students cannot read the private receipt.
+
+Integration tests verify submitting-account scope, the absence of names/grades/reasons on the
+receipt and independent archived-roster access. The read does not change the enrollment,
+academic credit, the account or the journal. No schema, event type or production grant changed.
+
+Qualification passed three connected journeys, 34 focused browser checks, and 19 PHP integration
+tests with 84 assertions. Keyboard lookup, 320-pixel doubled-text reflow and automated WCAG
+checks also passed.

@@ -1087,6 +1087,10 @@ return static function (Psr7Router $router): void {
         [\Application\Http\Controller\SisGradeCertificationController::class, 'confirm'],
     )->name('sis.gradebook.certification.confirm');
     $router->get(
+        '/sis/sections/{id}/grade-certification/receipts/{operation}/',
+        [\Application\Http\Controller\SisGradeCertificationController::class, 'decisionReceipt'],
+    )->name('sis.gradebook.certification.receipt');
+    $router->get(
         '/sis/sections/{id}/grade-certification/history/',
         [\Application\Http\Controller\SisGradeCertificationController::class, 'listing'],
     )->name('sis.gradebook.certification.history');

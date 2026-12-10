@@ -120,6 +120,47 @@ final class GradeCertificationTest extends TestCase
         $s->clock->time = $s->clock->time->modify("+21 minutes");
         self::assertSame($result, $this->confirm($s, $section->id, $review));
     }
+    public function testSavedCertificationRequiresTheSubmittingActorButDoesNotGrantArchiveAccess(): void
+    {
+        [$s, $student, $section] = $this->fixture();
+        $this->grade($s, $student->id, $section->id);
+        $service = $s->gradeCertifications();
+        $s->access->staff = false;
+        $s->access->grants = ['sis:gradebook:certify'];
+        $review = $service->review($section->id, 'Fictional original class review.', true);
+        $reference = new EntityId($review['operation_id']);
+        try {
+            $service->decisionReceipt($section->id, $reference);
+            self::fail('An unaccepted review cannot be retrieved.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame([], $service->listing($section->id)['items']);
+        }
+        $accepted = $this->confirm($s, $section->id, $review);
+        $s->access->staff = true;
+        $this->grade($s, $student->id, $section->id, 'B');
+        $s->access->staff = false;
+        $later = $service->review($section->id, 'Fictional later review.', true);
+        $this->confirm($s, $section->id, $later);
+        $before = EventStoreFixture::historyDigest($s->sql);
+        $saved = $service->decisionReceipt($section->id, $reference);
+        self::assertSame($accepted, array_intersect_key($saved, $accepted));
+        self::assertSame($section->id->value, $saved['section_id']);
+        self::assertSame(1, $saved['student_count']);
+        foreach (['rows', 'reason', 'actor_id', 'snapshot'] as $field) {
+            self::assertArrayNotHasKey($field, $saved);
+        }
+        try {
+            $service->detail($section->id, $reference);
+            self::fail('Reading the receipt cannot grant archive access.');
+        } catch (AccessDeniedException) {
+            self::assertSame($before, EventStoreFixture::historyDigest($s->sql));
+        }
+        $s->access->actor = $s->user();
+        $s->access->grants[] = 'sis:gradebook:manage';
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $service->decisionReceipt($section->id, $reference);
+    }
+
     private function business(SisFixture $s): array
     {
         $data = [];

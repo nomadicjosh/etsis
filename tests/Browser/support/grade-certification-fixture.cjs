@@ -25,7 +25,8 @@ async function fixture(page, { stale = false, ready = true } = {}) {
         const data = request.postData() ? JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')) : null;
         const stage = path.endsWith('/grade-certification/') ? 'readiness' : path.endsWith('/grade-certification/review/') ? 'review'
             : path.endsWith('/grade-certification/confirm/') ? 'confirm' : path.endsWith('/grade-certification/history/') ? 'history'
-                : /\/grade-certification\/history\/[^/]+\/$/.test(path) ? 'detail' : 'other';
+                : /\/grade-certification\/history\/[^/]+\/$/.test(path) ? 'detail'
+                    : /\/grade-certification\/receipts\/[^/]+\/$/.test(path) ? 'receipt' : 'other';
         const call = { path, url: path + url.search, method: request.method(), data, stage, csrf: request.headers()['x-csrf-token'] };
         state.requests.push(call); if (data) state.calls.push(call);
         const fault = state.faults[stage], gate = state.gates[stage]; delete state.faults[stage];
@@ -57,6 +58,11 @@ async function fixture(page, { stale = false, ready = true } = {}) {
             }
             result = state.receipts.get(data.operation_id);
             if (state.lost) { state.lost = false; return route.abort('failed'); }
+        } else if (stage === 'receipt') {
+            const record = state.records.find(record => record.operation_id === path.split('/').at(-2));
+            if (!record) return route.fulfill({status:404,json:{}});
+            result = {section_id:section.id, status:'recorded', operation_id:record.operation_id,
+                version:record.version, recorded_at:record.recorded_at, student_count:record.rows.length};
         } else if (stage === 'history') {
             const before = Number(url.searchParams.get('before') || 0);
             const records = [...state.records].reverse().filter(record => before === 0 || record.version < before);

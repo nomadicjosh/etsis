@@ -546,6 +546,20 @@ Current certification scope and duty are rechecked by the existing server routes
 This recovery bundle changes no protected writer, server API/receipt/event contract, schema, configured institutional data or production grant. The limits and remaining institutional policies above still apply. Native-database scale/contention, retention and independent institutional/manual accessibility acceptance remain open.
 
 
+
+### Find the original class certification
+
+Keep the **Class certification reference** shown during review. After an uncertain confirmation,
+**Check saved certification** verifies the accepted version without repeating the confirmation.
+An unavailable receipt leaves the original command available for retry.
+
+After reopening **Class grade certification** for the same section, choose **Find saved
+certification**. The original submitting account must still have certification duty and current
+section access. The receipt shows the recorded version, time and student count. It does not
+disclose grades, names, the archived roster or the reason. **Refresh readiness** reads the
+current grade evidence separately. The lookup is audited and does not repost, recertify or
+replace a more recent certification. Archived rosters continue to require their separate duties.
+
 ## Reinstate a tracked late withdrawal
 
 The [reviewed registrar reinstatement](registration-history.md#reinstate-a-tracked-late-withdrawal) restores the actual ungraded academic-credit snapshot retained immediately before a tracked late withdrawal with unchanged academic award facts. The same credit and enrollment ULIDs, original course/publication/grading references, attempted quantity, dates and pursuit remain in place; the version advances and the W grade is cleared. Earned credit and GPA values return to their original ungraded values. The original withdrawal event and grade remain in protected history alongside the new attributed reinstatement decision. No historical fact is overwritten or inferred from today's catalog.

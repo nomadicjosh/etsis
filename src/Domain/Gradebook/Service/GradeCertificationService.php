@@ -32,6 +32,8 @@ use Domain\Shared\Service\Clock;
 use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** Certification observes posted final grades; it never posts grades or closes correction paths. */
 final readonly class GradeCertificationService
 {
@@ -262,6 +264,35 @@ final readonly class GradeCertificationService
             ];
         });
     }
+    public function decisionReceipt(EntityId $section, EntityId $operation): array
+    {
+        $actor = $this->authorize($section);
+        return $this->transactions->run(function () use ($section, $operation, $actor): array {
+            $this->roles->lock();
+            $this->registration->lockSection($section);
+            $this->authorize($section, $actor);
+            $budget = $this->budget();
+            $record = array_find(
+                $this->restore($section, $budget)->records(),
+                static fn (array $row): bool => $row['operation_id'] === $operation->value,
+            );
+            if ($record === null || $record['actor_id'] !== $actor->value) {
+                throw new RecordNotFoundException(trans('Saved class certification not found.'));
+            }
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'gradebook.certification_receipt_read', $operation);
+            $this->authorize($section, $actor);
+            $budget->checkTime();
+            return [
+                'section_id' => $section->value, 'status' => 'recorded',
+                'operation_id' => $operation->value, 'version' => $record['version'],
+                'recorded_at' => $record['recorded_at'], 'student_count' => count($record['snapshot']['rows']),
+            ];
+        });
+    }
+
     public function listing(EntityId $section, int $before = 0): array
     {
         $actor = $this->authorize($section);
@@ -513,6 +544,7 @@ final readonly class GradeCertificationService
         );
         if (
             $scoped->value !== $actor->value ||
+            $this->access->authenticatedUserId()->value !== $actor->value ||
             ($expected !== null && $actor->value !== $expected->value)
         ) {
             throw new AccessDeniedException();

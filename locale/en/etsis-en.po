@@ -58183,3 +58183,23 @@ msgstr "Course and publication recorded by this decision"
 #: src/Domain/AcademicRecord/Service/AcademicCourseService.php:431
 msgid "Saved course publication decision not found."
 msgstr "Saved course publication decision not found."
+
+#: resources/views/backend/workspace/grade-certification-labels.php:8
+msgid "Find saved certification"
+msgstr "Find saved certification"
+
+#: resources/views/backend/workspace/grade-certification-labels.php:9
+msgid "Check saved certification"
+msgstr "Check saved certification"
+
+#: resources/views/backend/workspace/grade-certification-labels.php:10
+msgid "Class certification reference"
+msgstr "Class certification reference"
+
+#: resources/views/backend/workspace/grade-certification-labels.php:11
+msgid "Could not read a saved certification. Check the reference and try again."
+msgstr "Could not read a saved certification. Check the reference and try again."
+
+#: src/Domain/Gradebook/Service/GradeCertificationService.php:280
+msgid "Saved class certification not found."
+msgstr "Saved class certification not found."
