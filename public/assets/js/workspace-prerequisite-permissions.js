@@ -32,8 +32,57 @@ window.createWorkspacePrerequisitePermissions = function (ui) {
         }, L.title);
         const s = session, base = `/sis/students/${student}/programs/${pursuit}/prerequisite-exceptions/`;
         const action = (turn, title, run) => s.button(title, () => { if (s.current(turn)) return run(); });
+        const reference = operation => node('p', { class: 'text-break' }, L.receipt_reference + ' ',
+            node('code', { class: 'text-body' }, operation));
         const acknowledgement = () => accepted ? [node('p', { class: 'alert alert-info' },
-            L[accepted.status === 'approved' ? 'accepted_approval' : 'accepted_revocation'].replace('{version}', accepted.version))] : [];
+            L[accepted.status === 'approved' ? 'accepted_approval' : 'accepted_revocation'].replace('{version}', accepted.version)),
+            reference(accepted.operation_id)] : [];
+        const receiptPath = (sectionId, operation) => `${base}${sectionId}/receipts/${operation}/`;
+        const validSaved = (receipt, operation, sectionId, stream) => receipt && receipt.operation_id === operation
+            && receipt.student_id === student && receipt.pursuit_id === pursuit && receipt.section_id === sectionId
+            && id(receipt.stream_id) && (stream === null || receipt.stream_id === stream) && integer(receipt.version) && stamp(receipt.recorded_at)
+            && approvalValid(receipt.approval) && receipt.status === (receipt.approval === null ? 'revoked' : 'approved');
+        function findReceipt() {
+            const turn = s.next(); if (turn === null || !s.live() || !source) return;
+            const sectionId = section, stream = source.stream_id;
+            const input = node('input', { id: 'prerequisite-receipt', class: 'form-control', required: true,
+                maxlength: 26, autocomplete: 'off', spellcheck: 'false' });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.receipt_check);
+            const form = node('form', { class: 'record-form' }, node('label', { for: input.id, class: 'form-label' },
+                L.receipt_reference), input, submit);
+            const back = action(turn, L.back, () => edit());
+            const output = node('div');
+            s.root.replaceChildren(s.status, heading(L.receipt_find), form, output, actions(back));
+            input.focus({ preventScroll: true });
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled || !form.reportValidity()) return;
+                const operation = input.value.trim().toUpperCase();
+                if (!id(operation)) { s.announce(common.receipt_invalid_reference, true); return; }
+                input.value = operation; submit.disabled = input.disabled = true;
+                output.replaceChildren(); s.announce(L.loading);
+                void task(async () => {
+                    try {
+                        const saved = await request(receiptPath(sectionId, operation));
+                        if (!s.current(turn)) return;
+                        if (!validSaved(saved, operation, sectionId, stream)) { s.deny(); return; }
+                        const title = heading(L.receipt_title);
+                        output.replaceChildren(node('section', { 'aria-label': L.receipt_title, class: 'record-section text-break' },
+                            title, reference(operation), node('p', {},
+                                L[saved.status === 'approved' ? 'accepted_approval' : 'accepted_revocation'].replace('{version}', saved.version)),
+                            ...(saved.approval ? [node('p', {}, summary(saved.approval))] : []),
+                            node('time', { datetime: saved.recorded_at }, new Date(saved.recorded_at).toLocaleString()),
+                            node('p', { class: 'form-text' }, L.receipt_help)),
+                            actions(action(turn, L.receipt_current, () => { accepted = null; return readSource('refresh'); })));
+                        s.announce(''); title.focus({ preventScroll: true });
+                    } catch (error) {
+                        if (!s.current(turn)) return;
+                        if ([401, 403].includes(error.status)) s.deny();
+                        else s.announce(error.status === 404 ? L.receipt_unknown : L.receipt_failed, true);
+                    } finally { if (s.current(turn)) submit.disabled = input.disabled = false; }
+                });
+            });
+        }
         const failed = (turn, error, retry, returns = []) => {
             if (!s.current(turn)) return;
             if ([401, 403, 404].includes(error.status)) { s.deny(); return; }
@@ -118,7 +167,7 @@ window.createWorkspacePrerequisitePermissions = function (ui) {
                 node('section', { 'aria-label': L.current, class: 'record-section text-break' }, heading(L.current), node('p', {}, summary(source.state?.approval ?? null)),
                     ...(source.state?.approval && !source.active ? [node('p', {}, L.inactive)] : [])), node('p', { class: 'form-text' }, L.scope),
                 ...(source.editable ? [form] : [node('p', {}, L.readonly)]), actions(action(turn, L.refresh, () => readSource('refresh')),
-                    action(turn, L.history, () => history()), action(turn, L.change, () => choices())));
+                    action(turn, L.history, () => history()), action(turn, L.receipt_find, findReceipt), action(turn, L.change, () => choices())));
             s.announce(message || (needsSource ? L.fresh : ''));
             (message || needsSource ? s.status : s.root.querySelector('h3')).focus({ preventScroll: true });
         }
@@ -138,9 +187,15 @@ window.createWorkspacePrerequisitePermissions = function (ui) {
                 command: plan => ({ stream_id: plan.stream_id, operation_id: plan.operation_id, approval: structuredClone(plan.approval),
                     revision: plan.revision, reason: plan.reason, review_token: plan.review_token }),
                 submit: proof => request(`${base}${expectedSection}/commit/`, 'POST', proof).catch(mark),
+                checkReceipt: proof => request(receiptPath(expectedSection, proof.operation_id)).then(saved => {
+                    if (!validSaved(saved, proof.operation_id, expectedSection, proof.stream_id)
+                        || !equalApproval(saved.approval, proof.approval)) return null;
+                    return saved;
+                }),
+                checkLabel: L.receipt_check, checkFailed: L.receipt_failed,
                 validReceipt: (receipt, proof) => receipt && receipt.operation_id === proof.operation_id && receipt.version === position + 1
                     && receipt.status === (proof.approval === null ? 'revoked' : 'approved'),
-                present: plan => [heading(L.review_title), node('p', { class: 'text-break' }, `${source.section.code} · ${source.section.course_title}`),
+                present: plan => [heading(L.review_title), reference(plan.operation_id), node('p', { class: 'text-break' }, `${source.section.code} · ${source.section.course_title}`),
                     node('dl', { class: 'text-break' }, node('dt', {}, L.before), node('dd', {}, summary(plan.before)), node('dt', {}, L.after), node('dd', {}, summary(plan.after)),
                         node('dt', {}, L.reason), node('dd', {}, plan.reason)), node('p', { class: 'form-text' }, L.review_help)],
                 done: receipt => { accepted = structuredClone(receipt); needsSource = true; return readSource('accepted'); },

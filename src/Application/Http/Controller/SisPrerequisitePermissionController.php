@@ -83,6 +83,20 @@ final readonly class SisPrerequisitePermissionController
         );
     }
 
+    public function savedDecision(
+        string $student,
+        string $pursuit,
+        string $section,
+        string $operation,
+    ): ResponseInterface {
+        return new JsonResponse($this->permissions->savedDecision(
+            new EntityId($student),
+            new EntityId($pursuit),
+            new EntityId($section),
+            new EntityId($operation),
+        ));
+    }
+
     public function history(
         ServerRequest $request,
         string $student,

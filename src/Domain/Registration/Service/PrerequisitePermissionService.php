@@ -284,6 +284,37 @@ final readonly class PrerequisitePermissionService
         });
     }
 
+    public function savedDecision(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $section,
+        EntityId $operation,
+    ): array {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($student, $pursuit, $section, $operation, $actor): array {
+            $this->lock($student, $section);
+            $this->authorize($actor);
+            $this->scope($student, $pursuit, false);
+            $missing = static fn() => new RecordNotFoundException(
+                \Codefy\Framework\Helpers\trans("Saved prerequisite exception decision not found.")
+            );
+            $current = $this->ledger->current($student, $pursuit, $section) ?? throw $missing();
+            $id = new EntityId($current["id"]);
+            $scope = $this->scopeData($student, $pursuit, $section);
+            $root = $this->ledger->load($id, $scope);
+            $saved = $root->savedDecision($operation, $actor) ?? throw $missing();
+            $this->audit->record($actor, "registration.prerequisite_receipt_read", $student);
+            $this->authorize($actor);
+            $this->scope($student, $pursuit, false);
+            if ($current !== $this->ledger->current($student, $pursuit, $section)) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans("The prerequisite exception changed while reading its decision.")
+                );
+            }
+            return $saved + $scope + ["stream_id" => $id->value];
+        });
+    }
+
     public function timeline(
         EntityId $student,
         EntityId $pursuit,

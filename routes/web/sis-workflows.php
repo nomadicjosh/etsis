@@ -853,6 +853,10 @@ return static function (Psr7Router $router): void {
         [$exceptions, 'sections'],
     )
         ->name('sis.prerequisite.exceptions.sections');
+    $router->get(
+        '/sis/students/{student}/programs/{pursuit}/prerequisite-exceptions/{section}/receipts/{operation}/',
+        [$exceptions, 'savedDecision']
+    )->name('sis.prerequisite.exceptions.receipt');
     foreach (['view', 'review', 'commit', 'history'] as $method) {
         $router->map(
             ['POST'],

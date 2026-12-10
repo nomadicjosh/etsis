@@ -79,3 +79,53 @@ for(const change of ['revision','reason','before'])test(`an exception review wit
 test('closing a pending history read retires its private reasons and reopening starts with a fresh draft',async({page})=>{
     const f=await fixture(page);await select(page);await draft(page);const gate=f.gate('history');await button(page,'History').click();await gate.requested;await button(page,'Close record').click();gate.release();await expect(page.locator('#record-drawer')).toBeHidden();const {recordAction}=require('./support/workspace-actions.cjs');await button(page,'Alex Example').click();await recordAction(page,'Prerequisite exceptions');await select(page);await expect(field(page,'Reason')).toHaveValue('');expect(commits(f)).toHaveLength(0);expect(f.errors).toEqual([]);
 });
+
+test('a missing prerequisite decision stays guarded and a saved revocation can be verified without replaying it', async ({ page }) => {
+    const f = await fixture(page);
+    f.change(approval('2026-08-20T17:00:00Z'));
+    await select(page); await draft(page, 'Fictional revocation.', '');
+    await button(page, 'Review revocation').click();
+    f.fault('commit', 503);
+    await button(page, 'Confirm exception').click();
+    await expect(button(page, 'Check saved prerequisite decision')).toBeEnabled();
+    f.change(approval('2026-08-25T17:00:00Z'));
+    f.fault('receipt', 404);
+    await button(page, 'Check saved prerequisite decision').press('Enter');
+    await expect(body(page)).toContainText('The saved prerequisite decision could not be checked.');
+    await expect(button(page, 'Back to edit')).toBeDisabled();
+    await expect(button(page, 'Retry original request')).toBeEnabled();
+    await button(page, 'Check saved prerequisite decision').press('Enter');
+    await expect(body(page)).toContainText('revocation saved at version 2');
+    await expect(button(page, 'Review renewal')).toBeVisible();
+    expect(commits(f)).toHaveLength(1);
+    expect(f.current().state.position).toBe(3);
+    expect(f.errors).toEqual([]);
+});
+
+test('a detached or mismatched saved prerequisite decision cannot populate a private drawer', async ({ page }) => {
+    const f = await fixture(page);
+    await select(page); await draft(page); await review(page);
+    await button(page, 'Confirm exception').click();
+    await expect(button(page, 'Review renewal')).toBeVisible();
+    const operation = commits(f)[0].data.operation_id;
+    const launch = async () => {
+        await button(page, 'Find a saved prerequisite decision').press('Enter');
+        await field(page, 'Prerequisite decision reference').fill(operation);
+    };
+    await launch();
+    const gate = f.gate('receipt');
+    await button(page, 'Check saved prerequisite decision').press('Enter');
+    await gate.requested;
+    await button(page, 'Back to exception').click();
+    gate.release();
+    await expect(button(page, 'Review renewal')).toBeVisible();
+    await expect(page.getByRole('region', { name: 'Original prerequisite decision' })).toHaveCount(0);
+
+    await launch();
+    f.damage('receipt', value => ({ ...value, section_id: id(99) }));
+    await button(page, 'Check saved prerequisite decision').press('Enter');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(field(page, 'Prerequisite decision reference')).toHaveCount(0);
+    expect(commits(f)).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});

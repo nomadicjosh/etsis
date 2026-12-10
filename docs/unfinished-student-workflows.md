@@ -20,6 +20,7 @@ Updated **2026-12-09**. This is the follow-along checklist for the non-Pell stud
 - [ ] Define reviewed resolution for removed-attempt CEUs when the award itself needs correction. The archive and its cross-check do not authorize a new award or change billing.
 - [x] Qualify future offering amendments for instructional dates, delivery, single-instructor assignments and section fees. Verify that earlier enrollments, academic credit and charges retain their original offering. [Workflow](section-publication.md#compare-and-verify-future-offering-changes)
 - [ ] Qualify the remaining section-publication rules, including grading and registration policies not covered by the existing workflows, and define dated or team teaching. Review the impact on already registered students.
+- [x] Verify and reopen saved prerequisite approvals, renewals and revocations without resubmitting. Keep current eligibility and earlier charged enrollment distinct. [Workflow](registration-history.md#find-the-original-prerequisite-decision)
 - [ ] Extend prerequisite overrides and course articulation beyond the supported rules and explicit equivalents. Keep the reviewed publication and actual evidence attached to the decision.
 - [ ] Extend waitlists beyond FIFO where institutionally required. Define priority or lottery rules, expiring offers and held seats, and verify delivery and recovery for large or long-running queues.
 

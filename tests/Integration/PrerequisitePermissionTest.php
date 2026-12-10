@@ -12,6 +12,7 @@ use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
@@ -134,6 +135,39 @@ final class PrerequisitePermissionTest extends TestCase
             2,
             $s->prerequisitePermissions()->timeline($student, $pursuit, $section->id)["items"],
         );
+    }
+
+    public function testReceiptIsActorBoundAndDoesNotReinstateRevokedEligibility(): void
+    {
+        [$s, $student, $pursuit, $section] = $this->institution();
+        $service = $s->prerequisitePermissions();
+        $approval = $this->review($s, $student, $pursuit, $section->id);
+        $original = $this->confirm($service, $student, $pursuit, $section->id, $approval);
+        $revoke = $this->review($s, $student, $pursuit, $section->id, null);
+        $this->confirm($service, $student, $pursuit, $section->id, $revoke);
+        $read = fn() => $service->savedDecision(
+            $student,
+            $pursuit,
+            $section->id,
+            new EntityId($approval["operation_id"]),
+        );
+        $before = $s->sql->rows("sis_history_events");
+        $receipt = $read();
+        self::assertSame($original, array_intersect_key($receipt, $original));
+        self::assertSame($approval["approval"], $receipt["approval"]);
+        self::assertArrayNotHasKey("reason", $receipt);
+        self::assertArrayNotHasKey("intent", $receipt);
+        self::assertNull($service->view($student, $pursuit, $section->id)["state"]["approval"]);
+        $savedRevocation = $service->savedDecision($student, $pursuit, $section->id, new EntityId(
+            $revoke["operation_id"]
+        ));
+        self::assertSame("revoked", $savedRevocation["status"]);
+        self::assertNull($savedRevocation["approval"]);
+        self::assertSame($before, $s->sql->rows("sis_history_events"));
+
+        $s->access->actor = $s->user();
+        $this->expectException(RecordNotFoundException::class);
+        $read();
     }
 
     public function testAnExceptionKeepsVerifiedCompletedCourseworkDistinctFromTheRemainingGap(): void

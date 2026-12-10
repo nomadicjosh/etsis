@@ -43315,3 +43315,33 @@ msgstr ""
 
 msgid "Saved check-in action not found."
 msgstr ""
+
+msgid "Prerequisite decision reference"
+msgstr ""
+
+msgid "Check saved prerequisite decision"
+msgstr ""
+
+msgid "Find a saved prerequisite decision"
+msgstr ""
+
+msgid "Original prerequisite decision"
+msgstr ""
+
+msgid "This receipt preserves the original decision. It does not establish current permission to register."
+msgstr ""
+
+msgid "Read current prerequisite exception"
+msgstr ""
+
+msgid "No saved prerequisite decision matches that reference."
+msgstr ""
+
+msgid "The saved prerequisite decision could not be checked. Try checking again."
+msgstr ""
+
+msgid "Saved prerequisite exception decision not found."
+msgstr ""
+
+msgid "The prerequisite exception changed while reading its decision."
+msgstr ""

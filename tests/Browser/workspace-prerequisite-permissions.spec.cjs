@@ -18,7 +18,7 @@ test('registrar searches, reviews, preserves edits, approves and revokes a scope
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
-        else if (path === `/sis/students/${student}/`) result = { id: student, person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: id(4), code: 'BS.CS', title: 'Fictional computing' }, entry_term: { id: id(5), code: '26/FA' }, revision: 'student' };
+        else if (path === `/sis/students/${student}/` || path === `/sis/students/${student}/record/`) result = { id: student, person_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: id(4), code: 'BS.CS', title: 'Fictional computing' }, entry_term: { id: id(5), code: '26/FA' }, revision: 'student' };
         else if (path.endsWith('/programs/')) result = { items: [{ id: pursuit, program_id: id(4), program_code: 'BS.CS', program_title: 'Fictional computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (path === `${base}sections/`) result = { items: [sectionLabel], next_after: null };
         else if (path === `${base}${section}/view/`) result = { section: sectionLabel, stream_id: position ? id(10) : null, source: {section_id: section,term_id: id(5),course_version_id: id(9)}, state: position ? { id: id(10),operation_id: id(11),scope,approval,position } : null, revision: 'a'.repeat(64), editable: true, active: !!approval };
@@ -47,9 +47,13 @@ test('registrar searches, reviews, preserves edits, approves and revokes a scope
     await expect(page.getByLabel('Expires at', { exact: true })).toHaveValue('2026-08-20T17:00');
     await expect(page.getByLabel('Reason', { exact: true })).toHaveValue('Fictional reviewed reason.');
     await page.setViewportSize({ width: 375, height: 812 });
+    await page.getByRole('button', { name: 'Find a saved prerequisite decision', exact: true }).press('Enter');
+    await expect(page.getByLabel('Prerequisite decision reference', { exact: true })).toBeFocused();
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(axe.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) }))).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.getByRole('button', { name: 'Back to exception', exact: true }).click();
+    await expect(page.getByLabel('Reason', { exact: true })).toHaveValue('Fictional reviewed reason.');
     await page.getByRole('button', { name: 'Review approval', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm exception', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Approved until');

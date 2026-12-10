@@ -99,6 +99,8 @@ final class PrerequisitePermission extends EventSourcedAggregate
         $this->receipts[$this->operation] = [
             "actor" => $stored->context->actor->value,
             "intent" => $event->payload()["intent"],
+            "approval" => $this->approval,
+            "recorded_at" => $stored->context->effectiveAt->format(DATE_ATOM),
             "result" => [
                 "operation_id" => $this->operation,
                 "version" => $this->playhead(),
@@ -184,6 +186,18 @@ final class PrerequisitePermission extends EventSourcedAggregate
             throw new AccessDeniedException();
         }
         return $r["result"] ?? null;
+    }
+
+    public function savedDecision(EntityId $operation, EntityId $actor): ?array
+    {
+        $receipt = $this->receipts[$operation->value] ?? null;
+        if ($receipt === null || $receipt["actor"] !== $actor->value) {
+            return null;
+        }
+        return $receipt["result"] + [
+            "approval" => $receipt["approval"],
+            "recorded_at" => $receipt["recorded_at"],
+        ];
     }
 
     public static function hash(?array $approval): string

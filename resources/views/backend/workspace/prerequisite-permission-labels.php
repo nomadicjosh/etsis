@@ -5,6 +5,16 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Prerequisite decision reference'),
+    'receipt_check' => trans('Check saved prerequisite decision'),
+    'receipt_find' => trans('Find a saved prerequisite decision'),
+    'receipt_title' => trans('Original prerequisite decision'),
+    'receipt_help' => trans(
+        'This receipt preserves the original decision. It does not establish current permission to register.'
+    ),
+    'receipt_current' => trans('Read current prerequisite exception'),
+    'receipt_unknown' => trans('No saved prerequisite decision matches that reference.'),
+    'receipt_failed' => trans('The saved prerequisite decision could not be checked. Try checking again.'),
     'title' => trans('Prerequisite exceptions'),
     'single' => trans('Prerequisite exception'),
     'eyebrow' => trans('REGISTRAR'),
