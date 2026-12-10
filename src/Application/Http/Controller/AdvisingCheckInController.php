@@ -72,6 +72,64 @@ final readonly class AdvisingCheckInController
     ): ResponseInterface {
         return $this->dispatch($request, $student, $pursuit, "owner", "act");
     }
+    public function ownerReceipt(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $student,
+        string $pursuit,
+        string $checkin,
+        string $action,
+    ): ResponseInterface {
+        return $this->receipt($request, $student, $pursuit, $checkin, $action, 'owner');
+    }
+
+    public function staffReceipt(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $student,
+        string $pursuit,
+        string $checkin,
+        string $action,
+    ): ResponseInterface {
+        return $this->receipt($request, $student, $pursuit, $checkin, $action, 'staff');
+    }
+
+    public function advisorReceipt(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $student,
+        string $pursuit,
+        string $checkin,
+        string $action,
+    ): ResponseInterface {
+        return $this->receipt($request, $student, $pursuit, $checkin, $action, 'advisor');
+    }
+
+    private function receipt(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $student,
+        string $pursuit,
+        string $checkin,
+        string $action,
+        string $channel,
+    ): ResponseInterface {
+        $submission = null;
+        if ($request->getMethod() === 'POST') {
+            $form = FormInput::from($request);
+            $submission = $action === 'record' ? [
+                'held_on' => $form->text('held_on', 10),
+                'due_on' => $this->dueOn($request),
+                'private_note' => $this->privateNote($request),
+                'next_step' => $form->bodyText('next_step'),
+            ] : ['version' => $form->integer('version'), 'message' => $form->bodyText('message')];
+        }
+        return new JsonResponse($this->service->receipt(
+            new EntityId($student),
+            new EntityId($pursuit),
+            $channel,
+            new EntityId($checkin),
+            $action,
+            $submission,
+        ));
+    }
+
     private function dueOn(#[\SensitiveParameter] ServerRequest $request): ?string
     {
         $body = $request->getParsedBody();

@@ -964,6 +964,11 @@ return static function (Psr7Router $router): void {
         $appointments, 'staffAct',
     ])->name('staff.appointments.act');
     $checkins = \Application\Http\Controller\AdvisingCheckInController::class;
+    $router->map(
+        ['GET', 'POST'],
+        '/sis/students/{student}/programs/{pursuit}/checkins/{checkin}/receipts/{action}/',
+        [$checkins, 'staffReceipt']
+    )->name('staff.checkins.receipt');
     $router->map(['POST'], '/sis/students/{student}/programs/{pursuit}/checkins/list/', [$checkins, 'staffList'])
         ->name('staff.checkins.list');
     $router->map(['POST'], '/sis/students/{student}/programs/{pursuit}/checkins/record/', [$checkins, 'staffRecord'])

@@ -5,6 +5,32 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_check' => trans("Check saved check-in action"),
+    'receipt_find' => trans("Find a saved check-in action"),
+    'receipt_reference' => trans("Check-in reference"),
+    'receipt_action' => trans("Check-in action"),
+    'receipt_title' => trans("Original check-in action"),
+    'receipt_loading' => trans("Checking the saved check-in action…"),
+    'receipt_help' => trans("This is the original result. Later follow-up may have changed the current status."),
+    'receipt_verified' => trans("Saved check-in action verified."),
+    'receipt_missing' => trans("No saved check-in action was found for that reference."),
+    'receipt_conflict' => trans(
+        "The saved action does not match this submission, or the context changed. "
+        . "Your original submission is still held."
+    ),
+    'receipt_failed' => trans("The saved check-in action could not be checked. Try checking again."),
+    'receipt_actions' => [
+        'record' => trans("Record check-in"),
+        'respond' => trans("Student response"),
+        'close' => trans("Close follow-up"),
+        'cancel' => trans("Cancel follow-up"),
+    ],
+    'receipt_status' => [
+        'open' => trans("Open"),
+        'responded' => trans("Responded"),
+        'closed' => trans("Closed"),
+        'cancelled' => trans("Cancelled"),
+    ],
     "context" => trans("STUDENT PROGRAM"),
     "back_programs" => trans("Back to programs"),
     "discarded" => trans("Local check-in draft discarded. Recorded actions stay saved."),

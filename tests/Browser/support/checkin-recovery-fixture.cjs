@@ -32,9 +32,10 @@ async function fixture(page, action = 'record', owner = false, selected = false)
         document.getElementById('other').addEventListener('click', () => { s.switched = true; });
         const mount = () => window.createAdvisingCheckIns({ node,
             request: async (url, method, body) => {
-                const stage = url.endsWith('/list/') ? 'list' : 'write'; s.calls.push({ stage, url, body: structuredClone(body) });
+                const stage = url.includes('/receipts/') ? 'receipt' : url.endsWith('/list/') ? 'list' : 'write'; s.calls.push({ stage, url, body: structuredClone(body) });
                 if (s.gates[stage]) await s.gates[stage];
                 if (s.faults[stage]) throw Object.assign(new Error('Fictional private upstream diagnostic.'), { status: s.faults[stage] });
+                if (stage === 'receipt') return s.receiptData;
                 if (stage === 'write') {
                     const intent = JSON.stringify({ url, body });
                     if (!s.receipts[intent]) {

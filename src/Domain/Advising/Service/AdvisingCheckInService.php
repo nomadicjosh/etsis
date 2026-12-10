@@ -305,6 +305,79 @@ final readonly class AdvisingCheckInService
         });
     }
 
+    public function receipt(
+        EntityId $student,
+        EntityId $pursuit,
+        string $channel,
+        EntityId $id,
+        string $action,
+        #[\SensitiveParameter] ?array $submission = null,
+    ): array {
+        $actor = $this->authorize($student, $pursuit, $channel);
+        $missing = static fn() => new RecordNotFoundException(
+            \Codefy\Framework\Helpers\trans('Saved check-in action not found.')
+        );
+        if (!in_array($action, $channel === 'owner' ? ['respond'] : ['record', 'close', 'cancel'], true)) {
+            throw $missing();
+        }
+        return $this->transactions->run(function () use (
+            $student,
+            $pursuit,
+            $channel,
+            $id,
+            $action,
+            $submission,
+            $actor,
+            $missing
+        ): array {
+            $this->lock($student);
+            $this->authorize($student, $pursuit, $channel, $actor);
+            $scope = $this->scope($student, $pursuit);
+            $owner = $this->owner($student);
+            $item = $this->records->find($student, $pursuit, $id) ?? throw $missing();
+            $facts = $item->facts();
+            $receipt = $facts['receipts'][$action] ?? null;
+            if ($receipt === null || $receipt['actor_id'] !== $actor->value) {
+                throw $missing();
+            }
+            if ($action !== 'cancel' && $owner?->value !== $facts['owner_user_id']) {
+                throw new AccessDeniedException();
+            }
+            if ($submission !== null) {
+                $intent = $action === 'record' ? AdvisingCheckIn::create(
+                    $id,
+                    $student,
+                    $pursuit,
+                    $owner ?? throw new AccessDeniedException(),
+                    $actor,
+                    $submission['held_on'],
+                    $submission['due_on'],
+                    $submission['private_note'],
+                    $submission['next_step'],
+                    $facts['created_at'],
+                )->intent('record', 0, $submission['next_step'])
+                    : $item->intent($action, $submission['version'], $submission['message']);
+                $item->retry($action, $actor, $intent);
+            }
+            $this->audit->record($actor, 'advising.checkin_receipt_read', $id);
+            $this->verifyStored($item);
+            $this->authorize($student, $pursuit, $channel, $actor);
+            if ($scope !== $this->scope($student, $pursuit) || $owner?->value !== $this->owner($student)?->value) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('Student context changed. Refresh advising check-ins.')
+                );
+            }
+            return $receipt['result'] + [
+                'action' => $action,
+                'recorded_at' => match ($action) {
+                    'record' => $facts['created_at'],
+                    'respond' => $facts['responded_at'],
+                    default => $facts['resolved_at'],
+                },
+            ];
+        });
+    }
+
     private function now(): string
     {
         return $this->clock->now()->setTimezone(new DateTimeZone("UTC"))->format("Y-m-d\TH:i:s\Z");

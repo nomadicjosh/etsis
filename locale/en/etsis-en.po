@@ -58320,3 +58320,48 @@ msgstr "The saved appointment action could not be checked. Try checking again."
 
 msgid "Saved appointment action not found."
 msgstr "Saved appointment action not found."
+
+msgid "Check saved check-in action"
+msgstr "Check saved check-in action"
+
+msgid "Find a saved check-in action"
+msgstr "Find a saved check-in action"
+
+msgid "Check-in reference"
+msgstr "Check-in reference"
+
+msgid "Check-in action"
+msgstr "Check-in action"
+
+msgid "Original check-in action"
+msgstr "Original check-in action"
+
+msgid "Checking the saved check-in action…"
+msgstr "Checking the saved check-in action…"
+
+msgid "This is the original result. Later follow-up may have changed the current status."
+msgstr "This is the original result. Later follow-up may have changed the current status."
+
+msgid "Saved check-in action verified."
+msgstr "Saved check-in action verified."
+
+msgid "No saved check-in action was found for that reference."
+msgstr "No saved check-in action was found for that reference."
+
+msgid "The saved action does not match this submission, or the context changed. Your original submission is still held."
+msgstr "The saved action does not match this submission, or the context changed. Your original submission is still held."
+
+msgid "The saved check-in action could not be checked. Try checking again."
+msgstr "The saved check-in action could not be checked. Try checking again."
+
+msgid "Record check-in"
+msgstr "Record check-in"
+
+msgid "Cancel follow-up"
+msgstr "Cancel follow-up"
+
+msgid "Responded"
+msgstr "Responded"
+
+msgid "Saved check-in action not found."
+msgstr "Saved check-in action not found."

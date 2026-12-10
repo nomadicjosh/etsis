@@ -36,20 +36,45 @@
                 recording ||= { id: packet.new_id, held_on: packet.today, due_on: '', next_step: '', private_note: '', obsolete: false };
                 draw(); editor.querySelector('input')?.focus();
             });
+            const actionKeys = owner ? ['respond'] : ['record', 'close', 'cancel'];
+            const receiptBox = node('div', { class: 'mb-3 text-break' });
+            const check = button(L.receipt_check, () => {
+                if (!pending) return;
+                return pending.verified ? load(pending.target, pending)
+                    : readReceipt(pending.body.checkin_id, pending.body.action ?? 'record', pending);
+            });
+            const find = node('details', { class: 'mb-3' }, node('summary', {}, L.receipt_find));
+            const refId = `checkin-receipt-reference-${++sequence}`, actionId = `${refId}-action`;
+            const ref = node('input', { id: refId, class: 'form-control', required: true,
+                maxlength: 26, pattern: '[0-7][0-9A-HJKMNP-TV-Z]{25}', autocomplete: 'off', spellcheck: 'false' });
+            const actionChoice = node('select', { id: actionId, class: 'form-select', required: true },
+                ...actionKeys.map(action => node('option', { value: action }, L.receipt_actions[action])));
+            const lookup = node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, L.receipt_check);
+            const finder = node('form', { class: 'mt-2' }, node('label', { for: refId, class: 'form-label' }, L.receipt_reference),
+                ref, node('label', { for: actionId, class: 'form-label mt-2' }, L.receipt_action), actionChoice, lookup);
+            finder.addEventListener('submit', event => {
+                event.preventDefault();
+                if (live() && !busy && !pending && finder.reportValidity()) void readReceipt(ref.value, actionChoice.value);
+            });
+            find.append(finder);
             const retry = button(L.retry, () => send());
             header.append(refresh, switcher, previous, older, add);
-            root.append(node('h3', {}, L.title), node('p', { class: 'form-text' }, L.help), header, status, retry, fields); container.append(root);
+            root.append(node('h3', {}, L.title), node('p', { class: 'form-text' }, L.help), header, find, status, check, retry, receiptBox, fields); container.append(root);
             function sync() {
                 if (!live()) return;
                 fields.disabled = busy || !!pending || needsRefresh;
-                refresh.disabled = busy || !!pending;
+                refresh.disabled = busy || !!pending; refresh.hidden = !!pending?.verified;
                 switcher.disabled = busy || !!pending || needsRefresh;
                 switcher.textContent = view.finished ? L.active : L.finished;
                 previous.hidden = !view.stack.length; older.hidden = !next;
                 previous.disabled = older.disabled = busy || !!pending || needsRefresh;
                 add.hidden = owner || !!recording || !packet?.can_record;
                 add.disabled = busy || !!pending || needsRefresh;
-                retry.hidden = !pending; retry.disabled = busy;
+                retry.hidden = !pending || !!pending.verified; retry.disabled = busy;
+                check.hidden = !pending; check.disabled = busy;
+                check.textContent = pending?.verified ? L.refresh : L.receipt_check;
+                find.hidden = !!pending;
+                [ref, actionChoice, lookup].forEach(control => { control.disabled = busy; });
                 if (pending) root.setAttribute('data-private-confirmation-pending', '');
                 else root.removeAttribute('data-private-confirmation-pending');
             }
@@ -108,6 +133,38 @@
                     else announce(accepted ? 'refresh_pending' : 'load_failed');
                 } finally { busy = false; if (current(ticket)) sync(); }
             }
+            const referenceText = (id, action) => node('p', {}, L.receipt_reference + ' ',
+                node('code', { class: 'text-body' }, id), node('br'), L.receipt_action + ' ', L.receipt_actions[action]);
+            async function readReceipt(id, action, command = null) {
+                const ticket = ++generation;
+                let found = false;
+                busy = true; sync(); announce('receipt_loading', false);
+                if (!command) receiptBox.replaceChildren();
+                try {
+                    const data = await request(endpoint + `${id}/receipts/${action}/`,
+                        command ? 'POST' : 'GET', command?.body);
+                    if (!current(ticket)) return;
+                    const expected = { record: 'open', respond: 'responded', close: 'closed', cancel: 'cancelled' };
+                    if (data?.id !== id || data.action !== action || data.status !== expected[action] ||
+                        !Number.isInteger(data.version) || data.version < 0 || data.version > 2 ||
+                        (command && data.version !== (action === 'record' ? 0 : command.body.version + 1)) ||
+                        typeof data.recorded_at !== 'string') {
+                        deny(); return;
+                    }
+                    receiptBox.replaceChildren(node('section', { class: 'border rounded p-3', 'aria-label': L.receipt_title },
+                        node('h4', { class: 'h6' }, L.receipt_title), referenceText(id, action),
+                        node('p', {}, L.receipt_status[data.status] + ' · ', node('time', { datetime: data.recorded_at }, data.recorded_at)),
+                        node('p', { class: 'form-text' }, L.receipt_help)));
+                    if (command) command.verified = true;
+                    found = true; announce('receipt_verified', false);
+                } catch (error) {
+                    if (!current(ticket)) return;
+                    if ([401, 403].includes(error.status)) deny(error);
+                    else announce(error.status === 404 ? 'receipt_missing' :
+                        error.status === 409 ? 'receipt_conflict' : 'receipt_failed');
+                } finally { busy = false; if (current(ticket)) sync(); }
+                if (found && command && current(ticket)) await load(command.target, command);
+            }
             async function send() {
                 if (!live() || busy || !pending) return;
                 const command = pending, ticket = generation; busy = true; sync(); status.setAttribute('role', 'status'); status.textContent = L.saving;
@@ -135,6 +192,7 @@
                 if (!live() || busy || pending || needsRefresh || source !== packet) return;
                 pending = { kind, path: kind === 'record' ? 'record/' : 'act/', body: structuredClone(body),
                     target: kind === 'record' ? { finished: false, after: null, stack: [], selected: null } : { ...view, stack: [...view.stack] } };
+                receiptBox.replaceChildren(referenceText(body.checkin_id, body.action ?? 'record'));
                 sync(); void send();
             }
             function field(form, label, name, value = '', type = null, required = true) {

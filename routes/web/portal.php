@@ -438,6 +438,16 @@ return static function (Psr7Router $router): void {
         $appointments, 'advisorAct',
     ])->name('advisor.appointments.act');
     $checkins = \Application\Http\Controller\AdvisingCheckInController::class;
+    $router->map(
+        ['GET', 'POST'],
+        '/portal/api/students/{student}/programs/{pursuit}/checkins/{checkin}/receipts/{action}/',
+        [$checkins, 'ownerReceipt']
+    )->name('owner.checkins.receipt');
+    $router->map(
+        ['GET', 'POST'],
+        '/portal/api/advising/students/{student}/programs/{pursuit}/checkins/{checkin}/receipts/{action}/',
+        [$checkins, 'advisorReceipt']
+    )->name('advisor.checkins.receipt');
     $router->map(['POST'], '/portal/api/students/{student}/programs/{pursuit}/checkins/list/', [
         $checkins, 'ownerList',
     ])

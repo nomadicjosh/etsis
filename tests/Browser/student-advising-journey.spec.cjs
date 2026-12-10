@@ -80,10 +80,28 @@ async function recoverAssignment(page, saved) {
 
 async function recoverCheckIn(page, saved) {
     const pattern = '**/checkins/list/';
-    await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional required current check-in interruption.' } }));
-    const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
-    await retry.click(); await expect(page.locator('.advising-checkins')).toContainText('The action was saved'); await expect(retry).toBeEnabled();
-    await page.unroute(pattern); await retry.press('Enter'); await expect(retry).toBeHidden(); await page.unroute(saved.pattern);
+    const panel = page.locator('.advising-checkins');
+    const check = panel.getByRole('button', { name: 'Check saved check-in action', exact: true });
+    await page.route(pattern, route => route.fulfill({ status: 409, json: { error: 'Fictional current read interruption.' } }));
+    await expect(check).toBeEnabled();
+    const accepted = page.waitForResponse(r => r.url().includes('/checkins/') && r.url().includes('/receipts/'));
+    await check.press('Enter');
+    const response = await accepted;
+    expect(response.status()).toBe(200);
+    expect(response.request().method()).toBe('POST');
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    const receipt = await response.json();
+    expect(receipt).toMatchObject({ ...saved.receipt, action: saved.command.action ?? 'record' });
+    expect(Object.keys(receipt).sort()).toEqual(['action', 'id', 'recorded_at', 'status', 'version']);
+    await expect(panel.getByRole('region', { name: 'Original check-in action', exact: true })).toBeVisible();
+    await expect(panel).toContainText('The action was saved');
+    await expect(panel.getByRole('button', { name: 'Retry original request', exact: true })).toBeHidden();
+    await page.unroute(pattern);
+    await panel.getByRole('button', { name: 'Refresh check-ins', exact: true }).last().press('Enter');
+    await expect(panel).not.toHaveAttribute('data-private-confirmation-pending', '');
+    expect(saved.attempts).toBe(1);
+    await page.unroute(saved.pattern);
 }
 
 async function recoverAppointment(page, saved) {
@@ -262,6 +280,18 @@ test('assigned advising connects offered booking, rescheduling, attendance and p
     expect(await facts(page)).toEqual(assigned);
     const updates = await (await page.request.get('/portal/api/advising-updates/?include_read=1', { headers: { Accept: 'application/json' } })).json();
     expect(updates.items).toHaveLength(1);
+    await page.getByText('Find a saved check-in action', { exact: true }).press('Enter');
+    await page.getByLabel('Check-in reference', { exact: true }).fill(response.command.checkin_id);
+    await page.getByRole('button', { name: 'Check saved check-in action', exact: true }).press('Enter');
+    const beforeClosure = page.getByRole('region', { name: 'Original check-in action', exact: true });
+    await expect(beforeClosure).toContainText('Responded');
+    await expect(beforeClosure).not.toContainText('Fictional student response');
+    const responsePath = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/checkins/${response.command.checkin_id}/receipts/respond/`;
+    expect((await post(page, responsePath, { ...response.command, message: 'Fictional different response.' })).status()).toBe(409);
+    expect((await post(page, responsePath, response.command, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await page.request.get(responsePath, {
+        headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' },
+    })).status()).toBe(403);
     const selected = await post(page, `/portal/api/students/${ids.student}/programs/${ids.pursuit}/checkins/list/`, { checkin_id: note.command.checkin_id });
     expect(selected.status()).toBe(200); const exact = await selected.json(); expect(exact.items).toHaveLength(1);
     expect(exact.items[0].status).toBe('closed'); expect(exact.items[0]).not.toHaveProperty('private_note');
@@ -307,6 +337,8 @@ test('ending an advisor relationship removes scoped access while owner cancellat
     await page.getByLabel('Outcome visible to the student', { exact: true }).fill('Fictional staff cancellation after ended advisor relationship.');
     const cancelledCheckin = await lose(page, '**/sis/students/*/programs/*/checkins/act/');
     await page.getByRole('button', { name: 'Save follow-up outcome', exact: true }).click(); await recoverCheckIn(page, cancelledCheckin);
+    const endedReceipt = `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/checkins/${recorded.checkin_id}/receipts/record/`;
+    expect((await page.request.get(endedReceipt, { headers: { ...advisor, Accept: 'application/json' } })).status()).toBe(403);
     expect(await facts(page)).toEqual(ended);
     expect(ended).toMatchObject({ credits: assigned.credits, balance_minor: assigned.balance_minor, persons: assigned.persons, students: assigned.students });
     const advisorPath = `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/appointments/list/`;

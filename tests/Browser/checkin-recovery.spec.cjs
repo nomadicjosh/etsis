@@ -81,7 +81,7 @@ for (const owner of [false, true]) test(`${owner ? 'owner response' : 'private r
     await expect(region(page)).toBeEmpty(); expect(await calls(page, 'write')).toHaveLength(1); expect(f.errors).toEqual([]);
 });
 test('a detached response form cannot submit after a current refresh', async ({ page }) => {
-    const f = await fixture(page, 'respond', true); const old = await region(page).locator('form').elementHandle();
+    const f = await fixture(page, 'respond', true); const old = await region(page).getByRole('group', { name: 'Check-in details' }).locator('form').elementHandle();
     await button(page, 'Refresh check-ins').click(); await expect(button(page, 'Refresh check-ins')).toBeEnabled();
     await old.evaluate(e => e.dispatchEvent(new Event('submit', { cancelable: true }))); expect(await calls(page, 'write')).toEqual([]); expect(f.errors).toEqual([]);
 });
@@ -107,8 +107,39 @@ for (const owner of [false, true]) test(`${owner ? 'owner' : 'staff'} recovery s
 });
 
 test('a discarded record form cannot submit into a deliberately opened new draft', async ({ page }) => {
-    const f = await fixture(page); const old = await region(page).locator('form').elementHandle();
+    const f = await fixture(page); const old = await region(page).getByRole('group', { name: 'Check-in details' }).locator('form').elementHandle();
     page.once('dialog', dialog => dialog.accept()); await button(page, 'Discard this draft').click(); await button(page, 'Record a check-in').click();
     await old.evaluate(e => e.dispatchEvent(new Event('submit', { cancelable: true }))); expect(await calls(page, 'write')).toEqual([]);
     await expect(page.getByLabel('Next step visible to the student', { exact: true })).toHaveValue(''); expect(f.errors).toEqual([]);
+});
+
+for (const [code, message] of [
+    [404, 'No saved check-in action was found'],
+    [409, 'Your original submission is still held'],
+]) test(`check-in receipt status ${code} keeps the original response guarded`, async ({ page }) => {
+    const f = await fixture(page, 'respond', true);
+    await page.evaluate(code => { window.checkinState.lost = true; window.checkinState.faults.receipt = code; }, code);
+    await button(page, 'Send response').click();
+    await button(page, 'Check saved check-in action').click();
+    await expect(region(page)).toContainText(message);
+    await expect(page.getByLabel('Your response', { exact: true })).toBeDisabled();
+    await expect(button(page, 'Retry original request')).toBeEnabled();
+    const writes = await calls(page, 'write'), reads = await calls(page, 'receipt');
+    expect(writes).toHaveLength(1);
+    expect(reads).toHaveLength(1);
+    expect(reads[0].body).toEqual(writes[0].body);
+    expect(f.errors).toEqual([]);
+});
+
+test('a mismatched check-in receipt cannot confirm or restore private follow-up', async ({ page }) => {
+    const f = await fixture(page, 'respond', true);
+    await page.evaluate(() => { window.checkinState.lost = true; window.checkinState.receiptData = {
+        id: 'another-checkin', action: 'respond', status: 'responded', version: 1, recorded_at: '2026-12-05T10:00:00Z',
+    }; });
+    await button(page, 'Send response').click();
+    await button(page, 'Check saved check-in action').click();
+    await expect(region(page)).toContainText('details have been cleared');
+    await expect(page.getByLabel('Your response', { exact: true })).toHaveCount(0);
+    expect(await calls(page, 'write')).toHaveLength(1);
+    expect(f.errors).toEqual([]);
 });

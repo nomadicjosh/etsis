@@ -91,13 +91,21 @@ or change an appointment, enrollment or charge.
 
 ## Recover check-in recording and follow-up
 
-Recording, responding, closing and cancelling retain one exact original command until both its result and the required current check-in page are available. If either reply is uncertain or the required read fails, use **Retry original request**. The original ID, version, action, held/due dates, next step, private note and response/outcome stay fixed in page memory. Editing, page changes, competing pursuit actions, notice returns and drawer/dialog closure remain guarded during recovery. A current-read conflict stays within the check-in; the notification container does not replace it with the feed.
+Recording, responding, closing and cancelling retain one exact original command while confirmation is uncertain. Choose **Check saved check-in action** to compare the original submission with the saved receipt without repeating the write. The verification checks the submitted wording, dates or version against the saved receipt without showing private content in the result. If verification succeeds but the current list fails to load, **Refresh check-ins** retries only the list. If the action cannot be verified, the original command stays guarded and **Retry original request** is still available.
+
+Editing, page changes, competing pursuit actions, notice returns and drawer/dialog closure remain guarded during recovery. A current-read conflict stays within the check-in. The notification container does not replace it with the feed.
 
 A definite validation or concurrency refusal retains the full draft and requires **Refresh check-ins** before another save. Failed refreshes keep that requirement and the original draft. Review the current saved facts and the proposed wording before submitting against the fresh version. A closed or unavailable original record retains **Unsent check-in wording** separately. A proposed closure cannot silently become cancellation after an account-link change. Use **Discard this draft** deliberately before starting a different action. If the pursuit no longer allows creation, the full recording draft remains visible with saving disabled.
 
-Unsaved wording requires confirmation before leaving. Access loss clears private details and drafts; late, detached, replaced and exited controls cannot restore them or issue another action. Personal notices in the workspace still follow owner-only scope, even for staff accounts. Owner DTOs containing a private staff note or a selected-record identity mismatch fail closed. Nothing is saved in browser storage, and this recovery changes no protected academic or financial writer, event or receipt contract.
+Unsaved wording requires confirmation before leaving. Access loss clears private details and drafts; late, detached, replaced and exited controls cannot restore them or issue another action. Personal notices in the workspace still follow owner-only scope, even for staff accounts. Owner DTOs containing a private staff note or a selected-record identity mismatch fail closed. Nothing is saved in browser storage. Recovery changes neither the original protected facts nor their notifications.
 
 The [December 5 completion qualification](student-browser-qualification.md#advising-check-in-and-student-follow-up-completion-bundle) covers connected registration and follow-up, exact personal notice recovery, retained drafts/pages, ended advisor scope, staff cancellation, private cleanup and enlarged narrow-screen keyboard access. Institutional retention/disposition and independent institutional acceptance remain separate.
+
+## Find the original check-in action
+
+Open **Find a saved check-in action** under the same student's program. Enter the **Check-in reference** shown when you submitted the action and select recording, student response, closure or cancellation as applicable. Only the person who submitted the action can read its receipt, and their current check-in access must still permit it. An advisor whose relationship has ended cannot reopen an earlier receipt.
+
+The receipt shows the original action, result and recorded time without exposing the original note, next step, response or resolution. Open the current check-in separately to see later follow-up. Reading a receipt does not send another notification or change any academic or financial record.
 
 ## Check retained assignment history
 

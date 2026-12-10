@@ -26,7 +26,7 @@ async function fixture(page, channel = 'staff', { invalidCreate = false } = {}) 
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
-        else if (path === `/sis/students/${student}/`) result = { id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
+        else if (path === `/sis/students/${student}/` || path === `/sis/students/${student}/record/`) result = { id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
         else if (path.endsWith('/programs/') || path.endsWith('/degree-programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (path === '/portal/api/me/') result = { students: channel === 'owner' ? [{ id: student, primary_program_id: program }] : [] };
         else if (path === '/portal/api/advising/') result = { items: [{ student_id: student, pursuit_id: pursuit, name: 'Alex Example', institutional_id: 'S-FICTIONAL', program: { code: 'BS.CS', title: 'Computing' }, entry_term: { code: '26/FA' } }], next_after: null };
@@ -108,6 +108,9 @@ test('student follows up independently of degree review with private notes exclu
     await page.getByRole('button', { name: 'Send response', exact: true }).click();
     await expect(page.locator('#campus-service-content')).toContainText('Your response was saved.');
     await expect(page.locator('#campus-service-content b')).toHaveCount(0);
+    await page.getByText('Find a saved check-in action', { exact: true }).press('Enter');
+    await expect(page.getByLabel('Check-in reference', { exact: true })).toBeVisible();
+    await expect(page.getByLabel('Check-in action', { exact: true })).toHaveValue('respond');
     await accessibility(page);
     expect(calls.filter(c => c.path.includes('/checkins/')).every(c => c.csrf === 'fictional-test-token')).toBe(true);
     expect(errors).toEqual([]);
