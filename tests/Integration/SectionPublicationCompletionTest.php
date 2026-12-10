@@ -71,7 +71,7 @@ final class SectionPublicationCompletionTest extends TestCase
     {
         $cases = [];
         foreach (['publish', 'select', 'amend'] as $action) {
-            foreach (['fee', 'term', 'expiry', 'actor', 'permission'] as $mutation) {
+            foreach (['fee', 'self-registration', 'term', 'expiry', 'actor', 'permission'] as $mutation) {
                 $cases[$action . '-' . $mutation] = [$action, $mutation];
             }
         }
@@ -109,6 +109,11 @@ final class SectionPublicationCompletionTest extends TestCase
                 $s->audit->record($actor, $name, $subject);
                 match ($mutation) {
                     'fee' => $s->sql->update('sis_sections', ['fee_minor' => 1234], ['id' => $f->section->id->value]),
+                    'self-registration' => $s->sql->update(
+                        'sis_sections',
+                        ['web_registration' => 0],
+                        ['id' => $f->section->id->value],
+                    ),
                     'term' => $s->sql->update('sis_terms', ['code' => 'FICTIONAL-CHANGED'], ['id' => $s->term->value]),
                     'expiry' => $s->clock->time = $s->clock->time->modify('+21 minutes'),
                     'actor' => $s->access->actor = $s->user(),

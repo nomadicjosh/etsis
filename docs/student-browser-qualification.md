@@ -1596,6 +1596,12 @@ complete definitions and omits protected reasons. This does not change billing o
 Qualification passed three connected browser journeys, 15 focused browser checks, and 109 PHP
 integration tests with 371 assertions.
 
+## Future self-registration amendment qualification
+
+The connected journey in `student-section-program-journey.spec.cjs` uses the real section editor, protected publication and amendment endpoints, student portal and registrar registration drawer. A fictional student starts with a billed online enrollment. Saving the staff-only draft leaves the earlier selection and all recorded facts untouched. Selecting the amendment retains the original enrollment, credit, offering and financial digest. After early removal and reversal, the portal shows the registrar instruction, and a direct owner review rejects self-registration. The registrar can then use the removed attempt's history to review and confirm a separate billed registration against the staff-only offering.
+
+A later reviewed amendment re-enables self-service without rewriting the staff attempt or charge. Selection history retains all three versions and their flags. After a second early removal the owner can create a third, separately billed attempt. Replaying the original accepted owner request returns its original receipt and leaves the latest facts unchanged. The private transcript shows the current attempt without restoring removed credits. The PHP completion suite also changes the flag during the final audit of a publish, initial selection and amendment, verifying transactional rollback in each case. This qualifies the existing self-registration rule, not team teaching or additional grading policies.
+
 ## Saved standing decision recovery
 
 A real GPA and retained-load proposal records standing for a fictional student. The original

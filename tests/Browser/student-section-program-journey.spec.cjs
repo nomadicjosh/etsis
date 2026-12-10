@@ -28,11 +28,11 @@ async function open(state) {
 async function save(state,programs,required=false) {
     const current=await json(state.office,state.base+'current/',{});return json(state.office,state.base+'save/',{program_ids:programs,require_program_campus:required,revision:current.revision});
 }
-async function amend(state) {
+async function amend(state, reason = 'Fictional eligibility for future registrations only.') {
     const {office,ids}=state,base=`/sis/sections/${ids.section}/publication/`,source=await json(office,base+'setup/',{});
-    const review=await json(office,base+'review/',{instruction_starts_on:source.term.starts_on,instruction_ends_on:source.term.ends_on,reason:'Fictional future program and campus eligibility.',create_in_moodle:false});
+    const review=await json(office,base+'review/',{instruction_starts_on:source.term.starts_on,instruction_ends_on:source.term.ends_on,reason,create_in_moodle:false});
     const published=await json(office,base+'commit/',{review_token:review.review_token});
-    const plan=await json(office,base+'amendment-review/',{version_id:published.operation_id,reason:'Fictional eligibility for future registrations only.'});
+    const plan=await json(office,base+'amendment-review/',{version_id:published.operation_id,reason});
     return json(office,base+'amend/',{review_token:plan.review_token});
 }
 async function drop(page) {
@@ -134,4 +134,94 @@ test('a future instructional-date amendment preserves the earlier billed attempt
     expect(later.accepted_offering_id).toBe(published.operation_id);
     expect(await json(page, '/portal/api/register/', registration.original, {})).toEqual(registration.receipt);
     expect(await facts(page)).toEqual(later);
+});
+
+test('offering amendments switch registration authority without rewriting earlier attempts or charges', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page);
+    const { office, ids, before, registration } = state;
+    const publicationPath = `/sis/sections/${ids.section}/publication/`;
+    const editorPath = `/sis/ui/catalog/sections/${ids.section}/`;
+    const original = (await json(office, publicationPath + 'setup/', {})).selected_offering;
+    expect(original.definition.web_registration).toBe(true);
+    expect(before.accepted_offering_id).toBe(original.version_id);
+
+    const draft = await json(office, editorPath);
+    await json(office, editorPath, { ...draft, web_registration: false });
+    const saved = (await json(office, publicationPath + 'setup/', {})).selected_offering;
+    expect(saved.version_id).toBe(original.version_id);
+    expect(saved.definition.web_registration).toBe(true);
+    expect(await facts(page)).toEqual(before);
+
+    await amend(state, 'Fictional future staff-only registration.');
+    const selected = (await json(office, publicationPath + 'setup/', {})).selected_offering;
+    expect(selected.version_id).not.toBe(original.version_id);
+    expect(selected.definition.web_registration).toBe(false);
+    const amended = await facts(page);
+    expect(amended.enrollment_id).toBe(before.enrollment_id);
+    expect(amended.credit_id).toBe(before.credit_id);
+    expect(amended.accepted_offering_id).toBe(original.version_id);
+    expect(amended.financial_digest).toBe(before.financial_digest);
+    await owner(page, state);
+
+    await drop(page);
+    const removed = await facts(page);
+    expect(removed).toMatchObject({ enrollment_id: null, credit_id: null, balance_minor: 0 });
+    await expect(page.getByText('Contact the registrar to register for this section.', { exact: true })).toBeVisible();
+    await expect(button(page, 'Review & register')).toHaveCount(0);
+    const blocked = await json(page, '/portal/api/registration/review/', {
+        student_id: ids.student, section_id: ids.section,
+        assignment_id: registration.original.assignment_id, credits_milli: null, basis: 'standard',
+    }, {});
+    expect(blocked.students[0].readiness).toEqual(expect.arrayContaining([expect.objectContaining({ status: 'blocked' })]));
+    expect(await facts(page)).toEqual(removed);
+
+    await office.goto('/admin/workspace/students/');
+    await office.locator('#directory-search').fill('Browser Student');
+    await office.locator('#directory-search').press('Enter');
+    await button(office, 'Fictional Browser Student').click();
+    await recordAction(office, 'Registration history');
+    await office.getByLabel('Enrollment reference', { exact: true }).fill(before.enrollment_id);
+    await button(office, 'Find enrollment in history').click();
+    await button(office, 'Start a new registration for this section').press('Enter');
+    await button(office, 'Review registration').click();
+    await expect(button(office, 'Confirm registration')).toBeEnabled();
+    expect(await facts(page)).toEqual(removed);
+
+    const confirmed = office.waitForResponse(response => new URL(response.url()).pathname === '/sis/registrations/');
+    await button(office, 'Confirm registration').press('Enter');
+    expect((await confirmed).status()).toBe(201);
+    const later = await facts(page);
+    expect(later.enrollment_id).not.toBe(before.enrollment_id);
+    expect(later.credit_id).not.toBe(before.credit_id);
+    expect(later.accepted_offering_id).toBe(selected.version_id);
+    expect(later.balance_minor).toBe(10000);
+    expect(await json(page, '/portal/api/register/', registration.original, {})).toEqual(registration.receipt);
+    expect(await facts(page)).toEqual(later);
+    await owner(page, state);
+
+    const staffOnlyDraft = await json(office, editorPath);
+    await json(office, editorPath, { ...staffOnlyDraft, web_registration: true });
+    await amend(state, 'Fictional restoration of student self-registration.');
+    const reopened = (await json(office, publicationPath + 'setup/', {})).selected_offering;
+    expect(reopened.version_id).not.toBe(selected.version_id);
+    expect(reopened.definition.web_registration).toBe(true);
+    expect(await facts(page)).toMatchObject({
+        enrollment_id: later.enrollment_id, credit_id: later.credit_id,
+        accepted_offering_id: selected.version_id, financial_digest: later.financial_digest,
+    });
+    const history = await json(office, publicationPath + 'selection-page/', {});
+    expect(history.items.map(({ selected: item }) => [item.version_id, item.definition.web_registration])).toEqual([
+        [original.version_id, true], [selected.version_id, false], [reopened.version_id, true],
+    ]);
+
+    await drop(page);
+    expect(await facts(page)).toMatchObject({ enrollment_id: null, credit_id: null, balance_minor: 0 });
+    await register(page);
+    const latest = await facts(page);
+    expect([before.enrollment_id, later.enrollment_id]).not.toContain(latest.enrollment_id);
+    expect(latest).toMatchObject({ accepted_offering_id: reopened.version_id, balance_minor: 10000 });
+    expect(await json(page, '/portal/api/register/', registration.original, {})).toEqual(registration.receipt);
+    expect(await facts(page)).toEqual(latest);
+    await owner(page, state);
 });

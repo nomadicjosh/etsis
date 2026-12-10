@@ -1,6 +1,6 @@
 # Unfinished student workflows
 
-Updated **2026-12-09**. This is the follow-along checklist for the non-Pell student journey. An unchecked box means work or acceptance remains within the stated scope, not that the entire feature is missing. The [development roadmap](development-roadmap.md#student-first-completion-checklist) records shipped work. The [gap review](roadmap-gap-review.md#remaining-student-bundles) explains what remains and why.
+Updated **2026-12-10**. This is the follow-along checklist for the non-Pell student journey. An unchecked box means work or acceptance remains within the stated scope, not that the entire feature is missing. The [development roadmap](development-roadmap.md#student-first-completion-checklist) records shipped work. The [gap review](roadmap-gap-review.md#remaining-student-bundles) explains what remains and why.
 
 **Next up for review:** Closed academic records and registration. The ordinary new-registration path after a tracked early drop is now complete. The remaining cases below involve correcting removed facts or resolving other historical evidence, rather than starting a new enrollment.
 
@@ -20,7 +20,8 @@ Updated **2026-12-09**. This is the follow-along checklist for the non-Pell stud
 - [x] Reconcile a revoked CEU award with the verified early removal of the same enrollment and academic attempt. Show both dates without adopting the history into a later enrollment. [Workflow](earned-ceu-records.md#find-retained-ceu-decisions-after-early-removal)
 - [ ] Define reviewed resolution for removed-attempt CEUs when the award itself needs correction. The archive and its cross-check do not authorize a new award or change billing.
 - [x] Qualify future offering amendments for instructional dates, delivery, single-instructor assignments and section fees. Verify that earlier enrollments, academic credit and charges retain their original offering. [Workflow](section-publication.md#compare-and-verify-future-offering-changes)
-- [ ] Qualify the remaining section-publication rules, including grading and registration policies not covered by the existing workflows, and define dated or team teaching. Review the impact on already registered students.
+- [x] Qualify switching a section to staff-only registration and reopening student self-service. Verify each new attempt, later early-drop reversals, original receipts and unchanged previously accepted facts. [Workflow](section-publication.md#student-self-registration-setting)
+- [ ] Qualify the remaining grading and registration publication policies beyond the supported self-registration and eligibility rules, and define dated or team teaching. Review the impact on already registered students.
 - [x] Verify and reopen saved prerequisite approvals, renewals and revocations without resubmitting. Keep current eligibility and earlier charged enrollment distinct. [Workflow](registration-history.md#find-the-original-prerequisite-decision)
 - [ ] Extend prerequisite overrides and course articulation beyond the supported rules and explicit equivalents. Keep the reviewed publication and actual evidence attached to the decision.
 - [x] Verify and reopen a saved staff waitlist bypass without resubmitting. Keep the earlier enrollment and billing decision distinct from later withdrawal and current queue priority. [Workflow](registration-history.md#find-the-original-waitlist-bypass)
