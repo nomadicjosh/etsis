@@ -18,10 +18,13 @@
         "bigbluebutton/bigbluebutton-api-php": "^3.0",
         "brick/math": "^1.0",
         "codefyphp/codefy": "^4",
+        "composer/semver": "^3.6",
         "dompdf/dompdf": "^3.1.6",
         "google/auth": "^1.55.3",
         "league/csv": "^9.0",
         "nomadicjosh/vihzhuo": "^2",
+        "psr/event-dispatcher": "^1",
+        "qubus/event-dispatcher": "^4",
         "stripe/stripe-php": "^20.0",
         "symfony/html-sanitizer": "^7.4"
     },

@@ -674,6 +674,11 @@ try {
             $academic['replacement_section'] = $replacement->id->value;
             $academic['replacement_section_code'] = $replacement->code;
         }
+        if (isset($_GET['module_example'])) {
+            require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
+            Tests\Support\StudentJourneyStaffSetup::grant($sis, ['admin:dashboard', 'sis:student:read']);
+            $academic['module_example'] = $_GET['module_example'] === '1';
+        }
         $config = EventStoreFixture::config($connection->queryBuilder());
         $staff = $sis->access->actor;
         $key = $config->getConfigKey('event_history.keys.v1');
@@ -1519,6 +1524,10 @@ try {
         return;
     }
     $app = Codefy\Framework\Helpers\get_fresh_bootstrap();
+    if (isset($state['module_example'])) {
+        $app->configContainer->array('modules.packages');
+        $app->configContainer->setConfigKey('modules', ['enabled' => $state['module_example'] ? ['example'] : []]);
+    }
     $app->make(Application\Console\Kernel::class)->bootstrap();
     $app->configContainer->setConfigKey('app', ['crypto_key' => $state['app_key']]);
     if ($state['payer_links'] ?? false) {

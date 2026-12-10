@@ -150,6 +150,8 @@ The [application form studio](application-submission-history.md#application-form
 
 ## Development priorities
 
+[Build an etSIS module](development/module-development.md) walks through a protected analytics dashboard using fictional data. [Package and distribute a module](development/module-distribution.md) covers Composer publication, institutional deployment, upgrades, and retirement.
+
 [Development roadmap](development-roadmap.md) summarizes working foundations, remaining milestones, relative effort and release acceptance, with historical integrity and security first.
 
 Security, student privacy and historical academic integrity lead continued development. Read the [event-sourcing direction](event-sourcing.md), [architecture and retrofit review](event-sourcing-architecture.md), and [legacy academic field review](academic-history-field-review.md) before changing academic or financial workflows. These reviews distinguish existing capabilities from required implementation work.

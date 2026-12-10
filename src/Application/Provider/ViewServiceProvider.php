@@ -14,7 +14,8 @@ class ViewServiceProvider extends CodefyServiceProvider
     {
         $this->codefy->singleton(Renderer::class, function () {
             return new NativeLoader(
-                namespaces: $this->codefy->configContainer->array(key: 'view.path'),
+                namespaces: $this->codefy->configContainer->array(key: 'view.path') +
+                    $this->codefy->make(\Application\Modules\ModuleRuntime::class)->viewNamespaces(),
                 functions: [
                     'trans' => \Codefy\Framework\Helpers\trans(...),
                     'html' => \Codefy\Framework\Helpers\trans_html(...),

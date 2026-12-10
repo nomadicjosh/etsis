@@ -22,7 +22,8 @@ final readonly class SisWorkspaceController
         private WorkspaceService $service,
         private Gate $gate,
         private Psr7Router $router,
-        private \Domain\Shared\Operations\ConsoleOperationService $console
+        private \Domain\Shared\Operations\ConsoleOperationService $console,
+        private \Application\Modules\ModuleRuntime $modules
     ) {
     }
 
@@ -64,6 +65,9 @@ final readonly class SisWorkspaceController
 
         return view('framework::backend/workspace/index', [
             'consoleAvailable' => $consoleAvailable,
+            'moduleNavigation' => $this->modules->navigation(
+                fn(string $permission): bool => $this->gate->can($permission)
+            ),
             'title' => 'etsis · Campus workspace', 'section' => $section, 'permissions' => $permissions,
             'loginUrl' => $this->router->url('auth.login'),
             'displayName' => is_object($user) && is_string($user->first_name ?? null) ? $user->first_name : 'there',

@@ -1,0 +1,23 @@
+<?php
+
+declare(strict_types=1);
+
+use function Codefy\Framework\Helpers\trans_html;
+
+?>
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title><?= trans_html('Example module'); ?></title>
+    <link rel="stylesheet" href="<?= $this->esc($style); ?>">
+</head>
+<body>
+    <main>
+        <h1><?= trans_html('Example module'); ?></h1>
+        <p><?= $this->esc($message); ?></p>
+        <a href="/admin/"><?= trans_html('Back to campus workspace'); ?></a>
+    </main>
+</body>
+</html>

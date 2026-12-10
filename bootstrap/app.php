@@ -27,6 +27,7 @@ $app = CodefyApp::create(
     SisServiceProvider::class,
     \Application\Provider\CampusBlocksServiceProvider::class,
     AssetsServiceProvider::class,
+    \Application\Provider\ModuleServiceProvider::class,
     ViewServiceProvider::class,
 ])
 ->withSingletons([
@@ -42,6 +43,7 @@ $app = CodefyApp::create(
         dirname(path: __DIR__) . '/routes/web/register.php',
         dirname(path: __DIR__) . '/routes/web/admin.php',
         dirname(path: __DIR__) . '/routes/web/auth.php',
+        dirname(path: __DIR__) . '/routes/web/modules.php',
         dirname(path: __DIR__) . '/routes/web/web.php',
     ],
     api: dirname(path: __DIR__) . '/routes/api/rest.php',

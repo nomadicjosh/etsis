@@ -26,6 +26,10 @@ $objectmap[\Domain\Communications\Service\MessageCipher::class] = fn () =>
 
 $objectmap['sis.history_codec'] = fn () => Codefy::$PHP->make(\Infrastructure\EventSourcing\ProtectedEventCodec::class);
 
+$objectmap['phpmig.migrations'] = \Application\Modules\ModuleCatalog::fromConfig(
+    Codefy::$PHP->configContainer
+)->migrations(Codefy::$PHP->publicPath());
+
 $objectmap['phpmig.migrations_path'] = database_path(path: 'migrations');
 
 return $objectmap;

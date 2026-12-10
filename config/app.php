@@ -135,6 +135,7 @@ return [
             "sis.json" => Application\Http\Middleware\WorkspaceJsonBodyMiddleware::class,
             "sis.privacy" => Application\Http\Middleware\SisPrivacyMiddleware::class,
             "workspace.access" => Application\Http\Middleware\WorkspaceAccessMiddleware::class,
+            "module.access" => Application\Http\Middleware\ModuleAccessMiddleware::class,
             'institutional.throttle' => Application\Http\Middleware\InstitutionalSsoThrottleMiddleware::class,
             "php.debugbar" => Application\Http\Middleware\PrivateRouteDebugBarMiddleware::class,
             "http.exception" => Application\Http\Middleware\HttpExceptionMiddleware::class,

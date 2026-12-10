@@ -43402,3 +43402,15 @@ msgstr ""
 
 msgid "This receipt identifies the original correction. It does not restore the removed attempt or change its charges."
 msgstr ""
+
+msgid "Example module"
+msgstr ""
+
+msgid "The example module is enabled."
+msgstr ""
+
+msgid "Module filters are active."
+msgstr ""
+
+msgid "Back to campus workspace"
+msgstr ""

@@ -60,6 +60,11 @@ $externalNavigation = [
     'websiteinbox' => '/sis/website/form-inbox/view/',
     'websitenewsletters' => '/sis/website/newsletters/view/',
 ];
+foreach ($moduleNavigation ?? [] as $moduleKey => [$label, $icon, $url]) {
+    $key = 'module-' . $moduleKey;
+    $navigation['BUILD & EXPLORE'][] = [$key, $label, $icon, ''];
+    $externalNavigation[$key] = $url;
+}
 $navigationGroups = [
     'YOUR CAMPUS' => [trans('YOUR CAMPUS'), trans('Campus'), trans('Campus navigation')],
     'DAILY OPERATIONS' => [trans('DAILY OPERATIONS'), trans('Operations'), trans('Operations navigation')],

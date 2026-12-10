@@ -25,6 +25,12 @@ final class Kernel extends ConsoleKernel
     public function handle(InputInterface $input, ?OutputInterface $output = null): int
     {
         $mode = MaintenanceServiceProvider::mode($this->codefy);
+        if ($input->getFirstArgument() === 'sis:modules') {
+            $console = new ConsoleApplication($this->codefy);
+            $console->setAutoExit(false);
+            $console->addCommand(new \Application\Console\Commands\ModulesCommand($this->codefy));
+            return $console->run($input, $output);
+        }
         if ($input->getFirstArgument() === 'sis:maintenance') {
             // Recovery controls must work even when ordinary providers or the database cannot boot.
             $console = new ConsoleApplication($this->codefy);
@@ -102,5 +108,8 @@ final class Kernel extends ConsoleKernel
     protected function commands(): void
     {
         $this->load();
+        foreach ($this->codefy->make(\Application\Modules\ModuleRuntime::class)->consoleCommands() as $command) {
+            $this->registerCommand($command);
+        }
     }
 }

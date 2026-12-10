@@ -1248,7 +1248,7 @@ Payment plans allow students to pay their invoices in installments. A payment pl
 
 ## 13. Modularity
 
-- [ ] Add module/plugin system where a module/plugin can be installed in `public` space just like themes. Modules/plugins could also have a PSR-4 namespace, but will need to update `composer.json` to enable that. Modules/plugins should still use all of the features of the framework with controllers, routes, views, etc. This will give developers a way to extend the functionality of the system such as adding an Analytics dashboard as an example.
+- [x] Add a [Composer-installed module system](modules.md) with explicit enablement, dependent versions, protected routes, views/assets, workspace links, services, console commands, migrations, action/filter hooks and PSR-14 dispatch. Keep executable module code outside the public web root. See [module development](development/module-development.md) and [Composer distribution](development/module-distribution.md) for the author and operator guides. Browser package installation and third-party distribution governance remain separate.
 
 ## Next implementation stages
 

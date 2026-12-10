@@ -58452,3 +58452,15 @@ msgstr "Back to removed attempt history"
 
 msgid "This receipt identifies the original correction. It does not restore the removed attempt or change its charges."
 msgstr "This receipt identifies the original correction. It does not restore the removed attempt or change its charges."
+
+msgid "Example module"
+msgstr "Example module"
+
+msgid "The example module is enabled."
+msgstr "The example module is enabled."
+
+msgid "Module filters are active."
+msgstr "Module filters are active."
+
+msgid "Back to campus workspace"
+msgstr "Back to campus workspace"
