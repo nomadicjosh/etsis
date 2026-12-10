@@ -493,6 +493,26 @@ Denied record, publication, search, review or confirmation reads clear private v
 
 See the [connected academic-source qualification](student-browser-qualification.md#academic-source-corrections-and-retained-transcripts-bundle). These controls reuse existing translated messages, duties and protected writers. They add no schema, event shape, permission grant or automatic registration/financial adjustment. Removed/unknown-attempt resolution, broader closed-record replacements and independent institutional recovery remain open.
 
+
+### Find the original course-publication decision
+
+Keep the **Course publication decision reference** shown before you confirm. After an interrupted
+confirmation or current-record read, **Check saved course publication decision** retrieves the exact
+accepted result without resubmitting. An unavailable lookup leaves the original command available
+for retry.
+
+After reopening the grade record for the same enrollment, select **Find saved course publication
+decision**. The lookup requires the original submitting account and current academic-amendment and
+student-record duties. An awarded-course correction also requires the independent course-correction
+duty, and a withdrawn attempt requires the closed-record duty, including a correction made during
+a withdrawal.
+
+The receipt shows the course labels and publication references before and after the decision.
+An unknown earlier publication remains unknown. Later accepted changes are visible in the current
+grade record separately. No reason, proof or raw event is exposed. Lookup is audited and does
+not change the enrollment, award, charges or original transcript. Removed attempts are outside this
+lookup workflow.
+
 ## Certify final grades for a class
 
 Open **Teaching → section → Class grade certification** after final grades have been posted. This adds three connected tasks: whole-class readiness, a reviewed certification decision, and retained certification history. Certification observes posted academic facts; grade entry, independent correction approval, transcript preparation and graduation decisions retain their existing workflows.

@@ -184,6 +184,13 @@ final class AcademicCourseTest extends TestCase
         self::assertSame($before, $this->snapshot($f));
         $receipt = $service->commit($student, $section->id, $r["review_token"]);
         $root = $this->replay($f, $credit);
+        $saved = $service->decisionReceipt($student, $section->id, $enrollment, new EntityId($r['operation_id']));
+        self::assertSame('accepted', $saved['kind']);
+        self::assertSame($receipt['first_version'], $saved['first_version']);
+        self::assertSame('OLD.101', $saved['before']['course_code']);
+        self::assertNull($saved['before']['course_version_id']);
+        self::assertSame($version->value, $saved['after']['course_version_id']);
+        self::assertArrayNotHasKey('reason', $saved);
         self::assertSame("observed_existing", $root->provenance());
         self::assertSame(2, $root->playhead());
         self::assertSame(1, $root->credit()["version"]);

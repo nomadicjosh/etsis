@@ -807,6 +807,11 @@ window.createWorkspaceTeaching = function (ui) {
                     ),
                 ),
             );
+        if (choices.posted && choices.can_amend && choices.enrollment_id) {
+            const receipts = academicReceiptTools(sectionRow.id, student.student_id, choices.enrollment_id, back, true);
+            const lookup = node("div");
+            related.append(button(receipts.L.date_receipt_find, () => receipts.finder(body, lookup)), lookup);
+        }
         if (related.childElementCount) body.append(related);
         if (choices.posted && !choices.can_amend) {
             body.append(
@@ -1428,6 +1433,7 @@ window.createWorkspaceTeaching = function (ui) {
         observed = null,
         retainedSelection = null,
     ) {
+        const receipts = academicReceiptTools(sectionRow.id, student.student_id, gradeChoices.enrollment_id, back, true);
         const correction = gradeChoices.can_correct_course === true;
         const targetCourse = selectedCourse || gradeChoices.course_id;
         const title = correction ? "Correct awarded course" : "Course publication acceptance";
@@ -1624,6 +1630,7 @@ window.createWorkspaceTeaching = function (ui) {
                     ),
                     node("p", {}, `Acceptance effective: ${review.effective_on}`),
                     node("p", {}, review.reason),
+                    node("p",{class:"text-break"},receipts.L.date_receipt_reference + " ",node("code",{},review.operation_id)),
                     node(
                         "p",
                         {},
@@ -1648,33 +1655,58 @@ window.createWorkspaceTeaching = function (ui) {
                 confirmation.append(revise);
                 recovery.mount(confirmation, {
                     label: correction ? "Confirm course change" : "Confirm course publication acceptance", revise: [revise],
+                    checkSaved: {label:receipts.L.date_receipt_check,failed:receipts.L.date_receipt_failed,
+                        read:async () => ({receipt:await receipts.read(review.operation_id,review)})},
                     commit: () => recovery.guard(async () => {
                         const result = await request(base + "commit/", "POST", { review_token: review.review_token });
                         if (!window.privateWorkflowActive(confirmation)) return null;
                         await readAfterGrade(() => academicSource(confirmation, sectionRow, student, gradeChoices.enrollment_id));
                         return result;
                     }),
-                    saved: async () => { if (window.privateWorkflowActive(confirmation)) await back(); },
+                    saved: async result => {
+                        if (window.privateWorkflowActive(confirmation)) {
+                            if (result?.receipt) receipts.showRecovered(result.receipt);
+                            else await back();
+                        }
+                    },
                 });
             }, submit);
         });
     }
 
-    function dateReceiptTools(section, student, enrollment, back) {
-        const L = JSON.parse(document.getElementById("academic-read-labels").textContent);
-        const endpoint = `/sis/sections/${section}/students/${student}/academic-dates/${enrollment}/receipts/`;
+    function academicReceiptTools(section, student, enrollment, back, course = false) {
+        const labelsByKind = JSON.parse(document.getElementById("academic-read-labels").textContent);
+        const L = {...labelsByKind};
+        if (course) for (const key of ["title","find","check","reference","failed","help"])
+            L[`date_receipt_${key}`] = labelsByKind[`course_receipt_${key}`];
+        const route = course ? "course-publication" : "academic-dates";
+        const endpoint = `/sis/sections/${section}/students/${student}/${route}/${enrollment}/receipts/`;
         const validReference = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
         const labels = {academic_on:L.date_receipt_start, completed_on:L.date_receipt_completion, posting_term_id:L.date_receipt_term};
         async function read(reference, expected = null) {
             if (!validReference(reference)) throw Object.assign(new Error(), {status:403});
             const data = await request(`${endpoint}${reference}/`);
+            const badScope = data?.student_id !== student || data.section_id !== section || data.enrollment_id !== enrollment
+                || data.operation_id !== reference || !Number.isSafeInteger(data.first_version) || data.first_version < 1
+                || typeof data.effective_at !== "string" || !Number.isFinite(Date.parse(data.effective_at));
+            if (badScope) throw Object.assign(new Error(), {status:403});
+            if (course) {
+                const validCourse = value => value && typeof value.course_code === "string" && value.course_code.length <= 200
+                    && typeof value.course_title === "string" && value.course_title.length <= 500;
+                if (!["accepted","corrected"].includes(data.kind) || !validCourse(data.before) || !validCourse(data.after)
+                    || !(data.before.course_version_id === null || validReference(data.before.course_version_id))
+                    || !validReference(data.after.course_version_id)
+                    || expected && (data.kind !== (expected.course_correction ? "corrected" : "accepted")
+                        || data.after.course_version_id !== expected.course_version_id
+                        || ["course_code","course_title"].some(key => data.before[key] !== expected.before[key]
+                            || data.after[key] !== expected.after[key])))
+                    throw Object.assign(new Error(), {status:403});
+                return data;
+            }
             const changes = Object.entries(data?.changes || {});
             const validValue = (value, kind) => value === null || typeof value === "string" && (kind === "posting_term_id"
                 ? value.length > 0 && value.length <= 200 : /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value)));
-            if (data?.student_id !== student || data.section_id !== section || data.enrollment_id !== enrollment
-                || data.operation_id !== reference || !Number.isSafeInteger(data.first_version) || data.first_version < 1
-                || typeof data.effective_at !== "string" || !Number.isFinite(Date.parse(data.effective_at))
-                || changes.length < 1 || changes.length > 3
+            if (changes.length < 1 || changes.length > 3
                 || changes.some(([kind,value]) => !Object.hasOwn(labels,kind) || !value
                     || !validValue(value.before,kind) || !validValue(value.after,kind))
                 || expected && (data.first_version !== expected.expected_version + 1
@@ -1687,11 +1719,16 @@ window.createWorkspaceTeaching = function (ui) {
         }
         function show(target, data) {
             const title = node("h3",{class:"h5",tabindex:"-1"},L.date_receipt_title);
+            const displayCourse = item => `${item.course_code} · ${item.course_title} · ${item.course_version_id ?? L.date_receipt_unknown}`;
+            const changes = course ? [
+                [L.course_receipt_before,displayCourse(data.before)],
+                [L.course_receipt_after,displayCourse(data.after)],
+            ] : Object.entries(data.changes).map(([kind,value]) =>
+                [labels[kind],`${value.before ?? L.date_receipt_unknown} → ${value.after ?? L.date_receipt_unknown}`]);
             target.replaceChildren(title,node("p",{class:"text-break"},L.date_receipt_reference + " ",node("code",{},data.operation_id)),
                 node("p",{},L.date_receipt_help),
-                recordSummary([[L.date_receipt_effective,data.effective_at],
-                    ...Object.entries(data.changes).map(([kind,value]) =>
-                        [labels[kind],`${value.before ?? L.date_receipt_unknown} → ${value.after ?? L.date_receipt_unknown}`])]));
+                ...(course ? [node("p",{},L[`course_receipt_${data.kind}`])] : []),
+                recordSummary([[L.date_receipt_effective,data.effective_at],...changes]));
             title.focus();
         }
         function finder(host, target) {
@@ -1732,7 +1769,7 @@ window.createWorkspaceTeaching = function (ui) {
     async function academicDates(sectionRow, student, choices, back, draft = {}) {
         const withdrawn = choices.withdrawal_grade_correction === true;
         const placement = choices.can_correct_posting_term === true;
-        const receipts = dateReceiptTools(sectionRow.id, student.student_id, choices.enrollment_id, back);
+        const receipts = academicReceiptTools(sectionRow.id, student.student_id, choices.enrollment_id, back);
         const lookup = node("div");
         const title = placement ? "Academic details" : "Academic dates";
         const loading = openDrawer(title, "REVIEWED ACADEMIC CORRECTION");

@@ -67,9 +67,10 @@ async function recover(s, part, label, failedRead = false, checkSaved = false) {
     await expect(button(office, part === 'course-publication' ? 'Revise course change' : 'Revise details')).toBeDisabled();
     await office.keyboard.press('Escape'); await expect(office.locator('#record-drawer')).toBeVisible();
     if (checkSaved) {
-        await button(office, 'Check saved academic correction').press('Enter');
-        await expect(body(office).getByRole('heading', { name:'Saved academic correction',exact:true })).toBeFocused();
-        await expect(body(office)).toContainText('2027-08-19');
+        const course = part === 'course-publication';
+        await button(office, course ? 'Check saved course publication decision' : 'Check saved academic correction').press('Enter');
+        await expect(body(office).getByRole('heading', { name:course ? 'Saved course publication decision' : 'Saved academic correction',exact:true })).toBeFocused();
+        await expect(body(office)).toContainText(course ? s.ids.replacement_code : '2027-08-19');
         await expect(body(office)).not.toContainText(reason);
         expect(await body(office).evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
         const scan = await new AxeBuilder({ page:office }).include('#record-drawer')
@@ -111,7 +112,7 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     const documentBase = requestBase + `documents/${original.document.id}/`;
     const deliveryInput = { version: 1, delivered_at: '2027-08-20T17:00:00Z', evidence: 'Fictional actual pickup evidence.' };
     const delivery = await json(office, documentBase + 'delivery-review/', deliveryInput);
-    await course(s); const corrected = await recover(s, 'course-publication', 'Confirm course change');
+    await course(s); const corrected = await recover(s, 'course-publication', 'Confirm course change', false, true);
     await dates(s); await office.setViewportSize({ width: 320, height: 1000 });
     expect((await new AxeBuilder({ page: office }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await body(office).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
@@ -141,6 +142,18 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     const receiptPath = base + `academic-dates/${source.enrollment_id}/receipts/${dated.receipt.operation_id}/`;
     expect((await json(office, receiptPath)).changes.completed_on.after).toBe('2027-08-19');
     await json(page, receiptPath, undefined, {}, 403);
+    await record(s);
+    await button(office, 'Find saved course publication decision').click();
+    const courseRef = body(office).getByRole('textbox', {name:'Course publication decision reference',exact:true});
+    await courseRef.fill(dated.receipt.operation_id); await courseRef.press('Enter');
+    await expect(body(office).getByRole('alert')).toContainText('Could not read a saved course publication decision');
+    await courseRef.fill(corrected.receipt.operation_id); await courseRef.press('Enter');
+    await expect(body(office).getByRole('heading',{name:'Saved course publication decision',exact:true})).toBeFocused();
+    await expect(body(office)).toContainText(ids.replacement_code);
+    const courseReceipt = base + `course-publication/${source.enrollment_id}/receipts/${corrected.receipt.operation_id}/`;
+    expect((await json(office, courseReceipt)).kind).toBe('corrected');
+    await json(page, courseReceipt, undefined, {}, 403);
+
 
     for (const accepted of [corrected, dated, cleared]) expect(await json(office, base + accepted.part + '/commit/', accepted.command)).toEqual(accepted.receipt);
     expect(await facts(page)).toEqual(final); expect((await json(office, base + 'grade-choices/', {})).completed_on).toBeNull();

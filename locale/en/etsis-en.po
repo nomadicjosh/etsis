@@ -58139,3 +58139,47 @@ msgstr "Read current grade record"
 #: src/Domain/AcademicRecord/Service/AcademicDetailsService.php:480
 msgid "Saved academic date or posting decision not found."
 msgstr "Saved academic date or posting decision not found."
+
+#: resources/views/backend/workspace/academic-read-labels.php:8
+msgid "Saved course publication decision"
+msgstr "Saved course publication decision"
+
+#: resources/views/backend/workspace/academic-read-labels.php:9
+msgid "Find saved course publication decision"
+msgstr "Find saved course publication decision"
+
+#: resources/views/backend/workspace/academic-read-labels.php:10
+msgid "Check saved course publication decision"
+msgstr "Check saved course publication decision"
+
+#: resources/views/backend/workspace/academic-read-labels.php:11
+msgid "Course publication decision reference"
+msgstr "Course publication decision reference"
+
+#: resources/views/backend/workspace/academic-read-labels.php:12
+msgid "Could not read a saved course publication decision. Check the reference and try again."
+msgstr "Could not read a saved course publication decision. Check the reference and try again."
+
+#: resources/views/backend/workspace/academic-read-labels.php:15
+msgid "This is the original academic decision. Later course changes remain in the current record."
+msgstr "This is the original academic decision. Later course changes remain in the current record."
+
+#: resources/views/backend/workspace/academic-read-labels.php:18
+msgid "Course publication accepted"
+msgstr "Course publication accepted"
+
+#: resources/views/backend/workspace/academic-read-labels.php:19
+msgid "Awarded course corrected"
+msgstr "Awarded course corrected"
+
+#: resources/views/backend/workspace/academic-read-labels.php:20
+msgid "Course and publication before this decision"
+msgstr "Course and publication before this decision"
+
+#: resources/views/backend/workspace/academic-read-labels.php:21
+msgid "Course and publication recorded by this decision"
+msgstr "Course and publication recorded by this decision"
+
+#: src/Domain/AcademicRecord/Service/AcademicCourseService.php:431
+msgid "Saved course publication decision not found."
+msgstr "Saved course publication decision not found."

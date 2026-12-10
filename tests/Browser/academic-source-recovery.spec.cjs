@@ -125,3 +125,20 @@ for (const kind of ['dates', 'details', 'course', 'acceptance']) {
         expect(s.calls.filter(c => c.path.endsWith('/grade-choices/'))).toHaveLength(reads); expect(s.errors).toEqual([]);
     });
 }
+
+
+test('a saved unknown-reference acceptance recovers without another write or an invented earlier publication', async ({ page }) => {
+    const s = await setup(page, 'acceptance');
+    await review(page, s);
+    s.state.faults.current = 503;
+    await button(page, s.confirm).click();
+    await expect(button(page, 'Retry original request')).toBeEnabled();
+    await button(page, 'Check saved course publication decision').press('Enter');
+    await expect(body(page).getByRole('heading',{name:'Saved course publication decision',exact:true})).toBeFocused();
+    await expect(body(page)).toContainText('Course publication accepted');
+    await expect(body(page)).toContainText('Earlier unknown reference · Unknown');
+    await expect(body(page)).toContainText(id(7));
+    await expect(body(page)).not.toContainText(reason);
+    expect(s.calls.filter(call => call.path.endsWith('/course-publication/commit/'))).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});

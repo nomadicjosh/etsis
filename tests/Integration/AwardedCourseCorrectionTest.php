@@ -124,6 +124,43 @@ final class AwardedCourseCorrectionTest extends TestCase
         return $result;
     }
 
+    public function testReceiptRetainsTheOriginalPublicationAfterAnotherCorrection(): void
+    {
+        $fixture = $this->fixture();
+        [$f, $student, $section, $enrollment, $credit, , $version, $original] = $fixture;
+        $service = $f->academicCourses();
+        $review = $this->review($fixture);
+        $reference = new EntityId($review['operation_id']);
+        try {
+            $service->decisionReceipt($student, $section->id, $enrollment, $reference);
+            self::fail('A review is not an accepted course decision.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame(
+                $original->value,
+                $f->academicCredits()->auditFacts($credit, $student)['credit']['course_version_id'],
+            );
+        }
+        $service->commit($student, $section->id, $review['review_token']);
+        $fixture[5] = $section->courseId;
+        $fixture[6] = $original;
+        $later = $this->review($fixture);
+        $service->commit($student, $section->id, $later['review_token']);
+        $before = $this->snapshot($f);
+        $saved = $service->decisionReceipt($student, $section->id, $enrollment, $reference);
+        self::assertSame('corrected', $saved['kind']);
+        self::assertSame($original->value, $saved['before']['course_version_id']);
+        self::assertSame($version->value, $saved['after']['course_version_id']);
+        self::assertArrayNotHasKey('reason', $saved);
+        self::assertSame(array_diff_key($before, ['sis_audit' => true]), array_diff_key(
+            $this->snapshot($f),
+            ['sis_audit' => true],
+        ));
+        $f->access->staff = false;
+        $f->access->grants = ['sis:gradebook:amend', 'sis:student:read'];
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $service->decisionReceipt($student, $section->id, $enrollment, $reference);
+    }
+
     public function testCorrectionPreservesRegistrationOfferingGradingPursuitAndMoney(): void
     {
         $fixture = $this->fixture();

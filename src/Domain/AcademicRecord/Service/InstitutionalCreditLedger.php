@@ -1801,12 +1801,13 @@ final readonly class InstitutionalCreditLedger
     }
 
     /** Select only the exact operation during verified replay. The caller owns the scope locks and authorization. */
-    public function dateDecisionRecord(
+    public function operationDecisionRecord(
         EntityId $student,
         EntityId $section,
         EntityId $enrollment,
         EntityId $operation,
         HistoryReadBudget $budget,
+        ?\Closure $matches = null,
     ): array {
         $events = [];
         [$id, , $facts] = $this->source(
@@ -1819,15 +1820,19 @@ final readonly class InstitutionalCreditLedger
                 AcademicCredit $root,
             ) use (
                 $operation,
+                $matches,
                 &$events,
             ): void {
-                if ($event->context->correlation?->value !== $operation->value) {
+                if (
+                    $event->context->correlation?->value !== $operation->value ||
+                    $matches !== null && !$matches($event)
+                ) {
                     return;
                 }
                 if (count($events) === 3) {
                     throw new CorruptHistoryException();
                 }
-                $events[] = [$event, ($root->credit()['status'] ?? null) === 'W'];
+                $events[] = [$event, $root->credit()];
             },
         );
         return [$id, $facts, $events];

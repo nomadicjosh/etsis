@@ -411,6 +411,20 @@ final readonly class SisGradebookController
             ),
         );
     }
+    public function coursePublicationReceipt(
+        string $id,
+        string $student,
+        string $enrollment,
+        string $reference,
+    ): ResponseInterface {
+        return new JsonResponse($this->courses->decisionReceipt(
+            new EntityId($student),
+            new EntityId($id),
+            new EntityId($enrollment),
+            new EntityId($reference),
+        ));
+    }
+
     public function commitCoursePublication(
         ServerRequest $request,
         string $id,

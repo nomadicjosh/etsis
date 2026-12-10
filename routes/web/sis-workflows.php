@@ -161,6 +161,9 @@ return static function (Psr7Router $router): void {
     $router->post('/sis/sections/{id}/students/{student}/academic-period/commit/', [
         SisGradebookController::class, 'commitAcademicPeriod',
     ]);
+    $router->get('/sis/sections/{id}/students/{student}/course-publication/{enrollment}/receipts/{reference}/', [
+        SisGradebookController::class, 'coursePublicationReceipt',
+    ]);
     $router->post('/sis/sections/{id}/students/{student}/course-publication/courses/', [
         SisGradebookController::class, 'academicCourseSearch',
     ]);

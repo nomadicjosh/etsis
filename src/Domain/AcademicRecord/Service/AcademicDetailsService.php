@@ -468,7 +468,7 @@ final readonly class AcademicDetailsService
         return $this->transactions->run(function () use ($student, $section, $enrollment, $reference, $actor): array {
             $this->lock($student, $section, $actor);
             $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-            [$credit, $facts, $events] = $this->credits->dateDecisionRecord(
+            [$credit, $facts, $events] = $this->credits->operationDecisionRecord(
                 $student,
                 $section,
                 $enrollment,
@@ -482,8 +482,8 @@ final readonly class AcademicDetailsService
             $changes = [];
             $closed = $facts['status'] === 'W';
             $effective = $first->context->effectiveAt?->format(DATE_ATOM);
-            foreach ($events as $index => [$stored, $withdrawn]) {
-                $closed = $closed || $withdrawn;
+            foreach ($events as $index => [$stored, $prior]) {
+                $closed = $closed || ($prior['status'] ?? null) === 'W';
                 $event = $stored->event;
                 $field = match (true) {
                     $event instanceof AcademicCompletionWasRecorded => 'completed_on',

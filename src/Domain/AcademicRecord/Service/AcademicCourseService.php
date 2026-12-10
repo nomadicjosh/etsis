@@ -21,15 +21,19 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Reviewed academic course references; preserve original registration and every earlier decision. */
 final readonly class AcademicCourseService
@@ -218,6 +222,8 @@ final readonly class AcademicCourseService
             }
             $this->sameActor($actor, $facts["status"] === "W", $course !== null);
             return [
+                "operation_id" => $operation->value,
+                "course_version_id" => $courseVersion->value,
                 "before" => [
                     "course_code" => $facts["course_code"],
                     "course_title" => $facts["course_title"],
@@ -398,6 +404,62 @@ final readonly class AcademicCourseService
                 );
             }
             return $receipt;
+        });
+    }
+
+    public function decisionReceipt(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $reference,
+    ): array {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($student, $section, $enrollment, $reference, $actor): array {
+            $this->lock($student, $section, $actor);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            [$credit, $facts, $events] = $this->credits->operationDecisionRecord(
+                $student,
+                $section,
+                $enrollment,
+                $reference,
+                $budget,
+                // A legacy observation can share the correlation, but owns its own operation.
+                static fn (StoredEvent $stored): bool => $stored->event instanceof InstitutionalCourseWasAccepted ||
+                    $stored->event instanceof InstitutionalCourseWasCorrected,
+            );
+            if ($events === [] || $events[0][0]->context->actor?->value !== $actor->value) {
+                throw new RecordNotFoundException(trans('Saved course publication decision not found.'));
+            }
+            [[$stored, $before]] = $events;
+            $payload = $stored->event->payload();
+            $correction = $stored->event instanceof InstitutionalCourseWasCorrected;
+            $withdrawn = $facts['status'] === 'W' || ($before['status'] ?? null) === 'W';
+            $this->sameActor($actor, $withdrawn, $correction);
+            if (
+                count($events) !== 1 || $before === null ||
+                $payload['decision_id'] !== $reference->value ||
+                $stored->context->origin !== 'command' || $stored->context->effectiveAt === null ||
+                $this->history->verifyOperation($reference) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'academic.course_decision_receipt_read', $credit);
+            $this->sameActor($actor, $withdrawn, $correction);
+            $budget->checkTime();
+            return [
+                'student_id' => $student->value, 'section_id' => $section->value, 'enrollment_id' => $enrollment->value,
+                'operation_id' => $reference->value, 'kind' => $correction ? 'corrected' : 'accepted',
+                'first_version' => $stored->event->playhead(),
+                'effective_at' => $stored->context->effectiveAt->format(DATE_ATOM),
+                'before' => [
+                    'course_code' => $before['course_code'], 'course_title' => $before['course_title'],
+                    'course_version_id' => $payload['previous_course_version_id'],
+                ],
+                'after' => [
+                    'course_code' => $payload['course_code'], 'course_title' => $payload['course_title'],
+                    'course_version_id' => $payload['course_version_id'],
+                ],
+            ];
         });
     }
 

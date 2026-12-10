@@ -1674,3 +1674,19 @@ three-event receipt, unaccepted references, different staff accounts and indepen
 Qualification passed two connected journeys, 36 focused browser checks, and 61 PHP integration
 tests with 359 assertions. The saved receipt passed keyboard focus, 320-pixel reflow and an
 automated WCAG scan.
+
+## Saved course publication decision recovery
+
+The connected correction loses its accepted reply, then recovers the exact corrected course
+without a second confirmation. The registrar finds the same publication by reference after
+reopening the grade record and after separately accepted posting/date corrections. An academic-date
+reference cannot retrieve a course receipt, and the student owner cannot read the staff receipt.
+Enrollment, grade, charges and protected transcript bytes remain unchanged.
+
+PHP tests also verify that a legacy observation does not replace the accepted publication receipt,
+an unknown earlier publication stays unknown, and a later awarded-course correction stays current.
+Independent course-correction authority, keyboard focus and narrow-screen accessibility are
+qualified. No schema, event type, institutional data or production grant changed.
+
+Qualification passed two connected journeys, 37 focused browser checks, and 37 PHP integration
+tests with 217 assertions.

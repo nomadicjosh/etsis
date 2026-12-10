@@ -7,7 +7,7 @@ async function fixture(page, options = {}) {
     const calls = [],
         errors = [];
     let academicOn = options.knownPeriod ? "2026-01-12" : null;
-    let periodReview;
+    let periodReview, courseReceiptReview;
     const quantities = {
         attempted_milli: 3000,
         completed_milli: 1000,
@@ -251,6 +251,15 @@ async function fixture(page, options = {}) {
                 current_course_code: data.course_id === id(13) ? "ENG.201" : "CS.101",
                 current_course_title: "Earlier unknown reference",
             };
+        else if (path.includes("/course-publication/") && path.includes("/receipts/")) {
+            const reference = path.split("/").at(-2);
+            if (courseReceiptReview?.operation_id !== reference || !state.receipts.has(courseReceiptReview.review_token))
+                return route.fulfill({status:404,json:{}});
+            result = {student_id:student, section_id:section, enrollment_id:enrollment, operation_id:reference,
+                first_version:version, kind:courseReceiptReview.course_correction ? "corrected" : "accepted",
+                effective_at:"2026-08-10T17:00:00Z", before:{...courseReceiptReview.before,course_version_id:null},
+                after:{...courseReceiptReview.after,course_version_id:courseReceiptReview.course_version_id}};
+        }
         else if (path.endsWith("/course-publication/review/")) {
             if (options.rejectCourse)
                 return route.fulfill({
@@ -258,6 +267,9 @@ async function fixture(page, options = {}) {
                     json: { error: "The academic record changed. Reload before reviewing." },
                 });
             result = {
+                operation_id: id(90 + state.reviews),
+                course_version_id: data.course_version_id,
+                course_correction: Boolean(data.course_id),
                 before: { course_code: "CS.101", course_title: "Earlier unknown reference" },
                 after: {
                     course_code: data.course_id === id(13) ? "ENG.201" : "CS.101",
@@ -267,6 +279,7 @@ async function fixture(page, options = {}) {
                 effective_on: data.effective_on,
                 review_token: "fictional-course-review",
             };
+            courseReceiptReview = result;
         } else if (path.endsWith("/course-publication/commit/")) version++;
         if (stage === 'review' && options.recoveryState) result.review_token += `-${++state.reviews}`;
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });

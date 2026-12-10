@@ -5,6 +5,20 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'course_receipt_title' => trans('Saved course publication decision'),
+    'course_receipt_find' => trans('Find saved course publication decision'),
+    'course_receipt_check' => trans('Check saved course publication decision'),
+    'course_receipt_reference' => trans('Course publication decision reference'),
+    'course_receipt_failed' => trans(
+        'Could not read a saved course publication decision. Check the reference and try again.',
+    ),
+    'course_receipt_help' => trans(
+        'This is the original academic decision. Later course changes remain in the current record.',
+    ),
+    'course_receipt_accepted' => trans('Course publication accepted'),
+    'course_receipt_corrected' => trans('Awarded course corrected'),
+    'course_receipt_before' => trans('Course and publication before this decision'),
+    'course_receipt_after' => trans('Course and publication recorded by this decision'),
     'date_receipt_title' => trans('Saved academic correction'),
     'date_receipt_find' => trans('Find saved academic correction'),
     'date_receipt_check' => trans('Check saved academic correction'),
