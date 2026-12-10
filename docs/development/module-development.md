@@ -195,7 +195,7 @@ If the package is missing from the list, check the Composer autoload map and hos
 | Add a workspace link | `navigation()` | Link to a static module GET route. The host checks the duty even if a filter changes link ordering. |
 | Inject a service | `singleton()` | Register a module-owned service, then inject it into a controller. Do not store a request actor or authorization results in a long-lived singleton. |
 | Ship CSS or JavaScript | `asset()` or `ModuleRuntime::assetUrl()` | The URL helper does not publish files. Deploy reviewed static files under `public/assets/modules/{id}/`. Use self-hosted assets consistent with the content security policy. |
-| Run a maintenance task | `command()` | Register a Symfony command named `module:{id}:…`. Scheduling, worker authorization, and safe retries are separate concerns. |
+| Run a maintenance task | `command()` | Register a Codefy `ConsoleCommand` subclass named `module:{id}:…`. Scheduling, worker authorization, and safe retries are separate concerns. |
 | Add schema | `ModuleManifest::migrations` | Declare absolute paths and use ordinary Codefy migrations. Keep registration free of schema changes and use the [deployment sequence](module-distribution.md#deploy-an-install-or-upgrade). |
 
 ### Actions, filters and PSR-14

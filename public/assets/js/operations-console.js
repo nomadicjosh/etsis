@@ -58,6 +58,33 @@ window.createOperationsConsole = ({ node, request, icon, task, openDrawer, label
         root.replaceChildren();
         root.append(card(node('h2', { class: 'h5' }, `${t.maintenance}: ${t[data.maintenance] || t.unavailable}`),
             node('p', { class: 'mb-0' }, t.scope)));
+        const probeStatus = node('p', { role: 'status', class: 'mt-2 mb-0 text-break' });
+        const probe = button(t.web_log_send, async () => {
+            probeStatus.textContent = '';
+            try {
+                const result = await request(`${base}php-log/`, 'POST', {});
+                if (generation !== revision || !probeStatus.isConnected) return;
+                if (!result || result.delivery_confirmed !== false || result.records_changed !== false
+                    || !['submitted', 'unavailable'].includes(result.status)
+                    || !(result.reference === null || (typeof result.reference === 'string'
+                        && /^[0-9a-f]{32}$/.test(result.reference)))
+                    || (result.status === 'submitted' && result.reference === null)) {
+                    probeStatus.textContent = t.web_log_unavailable;
+                    return;
+                }
+                probeStatus.textContent = result.status === 'submitted' ? t.web_log_submitted : t.web_log_unavailable;
+                if (result.reference) probeStatus.append(document.createTextNode(
+                    ` ${t.web_log_reference}: ${result.reference}`
+                ));
+            } catch (error) {
+                if (generation === revision && probeStatus.isConnected) {
+                    probeStatus.textContent = t.web_log_unavailable;
+                    throw error;
+                }
+            }
+        }, 'activity');
+        root.append(card(node('h2', { class: 'h5' }, t.web_log_title),
+            node('p', {}, t.web_log_help), probe, probeStatus));
         const form = node('form', { style: 'max-width:52rem' });
         const fields = node('fieldset');
         const action = node('select', { id: 'operations-console-action', class: 'form-select', required: true });

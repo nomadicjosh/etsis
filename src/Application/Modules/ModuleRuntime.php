@@ -16,7 +16,7 @@ use Qubus\Routing\Invoker;
 use Qubus\Routing\Psr7Router;
 use Qubus\Routing\Route\RouteAttributes;
 use Qubus\Routing\Route\RouteParams;
-use Symfony\Component\Console\Command\Command;
+use Codefy\Framework\Console\ConsoleCommand;
 
 final class ModuleRuntime
 {
@@ -208,13 +208,13 @@ final class ModuleRuntime
     public function command(string $module, string $class): void
     {
         $this->requireRegistration();
-        if (!is_subclass_of($class, Command::class) || isset($this->commands[$class])) {
+        if (!is_subclass_of($class, ConsoleCommand::class) || isset($this->commands[$class])) {
             throw new LogicException('Invalid or duplicate module command.');
         }
         $this->commands[$class] = $module;
     }
 
-    /** @return iterable<Command> */
+    /** @return iterable<ConsoleCommand> */
     public function consoleCommands(): iterable
     {
         $names = [];

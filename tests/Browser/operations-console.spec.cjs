@@ -13,7 +13,10 @@ async function fixture(page, { ready = true, uncertain = false } = {}) {
         if (input) requests.push({ path, input, csrf: route.request().headers()['x-csrf-token'] });
         let data = { items: [], next_after: null };
         if (path === base) data = { maintenance: state, retry_after: 300, runner_ready: ready, items, next_after: null };
-        else if (path === `${base}review/`) {
+        else if (path === `${base}php-log/`) {
+            data = { status: 'submitted', reference: '0123456789abcdef0123456789abcdef',
+                delivery_confirmed: false, records_changed: false };
+        } else if (path === `${base}review/`) {
             reviewed = input;
             data = { ...input, continuation: Boolean(input.previous), review_token: 'fictional-private-review' };
         } else if (path === `${base}execute/`) {
@@ -101,4 +104,17 @@ test('unavailable runner disables execution and uncertain results require inspec
     await expect(page.getByRole('button', { name: 'Run reviewed operation', exact: true })).toHaveCount(0);
     expect(f.requests.filter(r => r.path.endsWith('execute/'))).toHaveLength(1);
     expect(f.errors).toEqual([]);
+});
+
+test('web log probe works without the CLI runner and requires an explicit CSRF-protected click', async ({ page }) => {
+    const f = await fixture(page, { ready: false });
+    await page.goto('/admin/workspace/operations/');
+    const probe = page.getByRole('button', { name: 'Send web log probe', exact: true });
+    await expect(probe).toBeEnabled();
+    expect(f.requests).toHaveLength(0);
+    await probe.press('Enter');
+    await expect(page.getByText(/Delivery is not confirmed.*0123456789abcdef0123456789abcdef/)).toBeVisible();
+    expect(f.requests).toEqual([{ path: `${base}php-log/`, input: {}, csrf: 'fictional-test-token' }]);
+    await expect(page.getByText('You have no saved operations.')).toBeVisible();
+    await accessible(page);
 });

@@ -5,7 +5,7 @@ declare(strict_types=1);
 namespace Application\Modules;
 
 use Closure;
-use Symfony\Component\Console\Command\Command;
+use Codefy\Framework\Console\ConsoleCommand;
 
 /** Contribution surface for one module. Paths and route names are relative to the module. */
 final readonly class ModuleContext
@@ -50,7 +50,7 @@ final readonly class ModuleContext
         $this->runtime->link($this->id, $route, $label, $icon);
     }
 
-    /** @param class-string<Command> $command */
+    /** @param class-string<ConsoleCommand> $command */
     public function command(string $command): void
     {
         $this->runtime->command($this->id, $command);

@@ -110,6 +110,7 @@ return static function (Psr7Router $router): void {
     $console = \Application\Http\Controller\OperationsConsoleController::class;
     $router->get('/sis/operations-console/', [$console, 'listing']);
     $router->post('/sis/operations-console/review/', [$console, 'review']);
+    $router->post('/sis/operations-console/php-log/', [$console, 'probeWebLog']);
     $router->post('/sis/operations-console/execute/', [$console, 'execute']);
     $router->get('/sis/operations-console/{id}/', [$console, 'show']);
 

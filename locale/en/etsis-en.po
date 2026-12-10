@@ -58469,3 +58469,27 @@ msgstr "Back to campus workspace"
 #, php-format
 msgid "Unable to complete the request. Support reference: %s"
 msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php
+msgid "Web PHP log probe"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php
+msgid "Send a test marker without running a background job or changing records."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php
+msgid "Send web log probe"
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php
+msgid "Marker submitted. Check the web PHP log for this reference. Delivery is not confirmed."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php
+msgid "Submission could not be verified. Check the web PHP logging configuration."
+msgstr ""
+
+#: resources/views/backend/workspace/operations-console-labels.php
+msgid "Probe reference"
+msgstr ""

@@ -16,6 +16,12 @@ If a protected request reaches the privacy middleware with a journal integrity e
 
 The application log line contains fixed failure codes and the reference, never a request URL, record identifier, request body, key, ciphertext or exception text. The reference is not a record selector or proof that a log was delivered. If no entry is available, don't block triage on it. Use the authorized affected record reference with the read-only checks below. A generic error without a support reference is not proof that the journal passed or failed. Worker/scheduled-command logging must be checked separately.
 
+## Verify the web PHP log path on demand
+
+With the optional [Operations console](operations-console.md) enabled, sign in as a current super administrator and choose **Send web log probe**. The web request writes a single sample marker where this web PHP runtime sends errors. It does not launch the CLI runner, read a student record, or save a reviewed operation receipt. Match the displayed reference to `etsis.php_log_probe reference=… runtime=web` in the intended private log. The page intentionally says delivery is not confirmed. Finding the same marker in the intended collector is the verification step.
+
+If the console is disabled or unavailable, do not induce a student-record failure to test logging. Use the deployment's approved web-runtime log checks and keep the CLI triage available. Verify the separate scheduled or worker runtime below as well.
+
 ## Verify the scheduled or worker PHP log path
 
 Run a one-shot probe with the same PHP binary, configuration, service account, working directory and log collector as the scheduled command or worker you are checking. For a service or container, use its normal launch environment, not a developer shell with unrelated settings.

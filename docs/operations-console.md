@@ -65,3 +65,8 @@ The working inventory permits **200 receipts**, with twenty results per owner pa
 Keep accepted console operations and administrator edits paused while taking a quiesced backup. Include the private operational files and original application key in the existing protected recovery arrangement. An isolated restore must remain isolated; it does not authorize running an earlier prepared operation or reopening a deployment. No automatic consumer resumes these receipts.
 
 The automated checks use fictional accounts, isolated storage/databases, actual route/provider/CSRF wiring, real fixed-argument subprocesses and a timed-out process. Live hosting permissions, independent security review and institutional operations acceptance remain part of release qualification. The console does not provision hosting or introduce multi-tenancy.
+
+
+## Test web PHP logging
+
+Current super administrators can choose **Send web log probe** in the enabled console. The probe only submits a synthetic marker from the web process. It does not require the CLI runner, create a saved operation, or change SIS records. See [how to confirm delivery](emergency-history-recovery.md#verify-the-web-php-log-path-on-demand).

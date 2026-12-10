@@ -4,21 +4,22 @@ declare(strict_types=1);
 
 namespace Application\Modules\Example;
 
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Output\OutputInterface;
+use Codefy\Framework\Application;
+use Codefy\Framework\Console\ConsoleCommand;
 
-final class ExampleStatusCommand extends Command
+final class ExampleStatusCommand extends ConsoleCommand
 {
-    public function __construct(private readonly ExampleStatus $status)
+    protected string $name = 'module:example:status';
+    protected string $description = 'Check whether the example module is active.';
+
+    public function __construct(Application $codefy, private readonly ExampleStatus $status)
     {
-        parent::__construct('module:example:status');
-        $this->setDescription('Check whether the example module is active.');
+        parent::__construct($codefy);
     }
 
-    protected function execute(InputInterface $input, OutputInterface $output): int
+    public function handle(): int
     {
-        $output->writeln($this->status->enabled() ? 'Example module is active.' : 'Example module is inactive.');
+        $this->terminalRaw($this->status->enabled() ? 'Example module is active.' : 'Example module is inactive.');
         return self::SUCCESS;
     }
 }

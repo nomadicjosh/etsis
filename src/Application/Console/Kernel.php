@@ -29,7 +29,7 @@ final class Kernel extends ConsoleKernel
             // The probe must be available without ordinary providers or maintenance storage.
             $console = new ConsoleApplication($this->codefy);
             $console->setAutoExit(false);
-            $console->addCommand(new PhpLogProbeCommand());
+            $console->addCommand(new PhpLogProbeCommand($this->codefy));
             return $console->run($input, $output);
         }
         $mode = MaintenanceServiceProvider::mode($this->codefy);

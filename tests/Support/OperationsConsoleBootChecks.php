@@ -48,6 +48,39 @@ $consoleDecode = static function ($response): array {
 $consoleBase = '/sis/operations-console/';
 $consoleDecode($consoleGet($consoleBase));
 $original = \EventStoreFixture::historyDigest($sis->sql);
+$logPath = tempnam(sys_get_temp_dir(), 'etsis-web-log-probe-');
+if ($logPath === false) {
+    throw new RuntimeException('Could not create the fictional web probe log.');
+}
+$previousLog = ini_set('error_log', $logPath);
+$sis->connection->pdo->exec('PRAGMA query_only = ON');
+try {
+    $beforeProbe = $consoleDecode($consoleGet($consoleBase));
+    $probe = $consoleDecode($teachingPost($consoleBase . 'php-log/', ['unused' => 'fictional-private-body']));
+    if (
+        $probe['status'] !== 'submitted' || $probe['delivery_confirmed'] !== false ||
+        $probe['records_changed'] !== false || !preg_match('/^[0-9a-f]{32}$/D', $probe['reference']) ||
+        $beforeProbe !== $consoleDecode($consoleGet($consoleBase)) ||
+        \EventStoreFixture::historyDigest($sis->sql) !== $original
+    ) {
+        throw new RuntimeException('The web log probe changed records or claimed delivery.');
+    }
+    $log = (string) file_get_contents($logPath);
+    if (
+        substr_count($log, 'etsis.php_log_probe') !== 1 ||
+        !str_contains($log, 'etsis.php_log_probe reference=' . $probe['reference'] . ' runtime=web') ||
+        str_contains($log, 'fictional-private-body') || str_contains($log, $sis->access->actor->value) ||
+        str_contains(json_encode($probe), $logPath)
+    ) {
+        throw new RuntimeException('The web probe logged private data or skipped its runtime destination.');
+    }
+} finally {
+    $sis->connection->pdo->exec('PRAGMA query_only = OFF');
+    if (is_string($previousLog)) {
+        ini_set('error_log', $previousLog);
+    }
+    unlink($logPath);
+}
 foreach (['maintenance_down', 'maintenance_up', 'history_verify', 'documents_verify'] as $action) {
     $review = $consoleDecode($teachingPost($consoleBase . 'review/', [
         'action' => $action, 'reason' => 'Fictional HTTP operation.', 'retry_after' => 300,
@@ -82,6 +115,7 @@ new \Infrastructure\Persistence\Repository\SqlAccessRepository($sis->sql)->assig
 );
 if (
     $consoleGet($consoleBase)->getStatusCode() !== 403
+    || $teachingPost($consoleBase . 'php-log/', [])->getStatusCode() !== 403
     || $teachingPost($consoleBase . 'review/', ['action' => 'maintenance_down',
         'reason' => 'Fictional revoked request.', 'retry_after' => 300])->getStatusCode() !== 403
 ) {

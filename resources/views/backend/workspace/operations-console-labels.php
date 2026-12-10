@@ -18,6 +18,14 @@ return [
         'The server CLI interpreter is not configured. Ask the deployment operator to finish '
         . 'console setup.'
     ),
+    'web_log_title' => trans('Web PHP log probe'),
+    'web_log_help' => trans('Send a test marker without running a background job or changing records.'),
+    'web_log_send' => trans('Send web log probe'),
+    'web_log_submitted' => trans(
+        'Marker submitted. Check the web PHP log for this reference. Delivery is not confirmed.'
+    ),
+    'web_log_unavailable' => trans('Submission could not be verified. Check the web PHP logging configuration.'),
+    'web_log_reference' => trans('Probe reference'),
     'action' => trans('Operation'),
     'reason' => trans('Reason for this operation'),
     'retry' => trans('Retry interval in seconds'),

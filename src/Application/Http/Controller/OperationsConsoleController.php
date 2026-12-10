@@ -7,6 +7,8 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Domain\Shared\Operations\ConsoleOperationService;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\Exception\AccessDeniedException;
+use Infrastructure\Operations\PhpLogProbe;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
@@ -22,6 +24,15 @@ final readonly class OperationsConsoleController
         return new JsonResponse($this->service->listing(
             new FormInput($request->getQueryParams())->optionalId('after'),
         ));
+    }
+
+    public function probeWebLog(): ResponseInterface
+    {
+        if (!$this->service->available()) {
+            throw new AccessDeniedException();
+        }
+
+        return new JsonResponse(PhpLogProbe::submit(web: true));
     }
 
     public function review(ServerRequest $request): ResponseInterface

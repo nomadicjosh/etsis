@@ -5,44 +5,38 @@ declare(strict_types=1);
 namespace Application\Console\Commands;
 
 use Application\Modules\ModuleCatalog;
-use Codefy\Framework\Application;
-use Symfony\Component\Console\Command\Command;
-use Symfony\Component\Console\Input\InputInterface;
-use Symfony\Component\Console\Input\InputOption;
+use Codefy\Framework\Console\ConsoleCommand;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
 
-final class ModulesCommand extends Command
+final class ModulesCommand extends ConsoleCommand
 {
-    public function __construct(private readonly Application $app)
-    {
-        parent::__construct('sis:modules');
-        $this->setDescription('Validate module configuration and list installed and enabled extensions.');
-        $this->addOption('json', null, InputOption::VALUE_NONE, 'Print a JSON inventory.');
-    }
+    protected string $name = 'sis:modules';
+    protected string $description = 'Validate module configuration and list installed and enabled extensions.';
+    protected array $options = [['json', null, 'none', 'Print a JSON inventory.']];
 
-    protected function execute(InputInterface $input, OutputInterface $output): int
+    public function handle(): int
     {
         try {
-            $catalog = ModuleCatalog::fromConfig($this->app->configContainer);
+            $catalog = ModuleCatalog::fromConfig($this->codefy->configContainer);
             $modules = $catalog->inventory();
-            $catalog->migrations($this->app->publicPath());
+            $catalog->migrations($this->codefy->publicPath());
         } catch (Throwable $error) {
-            $output->writeln(
+            $this->output->writeln(
                 'Module configuration could not be validated. ' . $error->getMessage(),
                 OutputInterface::OUTPUT_RAW,
             );
             return self::FAILURE;
         }
-        if ($input->getOption('json')) {
-            $output->writeln(
+        if ($this->getOptions('json')) {
+            $this->output->writeln(
                 json_encode(['api' => ModuleCatalog::API_VERSION, 'modules' => $modules], JSON_THROW_ON_ERROR),
                 OutputInterface::OUTPUT_RAW,
             );
         } else {
-            $output->writeln('Module API ' . ModuleCatalog::API_VERSION);
+            $this->output->writeln('Module API ' . ModuleCatalog::API_VERSION);
             foreach ($modules as $module) {
-                $output->writeln(
+                $this->output->writeln(
                     $module['id'] . ' ' . $module['version'] . ' ' . ($module['enabled'] ? 'enabled' : 'disabled'),
                     OutputInterface::OUTPUT_RAW,
                 );
