@@ -1998,6 +1998,7 @@ return static function (Psr7Router $router): void {
             [$graduation, $action]
         );
     }
+    $router->get('/sis/graduation-conferral/receipts/{reference}/', [$graduation, 'groupReceipt']);
     foreach (['page/' => 'queue', 'review/' => 'reviewGroup', 'confirm/' => 'confirmGroup'] as $suffix => $action) {
         $router->post('/sis/graduation-conferral/' . $suffix, [$graduation, $action]);
     }

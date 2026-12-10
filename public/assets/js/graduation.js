@@ -608,12 +608,62 @@ window.createGraduation = function (ui) {
             return page;
         });
     }
+    async function readGroupReceipt(reference, expected = null) {
+        if (!id(reference)) invalid();
+        const data = await request(`/sis/graduation-conferral/receipts/${reference}/`);
+        if (data?.group_id !== reference || !Array.isArray(data.items) || data.items.length < 1 || data.items.length > 10
+            || data.items.some(row => !id(row?.student_id) || !id(row?.pursuit_id) || !id(row?.operation_id)
+                || !validCredential(row?.credential))
+            || new Set(data.items.map(row => row.pursuit_id)).size !== data.items.length
+            || new Set(data.items.map(row => row.operation_id)).size !== data.items.length
+            || expected && (expected.length !== data.items.length || expected.some((row, index) =>
+                ['student_id','pursuit_id','operation_id'].some(key => row[key] !== data.items[index][key])))) invalid();
+        return data;
+    }
+
+    function showGroupReceipt(host, result, back) {
+        const heading = node('h3',{tabindex:'-1'},t.saved_group);
+        host.replaceChildren(heading,text(format('group_reference',{reference:result.group_id})),text(t.saved_group_help),
+            ...result.items.map(item => card(credential(item.credential,'h4'),
+                text(format('credential_decision_reference',{reference:item.operation_id})))),
+            btn(t.queue,back));
+        focusRead(heading);
+    }
+
+    function findGroupReceipt(back) {
+        const host = ui.openDrawer(t.find_saved_group,t.queue,{skipPrivacy:true,record:null});
+        const form = node('form',{class:'record-form'});
+        const reference = node('input',{id:'graduation-group-reference',class:'form-control',
+            type:'text',required:true,maxlength:26,pattern:'[0-7][0-9A-HJKMNP-TV-Z]{25}',autocomplete:'off',spellcheck:'false'});
+        const notice = node('p',{role:'status',tabindex:'-1'});
+        const submit = node('button',{type:'submit',class:'btn btn-primary mt-3'},t.check_saved_group);
+        form.append(node('label',{for:reference.id,class:'form-label'},t.group_reference_label),reference,submit,notice);
+        host.append(form,btn(t.queue,back));
+        focusRead(reference);
+        let busy = false;
+        form.addEventListener('submit',event => {
+            event.preventDefault();
+            if (busy || !active(host) || !form.reportValidity()) return;
+            busy = true; submit.disabled = true; reference.readOnly = true;
+            notice.setAttribute('role','status'); notice.textContent = t.loading;
+            task(async () => {
+                try {
+                    const result = await readGroupReceipt(reference.value);
+                    if (active(host) && host.contains(form)) showGroupReceipt(host,result,back);
+                } catch (error) {
+                    if (!active(host) || !host.contains(form) || error.status !== 404 && denied(error,host,form)) return;
+                    notice.setAttribute('role','alert'); notice.textContent = t.group_receipt_failed; focusRead(notice);
+                } finally { busy = false; submit.disabled = false; reference.readOnly = false; }
+            });
+        });
+    }
+
     async function queue(back, seed = null, observed = null) {
         const saved = seed || {after:null,trail:[],selected:[],reason:'',focus:null};
         const body = ui.openDrawer(t.queue,t.title,{skipPrivacy:true,record:null});
         const root = node('section',{'data-conferral-queue':''}); body.append(root);
         let selected = new Map(), accepted = null, failed = null, busy = false, reviewing = false, generation = 0, revision = 0;
-        let transferring = false, returning = saved.focus;
+        let transferring = false, returning = saved.focus, finder = null;
         const reason = node('textarea',{id:'graduation-group-reason',class:'form-control',rows:3,required:true,maxlength:1000});
         const status = node('p',{role:'status',tabindex:'-1','aria-live':'polite',class:'form-text'});
         const navigation = node('nav',{class:'inline-actions mb-3','aria-label':t.queue_pages}), candidates = node('div');
@@ -644,7 +694,10 @@ window.createGraduation = function (ui) {
         selected = new Map(saved.selected.map(item => [item.pursuit_id,item])); reason.value = saved.reason;
         root.append(text(t.queue_help),text(t.queue_draft_help),status,navigation,candidates,chosen,form);
         form.append(card(node('label',{for:reason.id,class:'form-label'},t.reason),reason),submit);
-        reason.addEventListener('input',() => {if (life.live()) revision++;});
+        reason.addEventListener('input',() => {
+            if (!life.live()) return;
+            revision++; if (finder) finder.disabled = dirty() || busy || reviewing;
+        });
         const capture = (focus = null) => ({after:accepted ? accepted.query.after : saved.after,
             trail:[...(accepted?.query.trail || saved.trail)],selected:[...selected.values()].map(item => ({...item,proposal:{...item.proposal}})),
             reason:reason.value,focus});
@@ -665,11 +718,18 @@ window.createGraduation = function (ui) {
                 chosen.append(node('div',{class:'record-section mb-2'},text(`${item.name} · ${item.student_number}`),remove));
             }
             submit.disabled = busy || reviewing || !selected.size;
+            if (finder) finder.disabled = dirty() || busy || reviewing;
         }
         function paint(value, alert = false, focus = false) {
             generation++; navigation.replaceChildren(); candidates.replaceChildren();
             root.setAttribute('aria-busy',String(busy || reviewing)); message(value,alert);
             navigation.append(local(t.back,() => {if (leave()) {transferring = true;return back();}},true));
+            finder = local(t.find_saved_group,() => {
+                if (dirty()) return;
+                const retained = capture(); transferring = true;
+                return findGroupReceipt(() => queue(back,retained));
+            });
+            navigation.append(finder);
             if (failed) navigation.append(local(t.queue_retry,() => load(failed,true)));
             if (accepted) {
                 const {query,data} = accepted;
@@ -735,21 +795,30 @@ window.createGraduation = function (ui) {
                 try {
                     const reviewed = await controls(body).guard(async () => {
                         const result = await request('/sis/graduation-conferral/review/','POST',{candidates:selectionIds,reason:retained.reason});
-                        if (!Array.isArray(result?.reviews) || result.reviews.length !== selectionIds.length
+                        if (!id(result?.group_id) || !Array.isArray(result.reviews) || result.reviews.length !== selectionIds.length
                             || new Set(result.reviews.map(row => `${row.student_id}/${row.pursuit_id}`)).size !== selectionIds.length
-                            || result.reviews.some(row => !selectionIds.some(item => item.student_id === row.student_id && item.pursuit_id === row.pursuit_id))) invalid();
+                            || result.reviews.some((row,index) => !id(row.operation_id) || row.action !== 'confer'
+                                || selectionIds[index].student_id !== row.student_id
+                                || selectionIds[index].pursuit_id !== row.pursuit_id)) invalid();
                         return result;
                     });
                     if (!life.live() || ticket !== revision) return;
                     transferring = true;
                     const confirm = ui.openDrawer(t.confirm_group,t.queue,{skipPrivacy:true,record:null});
                     const read = host => candidatePage(host,retained.after);
-                    confirmation(confirm,'/sis/graduation-conferral/confirm/',reviewed,
-                        [text(t.queue_help),...reviewed.reviews.map(summary),text(reviewed.reviews[0].reason)],{
+                    const cleared = {...retained,selected:[],reason:'',focus:null};
+                    confirmation(confirm,'/sis/graduation-conferral/confirm/',{reviews:reviewed.reviews},
+                        [text(t.queue_help),...reviewed.reviews.map(summary),text(reviewed.reviews[0].reason),
+                            text(format('group_reference',{reference:reviewed.group_id})),text(t.group_keep_reference)],{
                             revise:async host => {const current = await read(host);if (active(host)) return queue(back,retained,current);},
                             inspect:async host => {const current = await read(host);if (active(host)) return queue(back,{...retained,selected:[],reason:'',focus:null},current);},
                             verify:read,
-                            saved:async current => {await queue(back,{...retained,selected:[],reason:'',focus:null},current);ui.notify?.(t.group_saved);},
+                            checkSaved:{ label:t.check_saved_group, failed:t.group_receipt_failed,
+                                read:async () => ({group:await readGroupReceipt(reviewed.group_id,reviewed.reviews)}) },
+                            saved:async current => {
+                                if (current?.group) return showGroupReceipt(confirm,current.group,() => queue(back,cleared));
+                                await queue(back,cleared,current);ui.notify?.(t.group_saved);
+                            },
                             label:t.confirm_group,
                         });
                 } catch (error) {

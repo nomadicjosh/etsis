@@ -9,17 +9,22 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\DegreeAudit\Service\DegreeProgressService;
 use Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot;
 use Domain\Graduation\Event\GraduationDecisionWasRecorded;
+use Domain\Graduation\Event\GraduationGroupWasRecorded;
+use Domain\Graduation\GraduationGroup;
 use Domain\Graduation\Repository\GraduationRepository;
+use Domain\Graduation\ValueObject\GraduationGroupId;
 use Domain\Graduation\ValueObject\GraduationId;
 use Domain\Graduation\ValueObject\GraduationSchema;
 use Domain\Gradebook\ValueObject\PublishedGradeId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
-use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -645,14 +650,17 @@ final readonly class GraduationService
                     $reason,
                 );
             }
-            return ["reviews" => $reviews];
+            return [
+                'group_id' => GraduationGroup::reference(GraduationGroup::members($reviews))->value,
+                'reviews' => $reviews,
+            ];
         });
     }
 
     /** One bounded, atomic ceremony selection; every entry retains its own review, authority and receipt. */
     public function confirmGroup(array $reviews): array
     {
-        $this->access->requirePermission(self::CONFER);
+        $actor = $this->access->requirePermission(self::CONFER);
         if (
             !array_is_list($reviews) ||
             count($reviews) < 1 ||
@@ -660,7 +668,7 @@ final readonly class GraduationService
         ) {
             self::invalid("Choose between one and ten reviewed candidates.");
         }
-        $selected = $locks = [];
+        $selected = $locks = $operations = [];
         foreach ($reviews as $review) {
             if (
                 !is_array($review) ||
@@ -692,6 +700,11 @@ final readonly class GraduationService
             if (isset($selected[$pursuit->value])) {
                 self::invalid("Choose each pursuit once.");
             }
+            $operation = new EntityId($review["operation_id"]);
+            if (isset($operations[$operation->value])) {
+                self::invalid("Choose each conferral operation once.");
+            }
+            $operations[$operation->value] = true;
             $selected[$pursuit->value] = $review;
             $locks[$student->value] = $student;
         }
@@ -699,9 +712,17 @@ final readonly class GraduationService
         return $this->transactions->run(function () use (
             $locks,
             $selected,
+            $actor,
         ): array {
             foreach ($locks as $student) {
                 $this->students->lock($student);
+            }
+            $members = GraduationGroup::members($selected);
+            $reference = GraduationGroup::reference($members);
+            $stream = self::groupStream($reference);
+            $prior = $this->retainedGroup($reference, $actor);
+            if ($prior !== null && $prior !== $members) {
+                throw new CorruptHistoryException();
             }
             $results = $checks = [];
             // One allowance caps repeated source replay across at most ten candidates.
@@ -719,6 +740,11 @@ final readonly class GraduationService
                     $budget,
                     false,
                 );
+                if (($accepted["check"] === null) !== ($prior !== null)) {
+                    throw new ConcurrentModificationException(
+                        trans('Review the current group again before confirming.'),
+                    );
+                }
                 $results[] = $accepted["result"];
                 if ($accepted["check"] !== null) {
                     $checks[] = $accepted["check"];
@@ -727,8 +753,91 @@ final readonly class GraduationService
             foreach ($checks as $check) {
                 $this->verifyCompletion($check, $budget);
             }
-            return ["items" => $results];
+            if ($prior === null) {
+                $event = GraduationGroupWasRecorded::occur(
+                    $stream->aggregateId,
+                    ['members' => $members],
+                    ['__aggregate_type' => GraduationGroup::TYPE],
+                )->withPlayhead(1);
+                $this->history->append(
+                    $stream,
+                    $reference,
+                    0,
+                    new EventContext($actor, $this->clock->now(), $reference),
+                    [$event],
+                );
+            }
+            return ["group_id" => $reference->value, "items" => $results];
         });
+    }
+
+    public function groupReceipt(EntityId $reference): array
+    {
+        $actor = $this->access->requirePermission(self::CONFER);
+        return $this->transactions->run(function () use ($reference, $actor): array {
+            $members = $this->retainedGroup($reference, $actor);
+            if ($members === null) {
+                throw new RecordNotFoundException(trans('Saved group conferral not found.'));
+            }
+            $students = array_unique(array_column($members, 'student_id'));
+            sort($students, SORT_STRING);
+            foreach ($students as $student) {
+                $this->students->lock(new EntityId($student));
+            }
+            $budget = new HistoryReadBudget(maximumPages: 1000);
+            $items = [];
+            foreach ($members as $member) {
+                $student = new EntityId($member['student_id']);
+                $pursuit = new EntityId($member['pursuit_id']);
+                $operation = new EntityId($member['operation_id']);
+                $this->authorize($student, $pursuit, 'confer', $actor);
+                $root = $this->reader->load($student, $pursuit, $budget, $operation);
+                $decision = $root->selectedDecision();
+                if (
+                    ($decision['action'] ?? null) !== 'confer' ||
+                    ($root->receipt($operation->value)['actor'] ?? null) !== $actor->value ||
+                    $this->history->verifyOperation($operation) !== 1
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $items[] = $member + ['credential' => $decision['details']['credential']];
+            }
+            $this->audit->record($actor, 'graduation.group_receipt_read', $reference);
+            foreach ($members as $member) {
+                $this->authorize(
+                    new EntityId($member['student_id']),
+                    new EntityId($member['pursuit_id']),
+                    'confer',
+                    $actor,
+                );
+            }
+            return ['group_id' => $reference->value, 'items' => $items];
+        });
+    }
+
+    private static function groupStream(EntityId $reference): StreamReference
+    {
+        return new StreamReference(new GraduationGroupId($reference->value), GraduationGroup::TYPE);
+    }
+
+    private function retainedGroup(EntityId $reference, EntityId $actor): ?array
+    {
+        $stored = $this->history->latest(self::groupStream($reference));
+        if ($stored === null) {
+            return null;
+        }
+        if ($stored->context->actor?->value !== $actor->value) {
+            throw new RecordNotFoundException(trans('Saved group conferral not found.'));
+        }
+        if (
+            !$stored->event instanceof GraduationGroupWasRecorded ||
+            $stored->event->playhead() !== 1 ||
+            $stored->context->correlation?->value !== $reference->value ||
+            $this->history->verifyOperation($reference) !== 1
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return GraduationGroup::members($stored->event->payload()['members']);
     }
 
     public function queue(?EntityId $after = null): array

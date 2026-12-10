@@ -211,6 +211,20 @@ return [
     "select" => trans("Select candidate"),
     "review_group" => trans("Review selected conferrals"),
     "confirm_group" => trans("Confer selected group"),
+    'group_reference' => trans('Group conferral reference {reference}'),
+    'group_reference_label' => trans('Group conferral reference'),
+    'group_keep_reference' => trans(
+        'Keep this reference in your approved institutional records to find the saved group later.',
+    ),
+    'saved_group' => trans('Saved group conferral'),
+    'saved_group_help' => trans(
+        'These are the original credentials recorded together. Later changes appear in the current student record.',
+    ),
+    'find_saved_group' => trans('Find saved group conferral'),
+    'check_saved_group' => trans('Check saved group conferral'),
+    'group_receipt_failed' => trans(
+        'Could not read a saved group for this reference. Check the reference and try again.',
+    ),
     "group_saved" => trans(
         "The selected credentials were conferred and their pursuits closed.",
     ),

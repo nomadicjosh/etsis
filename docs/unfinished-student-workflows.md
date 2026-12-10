@@ -30,6 +30,7 @@ See [registration history](registration-history.md), [earned CEU records](earned
 - [x] Recover an accepted degree-progress observation without resubmitting, and let staff and student owners reopen the exact saved summary without paging. [Workflow](student-degree-progress.md#recorded-progress-reviews)
 - [x] Recover a saved graduation eligibility evaluation without resubmitting or paging, separately from the current credential. [Workflow](graduation-and-credentials.md#recover-the-original-evaluation-without-paging)
 - [x] Recover individual conferral, wording correction and revocation receipts without resubmitting, and reopen the accepted decision by reference after tab closure. [Workflow](graduation-and-credentials.md#recover-an-original-credential-decision)
+- [x] Recover a bounded group conferral without resubmitting and reopen the exact original selection by reference after tab closure. Keep independently accepted awards separate. [Workflow](graduation-and-credentials.md#recover-a-saved-group-conferral)
 - [ ] Retain enough verified input and policy detail to reproduce the final evaluation and carry its result into a separate graduation eligibility decision. Reading selected original graduation evaluations is already supported.
 - [ ] Implement institution-approved transcript release rules and qualify electronic delivery or signatures where selected.
 

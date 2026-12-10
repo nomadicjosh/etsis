@@ -67,7 +67,7 @@ async function group(s) {
     await body(office).getByLabel('Reason and supporting evidence', { exact: false }).fill(reason);
     await button(office, 'Review selected conferrals').click(); await expect(button(office, 'Confer selected group')).toBeVisible();
 }
-async function recover(s, path, label, readPath, lostRead = false) {
+async function recover(s, path, label, readPath, lostRead = false, groupLookup = false) {
     const { office } = s; let command, receipt, attempts = 0, interrupt = false;
     if (lostRead) await office.route('**' + readPath, async route => {
         if (interrupt) { interrupt = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current graduation read.' } }); }
@@ -85,8 +85,17 @@ async function recover(s, path, label, readPath, lostRead = false) {
     await button(office, label).click(); const retry = button(office, 'Retry original request'); await expect(retry).toBeEnabled();
     await expect(button(office, 'Revise review')).toBeDisabled(); await expect(button(office, 'Check current graduation record')).toBeDisabled();
     await office.keyboard.press('Escape'); await expect(office.locator('#record-drawer')).toBeVisible();
-    await retry.focus(); await office.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
-    expect(attempts).toBe(2); await office.unroute('**' + path); if (lostRead) await office.unroute('**' + readPath);
+    if (groupLookup) {
+        const check = button(office, 'Check saved group conferral');
+        await check.focus(); await office.keyboard.press('Enter');
+        await expect(body(office).getByRole('heading', { name: 'Saved group conferral' })).toBeFocused();
+        for (const candidate of s.candidates) await expect(body(office)).toContainText(candidate.title);
+        await expect(body(office)).not.toContainText(reason);
+        expect(attempts).toBe(1);
+    } else {
+        await retry.focus(); await office.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
+        expect(attempts).toBe(2);
+    } await office.unroute('**' + path); if (lostRead) await office.unroute('**' + readPath);
     return { command, receipt };
 }
 async function unchanged(s, page) {
@@ -108,7 +117,7 @@ test('two owners retain separate credentials and academic accounts through recov
     await group(s); await office.setViewportSize({ width: 320, height: 1000 });
     expect((await new AxeBuilder({ page: office }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await body(office).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
-    const conferred = await recover(s, '/sis/graduation-conferral/confirm/', 'Confer selected group', '/sis/graduation-conferral/page/', true);
+    const conferred = await recover(s, '/sis/graduation-conferral/confirm/', 'Confer selected group', '/sis/graduation-conferral/page/', true, true);
     expect(conferred.command.reviews).toHaveLength(2); expect(conferred.receipt.items).toHaveLength(2); await unchanged(s, page);
     const awards = [];
     for (const c of candidates) {
@@ -148,6 +157,21 @@ test('two owners retain separate credentials and academic accounts through recov
     expect((await s.other.request.get(candidates[0].base.replace('/sis/', '/portal/api/'), { headers: { Accept: 'application/json', ...peer } })).status()).toBe(403);
     expect((await post(page, '/sis/graduation-conferral/confirm/', conferred.command)).status()).toBe(403);
     expect((await post(office, '/sis/graduation-conferral/confirm/', conferred.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    const receiptPath = `/sis/graduation-conferral/receipts/${conferred.receipt.group_id}/`;
+    expect((await json(office, receiptPath)).items.map(item => item.credential.proposal.title)).toEqual(candidates.map(c => c.title));
+    await json(page, receiptPath, undefined, {}, 403);
+    await office.reload(); await record(s); await button(office, 'Group conferral queue').click();
+    await button(office, 'Find saved group conferral').click();
+    const reference = body(office).getByRole('textbox', { name: 'Group conferral reference' });
+    await reference.fill('00000000000000000000000001'); await reference.press('Enter');
+    await expect(body(office).getByRole('alert')).toContainText('Could not read a saved group');
+    await reference.fill(conferred.receipt.group_id); await reference.press('Enter');
+    await expect(body(office).getByRole('heading', { name: 'Saved group conferral' })).toBeFocused();
+    for (const candidate of candidates) await expect(body(office)).toContainText(candidate.title);
+    await expect(body(office)).not.toContainText('Fictional corrected first certificate');
+    await expect(body(office)).not.toContainText(reason);
+    await page.request.post('/fixture/graduation-authority/');
+    await json(office, receiptPath, undefined, staff, 403);
     expect(await facts(page)).toEqual(final); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
 

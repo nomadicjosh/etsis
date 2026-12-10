@@ -191,6 +191,10 @@ final readonly class HistoricalSchemaRegistry
                 'type' => 'service_fee', 'root' => \Domain\ServiceFee\ServiceFee::class,
                 'fields' => \Domain\ServiceFee\ServiceFee::FIELDS,
             ],
+            \Domain\Graduation\Event\GraduationGroupWasRecorded::class => [
+                'type' => 'graduation_group', 'root' => \Domain\Graduation\GraduationGroup::class,
+                'fields' => ['members'],
+            ],
             \Domain\Graduation\Event\GraduationDecisionWasRecorded::class => [
                 'type' => 'graduation', 'root' => \Domain\Graduation\GraduationCase::class,
                 'fields' => \Domain\Graduation\GraduationCase::FIELDS,
@@ -1333,6 +1337,12 @@ final readonly class HistoricalSchemaRegistry
             }
             if ($stream->type === 'service_fee') {
                 \Domain\ServiceFee\ServiceFee::validate($payload);
+            }
+            if ($stream->type === 'graduation_group') {
+                \Domain\Graduation\GraduationGroup::validate(
+                    $payload['members'] ?? null,
+                    (string) $stream->aggregateId,
+                );
             }
             if ($stream->type === 'graduation') {
                 \Domain\Graduation\GraduationCase::validate($payload);
@@ -2512,6 +2522,7 @@ final readonly class HistoricalSchemaRegistry
         $type = match ($id->aggregateClassName()) {
             \Domain\ServiceFee\ServiceFee::class => 'service_fee',
             \Domain\Graduation\GraduationCase::class => 'graduation',
+            \Domain\Graduation\GraduationGroup::class => 'graduation_group',
             \Domain\Aid\SapOutcome::class => 'sap_outcome',
             \Domain\Aid\SapAssessment::class => 'sap_assessment',
             \Domain\Transcript\TranscriptCalculationPublication::class => 'transcript_calculation',
@@ -2664,6 +2675,7 @@ final readonly class HistoricalSchemaRegistry
             'employment_profile' => new \Domain\HumanResources\ValueObject\EmploymentProfileId($id),
             'service_fee' => new \Domain\ServiceFee\ValueObject\ServiceFeeId($id),
             'graduation' => new \Domain\Graduation\ValueObject\GraduationId($id),
+            'graduation_group' => new \Domain\Graduation\ValueObject\GraduationGroupId($id),
             'work_pursuit' => new \Domain\AcademicRecord\ValueObject\WorkPursuitId($id),
             'student_specializations' => new \Domain\Student\ValueObject\StudentSpecializationsId($id),
             "grading_scale" => new \Domain\Gradebook\ValueObject\GradingScaleId($id),

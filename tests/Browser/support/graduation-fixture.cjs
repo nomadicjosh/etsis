@@ -88,7 +88,7 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             if (state.alterQueue) state.alterQueue(result);
         }
         else if (path === '/sis/graduation-conferral/review/') {
-            result = { reviews: data.candidates.map(c => review(c.student_id, c.pursuit_id)) };
+            result = { group_id: id(999), reviews: data.candidates.map(c => review(c.student_id, c.pursuit_id)) };
             if (state.reviewGate) await state.reviewGate;
         }
         else if (path === '/sis/graduation-conferral/confirm/') {

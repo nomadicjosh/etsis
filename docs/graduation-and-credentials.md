@@ -38,6 +38,24 @@ Closing or navigating away from a working selection asks whether to discard it. 
 
 The [cross-page selection qualification](student-browser-qualification.md#cross-page-group-conferral-selection-and-recovery) follows eleven genuine candidates through recorded eligibility, failed continuation recovery, focused returns and conferral of only the two selected candidates, preserving later corrections/revocation and all account/coursework facts.
 
+### Recover a saved group conferral
+
+Keep the **Group conferral reference** shown before confirmation in your approved institutional
+records. If the reply or required candidate-page refresh is interrupted, use **Check saved group
+conferral** to read the accepted result without sending the confirmation again. An unavailable result
+does not establish that nothing was saved. The original reviewed request remains available for retry.
+
+After closing the tab, open **Group conferral queue** and choose **Find saved group conferral**.
+The original confirming registrar needs current conferral and student-record access for every
+member. The result shows the original ordered set and each credential as originally conferred,
+even after a separate wording correction or revocation. It excludes private reasons and review
+proofs. Returning to the queue reads current candidates separately.
+
+The group receipt and individual decisions commit together in the existing protected journal.
+A preview, an unsuccessful attempt, or several independently accepted decisions cannot appear as
+a saved group. Older groups without a recorded group receipt remain verifiable through their
+individual retained decisions. The system does not reconstruct an old group from those decisions.
+
 ## Recover an interrupted confirmation
 
 Eligibility, individual/group conferral, wording correction and revocation share **Retry original request**. An uncertain command or failed required current-record read retains the exact original reviewed operation and proof. **Revise review**, **Check current graduation record**, Escape, close and workspace navigation stay paused until that result and current source can be verified. A retry cannot confer another award, repeat closure or replace a later correction/revocation.
@@ -46,7 +64,7 @@ A definite refusal disables the obsolete confirmation. **Revise review** explici
 
 Changes to fields, reasons or selected candidates invalidate a pending review. New individual reviews check their student/pursuit identity, and group reviews check the exact selected candidate set. Group views use their candidate context rather than inheriting one student's privacy notice. Denied staff reads/reviews/confirmations clear private summaries, controls and inherited privacy context. Owner history denial clears retained credential details; late owner replies cannot alter or notify a replacement task. Closed/replaced task replies cannot reopen a drawer or start a follow-up private read.
 
-The [connected group qualification](student-browser-qualification.md#group-conferral-credential-corrections-and-owner-isolation-bundle) exercises separate genuine owners, actual completed coursework, stale/unauthorized group refusal and preservation of original receipts, artifacts and financial facts. Existing translated controls, protected writers and duties are reused without a schema, event-format or production permission change. Larger ceremonies, native contention/recovery and independent institutional approval/release acceptance remain separate gates.
+The [connected group qualification](student-browser-qualification.md#group-conferral-credential-corrections-and-owner-isolation-bundle) exercises separate genuine owners, actual completed coursework, stale/unauthorized group refusal and preservation of original receipts, artifacts and financial facts. Existing duties and the same protected journal are reused without a database schema or production permission change. Larger ceremonies, native contention/recovery and independent institutional approval/release acceptance remain separate gates.
 
 ## Recover credential records and history
 
@@ -87,7 +105,7 @@ current conferral and student-record access. It shows the wording saved by the o
 or correction, or the accepted revocation. It does not show private reasons or reopen the pursuit.
 A failed lookup can be retried with the same reference. Returning to the history page refreshes
 that page and focuses the lookup. **Back to current graduation record** reads the current result
-separately. Group conferral still uses its existing exact reviewed retry.
+separately. For a ceremony selection, use the separate group reference.
 
 ## Student portal and transcripts
 

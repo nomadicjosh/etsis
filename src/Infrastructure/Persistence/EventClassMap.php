@@ -59,6 +59,7 @@ final class EventClassMap
             \Domain\Finance\Event\LedgerPeriodWasRecorded::class,
             \Domain\ServiceFee\Event\ServiceFeeDecisionWasRecorded::class,
             \Domain\Graduation\Event\GraduationDecisionWasRecorded::class,
+            \Domain\Graduation\Event\GraduationGroupWasRecorded::class,
             \Domain\Person\Event\PersonPhotoWasRecorded::class,
             \Domain\Person\Event\PersonSsnWasRecorded::class,
             \Domain\User\Event\InstitutionalIdentityWasBound::class,

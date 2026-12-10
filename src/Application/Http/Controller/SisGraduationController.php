@@ -157,6 +157,11 @@ final readonly class SisGraduationController
         );
     }
 
+    public function groupReceipt(string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->service->groupReceipt(new EntityId($reference)));
+    }
+
     public function reviewGroup(ServerRequest $request): ResponseInterface
     {
         return new JsonResponse(

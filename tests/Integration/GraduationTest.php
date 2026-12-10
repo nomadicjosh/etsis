@@ -305,17 +305,71 @@ final class GraduationTest extends TestCase
             ],
             "Fictional authorized ceremony selection.",
         );
-        self::assertCount(
-            2,
-            $f->service->confirmGroup($review["reviews"])["items"],
-        );
-        self::assertNotSame(
-            $f->current()["credential"]["id"],
-            $other->current()["credential"]["id"],
-        );
+        $reference = new \Domain\Shared\ValueObject\EntityId($review['group_id']);
+        try {
+            $f->service->groupReceipt($reference);
+            self::fail('A group review is not an accepted receipt.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertCount(2, $f->service->queue()['items']);
+        }
+        $accepted = $f->service->confirmGroup($review["reviews"]);
+        self::assertSame($reference->value, $accepted['group_id']);
+        self::assertCount(2, $accepted['items']);
+        self::assertNotSame($f->current()["credential"]["id"], $other->current()["credential"]["id"]);
         $before = $f->facts();
-        $f->service->confirmGroup($review["reviews"]);
+        self::assertSame($accepted, $f->service->confirmGroup($review["reviews"]));
         self::assertSame($before, $f->facts());
+
+        $receipt = $f->service->groupReceipt($reference);
+        self::assertSame($reference->value, $receipt['group_id']);
+        self::assertSame(
+            array_column($accepted['items'], 'operation_id'),
+            array_column($receipt['items'], 'operation_id'),
+        );
+        self::assertSame($f->proposal['title'], $receipt['items'][0]['credential']['proposal']['title']);
+        self::assertSame(
+            array_diff_key($before, ['sis_audit' => true]),
+            array_diff_key($f->facts(), ['sis_audit' => true]),
+        );
+
+        $f->confirm($f->review('revoke'));
+        self::assertSame($receipt, $f->service->groupReceipt($reference));
+        $originalActor = $f->sis->access->actor;
+        $f->sis->access->actor = \Domain\Shared\ValueObject\EntityId::generate();
+        try {
+            $f->service->groupReceipt($reference);
+            self::fail('Another staff actor received the original group.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertNotSame($originalActor, $f->sis->access->actor);
+        } finally {
+            $f->sis->access->actor = $originalActor;
+        }
+        $f->sis->access->staff = false;
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $f->service->groupReceipt($reference);
+    }
+
+    public function testAnIndividualAwardCannotBeClaimedAsPartOfAnAcceptedGroup(): void
+    {
+        $f = new GraduationFixture();
+        $other = $f->anotherCandidate();
+        $f->confirm($f->review());
+        $other->confirm($other->review());
+        $review = $f->service->reviewGroup([
+            ['student_id' => $other->curriculum->student->value, 'pursuit_id' => $other->curriculum->assignment->value],
+            ['student_id' => $f->curriculum->student->value, 'pursuit_id' => $f->curriculum->assignment->value],
+        ], 'Fictional authorized ceremony selection.');
+        $f->confirm($review['reviews'][1]);
+        $before = $f->facts();
+        try {
+            $f->service->confirmGroup($review['reviews']);
+            self::fail('An independently accepted member was counted as a group conferral.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame($before, $f->facts());
+            self::assertNull($other->current()['credential']);
+        }
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $f->service->groupReceipt(new \Domain\Shared\ValueObject\EntityId($review['group_id']));
     }
 
     public function testOneStaleCandidateRollsBackTheWholeGroup(): void
