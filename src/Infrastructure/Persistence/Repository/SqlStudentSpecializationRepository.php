@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Infrastructure\Persistence\Repository;
 
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentSpecializationRepository;
 use Domain\Student\ValueObject\StudentSpecializationSchema;
@@ -112,7 +113,18 @@ final readonly class SqlStudentSpecializationRepository implements StudentSpecia
         EntityId $assignment,
         \Domain\Shared\EventSourcing\HistoricalEventStore $history,
         \Domain\Shared\EventSourcing\HistoryReadBudget $budget,
-    ): void {
+        bool $apply = true,
+        ?EntityId $student = null,
+    ): string {
+        if ($apply && !$this->sql->inTransaction()) {
+            throw new \LogicException("Curriculum index repair requires a transaction.");
+        }
+        $criteria = ["assignment_id" => $assignment->value];
+        $previous = $this->sql->rows("sis_student_curriculum_components", $criteria, 101);
+        if (count($previous) > 100) {
+            throw new CorruptHistoryException();
+        }
+        $header = $this->sql->rows("sis_student_specializations", ["id" => $assignment->value], 1)[0] ?? null;
         $root = \Domain\Student\StudentSpecializations::root(
             new \Domain\Student\ValueObject\StudentSpecializationsId($assignment->value),
         );
@@ -120,6 +132,7 @@ final readonly class SqlStudentSpecializationRepository implements StudentSpecia
             $root->aggregateId(),
             "student_specializations",
         );
+        $head = $history->latest($stream) ?? throw new CorruptHistoryException();
         $cursor = null;
         do {
             $page = $budget->page($history, $stream, $cursor);
@@ -130,6 +143,8 @@ final readonly class SqlStudentSpecializationRepository implements StudentSpecia
         } while ($cursor !== null);
         $payload = $root->selection() ?? throw new CorruptHistoryException();
         if (
+            $root->playhead() !== $head->event->playhead() ||
+            ($student !== null && $payload["student_id"] !== $student->value) ||
             $this->selection($assignment) !== [
                 "payload" => $payload,
                 "position" => $root->playhead(),
@@ -142,14 +157,68 @@ final readonly class SqlStudentSpecializationRepository implements StudentSpecia
             $history,
             new SqlProgramDefinitionRepository($this->sql),
         );
-        $reader->version(
+        $program = $reader->version(
             new EntityId($payload["program_id"]),
             new EntityId($payload["academic_year_id"]),
             new EntityId($payload["program_version_id"]),
             $budget,
         ) ?? throw new CorruptHistoryException();
-        $this->project($assignment, $payload, $root->playhead());
-        $this->get($assignment);
+        $expected = \Domain\Student\ValueObject\SelectedCurriculumRows::from($payload, $program, $root->playhead());
+        try {
+            $matches = (string) ($header["component_count"] ?? "") === (string) count($expected)
+            && $this->components($assignment) === $expected;
+        } catch (CorruptHistoryException) {
+            $matches = false;
+        }
+        if (
+            $previous !== $this->sql->rows("sis_student_curriculum_components", $criteria, 101)
+            || !$this->sameSelectionHeader($assignment, $header)
+        ) {
+            throw new ConcurrentModificationException("The curriculum projection changed.");
+        }
+        if ($apply && !$matches) {
+            $this->sql->execute("DELETE FROM sis_student_curriculum_components WHERE assignment_id = ?", [
+                $assignment->value,
+            ]);
+            foreach ($expected as $component) {
+                $this->sql->insert("sis_student_curriculum_components", $component);
+            }
+            $this->sql->update("sis_student_specializations", ["component_count" => count($expected)], [
+                "id" => $assignment->value,
+            ]);
+            $header["component_count"] = count($expected);
+            $this->get($assignment);
+        }
+
+        $indexChanged = $apply && !$matches
+        ? $this->components($assignment) !== $expected
+        : $previous !== $this->sql->rows("sis_student_curriculum_components", $criteria, 101);
+        if (
+            $indexChanged ||
+            $history->latest($stream)?->hash !== $head->hash ||
+            !$this->sameSelectionHeader($assignment, $header) ||
+            $this->requirements($assignment) !== $root->requirements() ||
+            new SqlProgramDefinitionRepository($this->sql)->retained(new EntityId($payload["program_version_id"]))
+                !== $program
+        ) {
+            throw new ConcurrentModificationException("The verified curriculum source changed.");
+        }
+        $budget->checkTime();
+
+        return $matches ? "ready" : ($apply ? "applied" : "needs_reconciliation");
+    }
+
+    private function sameSelectionHeader(EntityId $assignment, ?array $expected): bool
+    {
+        $actual = $this->sql->rows("sis_student_specializations", ["id" => $assignment->value], 1)[0] ?? null;
+        if ($actual !== null && $expected !== null) {
+            // PDO drivers differ on numeric projection column types.
+            $actual["component_count"] = $actual["component_count"] === null
+            ? null : (string) $actual["component_count"];
+            $expected["component_count"] = $expected["component_count"] === null
+            ? null : (string) $expected["component_count"];
+        }
+        return $actual === $expected;
     }
     private function componentRows(array $payload, int $position): array
     {

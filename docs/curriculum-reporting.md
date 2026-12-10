@@ -39,3 +39,16 @@ Apply **`20261121000013_CreateSisCurriculumReports`** before running these repor
 For populated upgrades, each invocation processes at most twenty existing pursuit selections, with sorted student locks and one shared bounded history-read allowance. It verifies the recorded selection/requirements streams against their existing projections and verifies the exact retained program publication before indexing its facts. A completed batch is retryable; if more remain, retry the migration until completion. Unknown earlier fields remain unknown. Conversion never infers a selection from current setup, edits a publication, appends a historical event or changes grants. Failed verification rolls back that batch and stops conversion for investigation.
 
 Ordinary reports check completion, per-pursuit row counts and stream/decision checkpoints before executing. A mismatch returns a fixed verification notice without a partial result. They query normalized indexed rows instead of replaying/decrypting individual event streams or parsing JSON with engine-specific SQL. Selected domain reads additionally compare complete component rows with the retained selection/publication. The lightweight reporting probe is not an independent cryptographic integrity audit, full reconciliation or release certification. Live multi-engine, representative-load, backup/restore and independent privacy/accessibility acceptance remain roadmap work.
+
+
+## Recover a failed selected-curriculum export
+
+If the worker reports `projection=curriculum`, identify the affected pursuit through authorized records. During a [stable maintenance window](maintenance-mode.md#a-stable-maintenance-window), run the bounded read-only inspection:
+
+```sh
+php codex sis:projections:curriculum-reports --pursuit=PURSUIT_ULID --json
+```
+
+Use the internal program pursuit reference, not the student or program identifier. On `needs_reconciliation`, review the selected scope before running the same command with `--apply`. Recheck for `ready`. It verifies the protected selection and requirement links against their current projections and authenticates the exact retained program publication. It only replaces the chosen pursuit's disposable component rows and component count. It cannot repair the selection itself, require a different program, change assigned requirements, or infer earlier choices.
+
+The replay defaults to 500 events across both histories and supports `--events=1..2000`, with four MiB of decoded evidence and a five-second cooperative limit. A changed, limited or unverified result is a stop condition. The repair does not invent source facts, write receipts or replay side effects. After reopening, request a **new** private export. The original failed job remains failed and carries no partial download.

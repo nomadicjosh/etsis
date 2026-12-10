@@ -100,6 +100,40 @@ $catalog = [
     "columns" => [["field" => "component_code", "label" => "Component", "aggregate" => "none"]],
 ];
 $post("/sis/report-studio/preview/", ["definition" => $catalog, "offset" => 0]);
+$pursuit = $result["items"][0]["c1"];
+$originalComponents = $sis->sql->rows("sis_student_curriculum_components", ["assignment_id" => $pursuit]);
+$sis->sql->execute("DELETE FROM sis_student_curriculum_components WHERE assignment_id = ?", [$pursuit]);
+$post("/sis/report-studio/" . $id . "/run/", ["offset" => 0], 422);
+$console = $kernel->all()['sis:projections:curriculum-reports']->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$mode->down();
+try {
+    $states = [[[], 'needs_reconciliation', 3], [['--apply' => true], 'applied', 0], [[], 'ready', 0]];
+    foreach ($states as [$options, $status, $code]) {
+        $output = new \Symfony\Component\Console\Output\BufferedOutput();
+        $exit = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options + [
+            'command' => 'sis:projections:curriculum-reports', '--pursuit' => $pursuit, '--json' => true,
+        ]), $output);
+        $response = json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR);
+        if ($code !== $exit || $response !== ['status' => $status] || !$mode->status()->paused()) {
+            throw new RuntimeException('Curriculum index reconciliation was unavailable during maintenance.');
+        }
+    }
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+$rowsById = static function (array $rows): array {
+    $byId = array_column($rows, null, 'id');
+    ksort($byId);
+    return $byId;
+};
+$rebuiltComponents = $sis->sql->rows("sis_student_curriculum_components", ["assignment_id" => $pursuit]);
+if ($rowsById($originalComponents) !== $rowsById($rebuiltComponents)) {
+    throw new RuntimeException('The rebuilt curriculum did not match the retained selection.');
+}
 $sis->access->staff = false;
 $sis->access->grants = ["sis:reporting:run", "sis:student:read"];
 $post("/sis/report-studio/" . $id . "/run/", ["offset" => 0]);

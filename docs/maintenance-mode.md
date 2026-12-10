@@ -41,6 +41,7 @@ New application/background command launches return exit code **75** while mainte
 The exact-name recovery allowlist includes the following bounded tools and modes; each retains its own authority and effect checks:
 
 - `sis:maintenance`, the bounded read-only `sis:history:verify` tool and the closed `sis:operations:run` browser-operation runner;
+- [selected curriculum reporting reconciliation](curriculum-reporting.md#recover-a-failed-selected-curriculum-export), which only rebuilds one verified reporting index;
 - [selected graduation reporting reconciliation](graduation-and-credentials.md#recover-a-failed-private-graduation-export), which only rebuilds the verified reporting row;
 - the [one-shot PHP log probe](emergency-history-recovery.md#verify-the-scheduled-or-worker-php-log-path), which processes no jobs and requires no database connection;
 - the existing, console-only `sis:access:bootstrap` recovery command, which retains its own transactional/audited safeguards and refuses a new bootstrap when a super account already exists;

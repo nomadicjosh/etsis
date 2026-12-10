@@ -244,6 +244,95 @@ final class ReportExportTest extends TestCase
         self::assertSame($before, $this->history($s));
     }
 
+    public function testSelectedCurriculumExportRecoversThroughVerifiedIndexRepair(): void
+    {
+        require_once dirname(__DIR__) . '/Support/StudentSpecializationRequirementsFixture.php';
+        $f = new \StudentSpecializationRequirementsFixture();
+        $s = $f->r->sis;
+        $id = $f->assignment->value;
+        $report = $this->report($s, ['dataset' => 'selected_components', 'columns' => [
+            ['field' => 'component_code', 'label' => 'Component', 'aggregate' => 'none'],
+        ]]);
+        $service = $this->service($s);
+        $failed = EntityId::generate();
+        $service->request($report, $failed, 0);
+        $priorIndex = $s->sql->rows('sis_student_curriculum_components');
+        self::assertCount(1, $priorIndex);
+        $s->sql->execute('DELETE FROM sis_student_curriculum_components WHERE assignment_id = ?', [$id]);
+        $result = $service->work(true);
+        self::assertSame(1, $result['failed']);
+        self::assertSame('curriculum', $result['projection_failures'][0]->value);
+        self::assertSame([], $s->sql->rows('sis_report_export_chunks'));
+        $tables = ['sis_student_specializations', 'sis_student_specialization_requirements',
+            'sis_student_programs', 'sis_academic_credits', 'sis_audit'];
+        $facts = array_map($s->sql->rows(...), $tables);
+        $history = $this->history($s);
+
+        $app = \Codefy\Framework\Helpers\get_fresh_bootstrap();
+        $app->delegate(\Infrastructure\Persistence\SqlRecords::class, static fn () => $s->sql);
+        $app->delegate(\Domain\Shared\Persistence\UnitOfWork::class, static fn () => $s->transactions);
+        $app->delegate(
+            \Domain\Student\Repository\StudentRecordRepository::class,
+            static fn () => new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+        );
+        $app->delegate(
+            \Domain\Shared\EventSourcing\HistoricalEventStore::class,
+            static fn () => $f->r->history,
+        );
+        $command = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileCurriculumReportsCommand($app),
+        );
+        $selection = ['--pursuit' => $id, '--json' => true];
+        $s->connection->pdo->exec('PRAGMA query_only = ON');
+        try {
+            self::assertSame(3, $command->execute($selection));
+            self::assertSame('needs_reconciliation', json_decode($command->getDisplay(), true)['status']);
+            self::assertSame([], $s->sql->rows('sis_student_curriculum_components'));
+        } finally {
+            $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        }
+        self::assertSame(3, $command->execute($selection + ['--apply' => true, '--events' => '1']));
+        self::assertSame('limited', json_decode($command->getDisplay(), true)['status']);
+
+        $head = $s->sql->one('sis_history_streams', [
+            'stream_type' => 'student_specializations', 'aggregate_id' => $id,
+        ]);
+        $s->sql->update('sis_history_streams', ['sealed_anchor' => 'Fictional private damaged source'], [
+            'id' => $head['id'],
+        ]);
+        $damaged = $this->history($s);
+        self::assertSame(1, $command->execute($selection + ['--apply' => true]));
+        self::assertSame('journal_integrity', json_decode($command->getDisplay(), true)['failure_kind']);
+        self::assertStringNotContainsString('Fictional private', $command->getDisplay());
+        self::assertSame([], $s->sql->rows('sis_student_curriculum_components'));
+        self::assertSame($damaged, $this->history($s));
+        $s->sql->update('sis_history_streams', ['sealed_anchor' => $head['sealed_anchor']], ['id' => $head['id']]);
+
+        $selectionHeader = $s->sql->one('sis_student_specializations', ['id' => $id]);
+        $s->sql->update('sis_student_specializations', ['selected_json' => '[]'], ['id' => $id]);
+        self::assertSame(1, $command->execute($selection + ['--apply' => true]));
+        self::assertSame([], $s->sql->rows('sis_student_curriculum_components'));
+        self::assertSame('[]', $s->sql->one('sis_student_specializations', ['id' => $id])['selected_json']);
+        $s->sql->update('sis_student_specializations', ['selected_json' => $selectionHeader['selected_json']], [
+            'id' => $id,
+        ]);
+
+        self::assertSame(0, $command->execute($selection + ['--apply' => true]));
+        self::assertSame('applied', json_decode($command->getDisplay(), true)['status']);
+        self::assertSame($priorIndex, $s->sql->rows('sis_student_curriculum_components'));
+        self::assertSame(0, $command->execute($selection + ['--apply' => true]));
+        self::assertSame('ready', json_decode($command->getDisplay(), true)['status']);
+        self::assertSame($facts, array_map($s->sql->rows(...), $tables));
+        self::assertSame($history, $this->history($s));
+
+        self::assertSame('failed', $service->request($report, $failed, 0)['status']);
+        $fresh = EntityId::generate();
+        self::assertSame('queued', $service->request($report, $fresh, 0)['status']);
+        self::assertSame(1, $service->work(true)['ready']);
+        self::assertStringContainsString('DATA', implode('', $service->download($report, $fresh)->chunks));
+        self::assertSame($history, $this->history($s));
+    }
+
     public function testExportWorkerSeparatesJournalFailureFromProjectionReadiness(): void
     {
         $s = new SisFixture();
