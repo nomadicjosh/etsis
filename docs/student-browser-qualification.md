@@ -1643,3 +1643,20 @@ text. No schema, event type, institutional record or production permission grant
 
 Qualification passed three connected journeys, 57 focused browser checks, and 82 PHP integration
 tests with 243 assertions.
+
+## Saved received privacy decision recovery
+
+A registrar records a received rescission before a failed current-status read. An independently
+recorded void and owner rescission are accepted separately. The registrar recovers the original
+received rescission by keyboard after a failed receipt read without another submission. The
+current record still reflects the void, and the void receipt is available after reopening.
+The staff lookup rejects an online choice, the owner cannot read a staff receipt, and management
+authority loss blocks later receipt reads. Academic, enrollment and account facts remain unchanged.
+
+Focused tests also verify original submitting-account scope, omission of private evidence and
+retention of unfinished review fields during lookup. No schema, event type, institutional data
+or production permission grant changed.
+
+Qualification passed three connected journeys, 58 focused browser checks, and 83 PHP integration
+tests with 251 assertions. The lookup passed keyboard focus, 320-pixel doubled-text reflow and
+an automated WCAG scan.

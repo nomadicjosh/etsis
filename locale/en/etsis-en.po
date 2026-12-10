@@ -58055,3 +58055,47 @@ msgstr "This is the original choice. Refresh privacy status to read what applies
 #: src/Domain/Person/Service/DirectoryPrivacyService.php:92
 msgid "Saved online privacy choice not found."
 msgstr "Saved online privacy choice not found."
+
+#: resources/views/shared/directory-privacy-labels.php:24
+msgid "Received privacy decision reference"
+msgstr "Received privacy decision reference"
+
+#: resources/views/shared/directory-privacy-labels.php:25
+msgid "Check saved received privacy decision"
+msgstr "Check saved received privacy decision"
+
+#: resources/views/shared/directory-privacy-labels.php:26
+msgid "Find saved received privacy decision"
+msgstr "Find saved received privacy decision"
+
+#: resources/views/shared/directory-privacy-labels.php:27
+msgid "Saved received privacy decision"
+msgstr "Saved received privacy decision"
+
+#: resources/views/shared/directory-privacy-labels.php:28
+msgid "Could not read a saved received decision. Check the reference and try again."
+msgstr "Could not read a saved received decision. Check the reference and try again."
+
+#: resources/views/shared/directory-privacy-labels.php:29
+msgid "Read current received privacy record"
+msgstr "Read current received privacy record"
+
+#: resources/views/shared/directory-privacy-labels.php:30
+msgid "Received restriction request recorded"
+msgstr "Received restriction request recorded"
+
+#: resources/views/shared/directory-privacy-labels.php:31
+msgid "Received rescission recorded"
+msgstr "Received rescission recorded"
+
+#: resources/views/shared/directory-privacy-labels.php:32
+msgid "Received record voided"
+msgstr "Received record voided"
+
+#: resources/views/shared/directory-privacy-labels.php:33
+msgid "This is the original decision. A later record may have changed the current privacy status."
+msgstr "This is the original decision. A later record may have changed the current privacy status."
+
+#: src/Domain/Person/Service/ReceivedDirectoryPrivacyService.php:87
+msgid "Saved received privacy decision not found."
+msgstr "Saved received privacy decision not found."

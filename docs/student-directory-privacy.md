@@ -83,6 +83,21 @@ the student record can read it. This lookup does not disclose records received b
 an original request does not reinstate it after a rescission. Reading a rescission does not remove
 a separate registrar restriction. The lookup is audited and records no new choice.
 
+### Find the original received privacy decision
+
+Keep the **Received privacy decision reference** shown in the registrar review. After an
+interrupted confirmation or required current read, **Check saved received privacy decision**
+reads the original request, rescission or void without resubmitting it. An unavailable result
+keeps the original confirmation and retry available.
+
+After reopening **Received directory requests** for the same student, choose **Find saved received
+privacy decision**. The lookup keeps unfinished review fields in place. It requires the original
+submitting registrar and current student-record read and person-management duties. The receipt shows
+the accepted action, recording time, method and the receipt date when applicable. Reasons, policy
+and evidence references, and online choices are excluded. **Read current received privacy record**
+reads the current status separately after recovery. The lookup is audited and does not reapply a
+request, rescission or void.
+
 ## Privacy in student degree workspaces
 
 Opening **Degree requirements** now gives the full-width student workspace its own **Student directory privacy** notice. The notice follows that explicit student through requirement assignment/history, current or combined progress, academic work/calculations/placement, attribution/reuse, substitutions and other exceptions, specialization reviews and recorded-progress readers. The loading notice contains no inherited name. A successful student-scoped academic response verifies the context before the independently protected privacy reader supplies the name/status; a response naming a different student is refused.

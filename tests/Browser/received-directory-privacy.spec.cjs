@@ -26,6 +26,11 @@ async function fixture(page) {
             result = { person_id: person, student_id: state.mismatch ? id(99) : student, name: 'Fictional Student', institutional_id: 'F-1',
                 identity_version: 0, version: state.version, revision: 'a'.repeat(64), operation_id: id(10 + state.reads), today: '2026-08-10',
                 online_status: 'none_recorded', legacy_status: 'none_recorded', external: state.stack.at(-1) || null };
+        } else if (path.includes('/received/receipts/')) {
+            const reference = path.split('/').at(-2), accepted = state.accepted?.get(reference);
+            if (!accepted) return route.fulfill({status:404,json:{}});
+            const info = state.posts.find(post => post.path.endsWith('/received/confirm/') && post.data.operation_id === reference);
+            result = {...accepted, received_on:info.data.received_on, method:info.data.method};
         } else if (path.endsWith('/received/review/')) {
             if (state.reviewFailure) return route.fulfill({ status: state.reviewFailure, json: { error: 'Fictional private upstream detail' } });
             result = { command: data, review_token: `fictional-${data.operation_id}-${data.action}` };
@@ -216,4 +221,30 @@ test('received recovery supports keyboard retry and 320px doubled-text reflow',a
     expect((await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()).violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);await retry.scrollIntoViewIfNeeded();
     await page.screenshot({path:'/tmp/etsis-received-privacy-recovery-phone.png'});state.failure = null;await retry.press('Enter');await expect(retry).toHaveCount(0);expect(state.errors).toEqual([]);
+});
+
+
+test('saved received privacy lookup keeps unfinished review fields and supports enlarged keyboard access', async ({ page }) => {
+    const state = await fixture(page), panel = drawer(page);
+    await review(page, 'requested');
+    await panel.getByRole('button',{name:'Confirm received record',exact:true}).click();
+    await expect(panel).toContainText('Received directory restriction is recorded.');
+    const command = state.posts.find(post => post.path.endsWith('/received/confirm/')).data;
+    const evidence = panel.getByLabel('Private evidence reference',{exact:true});
+    await evidence.fill('Fictional still-unfinished evidence');
+    await panel.getByRole('button',{name:'Find saved received privacy decision',exact:true}).press('Enter');
+    const input = panel.getByRole('textbox',{name:'Received privacy decision reference',exact:true});
+    await expect(input).toBeFocused();
+    await input.fill(id(99));await input.press('Enter');
+    await expect(panel.getByRole('alert')).toContainText('Could not read a saved received decision');
+    await input.fill(command.operation_id);await input.press('Enter');
+    await expect(panel.getByRole('heading',{name:'Saved received privacy decision',exact:true})).toBeFocused();
+    await expect(panel.getByRole('region',{name:'Find saved received privacy decision',exact:true}))
+        .not.toContainText(command.reason);
+    await expect(evidence).toHaveValue('Fictional still-unfinished evidence');
+    expect(state.posts.filter(post => post.path.endsWith('/received/confirm/'))).toHaveLength(1);
+    await page.setViewportSize({width:320,height:900});await page.addStyleTag({content:'html { font-size:200% }'});
+    expect(await panel.evaluate(element => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    const scan = await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+    expect(scan.violations).toEqual([]);
 });

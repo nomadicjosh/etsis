@@ -43005,3 +43005,47 @@ msgstr ""
 #: src/Domain/Person/Service/DirectoryPrivacyService.php:92
 msgid "Saved online privacy choice not found."
 msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:24
+msgid "Received privacy decision reference"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:25
+msgid "Check saved received privacy decision"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:26
+msgid "Find saved received privacy decision"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:27
+msgid "Saved received privacy decision"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:28
+msgid "Could not read a saved received decision. Check the reference and try again."
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:29
+msgid "Read current received privacy record"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:30
+msgid "Received restriction request recorded"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:31
+msgid "Received rescission recorded"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:32
+msgid "Received record voided"
+msgstr ""
+
+#: resources/views/shared/directory-privacy-labels.php:33
+msgid "This is the original decision. A later record may have changed the current privacy status."
+msgstr ""
+
+#: src/Domain/Person/Service/ReceivedDirectoryPrivacyService.php:87
+msgid "Saved received privacy decision not found."
+msgstr ""

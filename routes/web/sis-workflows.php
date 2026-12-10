@@ -628,6 +628,9 @@ return static function (Psr7Router $router): void {
     ])->name('sis.student.directory_privacy');
     $receivedPrivacy = \Application\Http\Controller\ReceivedDirectoryPrivacyController::class;
     $router->get('/sis/students/{id}/directory-privacy/received/', [$receivedPrivacy, 'context']);
+    $router->get('/sis/students/{id}/directory-privacy/received/receipts/{reference}/', [
+        $receivedPrivacy, 'decisionReceipt',
+    ]);
     foreach (['review', 'confirm'] as $action) {
         $router->post('/sis/students/{id}/directory-privacy/received/' . $action . '/', [$receivedPrivacy, $action]);
     }

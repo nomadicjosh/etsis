@@ -21,6 +21,18 @@ return [
     'refresh' => trans('Refresh privacy status'),
     'as_of' => trans('Status date'),
     'owner_title' => trans('Your directory-information choice'),
+    'staff_receipt_reference' => trans('Received privacy decision reference'),
+    'staff_receipt_check' => trans('Check saved received privacy decision'),
+    'staff_receipt_find' => trans('Find saved received privacy decision'),
+    'staff_receipt_title' => trans('Saved received privacy decision'),
+    'staff_receipt_failed' => trans('Could not read a saved received decision. Check the reference and try again.'),
+    'staff_receipt_current' => trans('Read current received privacy record'),
+    'staff_receipt_requested' => trans('Received restriction request recorded'),
+    'staff_receipt_rescinded' => trans('Received rescission recorded'),
+    'staff_receipt_voided' => trans('Received record voided'),
+    'staff_receipt_help' => trans(
+        'This is the original decision. A later record may have changed the current privacy status.'
+    ),
     'owner_receipt_reference' => trans('Online privacy choice reference'),
     'owner_receipt_check' => trans('Check saved online privacy choice'),
     'owner_receipt_find' => trans('Find your saved online privacy choice'),

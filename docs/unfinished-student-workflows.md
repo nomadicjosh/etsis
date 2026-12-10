@@ -47,6 +47,7 @@ See [enrollment load](enrollment-load.md), [academic standing](academic-standing
 - [x] Recover an accepted advisor assignment without resubmitting and find the original relationships by reference after tab closure. [Workflow](academic-advising.md#find-the-original-advisor-assignment)
 - [ ] Finish institution-approved advising-record retention and disposition. Extend appointment resources and external calendar or reminder delivery only where selected.
 - [x] Recover an accepted online directory-privacy request or rescission without resubmitting and reopen it by reference after leaving the profile. [Workflow](student-directory-privacy.md#find-the-original-online-privacy-choice)
+- [x] Recover an accepted staff-received directory-privacy request, rescission or void without resubmitting, and reopen it by reference separate from the current record. [Workflow](student-directory-privacy.md#find-the-original-received-privacy-decision)
 - [ ] Complete remaining worklist and export coverage for directory privacy and reconcile legacy restrictions. The student choice, several registrar notices and request receipt recovery already work.
 
 See the [admissions and student services roadmap](development-roadmap.md#4-admissions-and-student-services), [academic advising](academic-advising.md), and [student directory privacy](student-directory-privacy.md).

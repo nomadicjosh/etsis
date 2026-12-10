@@ -210,11 +210,11 @@ test('received rescission recovery preserves a later actual void, then clears re
     const ids = await start(page,'?grade_correction=1');await page.goto('/portal/student/profile/');const before = await facts(page);
     const base = `/sis/students/${ids.student}/directory-privacy/received/`, requested = await receivedDecision(page,base,'requested');await onlineDecision(page,'requested');
     const office = await privacyOffice(page);office.on('pageerror',e => errors.push(e.message));await receivedReview(office,'rescinded');
-    let original,receipt,voided,interrupt = false,attempts = 0;
+    let original,receipt,voided,onlineRescission,interrupt = false,attempts = 0;
     await office.route(`**${base}confirm/`,async route => {
         const data = commandData(route.request());if (++attempts === 1) {
             original = data;const response = await route.fetch();expect(response.status()).toBe(200);receipt = await response.json();
-            voided = await receivedDecision(office,base,'voided');await onlineDecision(page,'rescinded');interrupt = true;return route.fulfill({response});
+            voided = await receivedDecision(office,base,'voided');onlineRescission = await onlineDecision(page,'rescinded');interrupt = true;return route.fulfill({response});
         }
         expect(data).toEqual(original);return route.continue();
     });
@@ -224,10 +224,34 @@ test('received rescission recovery preserves a later actual void, then clears re
     });
     await office.getByRole('button',{name:'Confirm received record',exact:true}).click();const retry = office.getByRole('button',{name:'Retry original request',exact:true});await expect(retry).toBeEnabled();
     await office.keyboard.press('Escape');await office.getByRole('button',{name:'Close record',exact:true}).click();await expect(office.locator('#record-drawer')).toBeVisible();
-    const recorded = await facts(page);await retry.press('Enter');await expect(office.locator('#drawer-body')).toContainText('Received directory restriction is recorded.');expect(attempts).toBe(2);
+    const recorded = await facts(page), drawer = office.locator('#drawer-body');
+    const receiptPath = base + 'receipts/' + original.operation_id + '/';
+    await office.route('**' + receiptPath, route => route.fulfill({status:503,json:{}}), {times:1});
+    const check = drawer.getByRole('button',{name:'Check saved received privacy decision',exact:true});
+    await check.press('Enter');
+    await expect(drawer.getByRole('alert')).toContainText('Could not read a saved received decision');
+    await expect(retry).toBeEnabled();
+    await check.press('Enter');
+    await expect(drawer.getByRole('heading',{name:'Saved received privacy decision',exact:true})).toBeFocused();
+    await expect(drawer).toContainText('Received rescission recorded');
+    await expect(drawer).not.toContainText(original.reason);
+    expect(attempts).toBe(1);
+    await drawer.getByRole('button',{name:'Read current received privacy record',exact:true}).click();
+    await expect(drawer).toContainText('Received directory restriction is recorded.');
     expect(await privacyRpc(office,base + 'confirm/',original)).toEqual(receipt);expect(await privacyRpc(office,base + 'confirm/',voided.command)).toEqual(voided.receipt);
     expect((await privacyRpc(office,base)).external.operation_id).toBe(requested.receipt.operation_id);expect(await facts(page)).toEqual(recorded);
-    await office.unroute(`**${base}confirm/`);await receivedReview(office,'voided');let finalCommand,finalReceipt;
+    await office.unroute(`**${base}confirm/`);
+    const fresh = await privacyOffice(page), freshDrawer = fresh.locator('#drawer-body');
+    await freshDrawer.getByRole('button',{name:'Find saved received privacy decision',exact:true}).click();
+    const reference = freshDrawer.getByRole('textbox',{name:'Received privacy decision reference',exact:true});
+    await reference.fill(voided.receipt.operation_id);await reference.press('Enter');
+    await expect(freshDrawer.getByRole('heading',{name:'Saved received privacy decision',exact:true})).toBeFocused();
+    const voidReceipt = await privacyRpc(fresh,base + 'receipts/' + voided.receipt.operation_id + '/');
+    expect(voidReceipt).toEqual({...voided.receipt,received_on:null,method:voided.command.method});
+    await privacyRpc(fresh,base + 'receipts/' + onlineRescission.command.operation_id + '/',undefined,staff,404);
+    await privacyRpc(page,receiptPath,undefined,{},403);
+    expect(await facts(page)).toEqual(recorded);
+    await receivedReview(office,'voided');let finalCommand,finalReceipt;
     await office.route(`**${base}confirm/`,async route => {
         finalCommand = commandData(route.request());const response = await route.fetch();expect(response.status()).toBe(200);finalReceipt = await response.json();
         expect((await office.request.post('/fixture/profile-authority/')).status()).toBe(200);return route.fulfill({response});
@@ -236,7 +260,7 @@ test('received rescission recovery preserves a later actual void, then clears re
     await expect(office.getByLabel('Private evidence reference',{exact:true})).toHaveCount(0);await expect(notice(office)).not.toContainText('Fictional Browser Student');
     const final = await facts(page);unchangedAcademicAndAccount(final,before);
     const owner = await privacyRpc(page,'/portal/api/directory-privacy/',undefined,{});expect(owner).toMatchObject({choice:'rescinded',external_status:'none_recorded'});
-    await privacyRpc(office,base + 'confirm/',finalCommand,staff,403);expect(await facts(page)).toEqual(final);
+    await privacyRpc(office,base + 'confirm/',finalCommand,staff,403);await privacyRpc(office,receiptPath,undefined,staff,403);expect(await facts(page)).toEqual(final);
     expect((await office.request.post('/fixture/profile-authority/?restore=1')).status()).toBe(200);
     expect(await privacyRpc(office,base + 'confirm/',finalCommand)).toEqual(finalReceipt);expect(await facts(page)).toEqual(final);expect(errors).toEqual([]);
 });

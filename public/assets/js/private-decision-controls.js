@@ -119,6 +119,11 @@ window.mountPrivateReviewForm = function (ui) {
             const confirm = recovery.mount(preview, {
                 label: L.confirm, revise: [...returns, refresh], beforeConfirm: () => !refreshing,
                 readRecovery: () => receipt === undefined ? null : options.readRecovery,
+                ...(options.checkSaved ? {checkSaved: {
+                    label: options.checkSaved.label,
+                    failed: options.checkSaved.failed,
+                    read: async () => ({checkedReceipt: await options.checkSaved.read(result)}),
+                }} : {}),
                 commit: () => recovery.guard(async () => {
                     confirming = true; lock(true); body.setAttribute("data-private-confirmation-pending", "");
                     try {
@@ -137,7 +142,10 @@ window.mountPrivateReviewForm = function (ui) {
                 }),
                 saved: async current => {
                     confirming = false; body.removeAttribute("data-private-confirmation-pending");
-                    if (active(body) && form.isConnected) await done(current);
+                    if (active(body) && form.isConnected) {
+                        if (current?.checkedReceipt && options.checkSaved) await options.checkSaved.show(current.checkedReceipt);
+                        else await done(current);
+                    }
                 },
             });
             confirm.focus();

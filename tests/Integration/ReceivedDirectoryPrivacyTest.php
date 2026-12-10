@@ -10,6 +10,7 @@ use Domain\Person\ValueObject\DirectoryPrivacyChoice;
 use Domain\Person\ValueObject\ReceivedDirectoryPrivacyRequest;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -133,6 +134,39 @@ final class ReceivedDirectoryPrivacyTest extends TestCase
         self::assertSame($receipt, $service->confirm($this->student->id, $command, $review['review_token']));
         self::assertSame($before, $this->sis->sql->rows('sis_history_events'));
         self::assertSame('none_recorded', DirectoryPrivacyFixture::owner($this->sis)->view()['external_status']);
+    }
+
+    public function testReceiptLookupReturnsOnlyTheSubmittingRegistrarsReceivedDecision(): void
+    {
+        $s = $this->sis;
+        $student = $this->student->id;
+        $service = DirectoryPrivacyFixture::staff($s);
+        $preview = $service->context($student);
+        $online = $this->online('requested');
+        foreach ([$preview['operation_id'], $online['operation_id']] as $unknown) {
+            try {
+                $service->decisionReceipt($student, new EntityId($unknown));
+                self::fail('Only an accepted registrar decision can be retrieved.');
+            } catch (RecordNotFoundException) {
+                self::assertNull($service->context($student)['external']);
+            }
+        }
+        $first = $this->record('requested');
+        $second = $this->record('rescinded');
+        $void = $this->record('voided');
+        $before = \EventStoreFixture::historyDigest($s->sql);
+        foreach ([$first, $second, $void] as $decision) {
+            $saved = $service->decisionReceipt($student, new EntityId($decision['operation_id']));
+            self::assertSame($decision + [
+                'received_on' => $decision['action'] === 'voided' ? null : '2026-08-09',
+                'method' => 'paper',
+            ], $saved);
+        }
+        self::assertSame($first['operation_id'], $service->context($student)['external']['operation_id']);
+        self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+        $s->access->actor = $s->admissions->person($s->student()->personId)->ownerUserId;
+        $this->expectException(RecordNotFoundException::class);
+        $service->decisionReceipt($student, new EntityId($void['operation_id']));
     }
 
     public static function invalidRecords(): iterable

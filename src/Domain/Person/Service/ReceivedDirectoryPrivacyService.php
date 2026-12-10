@@ -13,6 +13,7 @@ use Domain\Person\ValueObject\ReceivedDirectoryPrivacyRequest;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -63,6 +64,35 @@ final readonly class ReceivedDirectoryPrivacyService
                     'operation_id', 'action', 'received_on', 'method',
                     'evidence_reference', 'policy_reference', 'reason',
                 ])) + ['recorded_at' => $external->context->effectiveAt?->format(DATE_ATOM)],
+            ];
+        });
+    }
+
+    public function decisionReceipt(EntityId $student, EntityId $reference): array
+    {
+        return $this->run($student, function (
+            EntityId $actor,
+            array $state,
+            HistoryReadBudget $budget,
+        ) use (
+            $student,
+            $reference,
+        ): array {
+            $receipt = $state['root']->receipt($reference);
+            if (
+                $receipt === null || !$receipt->event instanceof DirectoryPrivacyRequestWasRecorded ||
+                $receipt->context->actor?->value !== $actor->value ||
+                $receipt->event->payload()['input']['student_id'] !== $student->value
+            ) {
+                throw new RecordNotFoundException(trans('Saved received privacy decision not found.'));
+            }
+            $this->choices->verifyOperation($reference);
+            $this->audit->record($actor, 'student.directory_received_receipt_read', $student);
+            $this->verify($actor, $state, $budget);
+            $input = $receipt->event->payload()['input'];
+            return DirectoryPrivacyLedger::receivedReceipt($receipt) + [
+                'received_on' => $input['received_on'],
+                'method' => $input['method'],
             ];
         });
     }

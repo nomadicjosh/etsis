@@ -23,6 +23,11 @@ final readonly class ReceivedDirectoryPrivacyController
         return new JsonResponse($this->service->context(new EntityId($id)));
     }
 
+    public function decisionReceipt(string $id, string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->service->decisionReceipt(new EntityId($id), new EntityId($reference)));
+    }
+
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
         return new JsonResponse($this->service->review(new EntityId($id), $this->input($request)));

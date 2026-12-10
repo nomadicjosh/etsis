@@ -57,6 +57,67 @@ window.createReceivedDirectoryPrivacy = function (ui) {
                 if (!current()) return;body.replaceChildren(retry);status.textContent = L.staff_failed;status.focus();
             } finally {busy = false;if (current()) retry.disabled = false;}
         }
+        function activePanel(panel) { return current() && host.contains(panel); }
+        async function readReceipt(reference, command = null) {
+            const receipt = await request(path + `receipts/${reference}/`);
+            if (receipt?.student_id !== student || receipt.person_id !== person || receipt.operation_id !== reference
+                || !Number.isSafeInteger(receipt.version) || receipt.version < 1
+                || !["requested","rescinded","voided"].includes(receipt.action)
+                || !["paper","secure_message","verified_email","institution_record"].includes(receipt.method)
+                || typeof receipt.effective_at !== "string" || !/^\d{4}-\d{2}-\d{2}T/.test(receipt.effective_at)
+                || !Number.isFinite(Date.parse(receipt.effective_at))
+                || (receipt.action === "voided" ? receipt.received_on !== null : !/^\d{4}-\d{2}-\d{2}$/.test(receipt.received_on))
+                || command && (receipt.version !== command.version + 1 || receipt.action !== command.action
+                    || receipt.method !== command.method || receipt.received_on !== command.received_on))
+                throw Object.assign(new Error(L.denied),{status:403});
+            return receipt;
+        }
+        function showReceipt(target, receipt) {
+            const title = node("h3",{class:"h5",tabindex:"-1"},L.staff_receipt_title);
+            target.replaceChildren(title, node("p",{class:"text-break"},L.staff_receipt_reference + " ",node("code",{},receipt.operation_id)),
+                describe(L.staff_action,L[`staff_receipt_${receipt.action}`]),
+                ...(receipt.received_on ? [describe(L.staff_received_on,receipt.received_on)] : []),
+                describe(L.staff_recorded_at,receipt.effective_at),describe(L.staff_method,L[`staff_${receipt.method}`]),
+                node("p",{},L.staff_receipt_help));
+            title.focus();
+        }
+        function finder(target) {
+            const box = node("section",{class:"border rounded p-3 my-3","aria-label":L.staff_receipt_find});
+            const form = node("form"), input = node("input",{id:"received-privacy-reference",class:"form-control",type:"text",
+                required:true,maxlength:26,pattern:"[0-7][0-9A-HJKMNP-TV-Z]{25}",autocomplete:"off",spellcheck:"false"});
+            const submit = node("button",{class:"btn btn-primary mt-2",type:"submit"},L.staff_receipt_check);
+            const notice = node("p",{role:"status",tabindex:"-1"});
+            const result = node("div");
+            form.append(node("label",{for:input.id,class:"form-label"},L.staff_receipt_reference),input,submit);
+            box.append(form,notice,result); target.replaceChildren(box); input.focus();
+            let checking = false;
+            function missing() {
+                notice.setAttribute("role","alert");notice.textContent = L.staff_receipt_failed;notice.focus();
+            }
+            form.addEventListener("submit", event => {
+                event.preventDefault();
+                if (!activePanel(box) || recovery.pending || checking || !form.reportValidity() || !key(input.value)) return;
+                const reference = input.value;
+                checking = true;input.readOnly = true;submit.disabled = true;
+                result.replaceChildren();notice.setAttribute("role","status");notice.textContent = L.loading;
+                task(async () => {
+                    try {
+                        const saved = await recovery.guard(async () => {
+                            try {return await readReceipt(reference);}
+                            catch (error) {
+                                if (error.status === 404 || !activePanel(box) || recovery.pending) return null;
+                                throw error;
+                            }
+                        });
+                        if (!activePanel(box) || recovery.pending) return;
+                        if (!saved) {missing();return;}
+                        notice.textContent = "";showReceipt(result,saved);
+                    } catch {
+                        if (activePanel(box) && !recovery.pending) missing();
+                    } finally {checking = false;input.readOnly = false;submit.disabled = false;}
+                });
+            });
+        }
         function render(context) {
             host.replaceChildren(help,status,body);
             const summary = node("div"), form = node("form"), fields = node("fieldset");
@@ -71,7 +132,9 @@ window.createReceivedDirectoryPrivacy = function (ui) {
                     describe(L.staff_method,L[`staff_${e.method}`]),describe(L.staff_evidence,e.evidence_reference),
                     describe(L.staff_policy,e.policy_reference),describe(L.staff_reason,e.reason));
             }
-            summarize(context);body.replaceChildren(summary);
+            const lookup = node("div");
+            const find = button(L.staff_receipt_find,() => finder(lookup));
+            summarize(context);body.replaceChildren(summary,find,lookup);
             const action = node("select", { class: "form-select", required: true });
             for (const value of [external?.action === "requested" ? "rescinded" : "requested", ...(external ? ["voided"] : [])])
                 action.append(node("option", { value }, L[value === "requested" ? "staff_request" : value === "rescinded" ? "staff_rescind" : "staff_void"]));
@@ -112,6 +175,7 @@ window.createReceivedDirectoryPrivacy = function (ui) {
                     }
                 },
                 send:async () => recovery.guard(async () => {
+                    lookup.replaceChildren();
                     const command = {person_id:context.person_id,student_id:student,identity_version:context.identity_version,
                         version:context.version,operation_id:context.operation_id,revision:context.revision,action:action.value,
                         received_on:action.value === "voided" ? null : received.value,
@@ -126,6 +190,7 @@ window.createReceivedDirectoryPrivacy = function (ui) {
                     } catch (error) {throw Object.assign(new Error(L.staff_review_failed),{status:error.status});}
                 }),
                 comparison:r => [node("p",{role:"status"},L.staff_reviewed),
+                    describe(L.staff_receipt_reference,r.command.operation_id),
                     describe(L.staff_action,L[r.command.action === "requested" ? "staff_request" : r.command.action === "rescinded" ? "staff_rescind" : "staff_void"]),
                     describe(L.staff_received_on,r.command.received_on || "—"),describe(L.staff_method,L[`staff_${r.command.method}`]),
                     describe(L.staff_evidence,r.command.evidence_reference),describe(L.staff_policy,r.command.policy_reference),describe(L.staff_reason,r.command.reason)],
@@ -136,6 +201,16 @@ window.createReceivedDirectoryPrivacy = function (ui) {
                         || receipt.operation_id !== reviewed.command.operation_id || receipt.action !== reviewed.command.action
                         || receipt.version !== reviewed.command.version + 1) throw new Error();
                     return receipt;
+                },
+                checkSaved:{
+                    label:L.staff_receipt_check,failed:L.staff_receipt_failed,
+                    read:r => readReceipt(r.command.operation_id,r.command),
+                    show:receipt => {
+                        if (!current()) return;
+                        host.replaceChildren(help,status,body);status.textContent = "";
+                        showReceipt(body,receipt);
+                        body.append(button(L.staff_receipt_current,load));
+                    },
                 },
                 current:receipt => read(receipt.version),
                 saved:fresh => {if (current()) {render(fresh);status.textContent = L.staff_saved;status.focus();}},
