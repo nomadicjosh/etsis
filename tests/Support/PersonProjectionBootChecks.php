@@ -729,6 +729,40 @@ try {
     }
     $s->sql->insert('sis_history_operations', $receipt);
     $repair(['--apply' => true], 0, 'applied');
+    $olderPage = EventStoreFixture::history($s->connection->queryBuilder())->page(
+        new \Domain\Shared\EventSourcing\StreamReference(
+            new \Domain\Person\ValueObject\PersonProfileId($person->id->value),
+            'person_profile',
+        ),
+        limit: 1,
+    );
+    $olderKey = ['id' => $olderPage->events[0]->context->correlation->value];
+    $olderReceipt = $s->sql->one('sis_history_operations', $olderKey);
+    $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$olderKey['id']]);
+    $beforeReceiptRefusal = $digest();
+    if (
+        $olderKey === $receiptKey || $repair(['--apply' => true], 1, 'not_verified') !== $receiptFailure ||
+        $beforeReceiptRefusal !== $digest()
+    ) {
+        throw new RuntimeException('A valid tip receipt masked a missing earlier Person receipt.');
+    }
+    $s->sql->insert('sis_history_operations', $olderReceipt);
+    $s->sql->update('sis_portal_contacts', ['encrypted_contact' => 'Fictional damaged contact'], $contactKey);
+    $beforeReceiptChange = $digest();
+    $quotedOlderReceipt = $s->connection->pdo->quote($olderKey['id']);
+    $s->connection->pdo->exec(
+        "CREATE TRIGGER change_older_receipt AFTER UPDATE ON sis_portal_contacts
+            BEGIN DELETE FROM sis_history_operations WHERE id = $quotedOlderReceipt; END",
+    );
+    try {
+        $repair(['--apply' => true], 3, 'changed');
+        if ($beforeReceiptChange !== $digest()) {
+            throw new RuntimeException('Changing an earlier receipt did not roll back the staged repair.');
+        }
+    } finally {
+        $s->connection->pdo->exec('DROP TRIGGER change_older_receipt');
+    }
+    $repair(['--apply' => true], 0, 'applied');
     $repair(['--apply' => true], 0, 'ready');
 } finally {
     $mode->up();

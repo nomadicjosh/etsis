@@ -86,6 +86,7 @@ final readonly class SqlPersonProfileReconciliation
                 maximumBytes: 4_194_304,
                 maximumMilliseconds: 5000,
             );
+            $operations = [];
             $cursor = null;
             do {
                 $page = $budget->page($this->history, $stream, $cursor);
@@ -94,6 +95,11 @@ final readonly class SqlPersonProfileReconciliation
                 }
                 foreach ($page->events as $event) {
                     $root->acceptRecorded($event);
+                    $operation = $root->operation() ?? throw new CorruptHistoryException();
+                    if (isset($operations[$operation])) {
+                        throw new CorruptHistoryException();
+                    }
+                    $operations[$operation] = true;
                 }
                 $cursor = $page->nextCursor;
             } while ($cursor !== null);
@@ -115,21 +121,25 @@ final readonly class SqlPersonProfileReconciliation
                 throw new CorruptHistoryException();
             }
             $root->verifyPerson($identity);
-            $operation = new EntityId($root->operation() ?? throw new CorruptHistoryException());
-            try {
-                $receipt = $this->singleRow('sis_history_operations', ['id' => $operation->value]);
-                if ($receipt === null || $receipt['stream_id'] !== $streamId->value) {
-                    throw new CorruptHistoryException();
+            foreach (array_keys($operations) as $operation) {
+                $budget->checkTime();
+                try {
+                    $receipt = $this->singleRow('sis_history_operations', ['id' => $operation]);
+                    if ($receipt === null || $receipt['stream_id'] !== $streamId->value) {
+                        throw new CorruptHistoryException();
+                    }
+                    if ($this->history->verifyOperation(new EntityId($operation)) !== 1) {
+                        throw new CorruptHistoryException();
+                    }
+                } catch (CorruptHistoryException $failure) {
+                    throw new HistoryVerificationFailedException(
+                        kind: $failure->kind,
+                        stage: HistoryVerificationStage::OperationReceipt,
+                    );
                 }
-                if ($this->history->verifyOperation($operation) !== 1) {
-                    throw new CorruptHistoryException();
-                }
-            } catch (CorruptHistoryException $failure) {
-                throw new HistoryVerificationFailedException(
-                    kind: $failure->kind,
-                    stage: HistoryVerificationStage::OperationReceipt,
-                );
+                $operations[$operation] = hash('sha256', $receipt['sealed_receipt']);
             }
+            $budget->checkTime();
             $plans = [];
             $missing = false;
             $allMatch = true;
@@ -229,8 +239,17 @@ final readonly class SqlPersonProfileReconciliation
                 }
             }
             SqlStreamPositionBoundary::assertCommitted($this->sql, $streamId);
+            foreach ($operations as $operation => $receiptHash) {
+                $budget->checkTime();
+                $receipt = $this->singleRow('sis_history_operations', ['id' => $operation]);
+                if (
+                    $receipt === null || $receipt['stream_id'] !== $streamId->value ||
+                    !hash_equals($receiptHash, hash('sha256', $receipt['sealed_receipt']))
+                ) {
+                    throw new ConcurrentModificationException('A Person operation receipt changed during recovery.');
+                }
+            }
             if (
-                $this->singleRow('sis_history_operations', ['id' => $operation->value]) !== $receipt ||
                 $this->singleRow('sis_history_streams', $streamKey) !== $streamRow ||
                 $this->history->latest($stream)?->hash !== $head->hash ||
                 $this->people->person($person) != $identity ||
