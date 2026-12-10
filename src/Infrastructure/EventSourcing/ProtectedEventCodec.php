@@ -7,8 +7,10 @@ namespace Infrastructure\EventSourcing;
 use Defuse\Crypto\Crypto;
 use Defuse\Crypto\Exception\BadFormatException;
 use Defuse\Crypto\Exception\EnvironmentIsBrokenException;
+use Defuse\Crypto\Exception\WrongKeyOrModifiedCiphertextException;
 use Defuse\Crypto\Key;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryFailureKind;
 use JsonException;
 use Qubus\Config\ConfigContainer;
 use Qubus\Exception\Data\TypeException;
@@ -72,6 +74,10 @@ final readonly class ProtectedEventCodec
                 throw new CorruptHistoryException();
             }
             return $value["data"];
+        } catch (WrongKeyOrModifiedCiphertextException) {
+            throw new CorruptHistoryException(HistoryFailureKind::EnvelopeAuthentication);
+        } catch (CorruptHistoryException $failure) {
+            throw new CorruptHistoryException($failure->kind);
         } catch (Throwable) {
             throw new CorruptHistoryException();
         }
@@ -95,9 +101,13 @@ final readonly class ProtectedEventCodec
         $encoded =
         $keys === [] && $id === "app-v1" ? $this->config->getConfigKey("app.crypto_key") : $keys[$id] ?? null;
         if (!is_string($encoded) || $encoded === "") {
-            throw new CorruptHistoryException();
+            throw new CorruptHistoryException(HistoryFailureKind::KeyUnavailable);
         }
-        return Key::loadFromAsciiSafeString($encoded);
+        try {
+            return Key::loadFromAsciiSafeString($encoded);
+        } catch (BadFormatException) {
+            throw new CorruptHistoryException(HistoryFailureKind::KeyUnavailable);
+        }
     }
 
     /**

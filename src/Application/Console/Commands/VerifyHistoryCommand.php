@@ -239,6 +239,7 @@ final class VerifyHistoryCommand extends ConsoleCommand
                 "Recorded history could not be verified. No records were changed.",
                 self::FAILURE,
                 $exception->streamReference?->value,
+                $exception->kind->value,
             );
         } catch (Throwable) {
             return $this->failure(
@@ -624,6 +625,7 @@ final class VerifyHistoryCommand extends ConsoleCommand
         string $message,
         int $code,
         ?string $reference = null,
+        ?string $failureKind = null,
     ): int {
         if ($json) {
             $this->output->writeln(
@@ -633,6 +635,7 @@ final class VerifyHistoryCommand extends ConsoleCommand
                         "error" => $error,
                         "message" => $message,
                         "stream_reference" => $reference,
+                        ...$failureKind === null ? [] : ["failure_kind" => $failureKind],
                     ],
                     JSON_THROW_ON_ERROR,
                 ),
@@ -640,7 +643,8 @@ final class VerifyHistoryCommand extends ConsoleCommand
             );
         } else {
             $this->terminalError(
-                $message . ($reference === null ? "" : " Stream support reference: " . $reference),
+                $message . ($failureKind === null ? "" : " Failure kind: " . $failureKind . ".")
+                    . ($reference === null ? "" : " Stream support reference: " . $reference),
             );
         }
         return $code;

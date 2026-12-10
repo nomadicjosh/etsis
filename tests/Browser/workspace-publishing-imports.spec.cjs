@@ -813,3 +813,23 @@ test('program targeting requires an explicit audience choice after changing a ne
     await expect(rolePanel(page).getByRole('list', { name: 'Selected programs', exact: true })).toContainText(state.programs[0].name);
     expect(state.errors).toEqual([]);
 });
+
+test('the hidden import source has working browser validation on initial workspace load', async ({ page }) => {
+    const warnings = [];
+    page.on('console', message => {
+        if (message.text().includes('Unable to check <input pattern')) warnings.push(message.text());
+    });
+    await page.goto('/admin/');
+    const source = page.locator('#import-source');
+    await expect(source).toBeAttached();
+    await expect(source).toBeHidden();
+    const [defaultValid, allowedValid, disallowedMismatch] = await source.evaluate(input => {
+        const defaultValid = input.checkValidity();
+        input.value = 'course-catalog_2026.v1';
+        const allowedValid = input.checkValidity();
+        input.value = 'course/catalog';
+        return [defaultValid, allowedValid, input.validity.patternMismatch];
+    });
+    expect([defaultValid, allowedValid, disallowedMismatch]).toEqual([true, true, true]);
+    expect(warnings).toEqual([]);
+});

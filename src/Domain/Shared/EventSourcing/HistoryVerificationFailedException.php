@@ -10,8 +10,10 @@ use RuntimeException;
 /** Safe operator reference to the support row; no aggregate identity, event data or upstream exception chain. */
 final class HistoryVerificationFailedException extends RuntimeException
 {
-    public function __construct(public readonly ?EntityId $streamReference = null)
-    {
+    public function __construct(
+        public readonly ?EntityId $streamReference = null,
+        public readonly HistoryFailureKind $kind = HistoryFailureKind::Integrity,
+    ) {
         parent::__construct("Recorded stream could not be verified.");
     }
 }

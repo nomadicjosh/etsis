@@ -244,6 +244,34 @@ foreach ($invalidOptions as $options) {
         throw new RuntimeException("Invalid verification input was accepted or exposed.");
     }
 }
+$config = EventStoreFixture::config($f->sis->connection->queryBuilder());
+$originalKeys = $config->getConfigKey("event_history");
+$replacement = \Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString();
+foreach (
+    [
+        "key_unavailable" => ["separate-key" => $replacement],
+        "envelope_authentication" => ["v1" => $replacement],
+    ] as $kind => $keys
+) {
+    try {
+        $config->setConfigKey("event_history", ["active_key_id" => "v1", "keys" => $keys]);
+        $code = $test->execute(["--json" => true]);
+        $display = $test->getDisplay();
+        $failure = json_decode($display, true, flags: JSON_THROW_ON_ERROR);
+        if (
+            $code !== 1 || ($failure["failure_kind"] ?? null) !== $kind ||
+            str_contains($display, $replacement) || str_contains($display, "separate-key") ||
+            $before !== $f->digest()
+        ) {
+            throw new RuntimeException("Key diagnostics leaked data, changed history or reported incorrectly.");
+        }
+    } finally {
+        $config->setConfigKey("event_history", $originalKeys);
+    }
+}
+if ($test->execute(["--json" => true]) !== 0 || $before !== $f->digest()) {
+    throw new RuntimeException("Verification with the original keys failed after a diagnostic read.");
+}
 $operation = $f->sis->sql->rows("sis_history_operations", [], 1)[0];
 $f->sis->sql->update(
     "sis_history_operations",
@@ -257,6 +285,7 @@ if ($test->execute(["--json" => true]) !== 1) {
 $failed = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
 if (
     $failed["error"] !== "stream_unverified" ||
+    ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
     $failed["stream_reference"] !== null ||
     str_contains($test->getDisplay(), $operation["id"]) ||
     str_contains($test->getDisplay(), "fictional-private-receipt") ||
@@ -282,6 +311,7 @@ if ($test->execute(["--json" => true]) !== 1) {
 $failed = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
 if (
     $failed["error"] !== "stream_unverified" ||
+    ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
     $failed["stream_reference"] !== $row["stream_id"] ||
     str_contains($test->getDisplay(), "fictional-confidential-error") ||
     $broken !== $f->digest()
@@ -297,6 +327,7 @@ if ($test->execute(["--json" => true]) !== 1) {
 $failed = json_decode($test->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
 if (
     $failed["error"] !== "stream_unverified" ||
+    ($failed["failure_kind"] ?? null) !== "journal_integrity" ||
     $failed["stream_reference"] !== null ||
     str_contains($test->getDisplay(), $row["stream_id"]) ||
     str_contains($test->getDisplay(), "fictional-confidential-error") ||

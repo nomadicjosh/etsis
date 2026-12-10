@@ -501,6 +501,8 @@ All **50 connected student journeys** pass in sequential **18/16/16** batches. F
 
 For the follow-along view of open student work, see the [unfinished student workflows checklist](unfinished-student-workflows.md).
 
+**Live-test reliability follow-up (2026-12-09).** The hidden import source and three related workspace input patterns now compile with browser Unicode Sets validation. The trusted [read-only journal verifier](event-history-foundation.md#read-a-failed-journal-diagnostic) distinguishes missing or unusable keys, failed authentication and other integrity failures without changing browser error responses. Three focused browser checks, four connected Person journeys, four JavaScript checks and 46 PHP tests passed on fictional fixtures. No live database or encryption keys changed. The live Person failure remains open pending the new diagnostic result.
+
 The open student roadmap parents group into the following completion work. These are planning groups, not newly discovered defects or acceptance claims. Each increment needs a concrete supported policy and an actual owner/staff continuation before its narrow leaf is closed; the broad parents remain unchecked. Privacy, accessibility, historical preservation and recovery apply throughout. Optional peripheral work follows the student journeys; Pell stays separate.
 
 | Bundle | Connected unfinished boundaries | Completion evidence |

@@ -1662,7 +1662,7 @@
         content.maxLength = 60000;
         const helpId = `${code.id}-help`;
         code.maxLength = 80;
-        code.pattern = '[a-z0-9][a-z0-9-]{0,79}';
+        code.pattern = '[a-z0-9][a-z0-9\\-]{0,79}';
         code.setAttribute('aria-describedby', helpId);
         code.after(
             node(

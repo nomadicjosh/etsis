@@ -779,7 +779,7 @@ window.createWorkspacePrograms = function (ui) {
         const ownerText = (key, fallback) => ownerLabels[key] || fallback;
         const parentMajor = state ? state.parentMajor : value.parent_major || null;
         form.elements.namedItem("code").maxLength = 80;
-        form.elements.namedItem("code").pattern = "[A-Za-z0-9][A-Za-z0-9._-]{0,79}";
+        form.elements.namedItem("code").pattern = "[A-Za-z0-9][A-Za-z0-9._\\-]{0,79}";
         form.elements.namedItem("code").title =
             "Use letters, numbers, dots, underscores or hyphens.";
         form.elements.namedItem("description").maxLength = 10000;

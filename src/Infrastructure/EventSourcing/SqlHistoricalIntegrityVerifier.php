@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Infrastructure\EventSourcing;
 
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoricalIntegrityVerifier;
+use Domain\Shared\EventSourcing\HistoryFailureKind;
 use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
 use Domain\Shared\EventSourcing\HistoryVerificationResult;
 use Domain\Shared\ValueObject\EntityId;
@@ -53,8 +55,8 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
                 }
                 try {
                     $receiptEvents += $this->history->verifyOperation(new EntityId($row["id"]));
-                } catch (Throwable) {
-                    throw new HistoryVerificationFailedException();
+                } catch (Throwable $failure) {
+                    throw new HistoryVerificationFailedException(kind: self::failureKind($failure));
                 }
                 $receipts++;
                 $state["after"] = $row["id"];
@@ -110,9 +112,9 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
                 } else {
                     $state["active"]["cursor"] = $page->nextCursor;
                 }
-            } catch (Throwable) {
+            } catch (Throwable $failure) {
                 // Storage/decryption/schema failures must not retain an upstream payload or exception chain.
-                throw new HistoryVerificationFailedException($reference);
+                throw new HistoryVerificationFailedException($reference, self::failureKind($failure));
             }
         }
         if (
@@ -249,11 +251,17 @@ final readonly class SqlHistoricalIntegrityVerifier implements HistoricalIntegri
                     throw new \RuntimeException();
                 }
             }
-        } catch (Throwable) {
+        } catch (Throwable $failure) {
             // A damaged reference could contain a person ID; never expose it as a support reference.
-            throw new HistoryVerificationFailedException();
+            throw new HistoryVerificationFailedException(kind: self::failureKind($failure));
         }
     }
+
+    private static function failureKind(Throwable $failure): HistoryFailureKind
+    {
+        return $failure instanceof CorruptHistoryException ? $failure->kind : HistoryFailureKind::Integrity;
+    }
+
     /** @return list<array<string,mixed>> */
     private function eventRows(?string $after, int $limit): array
     {

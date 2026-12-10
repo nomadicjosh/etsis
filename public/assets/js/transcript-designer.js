@@ -65,7 +65,7 @@ window.createTranscriptDesigner = function (ui) {
             if (type === 'checkbox') control.checked = source[key]; else control.value = source[key];
             if (['code', 'label'].includes(key)) control.required = true;
             if (key === 'code' && record) control.disabled = true;
-            if (key === 'code') { control.maxLength = 39; control.pattern = 'institution-[a-z0-9][a-z0-9-]{0,26}'; }
+            if (key === 'code') { control.maxLength = 39; control.pattern = 'institution-[a-z0-9][a-z0-9\\-]{0,26}'; }
             if (['label', 'heading', 'notes', 'footer'].includes(key)) control.maxLength = { label: 80, heading: 120, notes: 2000, footer: 1000 }[key];
             control.addEventListener('input', () => {
                 source[key] = type === 'checkbox' ? control.checked : type === 'number' || ['size', 'margin'].includes(key) ? Number(control.value) : control.value;

@@ -78,6 +78,7 @@ These gates are tracked separately from feature work. Passing a focused browser 
 
 - [ ] Agree on document and evidence retention, legal holds, approved disposition and scanner acceptance. Include protected backups and exports.
 - [ ] Exercise legacy student, academic and financial conversion with identity and dependency reconciliation. Preserve verified facts and identify what earlier history is unknown.
+- [x] Restore browser validation on initial workspace load and distinguish protected journal key and authentication failures in the read-only operator check. [Workflow](event-history-foundation.md#read-a-failed-journal-diagnostic)
 - [ ] Verify institutional backup, key recovery and rotation, isolated rebuild, rollback and cutover with protected data. Do not replay business side effects.
 - [ ] Finish supported database and realistic scale acceptance, including contention, long histories and failed or retried jobs.
 - [ ] Complete independent authorization, ownership, privacy, upload and security review, plus keyboard and screen-reader acceptance against WCAG 2.2 AA.

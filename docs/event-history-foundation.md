@@ -258,6 +258,22 @@ The continuation is encrypted and purpose-bound. It retains the current stage an
 
 Failures expose fixed messages and, when available during chain verification, the stream support-row reference. Inventory and receipt failures omit damaged references because a corrupted identifier could contain a person's identifier or arbitrary content. They do not return aggregate/person identifiers, operation IDs, event/receipt contents, keys or upstream exception chains. No missing head or receipt is recreated and no orphan event is deleted. Keep the command restricted to trusted deployment operators; there is no browser or reporting endpoint for it.
 
+### Read a failed journal diagnostic
+
+If editors fail to load after an upgrade, first check pending migrations, then run the bounded read-only verifier on the affected installation:
+
+```sh
+php codex sis:history:verify --streams=10 --events=500 --json
+```
+
+The global verifier retains the existing failure status and message, and adds a fixed `failure_kind` when it cannot verify a recorded stream, event reference or receipt.
+
+- `key_unavailable` means an envelope requires a key that is missing or unusable. Check the installation's original `.enc.key` or configured keyring without printing or replacing keys.
+- `envelope_authentication` means the envelope could not be authenticated. Compare the database with its original keys and verify an isolated restore. This result cannot distinguish incorrect key material from altered ciphertext.
+- `journal_integrity` means a protected record or reference could not be verified and no more specific key or authentication failure was established. Check the matched backup and migration state before any repair.
+
+The diagnostic goes only to the trusted operator command. It does not include a key ID, key material, decrypted values, database errors or an exception chain. Private browser responses remain unchanged. The check never rewrites the journal or repairs a record.
+
 A pass is not a global database snapshot. Each stream is checked through the boundary captured when it is opened; later appends are outside that prefix. Concurrently committed heads, event rows or receipts behind a traversal position can also require a fresh pass. Reference or receipt checks of later appends do not extend a previously captured chain boundary. Previously checked rows changing between batches require a fresh check to detect. Follow the [maintenance-window procedure](maintenance-mode.md#a-stable-maintenance-window) and coordinate super-administrator edits when assessing a stable dataset; maintenance admission alone does not freeze the database.
 
 This stage verifies chains reached through recorded heads, visible event references and retry receipts. It cannot prove archive completeness or detect every valid earlier whole-database restore; for example, deleting an entire stream together with all of its events and receipts requires independent evidence to detect. This global mode does not reconcile projections, replay business decisions, certify legal compliance or establish backup/restore readiness. Selected financial-account comparison is available separately below in the same command. Independent anchors, verified projection checkpoints and isolated rebuild/restore exercises remain open. Extend this operator tool as those checks become supported, rather than introducing separate recovery screens for each check.

@@ -559,6 +559,8 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                 $this->date($row["recorded_at"]),
                 $hash,
             );
+        } catch (CorruptHistoryException $failure) {
+            throw new CorruptHistoryException($failure->kind);
         } catch (Throwable) {
             throw new CorruptHistoryException();
         }
@@ -647,6 +649,8 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                 }
                 return count($events);
             });
+        } catch (CorruptHistoryException $failure) {
+            throw new CorruptHistoryException($failure->kind);
         } catch (Throwable) {
             throw new CorruptHistoryException();
         }
