@@ -88,3 +88,23 @@ These checks do not recalculate an earlier GPA, authenticate every underlying ac
 [Selected PostgreSQL and SQLite recovery checks](native-workflow-qualification.md#graduate-policy-approval-and-registration-recovery) now cover policy publication, all four approval/revocation actions, duplicate confirmations, competing revocation/registration, interruption before commit and lost committed replies. They verify that later GPA/policy changes or revoked future consent preserve an accepted enrollment's earned-credit path, while unaccepted reviews must meet current rules. The optional minimum still considers every completed graduate attempt, including an earlier failure after a later pass.
 
 These are isolated fictional service/transaction checks. They create no application records, grant no permissions and do not replace institution-led policy, authentication, load or restore acceptance. Use the linked bounded operator procedure when rerunning them.
+
+## Restore graduate registration checkpoints
+
+Graduate registration uses a checkpoint for the institutional policy and a separate checkpoint for the approvals of each pursuit. Use this procedure when one is missing or disagrees with the protected journal.
+
+```sh
+php codex sis:projections:graduate-checkpoint --institution --json
+php codex sis:projections:graduate-checkpoint --pursuit=PURSUIT_ULID --json
+```
+
+Select the affected scope. For a pursuit, use its internal pursuit ULID. Inspection verifies the selected journal and all its original operation receipts. For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat that command with `--apply` during maintenance. Reinspect for `ready`, then run the matching verification command and check the authorized policy or approval view.
+
+```sh
+php codex sis:history:verify --graduate-policy --json
+php codex sis:history:verify --graduate-approvals=PURSUIT_ULID --json
+```
+
+Recovery restores the recorded version counter. The policy view shows the latest accepted publication, and the approval view reflects the latest approvals, overrides and revocations. Existing registrations retain their original decisions and receipts. `unrecorded` reports that the command found an expected starting checkpoint state and no journal. Missing or damaged protected evidence requires the [emergency recovery runbook](emergency-history-recovery.md).
+
+The isolated PostgreSQL suite passed **15 tests with 134 assertions**. The new checkpoint case covered read-only inspection, missing and stale rows, refusal on a missing earlier approval receipt, maintenance rollback, and the original registration retry after a later revocation. The focused local suite passed **48 tests with 319 assertions**.

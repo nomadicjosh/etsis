@@ -117,3 +117,42 @@ foreach ($rows as $row) {
         throw new RuntimeException("An institutional policy observation fabricated personal routing.");
     }
 }
+
+$recovery = 'sis:projections:graduate-checkpoint';
+$console = $kernel->all()[$recovery]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (array $flags, int $status, string $result) use ($kernel, $recovery): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + ['command' => $recovery, '--json' => true]);
+    if (
+        $kernel->handle($input, $output) !== $status ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $result]
+    ) {
+        throw new RuntimeException('Graduate checkpoint recovery returned an unexpected status.');
+    }
+};
+$policyScope = ['id' => \Domain\Registration\GraduateRegistrationPolicy::ID];
+$s->sql->update('sis_graduate_registration_policy_state', ['version' => 0], $policyScope);
+$s->sql->execute('DELETE FROM sis_graduate_course_approvals WHERE id = ?', [$f->pursuit->value]);
+try {
+    $policy = ['--institution' => true];
+    $approvals = ['--pursuit' => $f->pursuit->value];
+    $recover($policy + $approvals, 2, 'invalid_input');
+    foreach ([$policy, $approvals] as $flags) {
+        $recover($flags, 3, 'needs_reconciliation');
+        $recover($flags + ['--apply' => true], 1, 'maintenance_required');
+    }
+    $mode->down();
+    foreach ([$policy, $approvals] as $flags) {
+        $recover($flags + ['--apply' => true], 0, 'applied');
+        $recover($flags, 0, 'ready');
+    }
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($before !== \EventStoreFixture::historyDigest($s->sql)) {
+    throw new RuntimeException('Graduate checkpoint recovery changed accepted journal records.');
+}

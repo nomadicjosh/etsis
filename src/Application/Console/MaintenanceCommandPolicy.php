@@ -64,6 +64,7 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcileGradeCertificationCommand::NAME,
             \Application\Console\Commands\ReconcileGradeComparisonPolicyCommand::NAME,
             \Application\Console\Commands\ReconcileGradeChangePolicyCommand::NAME,
+            \Application\Console\Commands\ReconcileGraduateCheckpointCommand::NAME,
             \Application\Console\Commands\ReconcileGradingScaleCommand::NAME,
             \Application\Console\Commands\ReconcileRestrictionCommand::NAME,
             'sis:accounts:prune-setup', 'sis:payments:prune-reviews',

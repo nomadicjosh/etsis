@@ -88,6 +88,89 @@ final class GraduateWorkflowRecoveryTest extends TestCase
         self::assertSame('verified', $g->sis->graduateVerifier()->approvals($g->pursuit)->status);
     }
 
+    public function testGraduateCheckpointRecoveryPreservesRulesRevocationAndAcceptedRegistration(): void
+    {
+        $g = $this->graduate;
+        $s = $g->sis;
+        $policy = $g->policy(gradeMinimum: 3000);
+        $advisor = $g->decide('advisor_approve');
+        $g->decide('registrar_override');
+        $registration = $this->registration();
+        $accepted = $this->register($registration);
+        $g->decide('advisor_revoke');
+        $g->policy(gradeMinimum: 4000);
+        $before = $this->recovery->facts();
+        $policyTable = 'sis_graduate_registration_policy_state';
+        $policyScope = ['id' => \Domain\Registration\GraduateRegistrationPolicy::ID];
+        $approvalTable = 'sis_graduate_course_approvals';
+        $approvalScope = ['id' => $g->pursuit->value];
+        $mode = $this->createStub(\Domain\Shared\Operations\MaintenanceMode::class);
+        $window = \Domain\Shared\Operations\MaintenanceState::up();
+        $expire = false;
+        $calls = 0;
+        $mode->method('status')->willReturnCallback(static function () use (&$window, &$expire, &$calls) {
+            return $expire && ++$calls > 1 ? \Domain\Shared\Operations\MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlGraduateCheckpointRecovery(
+            $s->sql,
+            \EventStoreFixture::history($s->connection->queryBuilder()),
+            $mode,
+            $s->transactions,
+        );
+
+        $s->sql->update($policyTable, ['version' => $policy['version']], $policyScope);
+        $s->sql->execute('DELETE FROM sis_graduate_course_approvals WHERE id = ?', [$g->pursuit->value]);
+        self::assertSame('maintenance_required', $repair->run(null, true, 500));
+        self::assertSame('maintenance_required', $repair->run($g->pursuit, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run(null, false, 500));
+            self::assertSame('needs_reconciliation', $repair->run($g->pursuit, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame([], $s->sql->rows($approvalTable, $approvalScope));
+        $window = \Domain\Shared\Operations\MaintenanceState::down(300, $s->clock->now());
+
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $advisor['operation_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($g->pursuit, true, 500);
+            self::fail('Recovery accepted a missing earlier approval receipt.');
+        } catch (\Domain\Shared\EventSourcing\HistoryVerificationFailedException $failure) {
+            self::assertSame(\Domain\Shared\EventSourcing\HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($approvalTable, $approvalScope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $expire = true;
+        try {
+            $repair->run(null, true, 500);
+            self::fail('Policy recovery committed after maintenance ended.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame((string) $policy['version'], (string) $s->sql->one($policyTable, $policyScope)['version']);
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run(null, true, 500));
+        self::assertSame('applied', $repair->run($g->pursuit, true, 500));
+        self::assertSame('ready', $repair->run(null, false, 500));
+        self::assertSame('ready', $repair->run($g->pursuit, false, 500));
+        $s->sql->execute('DELETE FROM sis_graduate_registration_policy_state WHERE id = ?', [$policyScope['id']]);
+        self::assertSame('applied', $repair->run(null, true, 500));
+        $s->sql->update($approvalTable, ['version' => 1], $approvalScope);
+        self::assertSame('applied', $repair->run($g->pursuit, true, 500));
+        self::assertSame(4000, $s->graduatePolicies()->view()['rules']['minimum_graduate_grade_milli']);
+        $view = $s->graduateApprovals()->view($g->student, $g->target->section->id, $g->pursuit);
+        self::assertFalse($view['advisor_recorded']);
+        self::assertFalse($view['registrar_recorded']);
+        $this->verify();
+        self::assertSame($accepted, $this->register($registration));
+        self::assertSame($before, $this->recovery->facts());
+        $g->decide('advisor_approve');
+        self::assertSame('ready', $repair->run($g->pursuit, false, 500));
+    }
+
     public function testPolicyPublicationIsAtomicAndItsOriginalReceiptSurvivesLaterRulesAndExpiry(): void
     {
         $g = $this->graduate;

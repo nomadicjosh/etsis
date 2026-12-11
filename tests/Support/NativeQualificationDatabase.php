@@ -257,6 +257,7 @@ final class NativeQualificationDatabase
                 );
                 $this->database->pdo->exec($ddl);
             }
+            $this->installTransferSourceView($tables);
             $this->schemaReady = true;
         }
         $native = new \Infrastructure\Persistence\SqlRecords($this->database->queryBuilder());
@@ -317,6 +318,18 @@ final class NativeQualificationDatabase
         $migration->up();
     }
 
+    private function installTransferSourceView(array $tables): void
+    {
+        if (
+            in_array('sis_transfer_awards', $tables, true) &&
+            in_array('sis_internal_transfer_awards', $tables, true)
+        ) {
+            // The fixture inventory contains tables. Install the view from its application migration.
+            require_once dirname(__DIR__, 2) . '/database/migrations/20261127000009_CreateSisInternalTransfers.php';
+            $this->database->command(\CreateSisInternalTransfers::viewSql($this->database));
+        }
+    }
+
     private static function selectedDatabase(PdoConnection $connection): string
     {
         $sql = $connection->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql'
@@ -341,6 +354,7 @@ final class NativeQualificationDatabase
             // DDL is copied once. Release the read-only source before two workers need connection slots.
             unset($schema);
             $this->source = null;
+            $this->installTransferSourceView($tables);
             $this->schemaReady = true;
         }
         $this->phase = 'seeding';

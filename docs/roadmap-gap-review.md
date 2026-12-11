@@ -1086,3 +1086,7 @@ The [operator procedure](academic-credit-history.md#restore-an-existing-ungraded
 ## Grade-change approval policy recovery
 
 The [operator procedure](academic-credit-history.md#restore-the-recorded-grade-change-approval-policy) restores the recorded approval mode and revision. Pre-journal settings and mutable gradebook drafts depend on a matched backup. Reviewed correction of a removed-attempt CEU is a separate academic decision.
+
+## Graduate registration checkpoint recovery
+
+The [operator procedure](graduate-course-registration.md#restore-graduate-registration-checkpoints) restores either the institutional policy counter or a selected pursuit’s approval counter from verified events and receipts. Later policy changes and revocations remain visible through their ordinary workflows, and accepted registration receipts remain available on retry.
