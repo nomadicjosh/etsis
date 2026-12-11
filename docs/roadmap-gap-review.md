@@ -1070,3 +1070,7 @@ The [operator procedure](academic-credit-history.md#restore-a-missing-posted-ins
 ## Missing ungraded institutional credit recovery
 
 The [operator procedure](academic-credit-history.md#restore-a-missing-ungraded-institutional-credit) restores a verified active credit and its retained course reference for the ordinary first-grade workflow. Isolated PostgreSQL qualification exercised receipt verification and the subsequent grade posting.
+
+## Missing withdrawn credit with an unknown grade
+
+The [operator procedure](academic-credit-history.md#restore-a-missing-withdrawn-credit-with-an-unknown-grade) restores the retained credit after verifying the paired late withdrawal. The ordinary evidence review governs any later grade decision.

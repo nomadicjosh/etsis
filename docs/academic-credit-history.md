@@ -799,6 +799,18 @@ Inspection checks the registration and credit histories, their original receipts
 
 Isolated PostgreSQL passed **3 tests with 51 assertions**. The ungraded case verified read-only inspection, refusal when the opening receipt was missing, and successful first-grade posting after recovery.
 
+## Restore a missing withdrawn credit with an unknown grade
+
+Use this option when a retained late-withdrawal credit is missing and the original withdrawal recorded an unknown grade. Select the original academic credit ULID.
+
+```sh
+php codex sis:projections:institutional-grade --credit=CREDIT_ULID --missing-credit --json
+```
+
+Inspection verifies the paired enrollment closure and academic withdrawal, their receipts, and the retained course publication when present. For `needs_reconciliation`, preserve a matched backup, drain writers and repeat with `--apply` during maintenance. Reinspect for `ready`. The restored record shows withdrawn status, an unknown grade, and zero earned credits. The registrar can use the existing evidence review to establish a grade when institutional evidence is available.
+
+Isolated PostgreSQL passed **3 tests with 49 assertions** across withdrawn, ungraded and posted missing-credit recovery. The withdrawn case verified successful evidence-reviewed grade posting after recovery, with withdrawn status and zero earned credits.
+
 ## Restore an institutional awarded-course view
 
 Use this repair when an existing institutional credit shows the wrong awarded course, course code, or transcript title, or when the link to its retained course publication is missing or wrong. Select the internal academic **credit** ULID, not the course, section, or enrollment ULID.

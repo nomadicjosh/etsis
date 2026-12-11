@@ -4,16 +4,19 @@ declare(strict_types=1);
 
 namespace Infrastructure\Projection;
 
+use Domain\AcademicRecord\Event\InstitutionalCreditWasDropped;
 use Domain\AcademicRecord\Service\InstitutionalCreditLedger;
 use Domain\AcademicRecord\ValueObject\GradeSnapshot;
 use Domain\Catalog\Service\PublishedCourseReader;
 use Domain\Catalog\ValueObject\CoursePublicationId;
 use Domain\Gradebook\Service\AcademicGradeCatalog;
 use Domain\Gradebook\ValueObject\GradingScaleId;
+use Domain\Registration\Event\EnrollmentWasClosed;
 use Domain\Registration\Service\EnrollmentLedger;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
@@ -73,11 +76,17 @@ final readonly class SqlInstitutionalGradeRecovery
             $missingCredit,
         ): string {
             $receipts = [];
+            $withdrawal = null;
             $input = $this->source->prepare(
                 $credit,
                 $apply,
                 $budget,
                 $receipts,
+                observe: $missingCredit ? static function (StoredEvent $event) use (&$withdrawal): void {
+                    if ($event->event instanceof InstitutionalCreditWasDropped) {
+                        $withdrawal = $event;
+                    }
+                } : null,
                 checkingCredit: false,
                 checkingPostingTerm: !$missingCredit,
             );
@@ -92,7 +101,7 @@ final readonly class SqlInstitutionalGradeRecovery
             if (
                 (!$missingCredit && $before === null) || $facts['status'] === 'D' ||
                 ($grade !== null && $grade['scale_id'] === null) ||
-                ($grade === null && (!$missingCredit || !in_array($facts['status'], ['A', 'N'], true) ||
+                ($grade === null && (!$missingCredit || !in_array($facts['status'], ['A', 'N', 'W'], true) ||
                     ($facts['basis'] ?? 'standard') !== 'standard'))
             ) {
                 return 'unsupported_scope';
@@ -118,6 +127,9 @@ final readonly class SqlInstitutionalGradeRecovery
                 throw new CorruptHistoryException();
             }
 
+            if ($grade === null && $facts['status'] === 'W') {
+                $this->verifyUngradedWithdrawal($withdrawal, $input['streams'][1]);
+            }
             $gradeSource = $grade === null ? null : $this->verifyGrade($grade, $budget, $receipts);
             if ($missingCredit) {
                 $restore = $this->missingPlan($credit, $input, $expected, $budget, $receipts);
@@ -156,6 +168,27 @@ final readonly class SqlInstitutionalGradeRecovery
             $budget->checkTime();
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function verifyUngradedWithdrawal(?StoredEvent $withdrawal, StreamReference $enrollment): void
+    {
+        $closure = $this->history->latest($enrollment);
+        if (
+            !$withdrawal?->event instanceof InstitutionalCreditWasDropped ||
+            !$closure?->event instanceof EnrollmentWasClosed ||
+            $closure->event->payload()['status'] !== 'W' ||
+            $closure->event->payload()['policy']['remove_current'] !== false ||
+            $withdrawal->event->payload()['outcome']['delete_records'] !== false ||
+            $withdrawal->event->payload()['outcome']['grade_id'] !== null ||
+            $withdrawal->context->actor === null ||
+            $withdrawal->context->actor->value !== $closure->context->actor?->value ||
+            $withdrawal->context->correlation === null ||
+            $withdrawal->context->correlation->value !== $closure->context->correlation?->value ||
+            $withdrawal->context->effectiveAt === null ||
+            $withdrawal->context->effectiveAt != $closure->context->effectiveAt
+        ) {
+            throw new CorruptHistoryException();
+        }
     }
 
     private function verifyGrade(array $grade, HistoryReadBudget $budget, array &$receipts): array

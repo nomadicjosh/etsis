@@ -2053,6 +2053,62 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $repair->run($credit, false, 500));
     }
 
+    public function testMissingWithdrawnCreditRecoveryPreservesTheUnknownGrade(): void
+    {
+        require_once dirname(__DIR__) . '/Support/EarnedCeuFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\EarnedCeuFixture(
+            complete: false,
+            withdrawn: true,
+            knownWithdrawalGrade: false,
+            sis: $s,
+        );
+        $scope = ['id' => $f->credit->value];
+        $table = 'sis_academic_credits';
+        $expected = $s->sql->one($table, $scope);
+        self::assertSame('W', $expected['status']);
+        self::assertNull($expected['grade_id']);
+        $before = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $ledger = $s->academicCredits();
+        $repair = new \Infrastructure\Projection\SqlInstitutionalGradeRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $ledger,
+            $s->enrollmentLedger(),
+            $s->gradeCatalog(),
+            $mode,
+            $s->transactions,
+        );
+        $s->sql->execute('DELETE FROM sis_academic_credits WHERE id = ?', [$f->credit->value]);
+        self::assertSame('needs_reconciliation', $repair->run($f->credit, false, 500, missingCredit: true));
+        self::assertSame([], $s->sql->rows($table, $scope));
+        self::assertSame('applied', $repair->run($f->credit, true, 500, missingCredit: true));
+        self::assertSame('ready', $repair->run($f->credit, true, 500, missingCredit: true));
+        self::assertSame($expected, $s->sql->one($table, $scope));
+        self::assertSame($before, $this->fixture->facts());
+
+        $section = $f->offering->section->id;
+        $choices = $ledger->choices($f->student, $section, $f->enrollment);
+        self::assertTrue($choices['missing_withdrawal_grade']);
+        $grade = new EntityId($choices['items'][0]['id']);
+        $review = $ledger->review(
+            $f->student,
+            $section,
+            $f->enrollment,
+            $grade,
+            (int) $expected['version'],
+            reason: 'Fictional evidence for a previously unknown withdrawn grade.',
+            gradeEvidence: true,
+        );
+        $ledger->commit($f->student, $section, $review['review_token']);
+        $after = $ledger->auditFacts($f->credit, $f->student);
+        self::assertSame($grade->value, $after['grade']['id']);
+        self::assertSame('W', $after['credit']['status']);
+        self::assertSame(0, $after['credit']['completed_milli']);
+    }
+
     public function testMissingUngradedCreditRecoveryResumesFirstGradePosting(): void
     {
         $s = $this->fixture->sis;
