@@ -19,19 +19,18 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
-use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
-use Domain\Shared\EventSourcing\HistoryVerificationStage;
 use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
-use Infrastructure\EventSourcing\SqlStreamPositionBoundary;
 use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlRegistrationRecovery
 {
+    private SqlRegistrationRecoveryEvidence $evidence;
+
     public function __construct(
         private SqlRecords $sql,
         private HistoricalEventStore $history,
@@ -43,6 +42,7 @@ final readonly class SqlRegistrationRecovery
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
     ) {
+        $this->evidence = new SqlRegistrationRecoveryEvidence($sql, $history);
     }
 
     public function run(EntityId $enrollment, bool $apply, int $limit): string
@@ -59,7 +59,7 @@ final readonly class SqlRegistrationRecovery
             $term = new EntityId($routing['term_id']);
             if ($apply) {
                 $this->registration->lockStudent($student);
-                $person = $this->row('sis_students', $student->value)['person_id']
+                $person = $this->evidence->row('sis_students', $student->value)['person_id']
                     ?? throw new CorruptHistoryException();
                 $this->registration->lockPerson(new EntityId($person));
                 $this->registration->lockSection($section);
@@ -84,20 +84,20 @@ final readonly class SqlRegistrationRecovery
                 new StreamReference(new AcademicCreditId($credit->value), 'academic_credit'),
                 new StreamReference($accountId, 'student_account'),
             ];
-            $anchors = array_map($this->anchor(...), $streams);
+            $anchors = array_map($this->evidence->anchor(...), $streams);
             $receipts = [];
             $enrollmentRoot = $this->enrollmentLedger->recoveryFacts(
                 $enrollment,
                 $budget,
                 static function (StoredEvent $event) use (&$receipts, $anchors): void {
-                    self::registerReceipt($receipts, $event, $anchors[0]['id']);
+                    SqlRegistrationRecoveryEvidence::registerReceipt($receipts, $event, $anchors[0]['id']);
                 },
             );
             $creditRoot = $this->creditLedger->recoveryFacts(
                 $credit,
                 $budget,
                 observe: static function (StoredEvent $event) use (&$receipts, $anchors): void {
-                    self::registerReceipt($receipts, $event, $anchors[1]['id']);
+                    SqlRegistrationRecoveryEvidence::registerReceipt($receipts, $event, $anchors[1]['id']);
                 },
             );
             $facts = $enrollmentRoot->facts() ?? throw new CorruptHistoryException();
@@ -128,11 +128,11 @@ final readonly class SqlRegistrationRecovery
                 }
                 foreach ($page->events as $event) {
                     $events[] = $event->event;
-                    self::registerReceipt($receipts, $event, $anchors[2]['id']);
+                    SqlRegistrationRecoveryEvidence::registerReceipt($receipts, $event, $anchors[2]['id']);
                 }
                 $cursor = $page->nextCursor;
             } while ($cursor !== null);
-            $receiptStamp = $this->verifyReceipts($receipts, $budget);
+            $receiptStamp = $this->evidence->verifyReceipts($receipts, $budget);
             $account = StudentAccount::reconstituteFromEventStream(new EventStream($accountId, $events));
             if (
                 $account->playhead() !== (int) $anchors[2]['version'] ||
@@ -169,11 +169,11 @@ final readonly class SqlRegistrationRecovery
             $balance = new SqlAccountBalanceProjection($this->sql)->snapshot($account);
             $academicRow = array_diff_key($academic, ['course_version_id' => true]);
             $before = [
-                $this->row('sis_enrollments', $enrollment->value),
-                $this->row('sis_academic_credits', $credit->value),
-                $this->row('sis_account_balances', (string) $accountId),
-                $this->row('sis_credit_course_versions', $credit->value),
-                $this->row('sis_credit_posting_terms', $credit->value),
+                $this->evidence->row('sis_enrollments', $enrollment->value),
+                $this->evidence->row('sis_academic_credits', $credit->value),
+                $this->evidence->row('sis_account_balances', (string) $accountId),
+                $this->evidence->row('sis_credit_course_versions', $credit->value),
+                $this->evidence->row('sis_credit_posting_terms', $credit->value),
             ];
             $next = [
                 $removed ? null : $facts + ['basis' => 'standard'],
@@ -212,7 +212,7 @@ final readonly class SqlRegistrationRecovery
                 }
                 $changed = true;
                 if ($apply) {
-                    if ($this->row($table, $ids[$index]) !== $old) {
+                    if ($this->evidence->row($table, $ids[$index]) !== $old) {
                         throw new ConcurrentModificationException('A selected projection changed.');
                     }
                     if ($old === null) {
@@ -231,7 +231,7 @@ final readonly class SqlRegistrationRecovery
             }
             foreach ($tables as $index => $table) {
                 $expected = $apply ? $next[$index] : $before[$index];
-                if (!$this->same($this->row($table, $ids[$index]), $expected)) {
+                if (!$this->same($this->evidence->row($table, $ids[$index]), $expected)) {
                     throw new ConcurrentModificationException('A selected projection changed.');
                 }
             }
@@ -241,8 +241,8 @@ final readonly class SqlRegistrationRecovery
                 throw new ConcurrentModificationException('The posting views changed.');
             }
             if (
-                $receiptStamp !== $this->receiptStamp($receipts, $budget) ||
-                $anchors !== array_map($this->anchor(...), $streams) ||
+                $receiptStamp !== $this->evidence->receiptStamp($receipts, $budget) ||
+                $anchors !== array_map($this->evidence->anchor(...), $streams) ||
                 $identity !== $this->sql->rows('sis_student_accounts', $accountKey, 2) ||
                 $routing !== $this->enrollments->mapping($enrollment) ||
                 ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
@@ -256,7 +256,7 @@ final readonly class SqlRegistrationRecovery
 
     private function postingInventory(string $account): array
     {
-        $head = $this->row('sis_account_entry_heads', $account);
+        $head = $this->evidence->row('sis_account_entry_heads', $account);
         $q = $this->sql->quote(...);
         $byId = [];
         $cursor = null;
@@ -309,55 +309,6 @@ final readonly class SqlRegistrationRecovery
         }
     }
 
-    /** @param array<string, array{stream: string, count: int}> $receipts */
-    private static function registerReceipt(array &$receipts, StoredEvent $event, string $stream): void
-    {
-        $id = $event->operation?->value ?? throw new CorruptHistoryException();
-        $receipts[$id] ??= ['stream' => $stream, 'count' => 0];
-        if ($receipts[$id]['stream'] !== $stream) {
-            throw new CorruptHistoryException();
-        }
-        ++$receipts[$id]['count'];
-    }
-
-    /** @param array<string, array{stream: string, count: int}> $receipts */
-    private function verifyReceipts(array $receipts, HistoryReadBudget $budget): array
-    {
-        try {
-            $stamp = $this->receiptStamp($receipts, $budget);
-            foreach ($receipts as $id => $receipt) {
-                $budget->checkTime();
-                if ($this->history->verifyOperation(new EntityId($id)) !== $receipt['count']) {
-                    throw new CorruptHistoryException();
-                }
-            }
-            if ($stamp !== $this->receiptStamp($receipts, $budget)) {
-                throw new ConcurrentModificationException('The receipt evidence changed.');
-            }
-            return $stamp;
-        } catch (CorruptHistoryException $failure) {
-            throw new HistoryVerificationFailedException(
-                kind: $failure->kind,
-                stage: HistoryVerificationStage::OperationReceipt,
-            );
-        }
-    }
-
-    /** @param array<string, array{stream: string, count: int}> $receipts */
-    private function receiptStamp(array $receipts, HistoryReadBudget $budget): array
-    {
-        $stamp = [];
-        foreach ($receipts as $id => $receipt) {
-            $budget->checkTime();
-            $row = $this->row('sis_history_operations', $id);
-            if (($row['stream_id'] ?? null) !== $receipt['stream']) {
-                throw new CorruptHistoryException();
-            }
-            $stamp[$id] = hash('sha256', $row['sealed_receipt']);
-        }
-        return $stamp;
-    }
-
     /** @param list<EntityId> $charges */
     private function verifyCharges(
         StudentAccount $account,
@@ -392,27 +343,6 @@ final readonly class SqlRegistrationRecovery
                 throw new CorruptHistoryException();
             }
         }
-    }
-
-    private function anchor(StreamReference $stream): array
-    {
-        $rows = $this->sql->rows('sis_history_streams', [
-            'stream_type' => $stream->type, 'aggregate_id' => (string) $stream->aggregateId,
-        ], 2);
-        if (count($rows) !== 1 || $this->history->latest($stream)?->hash !== $rows[0]['head_hash']) {
-            throw new CorruptHistoryException();
-        }
-        SqlStreamPositionBoundary::assertCommitted($this->sql, new EntityId($rows[0]['id']));
-        return $rows[0];
-    }
-
-    private function row(string $table, string $id): ?array
-    {
-        $rows = $this->sql->rows($table, ['id' => $id], 2);
-        if (count($rows) > 1) {
-            throw new CorruptHistoryException();
-        }
-        return $rows[0] ?? null;
     }
 
     private function same(?array $actual, ?array $expected): bool

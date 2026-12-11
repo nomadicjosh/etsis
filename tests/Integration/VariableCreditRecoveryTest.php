@@ -11,7 +11,10 @@ use Domain\Finance\ValueObject\Money;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Registration\Waitlist\WaitlistLedger;
 use Domain\Registration\Waitlist\WaitlistPolicy;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
+use Domain\Shared\EventSourcing\HistoryVerificationStage;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Operations\MaintenanceState;
@@ -20,9 +23,13 @@ use EventStoreFixture;
 use Infrastructure\Persistence\Repository\EventSourcedBillingRuleRepository;
 use Infrastructure\Persistence\Repository\SqlAcademicCreditRepository;
 use Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository;
+use Infrastructure\Persistence\Repository\SqlSectionVersionRepository;
 use Infrastructure\Projection\SqlRegistrationRecovery;
+use Infrastructure\Projection\SqlRegistrationRoutingRecovery;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\EarnedCeuFixture;
 use Tests\Support\OfferingCreditFixture;
 use Tests\Support\WorkflowRecoveryFixture;
 
@@ -119,6 +126,201 @@ final class VariableCreditRecoveryTest extends TestCase
         $this->drop($student, $offering->section->id);
         self::assertSame(0, $s->accounts->get($account)->balance()->minor);
         self::assertSame('ready', $repair->run($enrollment, false, 500));
+    }
+
+    public function testCoupledRoutingRepairRebuildsOwnedIndexesAndPreservesOtherAttempts(): void
+    {
+        $f = $this->fixture;
+        $s = $f->sis;
+        $offering = $this->offering(3);
+        $student = $s->student()->id;
+        $otherStudent = $s->student()->id;
+        $choices = [$student->value => 2500, $otherStudent->value => 3000];
+        $command = $this->command($offering->section->id, [$student, $otherStudent], $choices);
+        $receipt = $this->confirm($command);
+        $enrollment = $s->registration->enrollment($student, $offering->section->id)->id;
+        $otherEnrollment = $s->registration->enrollment($otherStudent, $offering->section->id)->id;
+        $credit = new EntityId($s->sql->one('sis_academic_credit_streams', [
+            'enrollment_id' => $enrollment->value,
+        ])['id']);
+        $otherCredit = new EntityId($s->sql->one('sis_academic_credit_streams', [
+            'enrollment_id' => $otherEnrollment->value,
+        ])['id']);
+
+        $window = MaintenanceState::up();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new SqlRegistrationRoutingRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->registration,
+            new SqlSectionVersionRepository($s->sql),
+            $s->enrollmentLedger(),
+            $s->academicCredits(),
+            $mode,
+            $s->transactions,
+        );
+        $accepted = $f->facts();
+        self::assertSame('ready', $repair->run($enrollment, $credit, false, 500));
+        self::assertSame('maintenance_required', $repair->run($enrollment, $credit, true, 500));
+
+        $decision = $s->sql->one('sis_registration_decisions', ['enrollment_id' => $enrollment->value]);
+        $otherDecision = $s->sql->one('sis_registration_decisions', ['enrollment_id' => $otherEnrollment->value]);
+        $s->sql->execute('DELETE FROM sis_enrollment_section_versions WHERE id = ?', [$enrollment->value]);
+        $s->sql->update('sis_registration_streams', [
+            'student_id' => $otherStudent->value, 'last_sequence' => 99,
+        ], ['id' => $enrollment->value]);
+        $s->sql->execute('DELETE FROM sis_registration_decisions WHERE id = ?', [$decision['id']]);
+        $s->sql->update('sis_academic_credit_streams', ['student_id' => $otherStudent->value], [
+            'id' => $credit->value,
+        ]);
+        $damaged = $f->facts();
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($enrollment, $credit, false, 500));
+        } finally {
+            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $f->facts());
+        $window = MaintenanceState::down(300, $s->clock->now());
+        try {
+            $repair->run($enrollment, $otherCredit, true, 500);
+            self::fail('Routing recovery combined unrelated protected attempts.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($damaged, $f->facts());
+        }
+
+        $s->sql->update('sis_registration_decisions', ['sequence' => $decision['sequence']], [
+            'id' => $otherDecision['id'],
+        ]);
+        $occupied = $f->facts();
+        try {
+            $repair->run($enrollment, $credit, true, 500);
+            self::fail('Routing recovery reassigned an unrelated section slot.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($occupied, $f->facts());
+        }
+        $s->sql->update('sis_registration_decisions', ['sequence' => $otherDecision['sequence']], [
+            'id' => $otherDecision['id'],
+        ]);
+
+        $originalReceipt = $s->sql->one('sis_history_operations', ['id' => $credit->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$credit->value]);
+        $missingReceipt = $f->facts();
+        try {
+            $repair->run($enrollment, $credit, true, 500);
+            self::fail('Routing recovery accepted a missing original credit receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($missingReceipt, $f->facts());
+        }
+        $s->sql->insert('sis_history_operations', $originalReceipt);
+
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_decision() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional decision refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_decision BEFORE INSERT ON sis_registration_decisions
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_decision()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_decision BEFORE INSERT ON sis_registration_decisions
+                BEGIN SELECT RAISE(ABORT, 'fictional decision refusal'); END");
+        }
+        try {
+            try {
+                $repair->run($enrollment, $credit, true, 500);
+                self::fail('Routing recovery committed after the final index insert failed.');
+            } catch (PDOException) {
+                self::assertSame($damaged, $f->facts());
+            }
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_decision ON sis_registration_decisions');
+                $pdo->exec('DROP FUNCTION reject_fixture_decision()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_decision');
+            }
+        }
+        self::assertSame('applied', $repair->run($enrollment, $credit, true, 500));
+        self::assertSame($accepted, $f->facts());
+        self::assertSame('ready', $repair->run($enrollment, $credit, true, 500));
+        self::assertSame($receipt, $this->confirm($command));
+        $current = $s->registration->enrollment($student, $offering->section->id);
+        self::assertSame($enrollment->value, $current->id->value);
+        self::assertSame(2500, $s->academicCredits()->registrationLoadFacts(
+            $current,
+            new HistoryReadBudget(),
+        )['credits_milli']);
+        self::assertSame(2500, $s->enrollmentLedger()->summary($enrollment)['selected_credits_milli']);
+        $account = $s->sql->one('sis_student_accounts', ['student_id' => $student->value]);
+        self::assertSame(1503, $s->accounts->get(new AccountId($account['id']))->balance()->minor);
+
+        $s->sql->execute('DELETE FROM sis_enrollments WHERE id = ?', [$enrollment->value]);
+        $s->sql->execute('DELETE FROM sis_academic_credit_streams WHERE id = ?', [$credit->value]);
+        self::assertSame('applied', $repair->run($enrollment, $credit, true, 500));
+        self::assertNull($s->registration->enrollment($student, $offering->section->id));
+        $projection = new SqlRegistrationRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->registration,
+            new SqlEnrollmentHistoryRepository($s->sql),
+            $s->enrollmentLedger(),
+            new SqlAcademicCreditRepository($s->sql),
+            $s->academicCredits(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('applied', $projection->run($enrollment, true, 500));
+        self::assertSame($accepted, $f->facts());
+
+        $this->drop($student, $offering->section->id);
+        // Model a previously dismissed disposable notice before testing a missing parent route.
+        $s->sql->execute('DELETE FROM sis_enrollment_updates WHERE enrollment_id = ?', [$enrollment->value]);
+        $dropped = $f->facts();
+        $s->sql->execute('DELETE FROM sis_enrollment_section_versions WHERE id = ?', [$enrollment->value]);
+        $s->sql->execute('DELETE FROM sis_registration_streams WHERE id = ?', [$enrollment->value]);
+        $s->sql->execute('DELETE FROM sis_academic_credit_streams WHERE id = ?', [$credit->value]);
+        $s->sql->execute('DELETE FROM sis_registration_decisions WHERE enrollment_id = ?', [$enrollment->value]);
+        self::assertSame('applied', $repair->run($enrollment, $credit, true, 500));
+        self::assertSame($dropped, $f->facts());
+        self::assertNull($s->registration->enrollment($student, $offering->section->id));
+        self::assertSame([], $s->sql->rows('sis_academic_credits', ['id' => $credit->value]));
+        self::assertSame($receipt, $this->confirm($command));
+        self::assertSame($dropped, $f->facts());
+    }
+
+    public function testCoupledRoutingRepairPreservesEarnedCeuEvidence(): void
+    {
+        require_once dirname(__DIR__) . '/Support/EarnedCeuFixture.php';
+        $f = $this->fixture;
+        $s = $f->sis;
+        $ceu = new EarnedCeuFixture(complete: false, academicMilli: 0, sis: $s);
+        $review = $ceu->review();
+        $receipt = $ceu->confirm($review);
+        $accepted = $f->facts();
+        $s->sql->execute('DELETE FROM sis_academic_credit_streams WHERE id = ?', [$ceu->credit->value]);
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new SqlRegistrationRoutingRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->registration,
+            new SqlSectionVersionRepository($s->sql),
+            $s->enrollmentLedger(),
+            $s->academicCredits(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('applied', $repair->run($ceu->enrollment, $ceu->credit, true, 500));
+        self::assertSame($accepted, $f->facts());
+        self::assertSame($receipt, $ceu->confirm($review));
+        self::assertSame($accepted, $f->facts());
+        $view = $ceu->service->view($ceu->student, $ceu->offering->section->id, $ceu->enrollment);
+        self::assertSame(1250, $view['earned_ceus']['earned_milli']);
     }
 
     private function command(EntityId $section, array $students, array $choices = []): array

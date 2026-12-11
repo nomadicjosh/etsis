@@ -984,3 +984,20 @@ php codex sis:projections:registration --enrollment=ENROLLMENT_ULID --json
 Do not apply if routing or support evidence is missing, the selected projection version disagrees, the journal or an operation receipt fails verification, or an unexpected live row remains for a removed enrollment. A missing or damaged receipt can report `failure_stage: operation_receipt`. For those cases, preserve the source and follow the [emergency recovery runbook](emergency-history-recovery.md). This is not a rebuild for untracked or audit attempts, section-wide routing or decision indexes, cross-term corrections, unsupported financial settlement adjustments, or a substitute for a verified backup. It uses a shared replay allowance of 500 events by default, at most 2,000 with `--events`, four MiB of decoded replay, five cooperative seconds, and no more than 2,000 posting rows. Set deployment statement and lock timeouts for database waits.
 
 The isolated PostgreSQL run passed two cases with 26 assertions. It covered fixed-fee and fractional per-credit registrations, a missing receipt, atomic rollback, exact original retries, and no resurrection after a genuine early drop. See the [native qualification](native-workflow-qualification.md#coupled-registration-credit-and-billing-projection-recovery) for the test setup.
+
+## Recover registration and academic-credit routing indexes
+
+Use this when the protected enrollment and institutional academic-credit streams are intact but the routing that locates them is missing or wrong. Supply both original ULIDs from retained evidence such as an earlier verified case export or the independent journal. A damaged lookup row can suggest where to look, but it is not proof that the attempts belong together. If either reference is unknown, keep the record isolated for verified discovery rather than trying unrelated references.
+
+```sh
+php codex sis:projections:registration-routing \
+  --enrollment=ENROLLMENT_ULID --credit=CREDIT_ULID --json
+```
+
+Inspection writes nothing. If the command reports `needs_reconciliation`, preserve the original evidence, drain writers, enter maintenance, and rerun with `--apply`. Repeat inspection and expect `ready`. The repair verifies the two recorded histories and all receipts referenced by their events. It uses the original academic event’s enrollment linkage, the retained offering publication and credit selection, and the recorded section decision order. It restores only the selected registration route, ordered decision rows, retained offering binding, and academic-credit route, including a retained earned-CEU value if recorded.
+
+An unrelated claim on the same enrollment or decision slot, an unexpected decision row, a mismatched pair, and a damaged journal or receipt stop recovery. The tool does not copy a competing attempt, reconstruct the whole section, or guess earlier unrecorded history. It does not alter enrollment, academic or billing facts, recreate a notice, or bring back an early-dropped enrollment. If the current views are also damaged, recover routing first, then inspect with [billed-enrollment recovery](#recover-a-billed-enrollment-and-its-academic-and-billing-views) while still in maintenance.
+
+This procedure uses a shared replay limit of 500 events by default, at most 2,000 with `--events`, up to four MiB of decoded replay, and five cooperative seconds. A selected enrollment must have fewer than 1,000 indexed decisions. Set database statement and lock timeouts. The operator must verify the affected authorized readers before reopening.
+
+The isolated PostgreSQL run passed four routing and coupled-projection cases with 58 assertions. It restored missing and misrouted rows, refused a mismatched pair, an occupied decision slot and a missing original receipt, and rolled back an injected decision-insert failure. It also verified that routing repair can run before a separate current-view repair, that an early drop remains removed, and that a recorded CEU award remains available after rebuilding its lookup row.

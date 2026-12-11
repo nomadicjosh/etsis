@@ -1922,11 +1922,18 @@ final readonly class InstitutionalCreditLedger
         return $this->load($id, $budget, $observe, $checkCurrent);
     }
 
+    /** Internal replay to reconstruct routing without accepting the indexes as evidence. */
+    public function routingFacts(EntityId $id, HistoryReadBudget $budget, \Closure $observe): AcademicCredit
+    {
+        return $this->load($id, $budget, $observe, checkCurrent: false, checkRouting: false);
+    }
+
     private function load(
         EntityId $id,
         ?HistoryReadBudget $budget = null,
         ?\Closure $observe = null,
         bool $checkCurrent = true,
+        bool $checkRouting = true,
     ): AcademicCredit {
         $budget ??= new HistoryReadBudget();
         $root = AcademicCredit::root(new AcademicCreditId($id->value));
@@ -1939,10 +1946,10 @@ final readonly class InstitutionalCreditLedger
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        if (!$this->same($this->records->earnedCeus($id), $root->earnedCeus())) {
+        if ($checkRouting && !$this->same($this->records->earnedCeus($id), $root->earnedCeus())) {
             throw new CorruptHistoryException();
         }
-        $m = $this->records->mapping($id);
+        $m = $checkRouting ? $this->records->mapping($id) : null;
         $c = $root->credit();
         if ($c === null) {
             if ($m !== null || $this->records->postingTerm($id) !== null) {
@@ -1950,20 +1957,22 @@ final readonly class InstitutionalCreditLedger
             }
             return $root;
         }
-        if (
-            $m === null ||
-            $m["enrollment_id"] !== $c["source_id"] ||
-            $m["student_id"] !== $c["student_id"] ||
-            $m["section_id"] !== $root->section()
-        ) {
-            throw new CorruptHistoryException();
-        }
-        if (
-            $this->versions->enrollmentVersion(new EntityId($c["source_id"]))?->value !==
-            $root->sectionVersion() ||
-            $this->versions->enrollmentCredits(new EntityId($c["source_id"])) !== $root->creditChoice()?->milli
-        ) {
-            throw new CorruptHistoryException();
+        if ($checkRouting) {
+            if (
+                $m === null ||
+                $m["enrollment_id"] !== $c["source_id"] ||
+                $m["student_id"] !== $c["student_id"] ||
+                $m["section_id"] !== $root->section()
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if (
+                $this->versions->enrollmentVersion(new EntityId($c["source_id"]))?->value !==
+                $root->sectionVersion() ||
+                $this->versions->enrollmentCredits(new EntityId($c["source_id"])) !== $root->creditChoice()?->milli
+            ) {
+                throw new CorruptHistoryException();
+            }
         }
         if ($root->creditChoice() !== null) {
             \Domain\Registration\Service\RegistrationCreditEvidence::verify(

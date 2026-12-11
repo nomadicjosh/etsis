@@ -40,6 +40,7 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcilePersonProfileCommand::NAME,
             \Application\Console\Commands\ReconcileStandingCommand::NAME,
             \Application\Console\Commands\ReconcileRegistrationCommand::NAME,
+            \Application\Console\Commands\ReconcileRegistrationRoutingCommand::NAME,
             'sis:accounts:prune-setup', 'sis:payments:prune-reviews',
             'list', 'help', 'route:list', 'schedule:list',
             'migrate', 'migrate:check', 'migrate:status', 'migrate:up', 'migrate:down', 'migrate:rollback',

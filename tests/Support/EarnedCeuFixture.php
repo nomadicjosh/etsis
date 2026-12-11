@@ -44,9 +44,10 @@ final class EarnedCeuFixture
         public bool $withdrawn = false,
         bool $lateDropPolicy = false,
         bool $knownWithdrawalGrade = true,
+        ?\SisFixture $sis = null,
     ) {
         require_once __DIR__ . '/OfferingCreditFixture.php';
-        $this->offering = $f = new OfferingCreditFixture();
+        $this->offering = $f = new OfferingCreditFixture($sis);
         $this->sis = $s = $f->sis;
         $f->editor->continuingEducation(
             'courses',

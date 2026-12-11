@@ -109,7 +109,7 @@ After reopening, verify that the authorized editor can read the original values.
 
 ## Recover coupled registration, academic credit and billing
 
-Use [selected billed-enrollment recovery](registration-history.md#recover-a-billed-enrollment-and-its-academic-and-billing-views) when the three journals verify but their current views disagree. Inspect by original enrollment reference, preserve the source, and apply only in stable maintenance. The selected enrollment and credit rows, credit bindings and disposable term-account views rebuild together or not at all. A damaged journal, missing original receipt or unsupported linkage stops recovery. Do not treat an original retry as a new registration, charge or refund.
+When the routing or decision indexes are damaged, first use [selected registration routing recovery](registration-history.md#recover-registration-and-academic-credit-routing-indexes) with the original enrollment and institutional credit references. Use [selected billed-enrollment recovery](registration-history.md#recover-a-billed-enrollment-and-its-academic-and-billing-views) when the three journals verify but their current views disagree. Inspect by original enrollment reference, preserve the source, and apply only in stable maintenance. The selected enrollment and credit rows, credit bindings and disposable term-account views rebuild together or not at all. A damaged journal, missing original receipt or unsupported linkage stops recovery. Do not treat an original retry as a new registration, charge or refund.
 
 ## Qualify an isolated restore and reopen deliberately
 

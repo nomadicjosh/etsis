@@ -74,10 +74,10 @@ final readonly class SqlAcademicCreditRepository implements AcademicCreditReposi
 
     public function recordEarnedCeus(EntityId $credit, array $award): void
     {
-        $facts = new \Domain\AcademicRecord\ValueObject\EarnedCeus($award)->facts;
+        $snapshot = new \Domain\AcademicRecord\ValueObject\EarnedCeus($award);
         if (
             $this->sql->update('sis_academic_credit_streams', [
-            'earned_ceus' => json_encode($facts, JSON_THROW_ON_ERROR),
+            'earned_ceus' => $snapshot->projectionJson(),
             ], ['id' => $credit->value]) !== 1
         ) {
             throw new ConcurrentModificationException('The earned CEU projection changed.');

@@ -53,6 +53,15 @@ final readonly class EarnedCeus
         return true;
     }
 
+    public function projectionJson(): string
+    {
+        $ordered = [];
+        foreach (self::FIELDS as $field) {
+            $ordered[$field] = $this->facts[$field];
+        }
+        return json_encode($ordered, JSON_THROW_ON_ERROR);
+    }
+
     public static function stored(?string $json): ?self
     {
         if ($json === null) {

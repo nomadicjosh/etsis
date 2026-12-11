@@ -750,6 +750,22 @@ final readonly class EnrollmentLedger
         return $this->load($id, $budget, checkCurrent: false, observe: $observe);
     }
 
+    /** Internal replay to reconstruct routing, without reading the selected disposable indexes. */
+    public function routingFacts(EntityId $id, HistoryReadBudget $budget, \Closure $observe): EnrollmentHistory
+    {
+        return $this->load($id, $budget, checkCurrent: false, observe: $observe, checkRouting: false);
+    }
+
+    /** Verify the section after rebuilding the selected route, allowing a separate current-row repair. */
+    public function verifyRoutingSeatInventory(
+        EntityId $id,
+        EntityId $section,
+        HistoryReadBudget $budget,
+        int $seatAdjustment,
+    ): void {
+        $this->sectionHead($section, $budget, $id, $seatAdjustment);
+    }
+
     /** Verify the ordinary current view and section inventory after a staged repair. */
     public function verifyRecovery(EntityId $id, Section $section, HistoryReadBudget $budget): void
     {
@@ -762,6 +778,7 @@ final readonly class EnrollmentLedger
         ?HistoryReadBudget $budget = null,
         bool $checkCurrent = true,
         ?\Closure $observe = null,
+        bool $checkRouting = true,
     ): EnrollmentHistory {
         $budget ??= new HistoryReadBudget();
         $root = EnrollmentHistory::root(new EnrollmentHistoryId($id->value));
@@ -815,7 +832,7 @@ final readonly class EnrollmentLedger
             }
         }
         $f = $root->facts();
-        $m = $this->records->mapping($id);
+        $m = $checkRouting ? $this->records->mapping($id) : null;
         if ($f === null) {
             if ($m !== null) {
                 throw new CorruptHistoryException();
@@ -850,22 +867,24 @@ final readonly class EnrollmentLedger
                 $budget
             );
         }
-        $seat = $root->seat() ?? throw new CorruptHistoryException();
-        if (
-            $m === null ||
-            count($m) !== 5 ||
-            $m["student_id"] !== $f["student_id"] ||
-            $m["section_id"] !== $f["section_id"] ||
-            $m["term_id"] !== $f["term_id"] ||
-            $m["last_sequence"] !== $seat["sequence"]
-        ) {
-            throw new CorruptHistoryException();
-        }
-        if (
-            $this->versions->enrollmentVersion($id)?->value !==
-            $root->sectionVersion() || $this->versions->enrollmentCredits($id) !== $root->creditChoice()?->milli
-        ) {
-            throw new CorruptHistoryException();
+        if ($checkRouting) {
+            $seat = $root->seat() ?? throw new CorruptHistoryException();
+            if (
+                $m === null ||
+                count($m) !== 5 ||
+                $m["student_id"] !== $f["student_id"] ||
+                $m["section_id"] !== $f["section_id"] ||
+                $m["term_id"] !== $f["term_id"] ||
+                $m["last_sequence"] !== $seat["sequence"]
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if (
+                $this->versions->enrollmentVersion($id)?->value !==
+                $root->sectionVersion() || $this->versions->enrollmentCredits($id) !== $root->creditChoice()?->milli
+            ) {
+                throw new CorruptHistoryException();
+            }
         }
         if ($checkCurrent) {
             $current = $this->records->current($id);
@@ -873,13 +892,15 @@ final readonly class EnrollmentLedger
                 throw new CorruptHistoryException();
             }
         }
-        $indices = $this->records->decisions($id);
-        if (count($indices) !== count($root->decisions())) {
-            throw new CorruptHistoryException();
-        }
-        foreach ($root->decisions() as $i => $d) {
-            if (!$this->same($indices[$i], $d)) {
+        if ($checkRouting) {
+            $indices = $this->records->decisions($id);
+            if (count($indices) !== count($root->decisions())) {
                 throw new CorruptHistoryException();
+            }
+            foreach ($root->decisions() as $i => $d) {
+                if (!$this->same($indices[$i], $d)) {
+                    throw new CorruptHistoryException();
+                }
             }
         }
         return $root;
@@ -887,8 +908,17 @@ final readonly class EnrollmentLedger
     /** @return array<string,mixed>|null */
     private function head(Section $section, ?HistoryReadBudget $budget = null): ?array
     {
-        $last = $this->records->latest($section->id);
-        $maximum = $this->records->maximumSequence($section->id);
+        return $this->sectionHead($section->id, $budget);
+    }
+
+    private function sectionHead(
+        EntityId $section,
+        ?HistoryReadBudget $budget = null,
+        ?EntityId $routingRepair = null,
+        int $seatAdjustment = 0,
+    ): ?array {
+        $last = $this->records->latest($section);
+        $maximum = $this->records->maximumSequence($section);
         if ($last === null) {
             if ($maximum !== 0) {
                 throw new CorruptHistoryException();
@@ -898,17 +928,21 @@ final readonly class EnrollmentLedger
         if ($last["sequence"] !== $maximum) {
             throw new CorruptHistoryException();
         }
-        $root = $this->load(new EntityId($last["enrollment_id"]), $budget);
+        $root = $this->load(
+            new EntityId($last["enrollment_id"]),
+            $budget,
+            checkCurrent: $last["enrollment_id"] !== $routingRepair?->value,
+        );
         $seat = $root->seat();
         if (
             $root->decision() !== $last["id"] ||
             $root->playhead() !== $last["stream_version"] ||
             ($root->facts() ?? throw new CorruptHistoryException())[
                 "section_id"
-            ] !== $section->id->value ||
+            ] !== $section->value ||
             $seat === null ||
             $seat["sequence"] !== $last["sequence"] ||
-            $seat["used_after"] !== $this->records->usedSeats($section->id)
+            $seat["used_after"] !== $this->records->usedSeats($section) + $seatAdjustment
         ) {
             throw new CorruptHistoryException();
         }

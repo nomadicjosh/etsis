@@ -249,3 +249,39 @@ try {
 if ($balance !== $sis->sql->one('sis_account_balances', ['id' => $account['id']])) {
     throw new RuntimeException('Coupled recovery did not restore the original account balance.');
 }
+
+$billedCredit = $sis->sql->one('sis_academic_credit_streams', ['enrollment_id' => $billedEnrollment->value]);
+$sis->sql->execute('DELETE FROM sis_academic_credit_streams WHERE id = ?', [$billedCredit['id']]);
+$registered = $kernel->all()['sis:projections:registration-routing'];
+$console = $registered->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$tryRouting = static function (
+    array $flags,
+    int $exit,
+    string $status,
+) use (
+    $kernel,
+    $billedCredit,
+    $billedEnrollment,
+): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => 'sis:projections:registration-routing', '--enrollment' => $billedEnrollment->value,
+        '--credit' => $billedCredit['id'], '--json' => true,
+    ]), $output);
+    if ($code !== $exit || json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Routing recovery returned the wrong or non-minimized console result.');
+    }
+};
+try {
+    $tryRouting(['--apply' => true], 1, 'maintenance_required');
+    $tryRouting([], 3, 'needs_reconciliation');
+    $mode->down();
+    $tryRouting(['--apply' => true], 0, 'applied');
+    $tryRouting([], 0, 'ready');
+    $tryRecovery([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
