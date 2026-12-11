@@ -1042,3 +1042,7 @@ The [operator procedure](academic-credit-history.md#restore-the-institutional-gr
 ## Published grading scale recovery
 
 The [operator procedure](academic-credit-history.md#restore-published-grading-scales-and-grade-definitions) repairs the selected scale checkpoint and current and historical grade definitions from verified publication evidence. It preserves original grade IDs, recorded program inheritance and posted student grades. Legacy unversioned definitions, conflicting routes and unrelated teaching projections remain outside this repair.
+
+## Recorded institutional grade view recovery
+
+The [operator procedure](academic-credit-history.md#restore-a-recorded-institutional-grade-view) restores three grade fields from protected enrollment, credit and grading publication evidence on an otherwise verified institutional credit. Attempted credits, billing, accepted corrections and notices remain unchanged. Missing academic credits, legacy unversioned grades and unrelated row damage are outside this command.

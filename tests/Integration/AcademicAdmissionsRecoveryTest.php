@@ -1720,6 +1720,106 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testInstitutionalGradeRecoveryRestoresLatestRecordedGradeWithoutReposting(): void
+    {
+        $s = $this->fixture->sis;
+        [$student, $section, $enrollment, $grades] = $this->graded();
+        $ledger = $s->academicCredits();
+        $ledger->saveGradeChangePolicy('approval', 0);
+        $review = $ledger->review(
+            $student->id, $section->id, $enrollment->id, new EntityId($grades['A']), 1,
+            reason: 'Fictional grade correction with independent approval.',
+            attemptedMilli: 1500,
+        );
+        $request = $ledger->commit($student->id, $section->id, $review['review_token']);
+        $s->access->actor = $s->user();
+        $review = $ledger->reviewGradeChange(
+            new EntityId($request['operation_id']),
+            'approved',
+            'Fictional independent approval.',
+        );
+        $accepted = $ledger->resolveGradeChange(new EntityId($request['operation_id']), $review['review_token']);
+
+        $table = 'sis_academic_credits';
+        $scope = ['source_id' => $enrollment->id->value];
+        $original = $s->sql->one($table, $scope);
+        $credit = new EntityId($original['id']);
+        $before = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $checks = 0;
+        $mode->method('status')->willReturnCallback(static function () use (
+            &$window,
+            &$expire,
+            &$checks,
+        ): MaintenanceState {
+            return $expire && ++$checks > 1 ? MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlInstitutionalGradeRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $ledger,
+            $s->enrollmentLedger(),
+            $s->gradeCatalog(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($credit, false, 500));
+        self::assertSame('not_found', $repair->run(EntityId::generate(), false, 500));
+        $s->sql->update($table, ['grade_id' => $grades['B'], 'completed_milli' => 0, 'grade_points_milli' => 0], $scope);
+        $damaged = $s->sql->one($table, $scope);
+        self::assertSame('maintenance_required', $repair->run($credit, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $s->sql->one($table, $scope));
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->update($table, ['attempted_milli' => 1800], $scope);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('The grade repair overwrote unrelated attempted-credit damage.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('1800', (string) $s->sql->one($table, $scope)['attempted_milli']);
+        }
+        $s->sql->update($table, ['attempted_milli' => $original['attempted_milli']], $scope);
+
+        $grade = $s->sql->one('sis_grades', ['id' => $grades['A']]);
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $grade['scale_version_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('The grade repair accepted an unverified grading publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $s->sql->one($table, $scope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $expire = true;
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('The grade repair committed after maintenance was lifted.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($damaged, $s->sql->one($table, $scope));
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        self::assertSame($original, $s->sql->one($table, $scope));
+        self::assertSame('ready', $repair->run($credit, true, 500));
+        self::assertSame($accepted, $ledger->resolveGradeChange(
+            new EntityId($request['operation_id']),
+            $review['review_token'],
+        ));
+        self::assertSame($before, $this->fixture->facts());
+    }
+
     public function testGradingScaleRecoveryRetainsHistoricalGradesAndProgramInheritance(): void
     {
         $s = $this->fixture->sis;

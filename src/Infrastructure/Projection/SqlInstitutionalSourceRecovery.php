@@ -39,6 +39,7 @@ final readonly class SqlInstitutionalSourceRecovery
         array &$receipts,
         bool $checkingRequests = true,
         ?Closure $observe = null,
+        bool $checkingCredit = true,
     ): array {
         $row = $this->evidence->row('sis_academic_credits', $credit->value);
         $route = $this->evidence->row('sis_academic_credit_streams', $credit->value);
@@ -73,7 +74,7 @@ final readonly class SqlInstitutionalSourceRecovery
             $observe?->__invoke($event);
         };
         $academic = $checkingRequests
-        ? $this->credits->recoveryFacts($credit, $budget, checkCurrent: true, observe: $record)
+        ? $this->credits->recoveryFacts($credit, $budget, checkCurrent: $checkingCredit, observe: $record)
         : $this->credits->gradeChangeRecoveryFacts($credit, $budget, $record);
         $firstEnrollment = null;
         $registration = $this->enrollments->recoveryFacts(
@@ -109,10 +110,17 @@ final readonly class SqlInstitutionalSourceRecovery
         ];
     }
 
-    public function verifyBoundary(EntityId $credit, array $prepared): void
-    {
+    public function verifyBoundary(
+        EntityId $credit,
+        array $prepared,
+        ?array $repairedCredit = null,
+    ): void {
+        $expected = $prepared['binding'];
+        if ($repairedCredit !== null) {
+            $expected['academic_credit'] = $repairedCredit;
+        }
         if (
-            $this->binding($credit, $prepared['enrollment'], $prepared['student']) !== $prepared['binding'] ||
+            $this->binding($credit, $prepared['enrollment'], $prepared['student']) !== $expected ||
             array_map($this->evidence->anchor(...), $prepared['streams']) !== $prepared['anchors']
         ) {
             throw new ConcurrentModificationException();

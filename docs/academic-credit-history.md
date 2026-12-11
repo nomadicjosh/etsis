@@ -740,3 +740,19 @@ Recovery verifies the selected protected stream and every original operation rec
 `unrecorded` means no journal or projection was found for the selected scale. The command creates nothing in that case. It refuses unexplained rows or competing identities and does not guess where a misrouted grade belongs. Follow the [emergency recovery runbook](emergency-history-recovery.md) if the evidence does not verify. The default replay allowance is 500 events and can be raised to 1,000 with `--events`. The procedure also caps the repair at 999 grade definitions and never applies a partial plan if it reaches a limit.
 
 The scale recovery and its comparison-policy and certification companion checks passed **3 tests with 65 assertions on isolated PostgreSQL**. The grading-scale test used genuine institutional and program publications, a posted grade tied to an older definition, and a later return to institutional rules. It exercised read-only inspection, refusal on missing receipts and competing routes, rollback on maintenance-window change, and normal publication after repair.
+
+## Restore a recorded institutional grade view
+
+Use this procedure when an existing institutional academic-credit row shows the wrong or missing posted grade, completed credits, or grade points. Select the internal **academic credit** ULID, not the enrollment, section, or grade-change request reference.
+
+```sh
+php codex sis:projections:institutional-grade --credit=CREDIT_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve a matched backup, drain ordinary writers, and repeat the command with `--apply` during stable maintenance. Inspect again for `ready` and check the grade through the normal authorized academic-record workflow before reopening.
+
+The repair verifies the selected enrollment and credit histories and their receipts, the original versioned grade definition and its publication receipt, and the non-grade fields and bindings of the existing credit. It restores the grade reference, completed credits and grade points exactly as retained. It does not reapprove a correction, recalculate against today's scale, change attempted credits, adjust charges, reopen an enrollment, or send notices. No new event or receipt is created.
+
+This command does not recreate a missing credit row or repair attempted-credit, routing, or posting-term damage. Early-removed, ungraded, legacy unversioned and non-institutional credits are outside its scope. If the grade definition is damaged, use [grading scale recovery](#restore-published-grading-scales-and-grade-definitions) first. If the protected evidence does not verify, start with the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed **3 tests with 56 assertions** across institutional grade, grade-change request and grading-scale recovery. The institutional grade case used an independently approved correction and verified read-only inspection, refusal on unrelated damage and a missing publication receipt, maintenance rollback, and a safe retry of the original approval after repair.

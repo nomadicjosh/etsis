@@ -36,6 +36,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:projections:requirement-selection --pursuit=01K00000000000000000000001 --apply',
             'sis:projections:transfer-routing --award=01K00000000000000000000001 --apply',
             'sis:projections:institutional-attribution --credit=01K00000000000000000000001 --apply',
+            'sis:projections:institutional-grade --credit=01K00000000000000000000001 --apply',
             'sis:projections:grade-change-requests --credit=01K00000000000000000000001 --apply',
             'sis:projections:grade-certifications --section=01K00000000000000000000001 --apply',
             'sis:projections:grade-comparison-policy --apply',

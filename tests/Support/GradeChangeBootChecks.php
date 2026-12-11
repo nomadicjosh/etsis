@@ -156,6 +156,30 @@ if (
     throw new RuntimeException('Grade-change recovery changed the approved grade.');
 }
 
+$gradeProjectionInput = array_replace($gradeRecoveryInput, ['command' => 'sis:projections:institutional-grade']);
+$console = $kernel->all()['sis:projections:institutional-grade']->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$gradeScope = ['id' => $recoveryCredit['id']];
+$recordedEvents = $sis->sql->rows('sis_history_events');
+$sis->sql->update('sis_academic_credits', ['grade_id' => null, 'grade_points_milli' => 0], $gradeScope);
+try {
+    $runGradeRecovery($gradeProjectionInput, 3, 'needs_reconciliation');
+    $runGradeRecovery($gradeProjectionInput + ['--apply' => true], 1, 'maintenance_required');
+    $recoveryMode->down();
+    $runGradeRecovery($gradeProjectionInput + ['--apply' => true], 0, 'applied');
+    $runGradeRecovery($gradeProjectionInput, 0, 'ready');
+} finally {
+    $recoveryMode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $recoveryCredit !== $sis->sql->one('sis_academic_credits', $gradeScope) ||
+    $recordedEvents !== $sis->sql->rows('sis_history_events')
+) {
+    throw new RuntimeException('Institutional grade recovery did not restore the original approval evidence.');
+}
+
 // The same real routes handle a retained late-withdrawal grade without reopening it.
 $sis->access->staff = true;
 $student = $sis->student($sis->user());
