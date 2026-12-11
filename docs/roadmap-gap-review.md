@@ -1029,3 +1029,8 @@ The [operator procedure](student-academic-work.md#restore-institutional-coursewo
 ## Institutional grade-change request recovery
 
 The [operator procedure](academic-credit-history.md#restore-institutional-grade-change-request-views) restores the encrypted request views for one institutional credit together. The linked enrollment and credit, request and resolution events, and operation receipts must verify. The repair keeps the approved grade and a separate later pending request intact, refuses unexplained rows, and never issues a new approval or notice.
+
+
+## Class grade-certification summary recovery
+
+Certification decisions remain in the protected journal. A minimal, rebuildable summary index now supports the existing archive without containing individual grades, names, reasons, or actor identities. The [operator procedure](academic-credit-history.md#restore-class-grade-certification-summaries) checks one section’s histories and operation receipts before rebuilding summaries together. The authorized archive falls back to journal-derived summaries if the index disagrees. No grades are reposted and no new certification is issued during repair.

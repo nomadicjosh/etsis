@@ -568,6 +568,8 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\Persistence\Repository\SqlRegistrationRepository::class,
             \Domain\Registration\Service\RegistrationBilling::class =>
                 \Infrastructure\Persistence\EventSourcedRegistrationBilling::class,
+            \Domain\Gradebook\Repository\GradeCertificationViews::class =>
+                \Infrastructure\Persistence\Repository\SqlGradeCertificationViews::class,
             \Domain\Gradebook\Repository\GradeCertificationRoster::class =>
                 \Infrastructure\Persistence\Repository\SqlGradeCertificationRoster::class,
             \Domain\Gradebook\Repository\GradebookRepository::class =>

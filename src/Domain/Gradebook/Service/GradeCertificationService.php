@@ -11,8 +11,10 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Gradebook\Event\ClassGradesWereCertified;
 use Domain\Gradebook\GradeCertificationHistory;
 use Domain\Gradebook\Repository\GradeCertificationRoster;
+use Domain\Gradebook\Repository\GradeCertificationViews;
 use Domain\Gradebook\ValueObject\GradeCertificationId;
 use Domain\Gradebook\ValueObject\GradeCertificationSnapshot;
+use Domain\Gradebook\ValueObject\GradeCertificationSummary;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Registration\Repository\SectionVersionRepository;
 use Domain\Registration\Service\EnrollmentLedger;
@@ -52,6 +54,7 @@ final readonly class GradeCertificationService
         private AuditTrail $audit,
         private Clock $clock,
         private ReviewProof $proofs,
+        private GradeCertificationViews $views,
     ) {
     }
     public function readiness(EntityId $section): array
@@ -247,6 +250,9 @@ final readonly class GradeCertificationService
                 new EventContext($actor, $at, $operation, reason: trim($reason)),
                 [$event],
             );
+            $this->views->add(GradeCertificationSummary::fromRecord($event->payload() + [
+                'version' => $event->playhead(), 'recorded_at' => $at->format(DATE_ATOM),
+            ]));
             $this->authorize($section, $actor);
             $this->proofs->validate(
                 $token,
@@ -310,10 +316,17 @@ final readonly class GradeCertificationService
                     static fn(array $r): bool => $before === 0 || $r["version"] < $before,
                 ),
             );
-            $items = array_map(
-                fn(array $r): array => $this->metadata($r, null),
-                array_slice($rows, 0, 10),
-            );
+            $page = array_slice($rows, 0, 10);
+            $index = $this->views->page($section, $before);
+            $items = [];
+            foreach ($page as $position => $record) {
+                $expected = GradeCertificationSummary::fromRecord($record);
+                $candidate = $index[$position] ?? null;
+                // The journal defines membership, ordering and content even when the index is absent or damaged.
+                $items[] = GradeCertificationSummary::display(
+                    GradeCertificationSummary::matches($candidate, $expected) ? $candidate : $expected,
+                );
+            }
             $this->audit->record($actor, "gradebook.certifications_read", $section);
             $this->authorize($section, $actor);
             return [

@@ -540,7 +540,7 @@ A reason is required. The review shows current student identities alongside reta
 
 **Review certification → Confirm certification** uses an encrypted twenty-minute actor/section/operation/intent/version/date proof. Student locks are sorted before section/course/term locks. Candidate membership is obtained before the transaction; fresh membership is checked after locks, before reading the source histories, so a changed roster cannot silently shrink the reviewed class. Confirmation rechecks grade/enrollment versions, reason, gap acknowledgement, current faculty assignment or management scope, certification duty, review expiry and date after the required audit. Writes share the existing atomic transaction. A competing certification requires a fresh review. The [recovery controls below](#recover-class-certification-and-archived-rosters) distinguish an uncertain original confirmation from a definite refusal and a separate current-read failure; no draft or proof is saved in browser storage.
 
-Each accepted decision appends `ClassGradesWereCertified` to the section's `class_grade_certifications` stream in **the existing `sis_history_events` table**. The stream's expected version supplies accepted server order; preview ULID creation time does not. There is no second event table or editable certification projection. An accepted operation can return its original receipt after expiry or subsequent source changes, while still requiring current authorization. It does not repost grades, freeze corrections, close enrollment, alter scores, issue awards, change charges or trigger an external effect.
+Each accepted decision appends `ClassGradesWereCertified` to the section's `class_grade_certifications` stream in **the existing `sis_history_events` table**. The stream's expected version supplies accepted server order; preview ULID creation time does not. There is no second event table or editable certification record. The disposable [certification summary index](#restore-class-grade-certification-summaries) is not authoritative. An accepted operation can return its original receipt after expiry or subsequent source changes, while still requiring current authorization. It does not repost grades, freeze corrections, close enrollment, alter scores, issue awards, change charges or trigger an external effect.
 
 The readiness view compares the latest certification against the verified current roster and posted-grade source versions. Later final-grade/unit/source/enrollment changes require a new review; the original certification remains historical evidence. A later date or a working-score edit alone does not stale the recorded grades. Incomplete readiness makes the current comparison unavailable, rather than silently treating an earlier certificate as current.
 
@@ -691,3 +691,19 @@ The repair verifies the institutional enrollment and credit histories, including
 Recovery does not approve a request, post or reverse a grade, reopen a withdrawn course, change billing, or reissue notices. It refuses unexplained request rows, conflicting routing, or unverified sources. If no requests were recorded, it does not invent one. Use the [emergency recovery runbook](emergency-history-recovery.md) when protected history or a receipt does not verify.
 
 Isolated PostgreSQL passed 3 tests with 40 assertions for grade-change request and companion attribution recovery. The grade-change case covered read-only inspection, missing receipt and unexplained row refusal, rollback after a later request write failed, preservation of an already approved grade and a separate pending request, safe retry of the original approval, and a normal rejection after recovery.
+
+## Restore class grade-certification summaries
+
+Migration `20261210000000_CreateSisGradeCertificationViews` adds a disposable summary index for certification listings. It does not backfill, alter, or replace the existing certification events. Each new certification records its summary in the same transaction. The archive still reads and verifies protected history. If a summary is missing or disagrees with the journal, the archive displays only the verified journal result. The index contains no student names, individual grades, reasons, or actor IDs.
+
+Use the internal **section** ULID.
+
+```sh
+php codex sis:projections:grade-certifications --section=SECTION_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve the database, drain ordinary writers, and rerun with `--apply` during stable maintenance. Inspect again for `ready`, then reopen the certification history through the normal authorized workflow. For earlier installations, the same procedure explicitly builds the section's summaries from retained certifications after the migration.
+
+The command verifies the section’s protected certification sequence and original operation receipts. It restores all missing or damaged summaries for that section together, preserving earlier certifications and their order even when grades have since changed. A conflicting section route, an unexplained summary, or an unverified receipt stops the repair. It does not recertify the class, recalculate the historical roster, post grades, or send notices. If the protected source does not verify, use the [emergency recovery runbook](emergency-history-recovery.md).
+
+The summary index migration and recovery passed isolated PostgreSQL qualification. The certification and companion grade-change cases passed 2 tests with 35 assertions. The certification case checked read-only inspection, missing receipt and conflicting section refusal, rollback after a failed summary update, original receipt retry, both retained grade snapshots, and a subsequent authorized certification.

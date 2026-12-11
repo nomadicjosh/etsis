@@ -1720,6 +1720,124 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testGradeCertificationRecoveryRestoresSummariesWithoutRecertifyingGrades(): void
+    {
+        $s = $this->fixture->sis;
+        [$student, $section, $enrollment, $grades] = $this->graded();
+        $service = $s->gradeCertifications();
+        $confirm = static fn (array $review): array => $service->confirm(
+            $section->id,
+            new EntityId($review['operation_id']),
+            $review['revision'],
+            $review['expected_version'],
+            $review['reason'],
+            $review['acknowledged_history_gaps'],
+            $review['review_token'],
+        );
+        $first = $service->review($section->id, 'Fictional original class certification.', true);
+        $firstReceipt = $confirm($first);
+        $credit = $s->academicCredits();
+        $correction = $credit->review(
+            $student->id, $section->id, $enrollment->id, new EntityId($grades['A']), 1,
+            reason: 'Fictional grade correction after certification.',
+        );
+        $credit->commit($student->id, $section->id, $correction['review_token']);
+        $second = $service->review($section->id, 'Fictional later class certification.', true);
+        $confirm($second);
+        $table = 'sis_grade_certification_views';
+        $scope = ['section_id' => $section->id->value];
+        $snapshot = static function () use ($s, $table, $scope): array {
+            $rows = array_column($s->sql->rows($table, $scope), null, 'id');
+            ksort($rows);
+            return $rows;
+        };
+        $original = $snapshot();
+        self::assertCount(2, $original);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlGradeCertificationRecovery(
+            $s->sql, EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->registration, $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($section->id, true, 500));
+        self::assertSame('ready', $repair->run($section->id, false, 500));
+
+        $s->sql->execute('DELETE FROM sis_grade_certification_views WHERE id = ?', [$first['operation_id']]);
+        $s->sql->update($table, ['student_count' => 999, 'source_hash' => str_repeat('0', 64)], [
+            'id' => $second['operation_id'],
+        ]);
+        $damaged = $snapshot();
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo = $s->connection->pdo;
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($section->id, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $snapshot());
+
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $first['operation_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($section->id, true, 500);
+            self::fail('Certification recovery accepted a missing original receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $snapshot());
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $other = $s->section();
+        $s->sql->insert($table, array_replace($original[$first['operation_id']], ['section_id' => $other->id->value]));
+        try {
+            $repair->run($section->id, true, 500);
+            self::fail('Certification recovery overwrote a competing section route.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($other->id->value, $s->sql->one($table, ['id' => $first['operation_id']])['section_id']);
+        }
+        $s->sql->execute('DELETE FROM sis_grade_certification_views WHERE id = ?', [$first['operation_id']]);
+
+        if ($pg) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_certification() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional certification refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_certification BEFORE UPDATE ON sis_grade_certification_views
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_certification()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_certification BEFORE UPDATE ON sis_grade_certification_views
+                BEGIN SELECT RAISE(ABORT, 'fictional certification refusal'); END");
+        }
+        // Leave the fixture's other section intact and compare every retained business fact after recovery.
+        $before = $this->fixture->facts();
+        try {
+            $repair->run($section->id, true, 500);
+            self::fail('Certification recovery committed a partial summary rebuild.');
+        } catch (PDOException) {
+            self::assertSame($damaged, $snapshot());
+            self::assertSame($before, $this->fixture->facts());
+        } finally {
+            if ($pg) {
+                $pdo->exec('DROP TRIGGER reject_fixture_certification ON sis_grade_certification_views');
+                $pdo->exec('DROP FUNCTION reject_fixture_certification()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_certification');
+            }
+        }
+        self::assertSame('applied', $repair->run($section->id, true, 500));
+        self::assertSame('ready', $repair->run($section->id, true, 500));
+        self::assertSame($original, $snapshot());
+        self::assertSame($firstReceipt, $confirm($first));
+        self::assertSame($before, $this->fixture->facts());
+        self::assertSame('B', $service->detail($section->id, new EntityId($first['operation_id']))['rows'][0]['grade_code']);
+        self::assertSame('A', $service->detail($section->id, new EntityId($second['operation_id']))['rows'][0]['grade_code']);
+        $next = $service->review($section->id, 'Fictional follow-up after recovery.', true);
+        $confirm($next);
+        self::assertSame('ready', $repair->run($section->id, false, 500));
+    }
+
     public function testInstitutionalGradeChangeRecoveryPreservesResolvedAndPendingDecisions(): void
     {
         $r = $this->fixture;

@@ -28,6 +28,7 @@ final class NativeQualificationDatabase
     private static ?\WeakMap $active = null;
     private string $phase = 'created';
     private bool $schemaReady = false;
+    private const string GRADE_CERTIFICATION_VIEWS = 'sis_grade_certification_views';
     private static ?self $shared = null;
     private ?PdoConnection $source = null;
     private string $driver;
@@ -218,6 +219,10 @@ final class NativeQualificationDatabase
         $this->database->pdo->exec('SET SESSION FOREIGN_KEY_CHECKS = 0');
         if (!$this->schemaReady) {
             foreach ($tables as $index => $table) {
+                if ($table === self::GRADE_CERTIFICATION_VIEWS) {
+                    $this->installGradeCertificationViews();
+                    continue;
+                }
                 if ($index % 20 === 0) {
                     $this->phase = 'cloning_' . $index;
                     $this->writeLease();
@@ -298,6 +303,20 @@ final class NativeQualificationDatabase
         $this->writeLease();
     }
 
+    private function installGradeCertificationViews(): void
+    {
+        // Apply new DDL only to the disposable target. The installed source schema stays read-only.
+        require_once dirname(__DIR__, 2) . '/database/migrations/20261210000000_CreateSisGradeCertificationViews.php';
+        $migration = new \CreateSisGradeCertificationViews('20261210000000');
+        $migration->setObjectMap(new \ArrayObject([
+            'phpmig.adapter' => new \Qubus\Expressive\Migration\Adapter\DbalMigrationAdapter(
+                $this->database,
+                'etsis_qualification_migrations',
+            ),
+        ]));
+        $migration->up();
+    }
+
     private static function selectedDatabase(PdoConnection $connection): string
     {
         $sql = $connection->pdo->getAttribute(PDO::ATTR_DRIVER_NAME) === 'pgsql'
@@ -314,7 +333,11 @@ final class NativeQualificationDatabase
             $this->source = self::connect($source);
             $this->source->pdo->exec('SET default_transaction_read_only = on');
             $schema = new PostgresQualificationSchema($this->source->pdo, $this->database->pdo);
-            $this->seedOrder = $schema->copy($tables);
+            $this->seedOrder = $schema->copy(array_values(array_diff($tables, [self::GRADE_CERTIFICATION_VIEWS])));
+            if (in_array(self::GRADE_CERTIFICATION_VIEWS, $tables, true)) {
+                $this->installGradeCertificationViews();
+                $this->seedOrder[] = self::GRADE_CERTIFICATION_VIEWS;
+            }
             // DDL is copied once. Release the read-only source before two workers need connection slots.
             unset($schema);
             $this->source = null;

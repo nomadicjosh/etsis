@@ -962,6 +962,7 @@ final class SisFixture
             $audit ?? $this->audit,
             $this->clock,
             new \Domain\Shared\Service\ReviewProof($this->dropCipher, $this->clock),
+            new \Infrastructure\Persistence\Repository\SqlGradeCertificationViews($this->sql),
         );
     }
 

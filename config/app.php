@@ -202,6 +202,7 @@ return [
         \Application\Console\Commands\ReconcileTransferRoutingCommand::class,
         \Application\Console\Commands\ReconcileInstitutionalAttributionCommand::class,
         \Application\Console\Commands\ReconcileInstitutionalGradeChangesCommand::class,
+        \Application\Console\Commands\ReconcileGradeCertificationCommand::class,
         \Application\Console\Commands\ReconcileRestrictionCommand::class,
         \Application\Console\Commands\ReconcileGraduationReportsCommand::class,
         \Application\Console\Commands\ReconcileCurriculumReportsCommand::class,

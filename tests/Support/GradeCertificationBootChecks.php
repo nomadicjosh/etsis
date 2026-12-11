@@ -53,6 +53,47 @@ $detailPath = $base . "history/" . $review["operation_id"] . "/";
 if ($read($detailPath)["rows"][0]["grade_code"] !== "A") {
     throw new RuntimeException("Retained class grade lost.");
 }
+$summaryTable = 'sis_grade_certification_views';
+$summaryKey = ['id' => $review['operation_id']];
+$summaryOriginal = $sis->sql->one($summaryTable, $summaryKey);
+$protected = EventStoreFixture::historyDigest($sis->sql);
+$sis->sql->update($summaryTable, ['student_count' => 999], $summaryKey);
+if ($read($base . 'history/')['items'][0]['student_count'] !== 1) {
+    throw new RuntimeException('A damaged certification summary overrode protected history.');
+}
+$sis->sql->execute('DELETE FROM sis_grade_certification_views WHERE id = ?', [$review['operation_id']]);
+if (count($read($base . 'history/')['items']) !== 1) {
+    throw new RuntimeException('Missing summaries hid an already recorded certification.');
+}
+$console = $kernel->all()['sis:projections:grade-certifications']->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$input = ['command' => 'sis:projections:grade-certifications', '--section' => $section->id->value, '--json' => true];
+$run = static function (array $options, int $exit, string $status) use ($kernel): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options), $output);
+    if ($code !== $exit || json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Grade certification recovery returned an unexpected or non-minimized status.');
+    }
+};
+$run($input, 3, 'needs_reconciliation');
+$run($input + ['--apply' => true], 1, 'maintenance_required');
+$mode->down();
+try {
+    $run($input + ['--apply' => true], 0, 'applied');
+    $run($input, 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $summaryOriginal !== $sis->sql->one($summaryTable, $summaryKey) ||
+    $protected !== EventStoreFixture::historyDigest($sis->sql)
+) {
+    throw new RuntimeException('Certification recovery changed protected history or restored the wrong view.');
+}
+
 $sis->access->staff = false;
 $sis->access->grants = ["sis:gradebook:certify"];
 $response = $app->router->match(
