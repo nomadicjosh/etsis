@@ -215,6 +215,30 @@ if (
 ) {
     throw new RuntimeException('Graduation reporting recovery changed business facts or failed to restore reporting.');
 }
+$recoveryConsole->setAutoExit(false);
+$runCaseRecovery = static function (array $options, int $exit, string $status) use ($kernel, $graduationPursuit): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options + [
+        'command' => 'sis:projections:graduation-case', '--pursuit' => $graduationPursuit, '--json' => true,
+    ]), $output);
+    if ($code !== $exit || json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Graduation case recovery returned an unexpected or non-minimized status.');
+    }
+};
+$sis->sql->execute('DELETE FROM sis_graduation_cases WHERE id = ?', [$graduationPursuit]);
+$runCaseRecovery([], 3, 'needs_reconciliation');
+$runCaseRecovery(['--apply' => true], 1, 'maintenance_required');
+$recoveryMode->down();
+try {
+    $runCaseRecovery(['--apply' => true], 0, 'applied');
+    $runCaseRecovery([], 0, 'ready');
+} finally {
+    $recoveryMode->up();
+    $recoveryConsole->setAutoExit($recoveryAutoExit);
+}
+if ($graduationFacts !== array_map($sis->sql->rows(...), $graduationTables)) {
+    throw new RuntimeException('Graduation case recovery did not restore the case without other changes.');
+}
 $evaluation = static function (string $path) use ($teachingPost): array {
     $response = $teachingPost($path . 'evaluation/', ['version' => 1]);
     if (

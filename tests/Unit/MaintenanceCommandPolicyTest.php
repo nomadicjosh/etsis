@@ -39,6 +39,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:projections:advising-dates --check-in=01K00000000000000000000001 --apply',
             'sis:projections:curriculum-reports --pursuit=01K00000000000000000000001 --apply',
             'sis:projections:graduation-reports --pursuit=01K00000000000000000000001 --apply',
+            'sis:projections:graduation-case --pursuit=01K00000000000000000000001 --apply',
             'sis:accounts:prune-setup --apply --limit=50',
             'sis:accounts:email-verification --prune --apply --limit=50',
             'migrate:status', 'migrate:up', 'migrate:rollback', 'schedule:list', 'route:list', 'sis:access:bootstrap',

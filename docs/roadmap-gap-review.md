@@ -984,3 +984,8 @@ The [operator procedure](enrollment-load.md#restore-a-published-enrollment-load-
 ## Advisor assignment recovery
 
 The [operator procedure](academic-advising.md#restore-a-pursuits-recorded-advisor-assignments) covers restoring a verified pursuit’s dated advisor list, including a later decision to remove an earlier assignment. The repair refuses unrecorded or conflicting rows and does not change current employment or advisor eligibility, replay appointments, or modify private notes. This closes the assignment view, not all advising operational recovery.
+
+
+## Graduation case and credential view recovery
+
+The [operator procedure](graduation-and-credentials.md#restore-a-graduation-case-and-its-credential-view) restores one case and its current reporting row from authenticated graduation decisions. Awarded cases require the corresponding protected pursuit closure and authenticated receipts. The repair is atomic, preserves corrections and revocations, and does not create awards, notices, or document artifacts. Broader institutional restore and cutover acceptance remains open.

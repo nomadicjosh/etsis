@@ -200,3 +200,19 @@ Grant `sis:student:read` with `sis:graduation:review` to eligibility reviewers. 
 Reviews show the current verified person name and institutional ID, lock the person record and retain its core identity reference. A changed canonical person link cannot reuse an earlier graduation stream. Group confirmation uses the fresh reviewed identities, rather than trusting the names previously displayed in the queue.
 
 The protected `graduation` stream uses the pursuit ULID in the existing authoritative event journal. It retains the exact bounded eligibility basis, decision chain, actor, reason, effective time, credential and original operation receipts. `sis_graduation_cases` stores only a reconstructible routing/version/hash/queue projection. No historical awards are inferred from existing rows, graduation-looking program names, status or legacy boolean/date fields. All commands share the student's transaction lock and require expected versions, mandatory audit, source checks and framework CSRF protection. Private readers are owner/staff scoped and no-store. Drafts and review proofs stay in page memory.
+
+## Restore a graduation case and its credential view
+
+Use the internal **pursuit** ULID, not the student, award, or group-conferral reference.
+
+```sh
+php codex sis:projections:graduation-case --pursuit=PURSUIT_ULID --json
+```
+
+Inspection is read-only. If it returns `needs_reconciliation`, preserve the database and drain web, worker, and administrative writers. Add `--apply` in stable maintenance, then inspect again for `ready`. Have an authorized registrar reopen the original credential and decision history. The separate [report-index repair](#recover-a-failed-private-graduation-export) remains available when only reporting is affected and the case already verifies.
+
+The command verifies the protected graduation decisions and original operation receipts. If the pursuit ever received an award, it also verifies the recorded pursuit closure and its receipts. It repairs the case and current report row in one transaction, keeping an already valid row unchanged. A corrected credential retains its original identity, and a revoked credential stays revoked. Conflicting ownership, an unverifiable pursuit closure, or a missing receipt stops the repair.
+
+Recovery does not confer or revoke a credential, reopen a pursuit, reissue an official document, or send a notice. It does not repair the pursuit status stream or replace archived exports. Use the [emergency runbook](emergency-history-recovery.md) if source history does not verify.
+
+Isolated PostgreSQL passed 2 tests with 38 assertions for graduation case and companion pursuit recovery. The case test verified read-only inspection, missing closure-receipt refusal, rollback when a report write failed after the case insert, restoration of a corrected credential, retry of the original conferral, and preservation of a later revocation.

@@ -657,6 +657,122 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($accepted, $snapshot());
     }
 
+    public function testGraduationCaseRecoveryRestoresCredentialViewsWithoutIssuingAnotherAward(): void
+    {
+        require_once dirname(__DIR__) . '/Support/GraduationFixture.php';
+        $s = $this->fixture->sis;
+        if (!\Infrastructure\Persistence\Migration\PortableView::exists($s->connection, 'sis_transfer_sources')) {
+            require_once dirname(__DIR__, 2) . '/database/migrations/20261127000009_CreateSisInternalTransfers.php';
+            $s->connection->command(\CreateSisInternalTransfers::viewSql($s->connection));
+        }
+        $f = new \Tests\Support\GraduationFixture(sis: $s);
+        $pursuit = $f->curriculum->assignment;
+        $f->confirm($f->review());
+        $award = $f->review('confer');
+        $awardResult = $f->confirm($award);
+        $f->confirm($f->review('correct', ['title' => 'Corrected fictional title', 'honors' => 'With distinction']));
+        $original = $f->current();
+        $where = ['id' => $pursuit->value];
+        $case = $s->sql->one('sis_graduation_cases', $where);
+        $reports = $s->graduationReporting();
+        $report = $reports->verified($reports->current($pursuit));
+        $facts = static function () use ($f): array {
+            $snapshot = $f->facts();
+            unset($snapshot['sis_graduation_cases'], $snapshot['sis_graduation_report_index']);
+            return array_map(static function (array $rows): array {
+                $hashes = array_map(static fn (array $row): string => hash(
+                    'sha256',
+                    json_encode($row, JSON_THROW_ON_ERROR),
+                ), $rows);
+                sort($hashes, SORT_STRING);
+                return $hashes;
+            }, $snapshot);
+        };
+        $history = $facts();
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlGraduationCaseRecovery(
+            $s->sql,
+            $f->curriculum->r->history,
+            new SqlStudentRecordRepository($s->sql),
+            $s->programStatusLedger(),
+            $reports,
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($pursuit, false, 500));
+        self::assertSame('maintenance_required', $repair->run($pursuit, true, 500));
+        $s->sql->execute('DELETE FROM sis_graduation_cases WHERE id = ?', [$pursuit->value]);
+        $s->sql->update('sis_graduation_report_index', ['sealed_state' => 'invalid'], $where);
+        $damaged = $reports->current($pursuit);
+        $pdo = $s->connection->pdo;
+        $pgsql = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pgsql ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($pursuit, false, 500));
+            self::assertSame($damaged, $reports->current($pursuit));
+        } finally {
+            $pdo->exec($pgsql ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $closure = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
+            new EntityId($award['operation_id']), 'graduation.close',
+        );
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $closure->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$closure->value]);
+        try {
+            $repair->run($pursuit, true, 500);
+            self::fail('Repair accepted a missing closure receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows('sis_graduation_cases', $where));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        if ($pgsql) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_graduation() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional report refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_graduation BEFORE UPDATE ON sis_graduation_report_index
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_graduation()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_graduation BEFORE UPDATE ON sis_graduation_report_index
+                BEGIN SELECT RAISE(ABORT, 'fictional report refusal'); END");
+        }
+        try {
+            $repair->run($pursuit, true, 500);
+            self::fail('Repair committed a case without its reporting view.');
+        } catch (PDOException) {
+            self::assertSame([], $s->sql->rows('sis_graduation_cases', $where));
+            self::assertSame($damaged, $reports->current($pursuit));
+        } finally {
+            if ($pgsql) {
+                $pdo->exec('DROP TRIGGER reject_fixture_graduation ON sis_graduation_report_index');
+                $pdo->exec('DROP FUNCTION reject_fixture_graduation()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_graduation');
+            }
+        }
+
+        self::assertSame('applied', $repair->run($pursuit, true, 500));
+        self::assertSame($case, $s->sql->one('sis_graduation_cases', $where));
+        self::assertSame($report, $reports->verified($reports->current($pursuit)));
+        self::assertSame($original, $f->current());
+        self::assertSame($awardResult, $f->confirm($award));
+        self::assertSame($history, $facts());
+        $f->confirm($f->review('revoke'));
+        $revoked = $facts();
+        $s->sql->execute('DELETE FROM sis_graduation_report_index WHERE id = ?', [$pursuit->value]);
+        self::assertSame('applied', $repair->run($pursuit, true, 500));
+        self::assertSame('ready', $repair->run($pursuit, false, 500));
+        self::assertSame('revoked', $reports->verified($reports->current($pursuit))['status']);
+        self::assertNull($f->current()['credential']);
+        self::assertSame($revoked, $facts());
+    }
+
     public function testDegreeProgressRecordRecoveryPreservesTheOriginalAuditObservation(): void
     {
         require_once dirname(__DIR__) . '/Support/RecordedProgressVerificationFixture.php';

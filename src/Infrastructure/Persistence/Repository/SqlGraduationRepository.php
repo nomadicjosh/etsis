@@ -32,14 +32,7 @@ final readonly class SqlGraduationRepository implements GraduationRepository
     public function save(GraduationCase $root, int $expected): void
     {
         $previous = $this->find(new EntityId((string) $root->aggregateId()));
-        $s = $root->state();
-        $row = [
-            "id" => (string) $root->aggregateId(),
-            "student_id" => $s["student_id"],
-            "version" => $root->playhead(),
-            "source_hash" => GraduationSchema::hash($s),
-            "eligible" => (int) ($s["eligibility"]["eligible"] ?? false),
-        ];
+        $row = self::projection($root);
         if ($expected === 0) {
             $this->sql->insert("sis_graduation_cases", $row);
         } elseif (
@@ -53,6 +46,19 @@ final readonly class SqlGraduationRepository implements GraduationRepository
             );
         }
         $this->reporting->advance($root, $expected, $previous);
+    }
+
+    /** Shared deterministic case row for ordinary writes and explicit recovery. */
+    public static function projection(GraduationCase $root): array
+    {
+        $s = $root->state();
+        return [
+            "id" => (string) $root->aggregateId(),
+            "student_id" => $s["student_id"],
+            "version" => $root->playhead(),
+            "source_hash" => GraduationSchema::hash($s),
+            "eligible" => (int) ($s["eligibility"]["eligible"] ?? false),
+        ];
     }
 
     public function queue(?EntityId $after = null): array
