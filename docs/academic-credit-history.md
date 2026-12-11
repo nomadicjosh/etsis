@@ -753,9 +753,23 @@ Inspection writes nothing. If it reports `needs_reconciliation`, preserve a matc
 
 The repair verifies the selected enrollment and credit histories and their receipts, the original versioned grade definition and its publication receipt, and the non-grade fields and bindings of the existing credit. It restores the grade reference, completed credits and grade points exactly as retained. It does not reapprove a correction, recalculate against today's scale, change attempted credits, adjust charges, reopen an enrollment, or send notices. No new event or receipt is created.
 
-This command does not recreate a missing credit row or repair attempted-credit, routing, or posting-term damage. Early-removed, ungraded, legacy unversioned and non-institutional credits are outside its scope. If the grade definition is damaged, use [grading scale recovery](#restore-published-grading-scales-and-grade-definitions) first. If the protected evidence does not verify, start with the [emergency recovery runbook](emergency-history-recovery.md).
+The default repair does not recreate a missing credit row or repair attempted-credit, routing, or posting-term damage. Use the [separate credit-unit option](#restore-attempted-credits-after-a-recorded-grade-correction) only for an accepted unit correction. Early-removed, ungraded, legacy unversioned and non-institutional credits are outside its scope. If the grade definition is damaged, use [grading scale recovery](#restore-published-grading-scales-and-grade-definitions) first. If the protected evidence does not verify, start with the [emergency recovery runbook](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed **3 tests with 56 assertions** across institutional grade, grade-change request and grading-scale recovery. The institutional grade case used an independently approved correction and verified read-only inspection, refusal on unrelated damage and a missing publication receipt, maintenance rollback, and a safe retry of the original approval after repair.
+
+## Restore attempted credits after a recorded grade correction
+
+Use this option when an existing institutional credit’s attempted units disagree with a recorded, accepted grade-and-credit-unit correction. Select the internal **academic credit** ULID.
+
+```sh
+php codex sis:projections:institutional-grade --credit=CREDIT_ULID --credit-units --json
+```
+
+Inspect first. If it reports `needs_reconciliation`, preserve a matched backup, drain ordinary writers, and rerun with `--apply` during stable maintenance. Reinspect for `ready` and verify the posted grade and all three credit quantities through the authorized academic record.
+
+The option restores the current recorded grade, attempted and completed credits, and GPA quality points together. Zero attempted credits is a valid accepted correction. A pending, rejected, or cancelled proposal does not qualify. With no accepted unit correction the option reports `unsupported_scope` and writes nothing. The command verifies the protected enrollment, academic credit, versioned grade definition and original receipts. It does not derive attempted units from the catalog, registration, or billing, and it does not resubmit the grade correction or change charges, notices, or historical records.
+
+Isolated PostgreSQL passed **3 tests with 52 assertions** across grade-unit, grade-view and grade-change request recovery. The grade-unit case covered read-only inspection, a rejected proposal, separately approved zero units, a later direct correction, refusal on a missing request receipt, and rollback when maintenance ended.
 
 ## Restore an institutional awarded-course view
 

@@ -24,7 +24,8 @@ final class ReconcileInstitutionalGradeCommand extends ConsoleCommand
     protected array $options = [
         ['credit', null, 'required', 'Internal institutional credit ULID.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
-        ['apply', null, 'none', 'Restore the verified grade fields during maintenance.'],
+        ['credit-units', null, 'none', 'Include attempted units when an accepted unit correction is recorded.'],
+        ['apply', null, 'none', 'Restore the verified fields during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
     ];
 
@@ -44,6 +45,7 @@ final class ReconcileInstitutionalGradeCommand extends ConsoleCommand
                 new EntityId($credit),
                 $this->getOptions('apply') === true,
                 (int) $limit,
+                creditUnits: $this->getOptions('credit-units') === true,
             )];
         } catch (InvalidArgumentException) {
             $result = ['status' => 'invalid_input'];

@@ -1058,3 +1058,7 @@ The [operator procedure](academic-credit-history.md#restore-an-institutional-awa
 ## Earned CEU view recovery
 
 The [operator procedure](earned-ceu-records.md#restore-a-recorded-earned-ceu-view) repairs the CEU field on an existing credit route from authenticated decisions, the retained section publication, and original receipts. It preserves explicit zero and revocation, checks the paired early-removal decisions for a removed attempt, and does not recreate an enrollment or academic credit. Reviewed correction of an already removed attempt stays open.
+
+## Recorded grade and attempted-credit recovery
+
+The [operator procedure](academic-credit-history.md#restore-attempted-credits-after-a-recorded-grade-correction) extends selected institutional grade recovery with an explicit mode for accepted credit-unit corrections. It restores the current accepted awarded units, including zero, while retaining all approvals, original registration units and billing facts. Proposals that did not take effect do not qualify.

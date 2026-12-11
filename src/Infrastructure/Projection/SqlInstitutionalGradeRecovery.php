@@ -20,7 +20,7 @@ use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\SqlRecords;
 use InvalidArgumentException;
 
-/** Rebuild only the recorded grade fields on an otherwise verified institutional credit. */
+/** Rebuild only the recorded grade and explicitly corrected awarded units on an otherwise verified institutional credit. */
 final readonly class SqlInstitutionalGradeRecovery
 {
     private const string TABLE = 'sis_academic_credits';
@@ -44,7 +44,7 @@ final readonly class SqlInstitutionalGradeRecovery
         $this->source = new SqlInstitutionalSourceRecovery($sql, $history, $credits, $enrollments);
     }
 
-    public function run(EntityId $credit, bool $apply, int $limit): string
+    public function run(EntityId $credit, bool $apply, int $limit, bool $creditUnits = false): string
     {
         if ($limit < 1 || $limit > 2000) {
             throw new InvalidArgumentException();
@@ -54,7 +54,7 @@ final readonly class SqlInstitutionalGradeRecovery
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($credit, $apply, $window, $budget): string {
+        return $this->transactions->run(function () use ($credit, $apply, $window, $budget, $creditUnits): string {
             $receipts = [];
             $input = $this->source->prepare($credit, $apply, $budget, $receipts, checkingCredit: false);
             if ($input['status'] !== null) {
@@ -68,13 +68,17 @@ final readonly class SqlInstitutionalGradeRecovery
             if ($before === null || $facts['status'] === 'D' || $grade === null || $grade['scale_id'] === null) {
                 return 'unsupported_scope';
             }
+            if ($creditUnits && !$root->hasRecordedAwardedUnitCorrection()) {
+                return 'unsupported_scope';
+            }
+            $writable = self::FIELDS + ($creditUnits ? ['attempted_milli' => true] : []);
             $expected = array_diff_key($facts, ['course_version_id' => true]) + ['basis' => 'standard'];
-            $fields = array_intersect_key($expected, self::FIELDS);
+            $fields = array_intersect_key($expected, $writable);
             if (
                 $grade['id'] !== $fields['grade_id'] ||
                 ($binding['course_version']['course_version_id'] ?? null) !== $facts['course_version_id'] ||
                 ($binding['posting_term'] === null) !== ($root->postingTerm() === null) ||
-                $this->differs(array_diff_key($before, self::FIELDS), array_diff_key($expected, self::FIELDS))
+                $this->differs(array_diff_key($before, $writable), array_diff_key($expected, $writable))
             ) {
                 throw new CorruptHistoryException();
             }

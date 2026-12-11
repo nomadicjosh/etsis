@@ -2051,6 +2051,145 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $repair->run($credit, false, 500));
     }
 
+    public function testInstitutionalGradeUnitRecoveryUsesOnlyAcceptedAttemptedCredits(): void
+    {
+        $s = $this->fixture->sis;
+        [$student, $section, $enrollment, $grades] = $this->graded();
+        $ledger = $s->academicCredits();
+        $table = 'sis_academic_credits';
+        $opening = $s->sql->one($table, ['source_id' => $enrollment->id->value]);
+        $credit = new EntityId($opening['id']);
+        $scope = ['id' => $credit->value];
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $checks = 0;
+        $mode->method('status')->willReturnCallback(static function () use (
+            &$window,
+            &$expire,
+            &$checks,
+        ): MaintenanceState {
+            return $expire && ++$checks > 1 ? MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlInstitutionalGradeRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $ledger,
+            $s->enrollmentLedger(),
+            $s->gradeCatalog(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('unsupported_scope', $repair->run($credit, false, 500, creditUnits: true));
+        $ledger->saveGradeChangePolicy('approval', 0);
+        $requester = $s->access->actor;
+        $approver = $s->user();
+        $request = static function (int $units) use (
+            $s,
+            $requester,
+            $ledger,
+            $student,
+            $section,
+            $enrollment,
+            $grades,
+            $scope,
+        ): EntityId {
+            $s->access->actor = $requester;
+            $review = $ledger->review(
+                $student->id,
+                $section->id,
+                $enrollment->id,
+                new EntityId($grades['A']),
+                (int) $s->sql->one('sis_academic_credits', $scope)['version'],
+                reason: 'Fictional grade and attempted-unit correction.',
+                attemptedMilli: $units,
+            );
+            return new EntityId($ledger->commit($student->id, $section->id, $review['review_token'])['operation_id']);
+        };
+        $review = static function (EntityId $id, string $outcome) use ($s, $approver, $ledger): array {
+            $s->access->actor = $approver;
+            return $ledger->reviewGradeChange($id, $outcome, 'Fictional independent decision.');
+        };
+        $rejected = $request(5000);
+        self::assertSame('unsupported_scope', $repair->run($credit, false, 500, creditUnits: true));
+        $decision = $review($rejected, 'rejected');
+        $ledger->resolveGradeChange($rejected, $decision['review_token']);
+        self::assertSame('unsupported_scope', $repair->run($credit, false, 500, creditUnits: true));
+
+        $id = $request(0);
+        $decision = $review($id, 'approved');
+        $accepted = $ledger->resolveGradeChange($id, $decision['review_token']);
+        $expected = $s->sql->one($table, $scope);
+        foreach (['attempted_milli', 'completed_milli', 'grade_points_milli'] as $field) {
+            self::assertSame('0', (string) $expected[$field]);
+        }
+        $before = $this->fixture->facts();
+        $writable = ['attempted_milli' => true, 'completed_milli' => true, 'grade_points_milli' => true, 'grade_id' => true];
+        $s->sql->update($table, array_intersect_key($opening, $writable), $scope);
+        $damaged = $s->sql->one($table, $scope);
+
+        try {
+            $repair->run($credit, false, 500);
+            self::fail('The default grade repair accepted attempted-unit damage.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($damaged, $s->sql->one($table, $scope));
+        }
+        self::assertSame('maintenance_required', $repair->run($credit, true, 500, creditUnits: true));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($credit, false, 500, creditUnits: true));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $s->sql->one($table, $scope));
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $id->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($credit, true, 500, creditUnits: true);
+            self::fail('Credit-unit recovery applied without the original request receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $s->sql->one($table, $scope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $expire = true;
+        try {
+            $repair->run($credit, true, 500, creditUnits: true);
+            self::fail('Credit-unit recovery committed after maintenance ended.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($damaged, $s->sql->one($table, $scope));
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run($credit, true, 500, creditUnits: true));
+        self::assertSame('ready', $repair->run($credit, false, 500, creditUnits: true));
+        self::assertSame($expected, $s->sql->one($table, $scope));
+        $record = $ledger->auditFacts($credit, $student->id);
+        self::assertSame(0, $record['credit']['attempted_milli']);
+        self::assertSame($accepted, $ledger->resolveGradeChange($id, $decision['review_token']));
+        self::assertSame($before, $this->fixture->facts());
+
+        $ledger->saveGradeChangePolicy('direct', 1);
+        $direct = $ledger->review(
+            $student->id,
+            $section->id,
+            $enrollment->id,
+            new EntityId($grades['B']),
+            (int) $expected['version'],
+            reason: 'Fictional subsequent direct correction.',
+            attemptedMilli: 1750,
+        );
+        $ledger->commit($student->id, $section->id, $direct['review_token']);
+        $latest = $s->sql->one($table, $scope);
+        $s->sql->update($table, array_intersect_key($expected, $writable), $scope);
+        self::assertSame('applied', $repair->run($credit, true, 500, creditUnits: true));
+        self::assertSame($latest, $s->sql->one($table, $scope));
+    }
+
     public function testInstitutionalGradeRecoveryRestoresLatestRecordedGradeWithoutReposting(): void
     {
         $s = $this->fixture->sis;

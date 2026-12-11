@@ -29,6 +29,7 @@ final class AcademicCredit extends EventSourcedAggregate
     /** @var array<string,mixed>|null */
     private ?\Domain\Registration\ValueObject\SelectedRegistrationCredits $creditChoice = null;
     private ?array $credit = null;
+    private bool $recordedAwardedUnitCorrection = false;
     private ?array $earnedCeus = null;
     private array $ceuDecisions = [];
     /** @var array<string,mixed>|null */
@@ -182,6 +183,7 @@ final class AcademicCredit extends EventSourcedAggregate
     }
     private function decideGrade(array $grade, string $decision, ?CreditUnitCorrection $units = null): void
     {
+        $this->recordedAwardedUnitCorrection = $this->recordedAwardedUnitCorrection || $units !== null;
         $this->grade = $grade;
         $this->credit["grade_id"] = $grade["id"];
         $this->credit = array_replace(
@@ -279,6 +281,11 @@ final class AcademicCredit extends EventSourcedAggregate
         $this->gradeChanges[$p["request_id"]]["version"] = $event->playhead();
         $this->pendingGradeChange = null;
     }
+    public function hasRecordedAwardedUnitCorrection(): bool
+    {
+        return $this->recordedAwardedUnitCorrection;
+    }
+
     public function pendingGradeChange(): ?array
     {
         return $this->pendingGradeChange === null ? null : $this->gradeChanges[$this->pendingGradeChange];
