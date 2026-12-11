@@ -1090,3 +1090,7 @@ The [operator procedure](academic-credit-history.md#restore-the-recorded-grade-c
 ## Graduate registration checkpoint recovery
 
 The [operator procedure](graduate-course-registration.md#restore-graduate-registration-checkpoints) restores either the institutional policy counter or a selected pursuit’s approval counter from verified events and receipts. Later policy changes and revocations remain visible through their ordinary workflows, and accepted registration receipts remain available on retry.
+
+## Published drop policy recovery
+
+The [operator procedure](registration-history.md#restore-published-term-and-section-drop-policies) restores a term policy or a section’s retained override or inheritance choice from verified publications and receipts. Earlier decisions remain available through their original result and receipt.

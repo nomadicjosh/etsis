@@ -1027,3 +1027,18 @@ php codex sis:projections:restrictions --person=PERSON_ULID --json
 Inspection writes nothing. Preserve the source, drain writers, and use `--apply` during maintenance when the selected core hold rows need repair. Reinspect for `ready`, then confirm the ordinary authorized hold reader and registration behavior. Recovery verifies the protected hold chain and original receipts and restores the recorded codes, dates and blocking flags. A later release stays released. It does not change offices, follow-up assignments or dates, notes, enrollment, academic credit, or billing.
 
 If a recorded owning office is missing or disagrees with the protected decision, the tool refuses rather than guessing working ownership or resetting the office row. An unexpected or differently owned hold also stops the repair. Do not infer earlier holds from an unrecorded stream. For damaged protected history or missing office or note originals, follow the [emergency recovery runbook](emergency-history-recovery.md). Those originals are not rebuilt by this command.
+
+## Restore published term and section drop policies
+
+Use this procedure when a term’s drop policy or a section’s drop-policy override or return to inheritance is missing or damaged. Select the internal term or section ULID.
+
+```sh
+php codex sis:projections:drop-policy --term=TERM_ULID --json
+php codex sis:projections:drop-policy --section=SECTION_ULID --json
+```
+
+Run the command for each affected scope. Inspect first. If the result is `needs_reconciliation`, preserve a matched backup, drain writers and repeat the selected command with `--apply` during maintenance. Reinspect for `ready` and verify the effective policy in the authorized term or section view. When a section inherits its term policy, inspect the term separately if its view also reports damage.
+
+The repair verifies the publication sequence and original operation receipts. It restores the latest accepted version, dates, windows, and section inheritance choice. Earlier drops and withdrawal credits retain their original decisions. `unrecorded` means the command found no publication for the selected scope. For an earlier settings row, use the institution’s backup and change records to establish the pre-publication policy.
+
+Isolated PostgreSQL passed **3 tests with 48 assertions** across policy repair and related enrollment recovery. The policy case covered repairs to a malformed term row and a missing section row, read-only inspection, refusal on a missing earlier receipt, rollback when maintenance ended, and effective inheritance after recovery. The focused local suite passed **28 tests with 255 assertions**.

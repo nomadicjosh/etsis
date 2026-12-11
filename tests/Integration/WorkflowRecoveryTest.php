@@ -337,6 +337,102 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testDropPolicyRecoveryRestoresTermAndSectionPublicationsWithInheritance(): void
+    {
+        $s = $this->fixture->sis;
+        $s->gradeScale([['code' => 'W', 'min_score_milli' => null, 'max_score_milli' => null,
+            'points_milli' => 0, 'passes' => false, 'counts_gpa' => false]]);
+        $section = $s->section(20, 1250);
+        $student = $s->student()->id;
+        $s->service->register($student, $section->id, true);
+        $windows = new \Domain\Registration\ValueObject\DropWindows([['through' => null, 'grade_code' => 'W']]);
+        $initialTerm = $s->publishDropPolicy($s->term, -1, $windows);
+        $override = $s->dropPolicies->review(
+            $s->term,
+            -1,
+            $windows,
+            'Fictional section override.',
+            $section->id,
+            '2026-08-09',
+        );
+        $original = $s->dropPolicies->commit($s->term, $override['review_token'], $section->id);
+        $inherit = $s->dropPolicies->review(
+            $s->term,
+            0,
+            $windows,
+            'Fictional return to term policy.',
+            $section->id,
+            inherit: true,
+        );
+        $s->dropPolicies->commit($s->term, $inherit['review_token'], $section->id);
+        $s->sql->update('sis_terms', ['add_drop_ends_on' => '2026-08-19'], ['id' => $s->term->value]);
+        $latest = $s->publishDropPolicy($s->term, 0, $windows);
+        $termTable = 'sis_term_drop_policies';
+        $sectionTable = 'sis_section_drop_policies';
+        $termKey = ['term_id' => $s->term->value];
+        $sectionKey = ['section_id' => $section->id->value];
+        $before = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $calls = 0;
+        $mode->method('status')->willReturnCallback(static function () use (&$window, &$expire, &$calls): MaintenanceState {
+            return $expire && ++$calls > 1 ? MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlDropPolicyRecovery(
+            $s->sql,
+            \EventStoreFixture::history($s->connection->queryBuilder()),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($s->term, false, false, 500));
+        self::assertSame('ready', $repair->run($section->id, true, false, 500));
+        $s->sql->update($termTable, ['publication_id' => $initialTerm['publication_id'], 'windows' => '{'], $termKey);
+        $s->sql->execute('DELETE FROM sis_section_drop_policies WHERE section_id = ?', [$section->id->value]);
+        self::assertSame('maintenance_required', $repair->run($s->term, false, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($s->term, false, false, 500));
+            self::assertSame('needs_reconciliation', $repair->run($section->id, true, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame('{', $s->sql->one($termTable, $termKey)['windows']);
+        self::assertSame([], $s->sql->rows($sectionTable, $sectionKey));
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $original['publication_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($section->id, true, true, 500);
+            self::fail('Drop policy recovery accepted a missing earlier policy receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($sectionTable, $sectionKey));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $expire = true;
+        try {
+            $repair->run($s->term, false, true, 500);
+            self::fail('Drop policy recovery committed after maintenance ended.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame('{', $s->sql->one($termTable, $termKey)['windows']);
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run($s->term, false, true, 500));
+        self::assertSame('applied', $repair->run($section->id, true, true, 500));
+        self::assertSame('ready', $repair->run($s->term, false, false, 500));
+        self::assertSame('ready', $repair->run($section->id, true, false, 500));
+        $outcome = $s->dropPolicies->outcome($s->term, '2026-08-18', section: $section->id);
+        self::assertTrue($outcome['delete_records']);
+        self::assertSame($latest['publication_id'], $outcome['policy_reference']['publication_id']);
+        self::assertTrue($s->dropPolicies->show($s->term, $section->id)['uses_term_policy']);
+        self::assertSame($original, $s->dropPolicies->commit($s->term, $override['review_token'], $section->id));
+        self::assertSame($before, $this->fixture->facts());
+    }
+
     public function testCoupledProjectionRepairRestoresBilledRegistrationAndPreservesEarlyDrop(): void
     {
         $f = $this->fixture;

@@ -253,3 +253,42 @@ $sis->access->actor = $sis->user();
 if (!in_array($teachingPost('/portal/api/drop-review/', $creditInput)->getStatusCode(), [403, 404], true)) {
     throw new RuntimeException('Another owner accessed the withdrawal-credit review.');
 }
+
+$recovery = 'sis:projections:drop-policy';
+$console = $kernel->all()[$recovery]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $recovery): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + ['command' => $recovery, '--json' => true]);
+    if (
+        $kernel->handle($input, $out) !== $exit ||
+        json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Drop policy recovery returned an unexpected status.');
+    }
+};
+$journal = \EventStoreFixture::historyDigest($sis->sql);
+$sis->sql->update('sis_term_drop_policies', ['windows' => '{'], ['term_id' => $sis->term->value]);
+$sis->sql->execute('DELETE FROM sis_section_drop_policies WHERE section_id = ?', [$policySection->id->value]);
+try {
+    $termScope = ['--term' => $sis->term->value];
+    $sectionScope = ['--section' => $policySection->id->value];
+    $recover($termScope + $sectionScope, 2, 'invalid_input');
+    foreach ([$termScope, $sectionScope] as $scope) {
+        $recover($scope, 3, 'needs_reconciliation');
+        $recover($scope + ['--apply' => true], 1, 'maintenance_required');
+    }
+    $mode->down();
+    foreach ([$termScope, $sectionScope] as $scope) {
+        $recover($scope + ['--apply' => true], 0, 'applied');
+        $recover($scope, 0, 'ready');
+    }
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($journal !== \EventStoreFixture::historyDigest($sis->sql) || $creditEvents !== $sis->financialEvents()) {
+    throw new RuntimeException('Drop policy recovery changed accepted business decisions.');
+}
