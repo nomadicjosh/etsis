@@ -419,6 +419,86 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($saved, $service->confirm($cancellation['review_token']));
     }
 
+    public function testPaymentPlanPublicationRecoveryPreservesDefaultAndClear(): void
+    {
+        require_once dirname(__DIR__) . '/Support/PaymentPlanRecoverySetup.php';
+        $s = $this->fixture->sis;
+        $f = \Tests\Support\PaymentPlanRecoverySetup::prepare($s);
+        $service = $s->paymentPlans();
+        $template = $f['template'];
+        $schedule = $f['schedule'];
+        $definition = $f['definition'];
+        $definition['name'] = 'Fictional revised installments';
+        $definition['periods'][0]['due_day'] = 20;
+        $review = $service->reviewTemplate($template, 1, $definition, 'Fictional revision.');
+        $service->confirm($review['review_token']);
+        $templates = 'sis_payment_plan_templates';
+        $assignments = 'sis_payment_plan_assignments';
+        $templateKey = ['id' => $template->value];
+        $assignmentKey = ['schedule_id' => $schedule->value];
+        $templateRow = $s->sql->one($templates, $templateKey);
+        $assignmentRow = $s->sql->one($assignments, $assignmentKey);
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $stream = \Domain\Tuition\Service\PaymentPlanLedger::stream('templates', $template);
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $history->latest($stream)->operation->value]);
+        $before = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlPaymentPlanPublicationRecovery(
+            $s->sql,
+            $history,
+            $s->tuitionLedger(),
+            $mode,
+            $s->transactions,
+            $s->ledgerControl()->records,
+        );
+
+        $s->sql->execute('DELETE FROM sis_payment_plan_templates WHERE id = ?', [$template->value]);
+        $s->sql->update($assignments, ['source_hash' => str_repeat('0', 64)], $assignmentKey);
+        self::assertSame('maintenance_required', $repair->run($schedule, true, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($template, false, false, 500));
+            self::assertSame('needs_reconciliation', $repair->run($schedule, true, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($schedule, true, true, 500);
+            self::fail('A default assignment was restored with a missing template receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame(str_repeat('0', 64), $s->sql->one($assignments, $assignmentKey)['source_hash']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run($schedule, true, true, 500));
+        self::assertSame('applied', $repair->run($template, false, true, 500));
+        self::assertSame('ready', $repair->run($schedule, true, true, 500));
+        self::assertSame('ready', $repair->run($template, false, false, 500));
+        self::assertSame($templateRow, $s->sql->one($templates, $templateKey));
+        self::assertSame($assignmentRow, $s->sql->one($assignments, $assignmentKey));
+        self::assertSame($before, $this->fixture->facts());
+        self::assertEquals($definition, $service->template($template)['definition']);
+        self::assertSame($template->value, $service->assignment($schedule)['record']['definition']['template_id']);
+        self::assertCount(2, $service->quote($f['bill'], 'default', null)['definition']['installments']);
+
+        $clear = $service->reviewAssignment($schedule, null, 1, 'Fictional removal.');
+        $service->confirm($clear['review_token']);
+        $cleared = $s->sql->one($assignments, $assignmentKey);
+        $s->sql->execute('DELETE FROM sis_payment_plan_assignments WHERE schedule_id = ?', [$schedule->value]);
+        self::assertSame('applied', $repair->run($schedule, true, true, 500));
+        self::assertSame($cleared, $s->sql->one($assignments, $assignmentKey));
+        self::assertNull($service->assignment($schedule)['record']['definition']['template_id']);
+    }
+
     public function testSapPolicyScheduleRecoveryPreservesTheSelectedPolicyVersion(): void
     {
         require_once dirname(__DIR__) . '/Support/SapPolicyFixture.php';

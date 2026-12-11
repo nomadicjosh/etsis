@@ -1114,3 +1114,8 @@ The [operator procedure](academic-standing.md#restore-the-standing-proposal-poli
 ## Student payment plan and request recovery
 
 The [operator procedure](payment-plans.md#restore-a-student-payment-plan-and-request-view) restores the selected account’s plan and request together. It verifies the accepted request’s original activation and retains any later cancellation.
+
+
+## Payment plan publication recovery
+
+The recovery command can restore a published template or the default assignment for a tuition schedule from verified journal data and original receipts. New quotes still follow the selected template's latest publication, and a later removal remains in effect. Both publication and account plan recovery passed on isolated PostgreSQL. [Operator procedure and verification](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment).

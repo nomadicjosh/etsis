@@ -214,10 +214,10 @@ $console = $kernel->all()[$command]->getApplication();
 $autoExit = $console->isAutoExitEnabled();
 $console->setAutoExit(false);
 $mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
-$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command, $scope): void {
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command): void {
     $out = new \Symfony\Component\Console\Output\BufferedOutput();
     $input = new \Symfony\Component\Console\Input\ArrayInput($flags + [
-        'command' => $command, '--account' => $scope['id'], '--json' => true,
+        'command' => $command, '--json' => true,
     ]);
     if (
         $kernel->handle($input, $out) !== $exit ||
@@ -226,12 +226,25 @@ $recover = static function (array $flags, int $exit, string $status) use ($kerne
         throw new RuntimeException('Payment plan recovery returned an unexpected status.');
     }
 };
+$accountFlags = ['--account' => $scope['id']];
+$templateFlags = ['--template' => $template['id']];
+$scheduleFlags = ['--schedule' => $schedule->value];
+$templateRow = $sis->sql->one('sis_payment_plan_templates', ['id' => $template['id']]);
+$assignmentRow = $sis->sql->one('sis_payment_plan_assignments', ['schedule_id' => $schedule->value]);
+$sis->sql->execute('DELETE FROM sis_payment_plan_templates WHERE id = ?', [$template['id']]);
+$sis->sql->execute('DELETE FROM sis_payment_plan_assignments WHERE schedule_id = ?', [$schedule->value]);
 try {
-    $recover([], 3, 'needs_reconciliation');
-    $recover(['--apply' => true], 1, 'maintenance_required');
+    $recover([], 2, 'invalid_input');
+    $recover($templateFlags + $scheduleFlags, 2, 'invalid_input');
+    foreach ([$accountFlags, $templateFlags, $scheduleFlags] as $flags) {
+        $recover($flags, 3, 'needs_reconciliation');
+        $recover($flags + ['--apply' => true], 1, 'maintenance_required');
+    }
     $mode->down();
-    $recover(['--apply' => true], 0, 'applied');
-    $recover([], 0, 'ready');
+    foreach ([$accountFlags, $templateFlags, $scheduleFlags] as $flags) {
+        $recover($flags + ['--apply' => true], 0, 'applied');
+        $recover($flags, 0, 'ready');
+    }
 } finally {
     $mode->up();
     $console->setAutoExit($autoExit);
@@ -239,6 +252,8 @@ try {
 if (
     $requestRow !== $sis->sql->one('sis_payment_plan_requests', $scope) ||
     $planRow !== $sis->sql->one('sis_account_payment_plans', $scope) ||
+    $templateRow !== $sis->sql->one('sis_payment_plan_templates', ['id' => $template['id']]) ||
+    $assignmentRow !== $sis->sql->one('sis_payment_plan_assignments', ['schedule_id' => $schedule->value]) ||
     $journal !== \EventStoreFixture::historyDigest($sis->sql)
 ) {
     throw new RuntimeException('Payment plan recovery changed accepted evidence.');

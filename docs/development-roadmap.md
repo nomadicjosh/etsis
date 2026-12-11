@@ -1043,6 +1043,8 @@ External student-progress AI remains deferred by project direction; catalog-auth
 - [x] [Restore student SAP outcome and notice status views](sap-outcomes-and-notices.md#restore-student-sap-assessment-and-outcome-views). Verify the retained assessment and restore the recorded delivery or acknowledgment state.
 - [x] [Restore a published SAP policy](sap-policy-schedules-and-progression.md#restore-a-published-sap-policy-or-program-schedule). Recover its current publication view and verify original receipts.
 - [x] [Restore a published SAP program schedule](sap-policy-schedules-and-progression.md#restore-a-published-sap-policy-or-program-schedule). Recover the accepted schedule and the exact policy revisions selected by its periods.
+- [x] [Restore a published payment plan template](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment). Verify the original receipts and restore the latest accepted publication.
+- [x] [Restore a payment plan schedule assignment](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment). Preserve the selected template identity or a recorded removal of the default.
 - [x] [Restore a student payment plan view](payment-plans.md#restore-a-student-payment-plan-and-request-view). Recover the latest accepted plan, including a later cancellation.
 - [x] [Restore a student payment plan request view](payment-plans.md#restore-a-student-payment-plan-and-request-view). Verify the matching activation for an accepted request and restore both views together.
 - [x] [Restore the standing proposal policy checkpoint](academic-standing.md#restore-the-standing-proposal-policy-checkpoint). Rebuild the counter from verified publications and receipts.

@@ -80,6 +80,21 @@ Template/default publications, account arrangements and request decisions use th
 
 [Shared term-account payer links and email receipts](third-party-payments.md) now let students authorize a payer for one selected term, including after term end. Pay bill and payer checkout support partial amounts and optional receipt emails. A payment plan does not authorize automatic debit, add late fees, settle external provider funds or perform financial-aid/ISIR processing. Those decisions and workflows remain separate. No notification or report is added by payment plans.
 
+## Restore a published payment plan template or schedule assignment
+
+Inspect one original payment plan template ULID or one original tuition schedule ULID. Use the schedule ULID for both a recorded default and a recorded removal of that default.
+
+~~~sh
+php codex sis:projections:payment-plan --template=TEMPLATE_ULID --json
+php codex sis:projections:payment-plan --schedule=SCHEDULE_ULID --json
+~~~
+
+For each `needs_reconciliation` result, preserve a matched backup, drain writers and repeat the same command with `--apply` during maintenance. Reinspect for `ready` and check the recovered template and default in the authorized staff screens. If both views need repairs, complete both before reopening. `unrecorded` means no publication or view was found for the selected scope. For `not_verified`, follow the [emergency recovery runbook](emergency-history-recovery.md).
+
+Template recovery verifies the publication history and original operation receipts before restoring the latest accepted view. Assignment recovery verifies the assignment history and receipts, the tuition schedule, and the protected publication history and receipts of the currently selected template. A recorded assignment selects a template identity, so new quotes use that template's latest accepted publication. A recorded removal leaves the default empty. Existing account arrangements retain their recorded installments, and repair leaves the protected journal and receipts intact.
+
+Isolated PostgreSQL passed both payment plan recovery cases with 36 assertions. The cases cover read-only inspection, refusal when an original receipt is missing, later template publications, and a recorded removal of a default.
+
 ## Restore a student payment plan and request view
 
 Use the original internal student account ULID to inspect a missing or damaged payment plan or request view.
