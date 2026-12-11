@@ -6,6 +6,8 @@ namespace Infrastructure\Projection;
 
 use Domain\AcademicRecord\Service\InstitutionalCreditLedger;
 use Domain\AcademicRecord\ValueObject\GradeSnapshot;
+use Domain\Catalog\Service\PublishedCourseReader;
+use Domain\Catalog\ValueObject\CoursePublicationId;
 use Domain\Gradebook\Service\AcademicGradeCatalog;
 use Domain\Gradebook\ValueObject\GradingScaleId;
 use Domain\Registration\Service\EnrollmentLedger;
@@ -17,13 +19,16 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\Repository\SqlCourseVersionProjection;
 use Infrastructure\Persistence\SqlRecords;
 use InvalidArgumentException;
 
-/** Rebuild only the recorded grade and explicitly corrected awarded units on an otherwise verified institutional credit. */
+/** Restore selected grade fields or a missing posted credit from verified institutional history. */
 final readonly class SqlInstitutionalGradeRecovery
 {
     private const string TABLE = 'sis_academic_credits';
+    private const string COURSE = 'sis_credit_course_versions';
+    private const string POSTING = 'sis_credit_posting_terms';
     private const array FIELDS = ['grade_id' => true, 'completed_milli' => true, 'grade_points_milli' => true];
 
     private SqlProjectionRecoveryEvidence $evidence;
@@ -32,7 +37,7 @@ final readonly class SqlInstitutionalGradeRecovery
 
     public function __construct(
         private SqlRecords $sql,
-        HistoricalEventStore $history,
+        private HistoricalEventStore $history,
         InstitutionalCreditLedger $credits,
         EnrollmentLedger $enrollments,
         private AcademicGradeCatalog $grades,
@@ -44,9 +49,14 @@ final readonly class SqlInstitutionalGradeRecovery
         $this->source = new SqlInstitutionalSourceRecovery($sql, $history, $credits, $enrollments);
     }
 
-    public function run(EntityId $credit, bool $apply, int $limit, bool $creditUnits = false): string
-    {
-        if ($limit < 1 || $limit > 2000) {
+    public function run(
+        EntityId $credit,
+        bool $apply,
+        int $limit,
+        bool $creditUnits = false,
+        bool $missingCredit = false,
+    ): string {
+        if ($limit < 1 || $limit > 2000 || ($creditUnits && $missingCredit)) {
             throw new InvalidArgumentException();
         }
         $window = $apply ? $this->maintenance->status() : null;
@@ -54,9 +64,23 @@ final readonly class SqlInstitutionalGradeRecovery
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($credit, $apply, $window, $budget, $creditUnits): string {
+        return $this->transactions->run(function () use (
+            $credit,
+            $apply,
+            $window,
+            $budget,
+            $creditUnits,
+            $missingCredit,
+        ): string {
             $receipts = [];
-            $input = $this->source->prepare($credit, $apply, $budget, $receipts, checkingCredit: false);
+            $input = $this->source->prepare(
+                $credit,
+                $apply,
+                $budget,
+                $receipts,
+                checkingCredit: false,
+                checkingPostingTerm: !$missingCredit,
+            );
             if ($input['status'] !== null) {
                 return $input['status'];
             }
@@ -65,10 +89,16 @@ final readonly class SqlInstitutionalGradeRecovery
             $grade = $root->grade();
             $binding = $input['binding'];
             $before = $binding['academic_credit'];
-            if ($before === null || $facts['status'] === 'D' || $grade === null || $grade['scale_id'] === null) {
+            if (
+                (!$missingCredit && $before === null) || $facts['status'] === 'D' ||
+                $grade === null || $grade['scale_id'] === null
+            ) {
                 return 'unsupported_scope';
             }
-            if ($creditUnits && !$root->hasRecordedAwardedUnitCorrection()) {
+            if (
+                ($creditUnits && !$root->hasRecordedAwardedUnitCorrection()) ||
+                ($missingCredit && $root->provenance() !== 'registration')
+            ) {
                 return 'unsupported_scope';
             }
             $writable = self::FIELDS + ($creditUnits ? ['attempted_milli' => true] : []);
@@ -76,9 +106,11 @@ final readonly class SqlInstitutionalGradeRecovery
             $fields = array_intersect_key($expected, $writable);
             if (
                 $grade['id'] !== $fields['grade_id'] ||
-                ($binding['course_version']['course_version_id'] ?? null) !== $facts['course_version_id'] ||
-                ($binding['posting_term'] === null) !== ($root->postingTerm() === null) ||
-                $this->differs(array_diff_key($before, $writable), array_diff_key($expected, $writable))
+                (!$missingCredit && (
+                    ($binding['course_version']['course_version_id'] ?? null) !== $facts['course_version_id'] ||
+                    ($binding['posting_term'] === null) !== ($root->postingTerm() === null) ||
+                    $this->differs(array_diff_key($before, $writable), array_diff_key($expected, $writable))
+                ))
             ) {
                 throw new CorruptHistoryException();
             }
@@ -96,17 +128,31 @@ final readonly class SqlInstitutionalGradeRecovery
                 throw new CorruptHistoryException();
             }
             $receipts[$version] = ['stream' => $anchor['id'], 'count' => 1];
+            if ($missingCredit) {
+                $restore = $this->missingPlan($credit, $input, $expected, $budget, $receipts);
+                $plan = $restore['plan'];
+            }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
 
-            $changed = $this->differs($before, $expected);
+            $changed = $missingCredit ? $plan !== [] : $this->differs($before, $expected);
             $this->source->verifyBoundary($credit, $input);
-            if ($apply && $changed && $this->sql->update(self::TABLE, $fields, ['id' => $credit->value]) !== 1) {
-                throw new ConcurrentModificationException();
+            if ($apply && $changed) {
+                if ($missingCredit) {
+                    $this->comparison->apply($plan);
+                    foreach ([self::COURSE => 'course_version', self::POSTING => 'posting_term'] as $table => $key) {
+                        if (isset($plan[$table])) {
+                            $input['binding'][$key] = $plan[$table]['wanted'];
+                        }
+                    }
+                } elseif ($this->sql->update(self::TABLE, $fields, ['id' => $credit->value]) !== 1) {
+                    throw new ConcurrentModificationException();
+                }
             }
-            $after = $this->evidence->row(self::TABLE, $credit->value) ?? throw new ConcurrentModificationException();
+            $after = $this->evidence->row(self::TABLE, $credit->value);
             $this->source->verifyBoundary($credit, $input, $apply ? $after : null);
             if (
-                ($apply && $this->differs($after, $expected)) ||
+                ($apply && ($after === null || $this->differs($after, $expected))) ||
+                ($missingCredit && !$this->matchesMissingSource($restore)) ||
                 $this->evidence->row('sis_grades', $gradeId->value) !== $gradeRow ||
                 $this->evidence->anchor($published) !== $anchor ||
                 $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
@@ -117,6 +163,80 @@ final readonly class SqlInstitutionalGradeRecovery
             $budget->checkTime();
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function missingPlan(
+        EntityId $credit,
+        array $input,
+        array $expected,
+        HistoryReadBudget $budget,
+        array &$receipts,
+    ): array {
+        $binding = $input['binding'];
+        $before = $binding['academic_credit'];
+        $claims = $this->sql->rows(self::TABLE, ['source_id' => $expected['source_id']], 2);
+        if (
+            $claims !== ($before === null ? [] : [$before]) ||
+            ($before !== null && $this->differs($before, $expected))
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $plan = $before === null ? [self::TABLE => ['before' => null, 'wanted' => $expected]] : [];
+        $root = $input['academic'];
+        $version = $root->credit()['course_version_id'];
+        $posting = $root->postingTerm();
+        $scope = ['id' => $credit->value];
+        $companions = [
+            self::COURSE => ['course_version', $version === null ? null : $scope + ['course_version_id' => $version]],
+            self::POSTING => ['posting_term', $posting === null ? null : $scope + $posting],
+        ];
+        foreach ($companions as $table => [$key, $wanted]) {
+            $old = $binding[$key];
+            if ($old === null && $wanted !== null && $before === null) {
+                $plan[$table] = ['before' => null, 'wanted' => $wanted];
+            } elseif ($old !== $wanted) {
+                throw new CorruptHistoryException();
+            }
+        }
+
+        $publication = $stream = $anchor = null;
+        if ($version !== null) {
+            $course = new EntityId($expected['course_id']);
+            $versionId = new EntityId($version);
+            $stream = new StreamReference(new CoursePublicationId($course->value), 'course_publication');
+            $anchor = $this->evidence->anchor($stream);
+            $publication = new PublishedCourseReader($this->history)->version($course, $versionId, $budget);
+            $definition = $publication->definition;
+            if (
+                $definition->code !== $expected['course_code'] ||
+                ($definition->text->transcriptTitle ?? $definition->title) !== $expected['course_title'] ||
+                isset($receipts[$version]) ||
+                new SqlCourseVersionProjection($this->sql)->get($versionId)->describe() !== $publication->describe()
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $receipts[$version] = ['stream' => $anchor['id'], 'count' => 1];
+        }
+        $term = $this->evidence->row('sis_terms', $expected['term_id']) ?? throw new CorruptHistoryException();
+        if ($posting !== null && $posting['term_id'] !== $expected['term_id']) {
+            throw new CorruptHistoryException();
+        }
+        return [
+            'plan' => $plan, 'publication' => $publication, 'stream' => $stream, 'anchor' => $anchor, 'term' => $term,
+        ];
+    }
+
+    private function matchesMissingSource(array $restore): bool
+    {
+        $publication = $restore['publication'];
+        if ($this->evidence->row('sis_terms', $restore['term']['id']) !== $restore['term']) {
+            return false;
+        }
+        return $publication === null || (
+            $this->evidence->anchor($restore['stream']) === $restore['anchor'] &&
+            new SqlCourseVersionProjection($this->sql)->get($publication->versionId)->describe()
+                === $publication->describe()
+        );
     }
 
     private function differs(array $before, array $wanted): bool

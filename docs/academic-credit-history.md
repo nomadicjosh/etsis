@@ -753,7 +753,7 @@ Inspection writes nothing. If it reports `needs_reconciliation`, preserve a matc
 
 The repair verifies the selected enrollment and credit histories and their receipts, the original versioned grade definition and its publication receipt, and the non-grade fields and bindings of the existing credit. It restores the grade reference, completed credits and grade points exactly as retained. It does not reapprove a correction, recalculate against today's scale, change attempted credits, adjust charges, reopen an enrollment, or send notices. No new event or receipt is created.
 
-The default repair does not recreate a missing credit row or repair attempted-credit, routing, or posting-term damage. Use the [separate credit-unit option](#restore-attempted-credits-after-a-recorded-grade-correction) only for an accepted unit correction. Early-removed, ungraded, legacy unversioned and non-institutional credits are outside its scope. If the grade definition is damaged, use [grading scale recovery](#restore-published-grading-scales-and-grade-definitions) first. If the protected evidence does not verify, start with the [emergency recovery runbook](emergency-history-recovery.md).
+The default repair does not recreate a missing credit row or repair attempted-credit, routing, or posting-term damage. Use the [missing-credit option](#restore-a-missing-posted-institutional-credit) only when the entire posted credit row is absent. Use the [separate credit-unit option](#restore-attempted-credits-after-a-recorded-grade-correction) only for an accepted unit correction. Early-removed, ungraded, legacy unversioned and non-institutional credits are outside its scope. If the grade definition is damaged, use [grading scale recovery](#restore-published-grading-scales-and-grade-definitions) first. If the protected evidence does not verify, start with the [emergency recovery runbook](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed **3 tests with 56 assertions** across institutional grade, grade-change request and grading-scale recovery. The institutional grade case used an independently approved correction and verified read-only inspection, refusal on unrelated damage and a missing publication receipt, maintenance rollback, and a safe retry of the original approval after repair.
 
@@ -770,6 +770,22 @@ Inspect first. If it reports `needs_reconciliation`, preserve a matched backup, 
 The option restores the current recorded grade, attempted and completed credits, and GPA quality points together. Zero attempted credits is a valid accepted correction. A pending, rejected, or cancelled proposal does not qualify. With no accepted unit correction the option reports `unsupported_scope` and writes nothing. The command verifies the protected enrollment, academic credit, versioned grade definition and original receipts. It does not derive attempted units from the catalog, registration, or billing, and it does not resubmit the grade correction or change charges, notices, or historical records.
 
 Isolated PostgreSQL passed **3 tests with 52 assertions** across grade-unit, grade-view and grade-change request recovery. The grade-unit case covered read-only inspection, a rejected proposal, separately approved zero units, a later direct correction, refusal on a missing request receipt, and rollback when maintenance ended.
+
+## Restore a missing posted institutional credit
+
+Use this option when a whole posted academic-credit row is missing but its institutional journal route and original enrollment still verify. Select the original internal **academic credit** ULID, not the enrollment, course, or section ULID.
+
+```sh
+php codex sis:projections:institutional-grade --credit=CREDIT_ULID --missing-credit --json
+```
+
+Inspection writes nothing. For `needs_reconciliation`, preserve a matched backup, drain ordinary writers, and repeat the command with `--apply` during stable maintenance. Reinspect for `ready`, then verify the posted grade, awarded units and original enrollment through authorized academic records.
+
+The repair verifies the enrollment and credit histories, the retained grade publication, any recorded course publication, and their original receipts. It recreates the missing credit using its original identity and restores the recorded course-version and posting-term bindings in the same transaction. It leaves any unrecorded binding absent. It does not reopen an enrollment, restore an early-removed or ungraded attempt, take over a competing credit, or repair a missing journal route. It also does not reissue a grade notice, prepare a transcript, or update billing. It works even when there was no course charge.
+
+Do not combine this option with `--credit-units`. If the credit row still exists but is damaged, use the narrower repair for that field. If source evidence does not verify, use the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed **3 tests with 60 assertions** across missing-credit, attempted-unit, and grade-view recovery. The missing-credit case used a no-charge enrollment and checked read-only inspection, competing credit and missing receipt refusal, rollback after a binding insert failed, and early-removal preservation.
 
 ## Restore an institutional awarded-course view
 

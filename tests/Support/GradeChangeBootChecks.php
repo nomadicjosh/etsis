@@ -201,6 +201,29 @@ if (
     throw new RuntimeException('Grade-unit recovery did not preserve the approval or original charge.');
 }
 
+$missingCreditInput = $gradeProjectionInput + ['--missing-credit' => true];
+$sis->sql->execute('DELETE FROM sis_academic_credits WHERE id = ?', [$recoveryCredit['id']]);
+$console->setAutoExit(false);
+try {
+    $runGradeRecovery($missingCreditInput + ['--credit-units' => true], 2, 'invalid_input');
+    $runGradeRecovery($missingCreditInput, 3, 'needs_reconciliation');
+    $runGradeRecovery($missingCreditInput + ['--apply' => true], 1, 'maintenance_required');
+    $recoveryMode->down();
+    $runGradeRecovery($missingCreditInput + ['--apply' => true], 0, 'applied');
+    $runGradeRecovery($missingCreditInput, 0, 'ready');
+} finally {
+    $recoveryMode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $recoveryCredit !== $sis->sql->one('sis_academic_credits', $gradeScope) ||
+    $recordedEvents !== $sis->sql->rows('sis_history_events') ||
+    $unitMoney !== $sis->financialEvents() ||
+    $sis->sql->rows('sis_academic_updates', ['credit_id' => $recoveryCredit['id']]) !== []
+) {
+    throw new RuntimeException('Missing-credit recovery changed accepted decisions or reissued a notice.');
+}
+
 // The same real routes handle a retained late-withdrawal grade without reopening it.
 $sis->access->staff = true;
 $student = $sis->student($sis->user());

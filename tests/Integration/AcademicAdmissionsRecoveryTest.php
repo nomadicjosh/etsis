@@ -1622,7 +1622,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $repair->run($student, false, 500));
     }
 
-    private function graded(): array
+    private function graded(int $fee = 1250): array
     {
         $s = $this->fixture->sis;
         $s->gradeScale([
@@ -1638,7 +1638,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         );
         $s->admissionsService()->createPerson($s->access->actor, 'Fictional', 'Faculty');
         $student = $s->student($s->user());
-        $section = $s->section(10, 1250, faculty: $s->access->actor);
+        $section = $s->section(10, $fee, faculty: $s->access->actor);
         $publication = $this->fixture->publishOffering($section);
         $enrollment = $s->service->register($student->id, $section->id, true);
         $ledger = $s->academicCredits();
@@ -2049,6 +2049,135 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($before, $this->fixture->facts());
         $commit($publish('FICTIONAL-THIRD', '2026-08-05'));
         self::assertSame('ready', $repair->run($credit, false, 500));
+    }
+
+    public function testMissingInstitutionalCreditRecoveryRestoresPostedGradeWithoutBillingOrNotices(): void
+    {
+        $s = $this->fixture->sis;
+        [$student, $section, $enrollment, $grades] = $this->graded(fee: 0);
+        $ledger = $s->academicCredits();
+        $table = 'sis_academic_credits';
+        $original = $s->sql->one($table, ['source_id' => $enrollment->id->value]);
+        $credit = new EntityId($original['id']);
+        $scope = ['id' => $credit->value];
+        $dates = $s->academicDates();
+        $term = EntityId::generate();
+        $s->sql->insert('sis_terms', array_replace(
+            $s->sql->one('sis_terms', ['id' => $s->term->value]),
+            ['id' => $term->value, 'code' => 'FICTIONAL-POSTING'],
+        ));
+        $review = $dates->reviewDetails(
+            $student->id,
+            $section->id,
+            $enrollment->id,
+            null,
+            '2026-08-04',
+            $term,
+            (int) $original['version'],
+            'Fictional completed institutional course placement.',
+            '2026-08-10',
+        );
+        $accepted = $dates->commitDetails($student->id, $section->id, $review['review_token']);
+        $expected = $s->sql->one($table, $scope);
+        $course = $s->sql->one('sis_credit_course_versions', $scope);
+        $posting = $s->sql->one('sis_credit_posting_terms', $scope);
+        $before = $this->fixture->facts();
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlInstitutionalGradeRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $ledger,
+            $s->enrollmentLedger(),
+            $s->gradeCatalog(),
+            $mode,
+            $s->transactions,
+        );
+
+        self::assertSame('ready', $repair->run($credit, false, 500, missingCredit: true));
+        $s->sql->execute('DELETE FROM sis_academic_credits WHERE id = ?', [$credit->value]);
+        foreach ([$table, 'sis_credit_course_versions', 'sis_credit_posting_terms'] as $name) {
+            self::assertSame([], $s->sql->rows($name, $scope));
+        }
+        self::assertSame('unsupported_scope', $repair->run($credit, false, 500));
+        self::assertSame('maintenance_required', $repair->run($credit, true, 500, missingCredit: true));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($credit, false, 500, missingCredit: true));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame([], $s->sql->rows($table, $scope));
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $other = EntityId::generate();
+        $s->sql->insert($table, array_replace($expected, ['id' => $other->value]));
+        try {
+            $repair->run($credit, true, 500, missingCredit: true);
+            self::fail('Missing-credit recovery accepted a competing claim on the same enrollment.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $scope));
+        }
+        $s->sql->execute('DELETE FROM sis_academic_credits WHERE id = ?', [$other->value]);
+
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $course['course_version_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($credit, true, 500, missingCredit: true);
+            self::fail('Missing-credit recovery accepted a missing course publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, $scope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        if ($pg) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_missing_credit() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional posting refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_missing_credit BEFORE INSERT ON sis_credit_posting_terms
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_missing_credit()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_missing_credit BEFORE INSERT ON sis_credit_posting_terms
+                BEGIN SELECT RAISE(ABORT, 'fictional posting refusal'); END");
+        }
+        try {
+            $repair->run($credit, true, 500, missingCredit: true);
+            self::fail('Missing-credit recovery committed without its posting term.');
+        } catch (PDOException) {
+            foreach ([$table, 'sis_credit_course_versions', 'sis_credit_posting_terms'] as $name) {
+                self::assertSame([], $s->sql->rows($name, $scope));
+            }
+        } finally {
+            if ($pg) {
+                $pdo->exec('DROP TRIGGER reject_fixture_missing_credit ON sis_credit_posting_terms');
+                $pdo->exec('DROP FUNCTION reject_fixture_missing_credit()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_missing_credit');
+            }
+        }
+
+        self::assertSame('applied', $repair->run($credit, true, 500, missingCredit: true));
+        self::assertSame('ready', $repair->run($credit, true, 500, missingCredit: true));
+        self::assertSame($expected, $s->sql->one($table, $scope));
+        self::assertSame($course, $s->sql->one('sis_credit_course_versions', $scope));
+        self::assertSame($posting, $s->sql->one('sis_credit_posting_terms', $scope));
+        self::assertSame($grades['B'], $ledger->auditFacts($credit, $student->id)['grade']['id']);
+        self::assertSame([], $s->sql->rows('sis_academic_updates', ['credit_id' => $credit->value]));
+        self::assertSame($before, $this->fixture->facts());
+        self::assertSame($accepted, $dates->commitDetails($student->id, $section->id, $review['review_token']));
+
+        $newStudent = $s->student($s->user())->id;
+        $removed = $s->service->register($newStudent, $section->id)->id;
+        $removedCredit = new EntityId($s->sql->one($table, ['source_id' => $removed->value])['id']);
+        $s->service->drop($newStudent, $section->id);
+        self::assertSame('unsupported_scope', $repair->run($removedCredit, true, 500, missingCredit: true));
+        self::assertSame([], $s->sql->rows($table, ['id' => $removedCredit->value]));
     }
 
     public function testInstitutionalGradeUnitRecoveryUsesOnlyAcceptedAttemptedCredits(): void

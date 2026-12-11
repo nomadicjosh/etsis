@@ -1062,3 +1062,7 @@ The [operator procedure](earned-ceu-records.md#restore-a-recorded-earned-ceu-vie
 ## Recorded grade and attempted-credit recovery
 
 The [operator procedure](academic-credit-history.md#restore-attempted-credits-after-a-recorded-grade-correction) extends selected institutional grade recovery with an explicit mode for accepted credit-unit corrections. It restores the current accepted awarded units, including zero, while retaining all approvals, original registration units and billing facts. Proposals that did not take effect do not qualify.
+
+## Missing posted institutional credit recovery
+
+The [operator procedure](academic-credit-history.md#restore-a-missing-posted-institutional-credit) recreates a wholly missing posted institutional credit and its exact retained bindings without a billing dependency. It refuses competing claims, missing routes, early-removed attempts, and unverified publications. It does not reissue private notices or record a new academic decision.
