@@ -964,3 +964,8 @@ The registrar can now review capacity, instructor, section-fee and self-registra
 ## Recorded leave-case recovery
 
 The recovery tool can now compare and restore one leave-case view, its checkpoint and its recorded encrypted action evidence. It verifies the case's protected operation receipts and preserves unrecorded legacy artifacts without treating them as historical decisions. It does not repeat the activity, enrollment, academic or financial actions of a withdrawal or return. The [operator procedure](student-activity-history.md#restore-a-recorded-leave-case-view) covers inspection, maintenance-only repair and authorized recheck. Other lifecycle and progress projections remain separate recovery work.
+
+
+## Recorded enrollment-load determination recovery
+
+One retained determination can now be restored from its authenticated event and original receipt with no calculation against current registrations, term labels, or load policy. The repair refuses conflicting routes and leaves later determinations unchanged. The [operator procedure](enrollment-load.md#restore-a-recorded-enrollment-load-determination) records isolated PostgreSQL results. Enrollment-load policy recovery and other remaining student decision projections are separate.

@@ -657,6 +657,107 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($accepted, $snapshot());
     }
 
+    public function testLoadDeterminationRecoveryRestoresRetainedFactsWithoutRecalculating(): void
+    {
+        require_once dirname(__DIR__) . '/Support/StudentDecisionFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\StudentDecisionFixture($s);
+        $history = EventStoreFixture::history($s->connection->queryBuilder());
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlLoadDeterminationRecovery(
+            $s->sql,
+            $history,
+            new \Domain\Student\Service\LoadDeterminationLedger(
+                new \Infrastructure\Persistence\Repository\SqlLoadDeterminationRepository($s->sql),
+                $history,
+            ),
+            $mode,
+            $s->transactions,
+        );
+        $id = $f->determination;
+        $service = $f->loads();
+        $current = $service->receipt($f->student, $f->pursuit, $s->term, $id);
+        $where = ['id' => $id->value];
+        $row = $s->sql->one('sis_load_determinations', $where);
+        $s->sql->update('sis_terms', ['code' => 'RENAMED'], ['id' => $s->term->value]);
+        $review = $service->review($f->student, $f->pursuit, $s->term, 'Fictional later decision');
+        $later = new EntityId($review['operation_id']);
+        $confirm = static fn (): array => $service->confirm(
+            $f->student,
+            $f->pursuit,
+            $s->term,
+            $later,
+            $review['revision'],
+            $review['reason'],
+            $review['review_token'],
+        );
+        $accepted = $confirm();
+        $laterRow = $s->sql->one('sis_load_determinations', ['id' => $later->value]);
+        self::assertSame('ready', $repair->run($id, false));
+        self::assertSame('maintenance_required', $repair->run($id, true));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->update('sis_load_determinations', ['classification_title' => 'Damaged'], $where);
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        $damaged = $this->fixture->facts();
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($id, false));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $this->fixture->facts());
+        self::assertSame('applied', $repair->run($id, true));
+        self::assertSame($row, $s->sql->one('sis_load_determinations', $where));
+
+        $s->sql->execute('DELETE FROM sis_load_determinations WHERE id = ?', [$id->value]);
+        $receipt = $s->sql->one('sis_history_operations', $where);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$id->value]);
+        try {
+            $repair->run($id, true);
+            self::fail('Recovery accepted an absent load determination receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows('sis_load_determinations', $where));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $before = $this->fixture->facts();
+        if ($pg) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_load() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional load refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_load BEFORE INSERT ON sis_load_determinations
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_load()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_load BEFORE INSERT ON sis_load_determinations
+                BEGIN SELECT RAISE(ABORT, 'fictional load refusal'); END");
+        }
+        try {
+            $repair->run($id, true);
+            self::fail('Expected an injected load projection write failure.');
+        } catch (PDOException) {
+            self::assertSame([], $s->sql->rows('sis_load_determinations', $where));
+            self::assertSame($before, $this->fixture->facts());
+        } finally {
+            if ($pg) {
+                $pdo->exec('DROP TRIGGER reject_fixture_load ON sis_load_determinations');
+                $pdo->exec('DROP FUNCTION reject_fixture_load()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_load');
+            }
+        }
+        self::assertSame('applied', $repair->run($id, true));
+        self::assertSame($row, $s->sql->one('sis_load_determinations', $where));
+        self::assertSame('ready', $repair->run($id, true));
+        self::assertSame($accepted, $confirm());
+        self::assertSame($before, $this->fixture->facts());
+        self::assertSame($laterRow, $s->sql->one('sis_load_determinations', ['id' => $later->value]));
+        self::assertSame($current, $service->receipt($f->student, $f->pursuit, $s->term, $id));
+    }
+
     public function testHiatusRecoveryPreservesTheAcceptedReturnAndSeparateDecisions(): void
     {
         require_once dirname(__DIR__) . '/Support/HiatusFixture.php';

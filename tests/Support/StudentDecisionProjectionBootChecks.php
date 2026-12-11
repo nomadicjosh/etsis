@@ -124,6 +124,8 @@ $s->sql->update('sis_restrictions', ['severity' => 0], ['id' => $hold->id->value
 $s->sql->execute('DELETE FROM sis_primary_program_streams WHERE id = ?', [$lifecycleStudent->id->value]);
 $s->sql->update('sis_students', ['primary_program_id' => $priorProgram->value], ['id' => $lifecycleStudent->id->value]);
 
+$s->sql->execute('DELETE FROM sis_load_determinations WHERE id = ?', [$f->determination->value]);
+
 $console = $kernel->all()['sis:projections:student-activity']->getApplication();
 $autoExit = $console->isAutoExitEnabled();
 $console->setAutoExit(false);
@@ -133,6 +135,7 @@ $commands = [
     ['command' => 'sis:projections:restrictions', '--person' => $lifecycleStudent->personId->value],
     ['command' => 'sis:projections:pursuit', '--pursuit' => $recoveryPursuit->value],
     ['command' => 'sis:projections:primary-program', '--student' => $lifecycleStudent->id->value],
+    ['command' => 'sis:projections:load-determination', '--determination' => $f->determination->value],
 ];
 $runRecovery = static function (array $input, int $exit, string $status) use ($kernel): void {
     $output = new \Symfony\Component\Console\Output\BufferedOutput();

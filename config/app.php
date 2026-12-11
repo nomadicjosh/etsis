@@ -192,6 +192,7 @@ return [
         \Application\Console\Commands\ReconcilePursuitCommand::class,
         \Application\Console\Commands\ReconcilePrimaryProgramCommand::class,
         \Application\Console\Commands\ReconcileHiatusCommand::class,
+        \Application\Console\Commands\ReconcileLoadDeterminationCommand::class,
         \Application\Console\Commands\ReconcileRestrictionCommand::class,
         \Application\Console\Commands\ReconcileGraduationReportsCommand::class,
         \Application\Console\Commands\ReconcileCurriculumReportsCommand::class,

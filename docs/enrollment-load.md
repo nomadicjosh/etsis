@@ -169,3 +169,17 @@ Working load uses the quantity recorded at registration unless a registrar expli
 A [tracked withdrawal reinstated after registered-credit corrections](registration-history.md#reinstate-with-a-corrected-registered-quantity) resumes its latest accepted registered quantity for current load, including an explicitly corrected zero. Its original registered quantity and academic attempted/earned amounts remain separate. Earlier retained load determinations are observations and do not change. A fresh current review uses the restored active attempt and its latest verified source version; recording another current-term determination remains an explicit authorized decision under a published load policy. Reinstatement adds no tuition assessment, census reconstruction or financial-aid eligibility decision.
 
 New determination reviews and publication choices verify the selected policy stream and its current projection within the request’s shared 2,000-event budget. The chooser returns twenty minimized publications per page with protected scope-bound cursors; a new publication requires reopening a continued list. Confirmation pins the exact publication and selection basis, rechecks current registration quantities and authority after the required audit, and preserves the original accepted receipt. Historical selection metadata lives inside the existing protected snapshot; no schema change, parallel journal or new report is introduced.
+
+## Restore a recorded enrollment-load determination
+
+Use the internal **determination** ULID from the accepted operation, not a student, pursuit, or term ULID.
+
+```sh
+php codex sis:projections:load-determination --determination=DETERMINATION_ULID --json
+```
+
+The default inspection writes nothing. If it returns `needs_reconciliation`, preserve the affected database and drain web, worker, and administrative writers. Rerun with `--apply` only during stable maintenance, then inspect again for `ready`. Once service reopens, have an authorized registrar check the original determination in history or open its receipt.
+
+The command authenticates the original event and its operation receipt, checks the student, pursuit, and term binding, then restores the retained reporting row. Missing or damaged summaries can be repaired. A conflicting route, missing identity, unauthenticated history, or changed maintenance window stops the repair. A changed term label, enrollment, or load policy is not applied retroactively. Later determinations, registrations, billing, and protected history remain untouched. Use the [emergency recovery runbook](emergency-history-recovery.md) if the evidence does not verify.
+
+Isolated PostgreSQL qualification passed three tests and 40 assertions for load recovery and companion leave-case regressions. The load case verified server-enforced read-only inspection, missing receipt refusal, rollback after an injected insert failure, exact restoration after a term rename, and preservation of a later determination and its accepted retry.

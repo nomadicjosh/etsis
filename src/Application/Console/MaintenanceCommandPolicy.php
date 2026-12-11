@@ -47,6 +47,7 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcilePursuitCommand::NAME,
             \Application\Console\Commands\ReconcilePrimaryProgramCommand::NAME,
             \Application\Console\Commands\ReconcileHiatusCommand::NAME,
+            \Application\Console\Commands\ReconcileLoadDeterminationCommand::NAME,
             \Application\Console\Commands\ReconcileRestrictionCommand::NAME,
             'sis:accounts:prune-setup', 'sis:payments:prune-reviews',
             'list', 'help', 'route:list', 'schedule:list',
