@@ -1110,3 +1110,7 @@ The [operator procedure](sap-policy-schedules-and-progression.md#restore-a-publi
 ## Standing policy and pursuit recovery
 
 The [operator procedure](academic-standing.md#restore-the-standing-proposal-policy-checkpoint) covers the policy counter and receipt verification for standing view repairs. The combined qualification checks the latest policy and standing decision after a restore and exercises the original standing confirmation retry.
+
+## Student payment plan and request recovery
+
+The [operator procedure](payment-plans.md#restore-a-student-payment-plan-and-request-view) restores the selected account’s plan and request together. It verifies the accepted request’s original activation and retains any later cancellation.

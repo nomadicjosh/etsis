@@ -43,6 +43,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:projections:grade-change-requests --credit=01K00000000000000000000001 --apply',
             'sis:projections:grade-certifications --section=01K00000000000000000000001 --apply',
             'sis:projections:prerequisite-permission --permission=01K00000000000000000000001 --apply',
+            'sis:projections:payment-plan --account=01K00000000000000000000001 --apply',
             'sis:projections:sap --assessment=01K00000000000000000000001 --apply',
             'sis:projections:drop-policy --term=01K00000000000000000000001 --apply',
             'sis:projections:graduate-checkpoint --institution --apply',

@@ -79,3 +79,17 @@ New reviews are actor-bound, encrypted and expire after twenty minutes. Changed 
 Template/default publications, account arrangements and request decisions use the existing protected event journal. Four ULID header/index tables contain verified routing, status, version and source hashes; request notes and arrangement details are protected journal payloads. No separate authoritative event store or historical opening data is created. Reads do not write financial facts. Lists use twenty-record keyset pages; the request queue shares a bounded replay allowance. Customer routes are private/no-store, suppress debug collectors and retain framework CSRF on browser mutations. Drafts and review proofs stay out of browser storage.
 
 [Shared term-account payer links and email receipts](third-party-payments.md) now let students authorize a payer for one selected term, including after term end. Pay bill and payer checkout support partial amounts and optional receipt emails. A payment plan does not authorize automatic debit, add late fees, settle external provider funds or perform financial-aid/ISIR processing. Those decisions and workflows remain separate. No notification or report is added by payment plans.
+
+## Restore a student payment plan and request view
+
+Use the original internal student account ULID to inspect a missing or damaged payment plan or request view.
+
+```sh
+php codex sis:projections:payment-plan --account=ACCOUNT_ULID --json
+```
+
+For `needs_reconciliation`, preserve a matched backup, drain writers and repeat with `--apply` during maintenance. Reinspect for `ready` and verify both statuses through the authorized payment-plan view.
+
+Recovery verifies the account and tuition bill, both recorded histories, and the original operation receipts. An accepted request must link to its recorded plan activation. Both views are restored in one transaction. If the plan was later cancelled, the plan remains cancelled and the accepted request retains its own outcome. The account balance and existing installments retain their recorded values. If the protected evidence fails verification, follow the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed **3 tests with 54 assertions** across payment plan and companion student aid recovery. The payment plan case verified read-only inspection, earlier receipt refusal, rollback of both views when maintenance ended, and exact acceptance and cancellation retries. The focused local suite passed **15 tests with 173 assertions**.

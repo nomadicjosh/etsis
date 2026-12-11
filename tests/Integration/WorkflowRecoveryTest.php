@@ -337,6 +337,88 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testPaymentPlanProjectionRecoveryPreservesAcceptanceAndLaterCancellation(): void
+    {
+        require_once dirname(__DIR__) . '/Support/PaymentPlanRecoverySetup.php';
+        $s = $this->fixture->sis;
+        $f = \Tests\Support\PaymentPlanRecoverySetup::prepare($s);
+        $bill = $f['bill'];
+        $service = $s->paymentPlans();
+        $owner = $service->show($bill, 'owner');
+        $request = new EntityId($owner['request_operation_id']);
+        $service->submitRequest($bill, $request, 0, 3, '2026-08-31', 'Fictional installment request.');
+        $quote = $service->quote($bill, 'default', null);
+        $review = $service->reviewPlan(
+            $bill, 0, 'default', null, $quote['definition']['installments'], 'Fictional acceptance.', $request,
+        );
+        $accepted = $service->confirm($review['review_token']);
+        $account = new EntityId($service->show($bill)['account_id']);
+        $scope = ['id' => $account->value];
+        $planTable = 'sis_account_payment_plans';
+        $requestTable = 'sis_payment_plan_requests';
+        $active = $s->sql->one($planTable, $scope);
+        $cancellation = $service->reviewCancel($bill, 1, 'Fictional cancellation.');
+        $saved = $service->confirm($cancellation['review_token']);
+        $expected = $s->sql->one($planTable, $scope);
+        $expectedRequest = $s->sql->one($requestTable, $scope);
+        $before = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $calls = 0;
+        $mode->method('status')->willReturnCallback(static function () use (&$window, &$expire, &$calls): MaintenanceState {
+            return $expire && ++$calls > 1 ? MaintenanceState::up() : $window;
+        });
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $repair = new \Infrastructure\Projection\SqlPaymentPlanRecovery(
+            $s->sql, $history, $s->tuitionLedger(), $mode, $s->transactions,
+        );
+
+        self::assertSame('ready', $repair->run($account, false, 500));
+        $s->sql->update($planTable, array_diff_key($active, ['id' => true]), $scope);
+        $s->sql->execute('DELETE FROM sis_payment_plan_requests WHERE id = ?', [$account->value]);
+        self::assertSame('maintenance_required', $repair->run($account, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($account, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($active, $s->sql->one($planTable, $scope));
+        self::assertSame([], $s->sql->rows($requestTable, $scope));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $request->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($account, true, 500);
+            self::fail('Payment plan recovery accepted a missing original request receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($requestTable, $scope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $expire = true;
+        try {
+            $repair->run($account, true, 500);
+            self::fail('Payment plan recovery committed after maintenance ended.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($active, $s->sql->one($planTable, $scope));
+            self::assertSame([], $s->sql->rows($requestTable, $scope));
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run($account, true, 500));
+        self::assertSame('ready', $repair->run($account, false, 500));
+        self::assertSame($expected, $s->sql->one($planTable, $scope));
+        self::assertSame($expectedRequest, $s->sql->one($requestTable, $scope));
+        self::assertSame($before, $this->fixture->facts());
+        self::assertSame('cancelled', $service->show($bill, 'owner')['plan']['status']);
+        self::assertSame('accepted', $service->show($bill, 'owner')['request']['status']);
+        self::assertSame($accepted, $service->confirm($review['review_token']));
+        self::assertSame($saved, $service->confirm($cancellation['review_token']));
+    }
+
     public function testSapPolicyScheduleRecoveryPreservesTheSelectedPolicyVersion(): void
     {
         require_once dirname(__DIR__) . '/Support/SapPolicyFixture.php';

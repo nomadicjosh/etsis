@@ -203,3 +203,43 @@ if (
 ) {
     throw new RuntimeException("Owner requests lost framework CSRF.");
 }
+
+$planRow = $sis->sql->one('sis_account_payment_plans', ['bill_id' => $bill->value]);
+$scope = ['id' => $planRow['id']];
+$requestRow = $sis->sql->one('sis_payment_plan_requests', $scope);
+$journal = \EventStoreFixture::historyDigest($sis->sql);
+$sis->sql->execute('DELETE FROM sis_payment_plan_requests WHERE id = ?', [$scope['id']]);
+$command = 'sis:projections:payment-plan';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command, $scope): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => $command, '--account' => $scope['id'], '--json' => true,
+    ]);
+    if (
+        $kernel->handle($input, $out) !== $exit ||
+        json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Payment plan recovery returned an unexpected status.');
+    }
+};
+try {
+    $recover([], 3, 'needs_reconciliation');
+    $recover(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--apply' => true], 0, 'applied');
+    $recover([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $requestRow !== $sis->sql->one('sis_payment_plan_requests', $scope) ||
+    $planRow !== $sis->sql->one('sis_account_payment_plans', $scope) ||
+    $journal !== \EventStoreFixture::historyDigest($sis->sql)
+) {
+    throw new RuntimeException('Payment plan recovery changed accepted evidence.');
+}

@@ -27,7 +27,7 @@ final readonly class PaymentPlanLedger
             "payment-plan-default",
         );
     }
-    private function stream(string $kind, EntityId $id): StreamReference
+    public static function stream(string $kind, EntityId $id): StreamReference
     {
         return match ($kind) {
             "templates" => new StreamReference(
@@ -60,7 +60,7 @@ final readonly class PaymentPlanLedger
     public function setting(string $kind, EntityId $id): ?array
     {
         $row = $this->records->find($kind, $id);
-        $stored = $this->history->latest($this->stream($kind, $id));
+        $stored = $this->history->latest(self::stream($kind, $id));
         if ($row === null && $stored === null) {
             return null;
         }
@@ -108,7 +108,7 @@ final readonly class PaymentPlanLedger
         int $expected,
         EventContext $context,
     ): void {
-        $stream = $this->stream($kind, $id);
+        $stream = self::stream($kind, $id);
         $class = match ($kind) {
             "templates"
             => \Domain\Tuition\Event\PaymentPlanTemplateWasRecorded::class,
