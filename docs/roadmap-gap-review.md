@@ -1050,3 +1050,7 @@ The [operator procedure](academic-credit-history.md#restore-a-recorded-instituti
 ## Recorded institutional posting-term recovery
 
 The [operator procedure](academic-completion-dates.md#restore-a-recorded-institutional-posting-term) restores the academic credit term and its companion row together from verified enrollment and academic-credit histories. It preserves the accepted historical term code after a catalog rename, without changing the original registration term, grade, dates, or billing.
+
+## Institutional awarded-course view recovery
+
+The [operator procedure](academic-credit-history.md#restore-an-institutional-awarded-course-view) restores awarded course identity, code, transcript title, and version binding together. It verifies the original accepted course publication rather than adopting a later catalog edit, and preserves enrollment, grades, and billing.

@@ -204,6 +204,7 @@ return [
         \Application\Console\Commands\ReconcileInstitutionalGradeChangesCommand::class,
         \Application\Console\Commands\ReconcileInstitutionalGradeCommand::class,
         \Application\Console\Commands\ReconcileInstitutionalPostingTermCommand::class,
+        \Application\Console\Commands\ReconcileInstitutionalCourseCommand::class,
         \Application\Console\Commands\ReconcileGradeCertificationCommand::class,
         \Application\Console\Commands\ReconcileGradeComparisonPolicyCommand::class,
         \Application\Console\Commands\ReconcileGradingScaleCommand::class,

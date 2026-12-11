@@ -367,6 +367,33 @@ foreach (["course-publication", "academic-dates", "academic-details", "course-co
         );
     }
 }
+$bindingScope = ['id' => $sourceCredit['id']];
+$binding = $sis->sql->one('sis_credit_course_versions', $bindingScope);
+$awardedCredit = $sis->sql->one('sis_academic_credits', $bindingScope);
+$journal = $sis->sql->rows('sis_history_events');
+$sis->sql->execute('DELETE FROM sis_credit_course_versions WHERE id = ?', [$sourceCredit['id']]);
+$command = 'sis:projections:institutional-course';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$input = ['command' => $command, '--credit' => $sourceCredit['id'], '--json' => true];
+try {
+    $runGradeRecovery($input, 3, 'needs_reconciliation');
+    $runGradeRecovery($input + ['--apply' => true], 1, 'maintenance_required');
+    $recoveryMode->down();
+    $runGradeRecovery($input + ['--apply' => true], 0, 'applied');
+    $runGradeRecovery($input, 0, 'ready');
+} finally {
+    $recoveryMode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $binding !== $sis->sql->one('sis_credit_course_versions', $bindingScope) ||
+    $awardedCredit !== $sis->sql->one('sis_academic_credits', $bindingScope) ||
+    $journal !== $sis->sql->rows('sis_history_events')
+) {
+    throw new RuntimeException('Awarded-course recovery changed the accepted withdrawal credit or journal.');
+}
 $sis->access->grants = $sourceGrantsBefore;
 // Older withdrawn projections may have a W marker without a retained definition.
 $sis->access->staff = true;

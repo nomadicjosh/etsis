@@ -1720,6 +1720,115 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testInstitutionalCourseRecoveryPreservesTheAcceptedAwardedPublication(): void
+    {
+        $s = $this->fixture->sis;
+        [$student, $section, $enrollment, $grades] = $this->graded();
+        $original = $s->sql->one('sis_academic_credits', ['source_id' => $enrollment->id->value]);
+        $credit = new EntityId($original['id']);
+        $scope = ['id' => $credit->value];
+        $table = 'sis_credit_course_versions';
+        $openingBinding = $s->sql->one($table, $scope);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $checks = 0;
+        $mode->method('status')->willReturnCallback(static function () use (
+            &$window,
+            &$expire,
+            &$checks,
+        ): MaintenanceState {
+            return $expire && ++$checks > 1 ? MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlInstitutionalCourseRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->academicCredits(),
+            $s->enrollmentLedger(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($credit, false, 500));
+
+        $target = $s->section()->courseId;
+        $acceptedVersion = $s->publishCourse($target);
+        $courses = $s->academicCourses();
+        $review = $courses->review(
+            $student->id,
+            $section->id,
+            $enrollment->id,
+            $acceptedVersion,
+            (int) $original['version'],
+            '2026-08-10',
+            'Fictional verified awarded-course correction.',
+            $target,
+        );
+        $accepted = $courses->commit($student->id, $section->id, $review['review_token']);
+        $expected = $s->sql->one('sis_academic_credits', $scope);
+        $s->sql->update('sis_courses', ['title' => 'Fictional later catalog title'], ['id' => $target->value]);
+        $later = $s->publishCourse($target);
+        self::assertNotSame($acceptedVersion->value, $later->value);
+        $before = $this->fixture->facts();
+
+        $oldCourse = array_intersect_key($original, array_fill_keys(['course_id', 'course_code', 'course_title'], true));
+        $s->sql->update('sis_academic_credits', $oldCourse, $scope);
+        $s->sql->execute('DELETE FROM sis_credit_course_versions WHERE id = ?', [$credit->value]);
+        $damaged = $s->sql->one('sis_academic_credits', $scope);
+        self::assertSame('maintenance_required', $repair->run($credit, true, 500));
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo = $s->connection->pdo;
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $s->sql->one('sis_academic_credits', $scope));
+        self::assertSame([], $s->sql->rows($table, $scope));
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $acceptedVersion->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Awarded-course recovery accepted a missing publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $s->sql->one('sis_academic_credits', $scope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $s->sql->update('sis_academic_credits', ['grade_id' => $grades['A']], $scope);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Awarded-course recovery accepted unrelated grade damage.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($grades['A'], $s->sql->one('sis_academic_credits', $scope)['grade_id']);
+        }
+        $s->sql->update('sis_academic_credits', ['grade_id' => $grades['B']], $scope);
+
+        $expire = true;
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Awarded-course recovery committed outside maintenance.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($damaged, $s->sql->one('sis_academic_credits', $scope));
+            self::assertSame([], $s->sql->rows($table, $scope));
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        $s->sql->update($table, ['course_version_id' => $openingBinding['course_version_id']], $scope);
+        self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        self::assertSame('ready', $repair->run($credit, true, 500));
+        self::assertSame($expected, $s->sql->one('sis_academic_credits', $scope));
+        self::assertSame($acceptedVersion->value, $s->sql->one($table, $scope)['course_version_id']);
+        $record = $s->academicCredits()->auditFacts($credit, $student->id);
+        self::assertSame($section->courseId->value, $record['registration_course_id']);
+        self::assertSame($openingBinding['course_version_id'], $record['registration_course_version_id']);
+        self::assertSame($accepted, $courses->commit($student->id, $section->id, $review['review_token']));
+        self::assertSame($before, $this->fixture->facts());
+    }
+
     public function testInstitutionalPostingTermRecoveryRestoresLatestPlacementWithoutMovingRegistration(): void
     {
         $s = $this->fixture->sis;

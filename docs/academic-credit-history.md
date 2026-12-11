@@ -756,3 +756,19 @@ The repair verifies the selected enrollment and credit histories and their recei
 This command does not recreate a missing credit row or repair attempted-credit, routing, or posting-term damage. Early-removed, ungraded, legacy unversioned and non-institutional credits are outside its scope. If the grade definition is damaged, use [grading scale recovery](#restore-published-grading-scales-and-grade-definitions) first. If the protected evidence does not verify, start with the [emergency recovery runbook](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed **3 tests with 56 assertions** across institutional grade, grade-change request and grading-scale recovery. The institutional grade case used an independently approved correction and verified read-only inspection, refusal on unrelated damage and a missing publication receipt, maintenance rollback, and a safe retry of the original approval after repair.
+
+## Restore an institutional awarded-course view
+
+Use this repair when an existing institutional credit shows the wrong awarded course, course code, or transcript title, or when the link to its retained course publication is missing or wrong. Select the internal academic **credit** ULID, not the course, section, or enrollment ULID.
+
+```sh
+php codex sis:projections:institutional-course --credit=CREDIT_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve a matched backup, drain ordinary writers, and rerun the same command with `--apply` during stable maintenance. Inspect again for `ready`, then verify the awarded course and original enrollment separately through authorized academic records.
+
+The repair checks the credit and enrollment histories and their receipts, then verifies the exact course publication, its receipt, and its retained catalog definition. It restores the awarded course fields and publication link together without substituting a newer catalog version. It does not change the original registration offering, grade, earned or attempted credits, dates, academic posting term, billing, or previously issued transcripts. It does not publish a course or record another academic correction.
+
+`unrecorded` means the histories do not establish a course publication for the selected credit and the remaining course fields agree. The repair does not infer that publication or recreate missing and early-removed credits. If a source, publication, receipt, or unrelated part of the credit does not verify, use the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed **3 recovery tests with 58 assertions** across awarded-course, posting-term and grade recovery. The awarded-course case covered read-only inspection, missing publication receipt and unrelated grade damage refusal, rollback of both writes when maintenance ended, exact recovery after a later catalog publication, and safe retry of the original correction.
