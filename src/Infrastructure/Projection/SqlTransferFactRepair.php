@@ -4,15 +4,11 @@ declare(strict_types=1);
 
 namespace Infrastructure\Projection;
 
-use Domain\Catalog\Service\PublishedCourseReader;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
-use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\ConcurrentModificationException;
-use Domain\Shared\ValueObject\EntityId;
 use Domain\Transfer\TransferCredit;
 use Domain\Transfer\ValueObject\InternalTransferSource;
-use Infrastructure\Persistence\Repository\SqlCourseVersionProjection;
 use Infrastructure\Persistence\SqlRecords;
 
 /** Builds a bounded write plan from replayed facts. The caller owns receipt checks and the student lock. */
@@ -26,7 +22,7 @@ final readonly class SqlTransferFactRepair
     }
 
     /** @return array<string,array{before:?array,wanted:array}> */
-    public function plan(TransferCredit $root, HistoryReadBudget $budget): array
+    public function plan(TransferCredit $root): array
     {
         $credit = $root->credit() ?? throw new CorruptHistoryException();
         $source = $root->source() ?? throw new CorruptHistoryException();
@@ -95,12 +91,6 @@ final readonly class SqlTransferFactRepair
         $version = $root->courseVersion();
         if (($binding['course_version_id'] ?? null) !== $version) {
             if ($binding !== null || $current !== null || $version === null) {
-                throw new CorruptHistoryException();
-            }
-            $course = new EntityId($credit['course_id']);
-            $publication = new PublishedCourseReader($this->history)->version($course, new EntityId($version), $budget);
-            $retained = new SqlCourseVersionProjection($this->sql)->get(new EntityId($version));
-            if ($retained->describe() !== $publication->describe()) {
                 throw new CorruptHistoryException();
             }
             $plan['sis_credit_course_versions'] = [

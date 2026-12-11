@@ -149,6 +149,22 @@ Inspect first. If the result is `needs_reconciliation`, preserve the database an
 
 The repair verifies the protected award history and its receipts. It restores the retained award and credit together, including original and corrected completion dates, posting term, grade, credit quantity, status, and the same-institution lineage checksum. When reconstructing a missing credit row, it can also restore its missing course-version link after verifying the retained course publication and receipt. The award, credit, and missing journal route are restored in one transaction.
 
-An award that was voided stays voided. The command does not reevaluate the equivalency, duplicate an award, reattribute work, reissue notices, or change charges. Conflicting award ownership, original lineage references, or competing award and credit claims stop the repair. A missing or conflicting course binding on an existing credit, or missing source publications, require separate reconciliation. Unrecorded awards are not reconstructed. Use the [emergency recovery runbook](emergency-history-recovery.md) when the source does not verify.
+An award that was voided stays voided. The command does not reevaluate the equivalency, duplicate an award, reattribute work, reissue notices, or change charges. Conflicting award ownership, original lineage references, or competing award and credit claims stop the repair. For a missing or incorrect course binding on an existing credit, use [course-binding repair](#restore-a-transfer-course-version-binding). Missing source publications require separate reconciliation. Unrecorded awards are not reconstructed. Use the [emergency recovery runbook](emergency-history-recovery.md) when the source does not verify.
 
 Isolated PostgreSQL passed 4 tests with 41 assertions for transfer fact and route recovery. The tests covered read-only inspection, restoring missing rows and the verified course link, rollback when the award write failed after the credit write, preservation of a later void and original retry, an ordinary reviewed reinstatement, and restoration of the same-institution lineage checksum.
+
+## Restore a transfer course-version binding
+
+Use the internal **award** ULID and select course-binding repair. This mode does not change the award or the academic credit row.
+
+```sh
+php codex sis:projections:transfer-routing --award=AWARD_ULID --repair-course-binding --json
+```
+
+Inspect first. If it reports `needs_reconciliation`, preserve the database, drain web, worker, and administrative writers, and rerun with `--apply` in stable maintenance. Inspect again for `ready`. Have an authorized registrar reopen the award and check that the accepted receiving course is displayed.
+
+The command verifies the transfer journal and its receipts, then checks the exact recorded course publication, its receipt, and its retained definition. It restores a missing link or replaces an incorrect one. If a later transfer decision replaced the receiving course, that replacement remains in force even if the course has since been republished. External and same-institution awards are supported. Unrecorded course choices are not inferred.
+
+The award, credit, and journal route must already verify. Do not combine this mode with `--repair-facts`. If more than the course link is damaged, or the retained publication itself is missing or conflicts, preserve the source and follow the [emergency recovery runbook](emergency-history-recovery.md). The command does not select a new course, change academic credit or billing, or recreate retained course definitions.
+
+Isolated PostgreSQL passed 5 tests with 62 assertions for transfer course binding, fact, and route recovery. The course-binding tests covered an incorrect link, a missing link for external and same-institution awards, missing publication-receipt and damaged definition refusal, rollback when maintenance changed, and an ordinary later course selection. A newer publication did not replace the previously accepted version during repair.

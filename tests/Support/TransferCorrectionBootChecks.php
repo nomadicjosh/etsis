@@ -277,3 +277,24 @@ try {
 if ($creditBefore !== $sis->sql->one('sis_academic_credits', ['id' => $transfer->credit->value])) {
     throw new RuntimeException('Transfer fact recovery did not preserve the original recorded credit.');
 }
+
+$bindingKey = ['id' => $transfer->credit->value];
+$bindingBefore = $sis->sql->one('sis_credit_course_versions', $bindingKey);
+$bindingInput = $input + ['--repair-course-binding' => true];
+$sis->sql->execute('DELETE FROM sis_credit_course_versions WHERE id = ?', [$transfer->credit->value]);
+$runRecovery($bindingInput + ['--repair-facts' => true], 2, 'invalid_input');
+$runRecovery($bindingInput, 3, 'needs_reconciliation');
+$runRecovery($bindingInput + ['--apply' => true], 1, 'maintenance_required');
+$mode->down();
+try {
+    $runRecovery($bindingInput + ['--apply' => true], 0, 'applied');
+    $runRecovery($bindingInput, 0, 'ready');
+} finally {
+    $mode->up();
+}
+if (
+    $bindingBefore !== $sis->sql->one('sis_credit_course_versions', $bindingKey) ||
+    $creditBefore !== $sis->sql->one('sis_academic_credits', $bindingKey)
+) {
+    throw new RuntimeException('Transfer course-version recovery did not restore only the original binding.');
+}

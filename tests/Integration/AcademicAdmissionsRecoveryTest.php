@@ -1720,6 +1720,114 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testTransferCourseBindingRecoveryRestoresTheAcceptedReplacementPublication(): void
+    {
+        require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
+        $s = $this->fixture->sis;
+        $this->prepareTransferSourceView($s);
+        $t = new \TransferAwardFixture($s, $s->dropCipher);
+        $course = $s->section(20, 0)->courseId;
+        $s->sql->update('sis_courses', ['code' => 'RECOV.220', 'title' => 'Fictional receiving course'], [
+            'id' => $course->value,
+        ]);
+        $publication = $s->publishCourse($course);
+        $courses = $t->courses();
+        $review = $courses->review(
+            $t->student,
+            $t->award,
+            $publication,
+            0,
+            '2026-08-10',
+            'Fictional accepted course replacement.',
+            $course,
+        );
+        $accepted = $courses->commit($t->student, $t->award, $review['review_token']);
+        $s->sql->update('sis_courses', ['title' => 'Fictional later publication'], ['id' => $course->value]);
+        $later = $s->publishCourse($course);
+        $key = ['id' => $t->credit->value];
+        $table = 'sis_credit_course_versions';
+        $before = $this->fixture->facts();
+        $expected = $s->sql->one($table, $key);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql, EventStoreFixture::history($s->connection->queryBuilder()), $s->transferCredits(),
+            $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($t->award, true, 500, repairCourseBinding: true));
+        self::assertSame('ready', $repair->run($t->award, false, 500, repairCourseBinding: true));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('unrecorded', $repair->run(EntityId::generate(), true, 500, repairCourseBinding: true));
+        $s->sql->update($table, ['course_version_id' => $t->courseVersion->value], $key);
+        $damaged = $this->fixture->facts();
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($t->award, false, 500, repairCourseBinding: true));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $this->fixture->facts());
+        self::assertSame('applied', $repair->run($t->award, true, 500, repairCourseBinding: true));
+        self::assertSame($expected, $s->sql->one($table, $key));
+
+        $s->sql->execute('DELETE FROM sis_credit_course_versions WHERE id = ?', [$t->credit->value]);
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $publication->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$publication->value]);
+        try {
+            $repair->run($t->award, true, 500, repairCourseBinding: true);
+            self::fail('Course binding recovery accepted missing publication evidence.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, $key));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $versionKey = ['id' => $publication->value];
+        $retainedCourse = $s->sql->one('sis_course_versions', $versionKey);
+        $s->sql->update('sis_course_versions', ['title' => 'Fictional damaged definition'], $versionKey);
+        try {
+            $repair->run($t->award, true, 500, repairCourseBinding: true);
+            self::fail('Course binding recovery accepted a damaged retained definition.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $key));
+        }
+        $s->sql->update('sis_course_versions', ['title' => $retainedCourse['title']], $versionKey);
+
+        $changing = $this->createStub(MaintenanceMode::class);
+        $checks = 0;
+        $changing->method('status')->willReturnCallback(
+            static function () use (&$checks, $window): MaintenanceState {
+                return ++$checks === 1 ? $window : MaintenanceState::up();
+            },
+        );
+        $interrupted = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql, EventStoreFixture::history($s->connection->queryBuilder()), $s->transferCredits(),
+            $changing, $s->transactions,
+        );
+        try {
+            $interrupted->run($t->award, true, 500, repairCourseBinding: true);
+            self::fail('A changed maintenance window did not roll back the binding.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $s->sql->rows($table, $key));
+        }
+
+        self::assertSame('applied', $repair->run($t->award, true, 500, repairCourseBinding: true));
+        self::assertSame('ready', $repair->run($t->award, false, 500, repairCourseBinding: true));
+        self::assertSame($publication->value, $s->sql->one($table, $key)['course_version_id']);
+        self::assertSame($accepted, $courses->commit($t->student, $t->award, $review['review_token']));
+        self::assertSame($before, $this->fixture->facts());
+        $next = $courses->review(
+            $t->student, $t->award, $later, 1, '2026-08-10', 'Fictional authorized later course selection.',
+        );
+        $courses->commit($t->student, $t->award, $next['review_token']);
+        self::assertSame($later->value, $s->sql->one($table, $key)['course_version_id']);
+        self::assertSame('ready', $repair->run($t->award, false, 500, repairCourseBinding: true));
+    }
+
     public function testTransferFactRecoveryRestoresMissingRowsAndRetainedCourseBinding(): void
     {
         require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
@@ -1895,6 +2003,12 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $repair->run($award, false, 500));
         self::assertSame($receipt, $confirm());
         self::assertSame($lineage, $s->sql->one('sis_internal_transfer_awards', ['id' => $award->value]));
+        self::assertSame($before, $this->fixture->facts());
+        $credit = ['id' => $lineage['credit_id']];
+        $binding = $s->sql->one('sis_credit_course_versions', $credit);
+        $s->sql->execute('DELETE FROM sis_credit_course_versions WHERE id = ?', [$lineage['credit_id']]);
+        self::assertSame('applied', $repair->run($award, true, 500, repairCourseBinding: true));
+        self::assertSame($binding, $s->sql->one('sis_credit_course_versions', $credit));
         self::assertSame($before, $this->fixture->facts());
     }
 

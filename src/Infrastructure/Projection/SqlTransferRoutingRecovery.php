@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Infrastructure\Projection;
 
+use Domain\Catalog\Service\PublishedCourseReader;
 use Domain\Catalog\ValueObject\CoursePublicationId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
@@ -16,7 +17,9 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\Transfer\Service\TransferCreditLedger;
 use Domain\Transfer\TransferCredit;
 use Domain\Transfer\ValueObject\TransferCreditId;
+use Infrastructure\Persistence\Repository\SqlCourseVersionProjection;
 use Infrastructure\Persistence\SqlRecords;
+use InvalidArgumentException;
 
 final readonly class SqlTransferRoutingRecovery
 {
@@ -33,14 +36,29 @@ final readonly class SqlTransferRoutingRecovery
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $award, bool $apply, int $limit, bool $repairFacts = false): string
-    {
+    public function run(
+        EntityId $award,
+        bool $apply,
+        int $limit,
+        bool $repairFacts = false,
+        bool $repairCourseBinding = false,
+    ): string {
+        if ($repairFacts && $repairCourseBinding) {
+            throw new InvalidArgumentException();
+        }
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($award, $apply, $window, $budget, $repairFacts): string {
+        return $this->transactions->run(function () use (
+            $award,
+            $apply,
+            $window,
+            $budget,
+            $repairFacts,
+            $repairCourseBinding,
+        ): string {
             $id = $award->value;
             $before = $this->evidence->row(self::TABLE, $id);
             $aggregate = new TransferCreditId($id);
@@ -81,21 +99,40 @@ final readonly class SqlTransferRoutingRecovery
             }
             $source = $this->binding($expected);
             $repair = new SqlTransferFactRepair($this->sql, $this->history);
-            $plan = $repairFacts ? $repair->plan($root, $budget) : [];
-            if (!$repairFacts) {
+            $plan = $repairFacts ? $repair->plan($root) : [];
+            $version = $root->courseVersion();
+            if ($repairCourseBinding) {
+                $this->ledger->verifyAwardFacts($award, $root);
+                if ($before === null || ($source['credit']['basis'] ?? null) !== 'standard') {
+                    throw new CorruptHistoryException();
+                }
+                if ($version === null && $source['course_binding'] !== null) {
+                    throw new CorruptHistoryException();
+                }
+                if ($version !== null) {
+                    $plan['sis_credit_course_versions'] = [
+                        'before' => $source['course_binding'],
+                        'wanted' => ['id' => $credit['id'], 'course_version_id' => $version],
+                    ];
+                }
+            } elseif (!$repairFacts) {
                 $this->ledger->verifyAwardProjection($award, $root);
             }
             $changed = $before === null || $repair->changed($plan);
             $this->verifyRoute($before, $expected);
             $courseStream = $courseAnchor = null;
+            $publication = null;
             if (isset($plan['sis_credit_course_versions'])) {
-                $courseStream = new StreamReference(
-                    new CoursePublicationId($credit['course_id']),
-                    'course_publication',
-                );
+                $course = new EntityId($credit['course_id']);
+                $courseStream = new StreamReference(new CoursePublicationId($course->value), 'course_publication');
                 $courseAnchor = $this->evidence->anchor($courseStream);
-                $version = $root->courseVersion();
                 if ($version === null || isset($receipts[$version])) {
+                    throw new CorruptHistoryException();
+                }
+                $versionId = new EntityId($version);
+                $publication = new PublishedCourseReader($this->history)->version($course, $versionId, $budget);
+                $retained = new SqlCourseVersionProjection($this->sql)->get($versionId);
+                if ($retained->describe() !== $publication->describe()) {
                     throw new CorruptHistoryException();
                 }
                 $receipts[$version] = ['stream' => $courseAnchor['id'], 'count' => 1];
@@ -104,7 +141,7 @@ final readonly class SqlTransferRoutingRecovery
             if ($this->evidence->row(self::TABLE, $id) !== $before || $this->binding($expected) !== $source) {
                 throw new ConcurrentModificationException();
             }
-            if ($apply && $repairFacts) {
+            if ($apply && ($repairFacts || $repairCourseBinding)) {
                 $repair->apply($plan);
                 $this->ledger->verifyAwardProjection($award, $root);
             }
@@ -113,11 +150,17 @@ final readonly class SqlTransferRoutingRecovery
             }
             $after = $this->evidence->row(self::TABLE, $id);
             $this->verifyRoute($after, $expected);
+            $sourceAfter = $this->binding($expected);
+            $bindingAfterRepair = $plan['sis_credit_course_versions']['wanted'] ?? $source['course_binding'];
+            $expectedAfterBinding = array_replace($source, ['course_binding' => $bindingAfterRepair]);
             if (
                 ($apply ? $after === null : $after !== $before) ||
-                ((!$apply || !$repairFacts) && $this->binding($expected) !== $source) ||
-                ($apply && $repairFacts && ($repair->changed($repair->plan($root, $budget)) ||
-                    $source[0] !== $this->binding($expected)[0])) ||
+                (!$apply && $sourceAfter !== $source) ||
+                ($apply && !$repairFacts && !$repairCourseBinding && $sourceAfter !== $source) ||
+                ($apply && $repairCourseBinding && $sourceAfter !== $expectedAfterBinding) ||
+                ($apply && $repairFacts && (
+                    $repair->changed($repair->plan($root)) || $source['student'] !== $sourceAfter['student']
+                )) ||
                 $this->evidence->anchor($stream) !== $anchor ||
                 ($courseStream !== null && $this->evidence->anchor($courseStream) !== $courseAnchor) ||
                 $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
@@ -125,7 +168,17 @@ final readonly class SqlTransferRoutingRecovery
             ) {
                 throw new ConcurrentModificationException();
             }
+            if (
+                $publication !== null &&
+                new SqlCourseVersionProjection($this->sql)->get($publication->versionId)->describe()
+                    !== $publication->describe()
+            ) {
+                throw new ConcurrentModificationException();
+            }
             $budget->checkTime();
+            if ($repairCourseBinding && $version === null) {
+                return 'unrecorded';
+            }
             return !$changed ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
         });
     }
@@ -147,11 +200,12 @@ final readonly class SqlTransferRoutingRecovery
         $id = $route['id'];
         $credit = $route['credit_id'];
         return [
-            $this->evidence->row('sis_students', $route['student_id']) ?? throw new CorruptHistoryException(),
-            $this->evidence->row('sis_academic_credits', $credit),
-            $this->evidence->row('sis_transfer_awards', $id),
-            $this->evidence->row('sis_internal_transfer_awards', $id),
-            $this->evidence->row('sis_credit_course_versions', $credit),
+            'student' => $this->evidence->row('sis_students', $route['student_id'])
+                ?? throw new CorruptHistoryException(),
+            'credit' => $this->evidence->row('sis_academic_credits', $credit),
+            'external_award' => $this->evidence->row('sis_transfer_awards', $id),
+            'internal_award' => $this->evidence->row('sis_internal_transfer_awards', $id),
+            'course_binding' => $this->evidence->row('sis_credit_course_versions', $credit),
         ];
     }
 }

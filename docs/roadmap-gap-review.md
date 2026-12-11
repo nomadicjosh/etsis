@@ -1009,3 +1009,8 @@ The [operator procedure](transfer-credit-history.md#restore-a-transfer-awards-jo
 ## Transfer award and academic-credit fact recovery
 
 The [operator procedure](transfer-credit-history.md#restore-damaged-transfer-award-and-academic-credit-rows) restores a verified award and its academic credit together. An explicit mode preserves the route-only command’s narrower behavior. The latest protected correction or void remains in force, and conflicting ownership or same-institution source references stop repair. A missing credit’s course binding can be reattached only when the retained publication and its receipt verify. No award, credit decision, or notice is reissued.
+
+
+## Transfer course-version binding recovery
+
+The [operator procedure](transfer-credit-history.md#restore-a-transfer-course-version-binding) restores a missing or incorrect link to the exact course publication accepted for a verified award. It checks the transfer and publication receipts and the retained course definition. The separate mode preserves award, credit, and lineage facts, including later course replacements, and refuses source-definition damage rather than selecting a newer version.

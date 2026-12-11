@@ -637,14 +637,21 @@ final readonly class TransferCreditLedger
     /** Validate the retained award and credit independently of the disposable stream route. */
     public function verifyAwardProjection(EntityId $award, TransferCredit $root): void
     {
+        $this->verifyAwardFacts($award, $root);
+        $credit = $root->credit() ?? throw new CorruptHistoryException();
+        if ($this->records->courseVersion(new EntityId($credit["id"]))?->value !== $root->courseVersion()) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    /** Check the award and credit without treating the separate course-version link as a source. */
+    public function verifyAwardFacts(EntityId $award, TransferCredit $root): void
+    {
         if ((string) $root->aggregateId() !== $award->value) {
             throw new CorruptHistoryException();
         }
         $c = $root->credit() ?? throw new CorruptHistoryException();
         $s = $root->source() ?? throw new CorruptHistoryException();
-        if ($this->records->courseVersion(new EntityId($c["id"]))?->value !== $root->courseVersion()) {
-            throw new CorruptHistoryException();
-        }
         $a = $this->records->award($award);
         if (isset($s['internal'])) {
             $i = $s['internal'];
