@@ -106,6 +106,7 @@ final readonly class StudentStandingLedger implements TranscriptStandingSource
         EntityId $pursuit,
         ?HistoryReadBudget $budget = null,
         ?EntityId $selectedOperation = null,
+        ?\Closure $observe = null,
     ): StudentStanding {
         $root = StudentStanding::root(new StudentStandingId($pursuit->value));
         $budget ??= new HistoryReadBudget();
@@ -117,6 +118,7 @@ final readonly class StudentStandingLedger implements TranscriptStandingSource
                     throw new CorruptHistoryException();
                 }
                 $root->accept($stored, $selectedOperation);
+                $observe?->__invoke($stored);
                 $proof = StudentStanding::proposalEvidence($stored->event);
                 if ($proof !== null) {
                     $this->policies->verifyEvidence($proof, $budget);

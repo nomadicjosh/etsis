@@ -2887,6 +2887,92 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame(['mode' => 'direct', 'revision' => 10], $ledger->saveGradeChangePolicy('direct', 9));
     }
 
+    public function testStandingBundleRecoveryVerifiesPolicyAndEarlierDecisionReceipts(): void
+    {
+        $s = $this->fixture->sis;
+        $student = $s->student()->id;
+        $pursuit = $s->workPursuits()->activePursuit($student);
+        $standing = $s->standingService();
+        $definition = $standing->saveDefinition(
+            null, 'GOOD', 'Fictional standing', true, null, EntityId::generate(),
+        );
+        $row = ['id' => EntityId::generate()->value, 'definition_id' => $definition['id'],
+            'code' => $definition['code'], 'title' => $definition['title'], 'starts_on' => '2026-08-01',
+            'ends_on' => null, 'policy_reference' => 'Fictional reviewed standing'];
+        $commit = static fn (array $review): array => $standing->commit(
+            $student, $pursuit, new EntityId($review['operation_id']), $review['rows'],
+            $review['revision'], $review['reason'], $review['review_token'], $review['historical_evidence'],
+        );
+        $set = static fn (array $rows): array => $standing->review(
+            $student, $pursuit, $rows, $standing->view($student, $pursuit)['revision'], 'Fictional standing decision.',
+        );
+        $first = $set([$row]);
+        $original = $commit($first);
+        $row['ends_on'] = '2026-09-01';
+        $commit($set([$row]));
+        $policy = $s->standingPolicies();
+        $publish = static function () use ($policy): array {
+            $current = $policy->view();
+            $r = $policy->review($current['rules'], $current['version'], 'Fictional standing policy.');
+            return $policy->publish(new EntityId($r['publication_id']), $r['rules'], $r['version'], $r['reason'],
+                $r['review_token']);
+        };
+        $publish();
+        $last = $publish();
+        $policyKey = ['id' => \Domain\Student\StandingProposalPolicy::ID];
+        $standingKey = ['pursuit_id' => $pursuit->value];
+        $expected = $standing->view($student, $pursuit);
+        $before = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $history = EventStoreFixture::history($s->connection->queryBuilder());
+        $policyRepair = new \Infrastructure\Projection\SqlStandingPolicyRecovery(
+            $s->sql, $history, $mode, $s->transactions,
+        );
+        $standingRepair = new \Infrastructure\Projection\SqlStandingReconciliation(
+            $s->sql, $history, new SqlStudentRecordRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlStudentStandingRepository($s->sql),
+            $s->standingLedger(), $mode, $s->transactions,
+        );
+        $s->sql->execute('DELETE FROM sis_standing_proposal_policy_state WHERE id = ?', [$policyKey['id']]);
+        $s->sql->execute('DELETE FROM sis_student_standing WHERE pursuit_id = ?', [$pursuit->value]);
+        self::assertSame('maintenance_required', $policyRepair->run(true, 500));
+        self::assertSame('maintenance_required', $standingRepair->run($pursuit, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $policyRepair->run(false, 500));
+            self::assertSame('needs_reconciliation', $standingRepair->run($pursuit, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $first['operation_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $standingRepair->run($pursuit, true, 500);
+            self::fail('Standing recovery accepted a missing earlier receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows('sis_student_standing', $standingKey));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $policyRepair->run(true, 500));
+        $s->sql->update('sis_standing_proposal_policy_state', ['version' => 1], $policyKey);
+        self::assertSame('applied', $policyRepair->run(true, 500));
+        self::assertSame('applied', $standingRepair->run($pursuit, true, 500));
+        self::assertSame('ready', $policyRepair->run(false, 500));
+        self::assertSame('ready', $standingRepair->run($pursuit, false, 500));
+        self::assertSame($last['publication_id'], $policy->view()['publication_id']);
+        self::assertSame($before, $this->fixture->facts());
+        self::assertSame($expected, $standing->view($student, $pursuit));
+        self::assertSame($original, $commit($first));
+    }
+
     public function testGradeComparisonPolicyRecoveryRestoresOnlyTheVerifiedCheckpoint(): void
     {
         $s = $this->fixture->sis;

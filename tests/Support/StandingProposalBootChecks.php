@@ -101,3 +101,31 @@ if (
     throw new RuntimeException('Staff calculation evidence leaked into the owner standing response.');
 }
 $sis->access->actor = $actor;
+
+$checkpoint = ['id' => \Domain\Student\StandingProposalPolicy::ID];
+$sis->sql->update('sis_standing_proposal_policy_state', ['version' => 0], $checkpoint);
+$command = 'sis:projections:standing-policy';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$run = static function (array $flags, int $exit, string $status) use ($kernel, $command): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + ['command' => $command, '--json' => true]);
+    if (
+        $kernel->handle($input, $out) !== $exit ||
+        json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Standing policy recovery returned an unexpected status.');
+    }
+};
+try {
+    $run([], 3, 'needs_reconciliation');
+    $run(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $run(['--apply' => true], 0, 'applied');
+    $run([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}

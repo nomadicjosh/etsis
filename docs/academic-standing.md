@@ -317,3 +317,17 @@ php codex sis:projections:standing --pursuit=PURSUIT_ULID --json
 If inspection reports `needs_reconciliation`, preserve the original evidence and drain writers. During maintenance add `--apply`, then repeat inspection and expect `ready`. The command verifies the selected standing history, retained proposal evidence and current student-to-pursuit assignment. It restores only the disposable standing rows, preserving recorded periods, labels, decisions, and the original journal. After reopening, verify the ordinary authorized standing read and correction.
 
 `not_tracked` is not permission to create standing from present rows. Journal damage, ambiguous routing, an exceeded replay allowance or changed evidence stops recovery. The command does not determine a new standing, recreate transcript originals, or post anything to academic credit or finance.
+
+## Restore the standing proposal policy checkpoint
+
+Use this repair when the institutional standing proposal policy fails to load because its version checkpoint is missing or stale.
+
+```sh
+php codex sis:projections:standing-policy --json
+```
+
+Inspection verifies the published policy history and its operation receipts. For `needs_reconciliation`, preserve a matched backup, drain writers and repeat with `--apply` during maintenance. Reinspect for `ready`, then confirm the authorized policy view shows the latest accepted publication.
+
+The [pursuit standing repair](#recover-a-standing-view-for-one-pursuit) verifies every original standing operation receipt for that pursuit, including earlier decisions. A missing receipt stops recovery and reports the operation-receipt failure stage. Once verified, the repair restores the current standing periods. The original confirmation remains available through the ordinary receipt workflow.
+
+Isolated PostgreSQL passed **3 tests with 51 assertions** across standing and related SAP recovery. The standing case covered read-only inspection, missing and stale policy checkpoints, refusal on a missing earlier standing receipt, and an original confirmation retry after recovery. The focused local suite passed **38 tests with 229 assertions**.

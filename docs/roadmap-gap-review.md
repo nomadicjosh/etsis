@@ -1106,3 +1106,7 @@ The [operator procedure](sap-outcomes-and-notices.md#restore-student-sap-assessm
 ## Published SAP policy and schedule recovery
 
 The [operator procedure](sap-policy-schedules-and-progression.md#restore-a-published-sap-policy-or-program-schedule) restores either publication view from protected history. Schedule recovery verifies the precise policy revisions and receipts its current entries select.
+
+## Standing policy and pursuit recovery
+
+The [operator procedure](academic-standing.md#restore-the-standing-proposal-policy-checkpoint) covers the policy counter and receipt verification for standing view repairs. The combined qualification checks the latest policy and standing decision after a restore and exercises the original standing confirmation retry.

@@ -63,6 +63,7 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcileEarnedCeuCommand::NAME,
             \Application\Console\Commands\ReconcileGradeCertificationCommand::NAME,
             \Application\Console\Commands\ReconcileGradeComparisonPolicyCommand::NAME,
+            \Application\Console\Commands\ReconcileStandingPolicyCommand::NAME,
             \Application\Console\Commands\ReconcileGradeChangePolicyCommand::NAME,
             \Application\Console\Commands\ReconcileGraduateCheckpointCommand::NAME,
             \Application\Console\Commands\ReconcileDropPolicyCommand::NAME,

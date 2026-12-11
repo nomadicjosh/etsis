@@ -47,6 +47,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:projections:drop-policy --term=01K00000000000000000000001 --apply',
             'sis:projections:graduate-checkpoint --institution --apply',
             'sis:projections:grade-change-policy --apply',
+            'sis:projections:standing-policy --apply',
             'sis:projections:grade-comparison-policy --apply',
             'sis:projections:grading-scale --institution --apply',
             'sis:projections:waitlist --section=01K00000000000000000000001 --apply',

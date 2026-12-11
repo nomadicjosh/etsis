@@ -7,6 +7,7 @@ namespace Infrastructure\Projection;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
@@ -59,7 +60,20 @@ final readonly class SqlStandingReconciliation
             $anchor = $anchors[0] ?? throw new CorruptHistoryException();
             $streamId = new EntityId($anchor['id']);
             $before = $this->projection($student, $pursuit);
-            $root = $this->ledger->replay($student, $pursuit, $budget);
+            $evidence = new SqlProjectionRecoveryEvidence($this->sql, $this->history);
+            $receipts = [];
+            $root = $this->ledger->replay(
+                $student,
+                $pursuit,
+                $budget,
+                observe: static function (StoredEvent $stored) use (&$receipts, $anchor): void {
+                    if ($stored->operation?->value !== $stored->event->payload()['operation_id']) {
+                        throw new CorruptHistoryException();
+                    }
+                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $stored, $anchor['id']);
+                },
+            );
+            $stamp = $evidence->verifyReceipts($receipts, $budget);
             $rows = $root->rows();
             if (
                 $root->playhead() !== $head->event->playhead() ||
@@ -85,6 +99,7 @@ final readonly class SqlStandingReconciliation
             }
             SqlStreamPositionBoundary::assertCommitted($this->sql, $streamId);
             if (
+                $evidence->receiptStamp($receipts, $budget) !== $stamp ||
                 $this->history->latest($stream)?->hash !== $head->hash ||
                 $this->sql->rows('sis_history_streams', $key, 2) !== $anchors ||
                 $this->students->assignment($pursuit) != $assignment ||
