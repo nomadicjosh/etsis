@@ -516,3 +516,19 @@ The checks cover two students competing for one offered slot, duplicate booking 
 Self-booking and appointment changes now lock the current student before reading their stored appointment/offer or participant routing. The existing role lock and sorted canonical-participant order remain in place. This fixes a SQLite read-before-write race while preserving PostgreSQL's shared transaction boundary, original stored facts and all existing ownership/authority rules. Native checks use a disposable ownership-marked database; installed application records are never fixtures. Institutional retention, deployed role/sign-in acceptance, broader class/teaching/resource conflicts, external reminders and other native engines remain separate unchecked work.
 
 Validation completed November 25, 2026: **21 selected PostgreSQL scenarios /126 assertions** pass in five sequential bounded batches; the final broader SQLite checks pass **245 distinct focused cases /1,451 assertions**, including those same scenarios, earlier recovery workflows and actual-provider private/CSRF regression checks. The twenty-window case preserves all generated members and maximum Unicode instructions exactly. Seven PHP files pass syntax/full coding standards, and native PHPUnit XML/documentation/whitespace checks pass. All **231 installed tables /1,079 rows**, original role flags and protected history are preserved; no migration or installed business fixture was created, and no qualification database remains. No new browser run, full suite or institution-wide authentication/retention acceptance is claimed by this recovery bundle.
+
+## Restore a pursuit's recorded advisor assignments
+
+Use the internal **pursuit** ULID, not a student, program, advisor, or appointment ULID.
+
+```sh
+php codex sis:projections:advisor-assignments --pursuit=PURSUIT_ULID --json
+```
+
+Inspection is read-only. If it reports `needs_reconciliation`, preserve the database and drain web, worker, and administrative writers. Add `--apply` only during stable maintenance, then inspect again for `ready`. Have an authorized registrar reopen the advisor list and history after service resumes.
+
+The repair verifies the selected pursuit's protected assignment decisions and original operation receipts. It restores the exact dated list from the latest decision, including an intentionally cleared list. It can remove a stale row that belongs to an earlier recorded decision, but stops if it finds an unrecorded row or conflicting student or pursuit ownership. A pursuit with no assignment history and no saved rows returns `unrecorded`, not confirmation that no advisor ever served. Use the [emergency runbook](emergency-history-recovery.md) if the protected source or route cannot be verified.
+
+Recovery does not change employment, sign-in status, role grants, pursuit status, appointments, or private notes. Normal advisor access still requires current eligibility and a current assignment.
+
+Isolated PostgreSQL passed 2 tests with 24 assertions for advisor assignment and appointment recovery. The assignment test covered read-only inspection, refusal for an unknown row and a missing receipt, rollback after an injected insert failure, restoration of the later list, unchanged appointment evidence, denial for an inactive advisor, and an ordinary removal after repair.

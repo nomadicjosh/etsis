@@ -979,3 +979,8 @@ One saved degree-progress observation can now be found again after a missing or 
 ## Published enrollment-load policy view recovery
 
 The [operator procedure](enrollment-load.md#restore-a-published-enrollment-load-policy-view) now covers a missing or damaged institutional or program policy row. The repair verifies the original publications and receipts and preserves recorded inheritance. It does not publish a replacement policy or modify retained student determinations. A missing institutional row without protected history is not reconstructed.
+
+
+## Advisor assignment recovery
+
+The [operator procedure](academic-advising.md#restore-a-pursuits-recorded-advisor-assignments) covers restoring a verified pursuit’s dated advisor list, including a later decision to remove an earlier assignment. The repair refuses unrecorded or conflicting rows and does not change current employment or advisor eligibility, replay appointments, or modify private notes. This closes the assignment view, not all advising operational recovery.

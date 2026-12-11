@@ -43,6 +43,142 @@ final class AdvisingWorkflowRecoveryTest extends TestCase
         }
     }
 
+    public function testAdvisorAssignmentRecoveryDoesNotReviveEarlierAuthorityOrReissueAppointments(): void
+    {
+        $s = $this->recovery->sis;
+        $a = $this->availability->appointments;
+        $service = $s->advisors();
+        $table = 'sis_student_advisors';
+        $filter = ['pursuit_id' => $a->pursuit->value];
+        $earlier = $s->sql->one($table, $filter);
+        $command = $this->schedule();
+        $this->commands->run('advising_schedule', $command);
+        $draft = [
+            'id' => EntityId::generate()->value, 'advisor_person_id' => $a->host->value,
+            'role' => 'primary', 'starts_on' => '2026-08-01', 'ends_on' => null,
+        ];
+        $review = $service->review(
+            $a->student,
+            $a->pursuit,
+            [$draft],
+            $service->view($a->student, $a->pursuit)['revision'],
+            'Fictional later assignment',
+        );
+        $operation = new EntityId($review['operation_id']);
+        $confirm = static fn (): array => $service->commit(
+            $a->student,
+            $a->pursuit,
+            $operation,
+            $review['rows'],
+            $review['revision'],
+            $review['reason'],
+            $review['review_token'],
+        );
+        $accepted = $confirm();
+        $expected = $s->sql->one($table, $filter);
+        $expectedView = $service->view($a->student, $a->pursuit);
+        $s->sql->update('sis_employees', ['active' => 0], ['person_id' => $a->host->value]);
+
+        $mode = $this->createStub(\Domain\Shared\Operations\MaintenanceMode::class);
+        $window = \Domain\Shared\Operations\MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(
+            static function () use (&$window): \Domain\Shared\Operations\MaintenanceState {
+                return $window;
+            },
+        );
+        $repair = new \Infrastructure\Projection\SqlAdvisorAssignmentRecovery(
+            $s->sql,
+            \EventStoreFixture::history($s->connection->queryBuilder()),
+            new \Infrastructure\Persistence\Repository\SqlAdvisorRepository($s->sql),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($a->pursuit, true, 500));
+        self::assertSame('ready', $repair->run($a->pursuit, false, 500));
+        $window = \Domain\Shared\Operations\MaintenanceState::down(300, $s->clock->now());
+
+        $s->sql->execute('DELETE FROM sis_student_advisors WHERE id = ?', [$expected['id']]);
+        $unknown = array_replace($earlier, ['id' => EntityId::generate()->value]);
+        $s->sql->insert($table, $unknown);
+        try {
+            $repair->run($a->pursuit, true, 500);
+            self::fail('Repair should not discard an unknown assignment.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame($unknown, $s->sql->one($table, $filter));
+        }
+        $s->sql->execute('DELETE FROM sis_student_advisors WHERE id = ?', [$unknown['id']]);
+        $s->sql->insert($table, $earlier);
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo = $s->connection->pdo;
+        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($a->pursuit, false, 500));
+            self::assertSame($earlier, $s->sql->one($table, $filter));
+        } finally {
+            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $operation->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation->value]);
+        try {
+            $repair->run($a->pursuit, true, 500);
+            self::fail('Repair should require the original operation receipt.');
+        } catch (\Domain\Shared\EventSourcing\HistoryVerificationFailedException $failure) {
+            self::assertSame(\Domain\Shared\EventSourcing\HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($earlier, $s->sql->one($table, $filter));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $damaged = $this->recovery->facts();
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_advisor() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional advisor refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_advisor BEFORE INSERT ON sis_student_advisors
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_advisor()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_advisor BEFORE INSERT ON sis_student_advisors
+                BEGIN SELECT RAISE(ABORT, 'fictional advisor refusal'); END");
+        }
+        try {
+            $repair->run($a->pursuit, true, 500);
+            self::fail('Repair left a partially replaced list after a failed insert.');
+        } catch (\PDOException) {
+            self::assertSame($damaged, $this->recovery->facts());
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_advisor ON sis_student_advisors');
+                $pdo->exec('DROP FUNCTION reject_fixture_advisor()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_advisor');
+            }
+        }
+
+        unset($damaged[$table]);
+        self::assertSame('applied', $repair->run($a->pursuit, true, 500));
+        self::assertSame($expected, $s->sql->one($table, $filter));
+        self::assertSame('ready', $repair->run($a->pursuit, false, 500));
+        self::assertSame($expectedView, $service->view($a->student, $a->pursuit));
+        self::assertSame($accepted, $confirm());
+        $after = $this->recovery->facts();
+        unset($after[$table]);
+        self::assertSame($damaged, $after);
+
+        $s->access->actor = $a->advisor;
+        $s->access->staff = false;
+        try {
+            $service->requireAdvisor($a->student, $a->pursuit);
+            self::fail('Recovery should not restore current authority to an inactive advisor.');
+        } catch (\Domain\Shared\Exception\AccessDeniedException) {
+            self::assertSame($expected, $s->sql->one($table, $filter));
+        } finally {
+            $s->access->actor = $a->staff;
+            $s->access->staff = true;
+        }
+        $clear = $service->review($a->student, $a->pursuit, [], $expectedView['revision'], 'Fictional later removal');
+        $service->commit($a->student, $a->pursuit, new EntityId($clear['operation_id']), $clear['rows'],
+            $clear['revision'], $clear['reason'], $clear['review_token']);
+        self::assertSame('ready', $repair->run($a->pursuit, false, 500));
+        self::assertSame([], $s->sql->rows($table, $filter));
+    }
+
     private function schedule(): array
     {
         $a = $this->availability->appointments;

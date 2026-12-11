@@ -195,6 +195,7 @@ return [
         \Application\Console\Commands\ReconcileLoadDeterminationCommand::class,
         \Application\Console\Commands\ReconcileDegreeProgressRecordCommand::class,
         \Application\Console\Commands\ReconcileEnrollmentLoadPolicyCommand::class,
+        \Application\Console\Commands\ReconcileAdvisorAssignmentsCommand::class,
         \Application\Console\Commands\ReconcileRestrictionCommand::class,
         \Application\Console\Commands\ReconcileGraduationReportsCommand::class,
         \Application\Console\Commands\ReconcileCurriculumReportsCommand::class,

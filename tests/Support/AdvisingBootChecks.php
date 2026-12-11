@@ -119,6 +119,33 @@ if ($teachingPost($advisingProgressUrl, [])->getStatusCode() !== 403) {
 $sis->access->actor = $advisingActor;
 $sis->access->staff = true;
 
+$advisingConsole = $kernel->all()['sis:projections:advisor-assignments']->getApplication();
+$advisingConsole->setAutoExit(false);
+$advisingMode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$advisingRecovery = [
+    'command' => 'sis:projections:advisor-assignments', '--pursuit' => $advisingPursuit, '--json' => true,
+];
+$runAdvisingRecovery = static function (array $options, int $exit, string $status) use ($kernel): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $actual = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options), $output);
+    if (
+        $actual !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Advisor assignment recovery returned an unexpected or non-minimized status.');
+    }
+};
+$sis->sql->execute('DELETE FROM sis_student_advisors WHERE pursuit_id = ?', [$advisingPursuit]);
+$runAdvisingRecovery($advisingRecovery, 3, 'needs_reconciliation');
+$runAdvisingRecovery($advisingRecovery + ['--apply' => true], 1, 'maintenance_required');
+$advisingMode->down();
+try {
+    $runAdvisingRecovery($advisingRecovery + ['--apply' => true], 0, 'applied');
+    $runAdvisingRecovery($advisingRecovery, 0, 'ready');
+} finally {
+    $advisingMode->up();
+}
+
 require __DIR__ . '/AdvisingCheckInBootChecks.php';
 
 require __DIR__ . '/AdvisingAppointmentsBootChecks.php';
