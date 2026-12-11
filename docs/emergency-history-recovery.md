@@ -147,6 +147,8 @@ Use [withdrawn-credit recovery](academic-credit-history.md#restore-a-missing-wit
 
 Use [unversioned institutional grade recovery](academic-credit-history.md#restore-a-recorded-grade-with-an-unversioned-definition) when a protected grade decision and the retained legacy definition agree. Recoveries of a missing or changed shared grade definition still require separately verified source evidence.
 
+Use [ungraded credit view recovery](academic-credit-history.md#restore-an-existing-ungraded-institutional-credit-view) when the academic credit row exists and shows grade fields that conflict with its verified ungraded history.
+
 ## Recovery coverage and remaining work
 
 A completed row here means the stated repair exists and has selected fictional qualification. It does not mean every projection in that domain is reconstructible, or that the institution has approved cutover.

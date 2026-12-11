@@ -2177,6 +2177,95 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame(0, $after['credit']['completed_milli']);
     }
 
+    public static function ungradedCreditViews(): array
+    {
+        return ['active' => [false], 'late withdrawal' => [true]];
+    }
+
+    #[DataProvider('ungradedCreditViews')]
+    public function testUngradedCreditViewRecoveryRestoresVerifiedGradeFields(bool $withdrawn): void
+    {
+        require_once dirname(__DIR__) . '/Support/EarnedCeuFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\EarnedCeuFixture(
+            complete: false,
+            withdrawn: $withdrawn,
+            knownWithdrawalGrade: false,
+            sis: $s,
+        );
+        $table = 'sis_academic_credits';
+        $scope = ['id' => $f->credit->value];
+        $expected = $s->sql->one($table, $scope);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $ledger = $s->academicCredits();
+        $repair = new \Infrastructure\Projection\SqlInstitutionalGradeRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $ledger,
+            $s->enrollmentLedger(),
+            $s->gradeCatalog(),
+            $mode,
+            $s->transactions,
+        );
+        $grade = new EntityId($s->sql->rows('sis_grades', ['code' => 'P'], 1)[0]['id']);
+        $before = $this->fixture->facts();
+        $s->sql->update($table, ['grade_id' => $grade->value, 'completed_milli' => 50, 'grade_points_milli' => 50], $scope);
+        $damaged = $s->sql->one($table, $scope);
+        self::assertSame('unsupported_scope', $repair->run($f->credit, false, 500));
+        self::assertSame('maintenance_required', $repair->run($f->credit, true, 500, ungraded: true));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($f->credit, false, 500, ungraded: true));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $s->sql->one($table, $scope));
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->update($table, ['attempted_milli' => 2999], $scope);
+        try {
+            $repair->run($f->credit, true, 500, ungraded: true);
+            self::fail('Ungraded recovery accepted unrelated attempted-unit damage.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('2999', (string) $s->sql->one($table, $scope)['attempted_milli']);
+        }
+        $s->sql->update($table, ['attempted_milli' => $expected['attempted_milli']], $scope);
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $f->credit->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($f->credit, true, 500, ungraded: true);
+            self::fail('Ungraded recovery accepted a missing opening receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $s->sql->one($table, $scope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run($f->credit, true, 500, ungraded: true));
+        self::assertSame('ready', $repair->run($f->credit, true, 500, ungraded: true));
+        self::assertSame($expected, $s->sql->one($table, $scope));
+        self::assertSame($before, $this->fixture->facts());
+
+        $section = $f->offering->section->id;
+        $review = $ledger->review(
+            $f->student,
+            $section,
+            $f->enrollment,
+            $grade,
+            (int) $expected['version'],
+            reason: 'Fictional documented grade evidence.',
+            gradeEvidence: $withdrawn,
+        );
+        $ledger->commit($f->student, $section, $review['review_token']);
+        self::assertSame('unsupported_scope', $repair->run($f->credit, true, 500, ungraded: true));
+        self::assertSame($grade->value, $s->sql->one($table, $scope)['grade_id']);
+    }
+
     public function testMissingUngradedCreditRecoveryResumesFirstGradePosting(): void
     {
         $s = $this->fixture->sis;

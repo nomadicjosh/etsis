@@ -1078,3 +1078,7 @@ The [operator procedure](academic-credit-history.md#restore-a-missing-withdrawn-
 ## Unversioned institutional grade recovery
 
 The [operator procedure](academic-credit-history.md#restore-a-recorded-grade-with-an-unversioned-definition) restores the credit using its protected grade snapshot and matching retained definition. The original grade identity and publication provenance are preserved.
+
+## Existing ungraded institutional credit view recovery
+
+The [operator procedure](academic-credit-history.md#restore-an-existing-ungraded-institutional-credit-view) restores the three grade fields when protected history establishes an ungraded active credit or a paired late withdrawal with an unknown grade. The normal grade review remains available after recovery.

@@ -58,8 +58,9 @@ final readonly class SqlInstitutionalGradeRecovery
         int $limit,
         bool $creditUnits = false,
         bool $missingCredit = false,
+        bool $ungraded = false,
     ): string {
-        if ($limit < 1 || $limit > 2000 || ($creditUnits && $missingCredit)) {
+        if ($limit < 1 || $limit > 2000 || (int) $creditUnits + (int) $missingCredit + (int) $ungraded > 1) {
             throw new InvalidArgumentException();
         }
         $window = $apply ? $this->maintenance->status() : null;
@@ -74,6 +75,7 @@ final readonly class SqlInstitutionalGradeRecovery
             $budget,
             $creditUnits,
             $missingCredit,
+            $ungraded,
         ): string {
             $receipts = [];
             $withdrawal = null;
@@ -82,7 +84,7 @@ final readonly class SqlInstitutionalGradeRecovery
                 $apply,
                 $budget,
                 $receipts,
-                observe: $missingCredit ? static function (StoredEvent $event) use (&$withdrawal): void {
+                observe: ($missingCredit || $ungraded) ? static function (StoredEvent $event) use (&$withdrawal): void {
                     if ($event->event instanceof InstitutionalCreditWasDropped) {
                         $withdrawal = $event;
                     }
@@ -100,14 +102,18 @@ final readonly class SqlInstitutionalGradeRecovery
             $before = $binding['academic_credit'];
             if (
                 (!$missingCredit && $before === null) || $facts['status'] === 'D' ||
-                ($grade === null && (!$missingCredit || !in_array($facts['status'], ['A', 'N', 'W'], true) ||
-                    ($facts['basis'] ?? 'standard') !== 'standard'))
+                ($ungraded && $grade !== null) ||
+                ($grade === null && (
+                    (!$missingCredit && !$ungraded) ||
+                    !in_array($facts['status'], ['A', 'N', 'W'], true) ||
+                    ($facts['basis'] ?? 'standard') !== 'standard'
+                ))
             ) {
                 return 'unsupported_scope';
             }
             if (
                 ($creditUnits && !$root->hasRecordedAwardedUnitCorrection()) ||
-                ($missingCredit && $root->provenance() !== 'registration')
+                (($missingCredit || $ungraded) && $root->provenance() !== 'registration')
             ) {
                 return 'unsupported_scope';
             }

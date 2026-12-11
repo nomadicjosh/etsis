@@ -64,6 +64,18 @@ if ($ungraded !== $sis->sql->one('sis_academic_credits', ['id' => $ungraded['id'
     throw new RuntimeException('The recovered credit differs from the original ungraded credit.');
 }
 $grades = array_column($ledger->choices($student->id, $section->id, $enrollment->id)["items"], "id", "code");
+$viewInput = array_diff_key($ungradedInput, ['--missing-credit' => true]) + ['--ungraded' => true];
+$sis->sql->update('sis_academic_credits', ['grade_id' => $grades['B']], ['id' => $ungraded['id']]);
+$console->setAutoExit(false);
+try {
+    $runGradeRecovery($viewInput, 3, 'needs_reconciliation');
+    $mode->down();
+    $runGradeRecovery($viewInput + ['--apply' => true], 0, 'applied');
+    $runGradeRecovery($viewInput, 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
 $initial = $ledger->review(
     $student->id,
     $section->id,
