@@ -1014,3 +1014,8 @@ The [operator procedure](transfer-credit-history.md#restore-damaged-transfer-awa
 ## Transfer course-version binding recovery
 
 The [operator procedure](transfer-credit-history.md#restore-a-transfer-course-version-binding) restores a missing or incorrect link to the exact course publication accepted for a verified award. It checks the transfer and publication receipts and the retained course definition. The separate mode preserves award, credit, and lineage facts, including later course replacements, and refuses source-definition damage rather than selecting a newer version.
+
+
+## Transfer pursuit attribution recovery
+
+The [operator procedure](transfer-credit-history.md#restore-a-transfer-awards-pursuit-attribution) restores the recorded owner and reuse view for one verified transfer credit. The tool checks both chains and receipts, including a selected approval recorded in a batch. It preserves later revocations and the original same-institution receiving pursuit, and refuses conflicting student ownership. It does not create academic or financial decisions or repair other types of academic-work attribution.

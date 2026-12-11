@@ -42,8 +42,9 @@ final readonly class SqlTransferRoutingRecovery
         int $limit,
         bool $repairFacts = false,
         bool $repairCourseBinding = false,
+        bool $repairAttribution = false,
     ): string {
-        if ($repairFacts && $repairCourseBinding) {
+        if ((int) $repairFacts + (int) $repairCourseBinding + (int) $repairAttribution > 1) {
             throw new InvalidArgumentException();
         }
         $window = $apply ? $this->maintenance->status() : null;
@@ -58,6 +59,7 @@ final readonly class SqlTransferRoutingRecovery
             $budget,
             $repairFacts,
             $repairCourseBinding,
+            $repairAttribution,
         ): string {
             $id = $award->value;
             $before = $this->evidence->row(self::TABLE, $id);
@@ -118,6 +120,15 @@ final readonly class SqlTransferRoutingRecovery
             } elseif (!$repairFacts) {
                 $this->ledger->verifyAwardProjection($award, $root);
             }
+            $attribution = new SqlTransferAttributionRepair($this->sql, $this->history);
+            $preparedAttribution = null;
+            if ($repairAttribution) {
+                if ($before === null || ($source['credit']['basis'] ?? null) !== 'standard') {
+                    throw new CorruptHistoryException();
+                }
+                $preparedAttribution = $attribution->prepare($root, $budget, $receipts);
+                $plan = $preparedAttribution['plan'];
+            }
             $changed = $before === null || $repair->changed($plan);
             $this->verifyRoute($before, $expected);
             $courseStream = $courseAnchor = null;
@@ -141,7 +152,7 @@ final readonly class SqlTransferRoutingRecovery
             if ($this->evidence->row(self::TABLE, $id) !== $before || $this->binding($expected) !== $source) {
                 throw new ConcurrentModificationException();
             }
-            if ($apply && ($repairFacts || $repairCourseBinding)) {
+            if ($apply && ($repairFacts || $repairCourseBinding || $repairAttribution)) {
                 $repair->apply($plan);
                 $this->ledger->verifyAwardProjection($award, $root);
             }
@@ -174,6 +185,12 @@ final readonly class SqlTransferRoutingRecovery
                     !== $publication->describe()
             ) {
                 throw new ConcurrentModificationException();
+            }
+            if ($preparedAttribution !== null) {
+                $attribution->verifyBoundary($preparedAttribution, $credit['id'], $apply);
+                if ($preparedAttribution['anchor'] === null) {
+                    return 'unrecorded';
+                }
             }
             $budget->checkTime();
             if ($repairCourseBinding && $version === null) {

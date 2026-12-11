@@ -24,6 +24,7 @@ final class ReconcileTransferRoutingCommand extends ConsoleCommand
     protected array $options = [
         ['award', null, 'required', 'Internal transfer award ULID.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
+        ['repair-attribution', null, 'none', 'Repair only the recorded pursuit attribution view.'],
         ['repair-course-binding', null, 'none', 'Repair only the recorded course-version link.'],
         ['repair-facts', null, 'none', 'Include the selected award and academic credit in the repair.'],
         ['apply', null, 'none', 'Restore the verified transfer award route during maintenance.'],
@@ -48,6 +49,7 @@ final class ReconcileTransferRoutingCommand extends ConsoleCommand
                 (int) $limit,
                 $this->getOptions('repair-facts') === true,
                 $this->getOptions('repair-course-binding') === true,
+                $this->getOptions('repair-attribution') === true,
             )];
         } catch (InvalidArgumentException) {
             $result = ['status' => 'invalid_input'];

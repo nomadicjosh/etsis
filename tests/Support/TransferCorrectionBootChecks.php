@@ -298,3 +298,24 @@ if (
 ) {
     throw new RuntimeException('Transfer course-version recovery did not restore only the original binding.');
 }
+
+$attributionBefore = $sis->sql->one('sis_work_pursuit_scopes', $bindingKey);
+$attributionInput = $input + ['--repair-attribution' => true];
+$sis->sql->execute('DELETE FROM sis_work_pursuit_scopes WHERE id = ?', [$transfer->credit->value]);
+$runRecovery($attributionInput + ['--repair-course-binding' => true], 2, 'invalid_input');
+$runRecovery($attributionInput, 3, 'needs_reconciliation');
+$runRecovery($attributionInput + ['--apply' => true], 1, 'maintenance_required');
+$mode->down();
+try {
+    $runRecovery($attributionInput + ['--apply' => true], 0, 'applied');
+    $runRecovery($attributionInput, 0, 'ready');
+} finally {
+    $mode->up();
+}
+if (
+    $attributionBefore !== $sis->sql->one('sis_work_pursuit_scopes', $bindingKey) ||
+    $creditBefore !== $sis->sql->one('sis_academic_credits', $bindingKey) ||
+    $bindingBefore !== $sis->sql->one('sis_credit_course_versions', $bindingKey)
+) {
+    throw new RuntimeException('Transfer attribution recovery changed the award or its course binding.');
+}

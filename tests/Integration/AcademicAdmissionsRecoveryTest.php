@@ -1720,6 +1720,111 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testTransferAttributionRecoveryPreservesLaterReuseRevocationAndOriginalOwner(): void
+    {
+        require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
+        $s = $this->fixture->sis;
+        $this->prepareTransferSourceView($s);
+        $t = new \TransferAwardFixture($s, $s->dropCipher);
+        $program = EntityId::generate();
+        $s->sql->insert('sis_programs', [
+            'id' => $program->value, 'code' => 'RECOV.REUSE', 'title' => 'Fictional receiving pursuit',
+        ]);
+        $target = $s->assignProgram($t->student, $program, $s->term);
+        $service = $s->workPursuits();
+        $review = $service->reviewReuse(
+            $t->student, $target, [$t->credit->value], 'Fictional recorded reuse approval.',
+        );
+        $approved = $service->commitReuse($t->student, $review['review_token']);
+        $table = 'sis_work_pursuit_scopes';
+        $key = ['id' => $t->credit->value];
+        $stale = $s->sql->one($table, $key);
+        $revoke = $service->review(
+            $t->student, $t->credit, $target, 'revoke_reuse', 'Fictional later revocation.',
+        );
+        $revoked = $service->commit($t->student, $t->credit, $revoke['review_token']);
+        $expected = new \Infrastructure\Persistence\Repository\SqlWorkPursuitRepository($s->sql)
+            ->projection($t->credit);
+        self::assertSame([], $expected['reuse']);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $history = EventStoreFixture::history($s->connection->queryBuilder());
+        $repair = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql, $history, $s->transferCredits(), $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($t->award, true, 500, repairAttribution: true));
+        self::assertSame('ready', $repair->run($t->award, false, 500, repairAttribution: true));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $foreign = $s->student($s->user())->id;
+        $s->sql->update($table, ['student_id' => $foreign->value], $key);
+        try {
+            $repair->run($t->award, true, 500, repairAttribution: true);
+            self::fail('Attribution recovery reassigned a conflicting student route.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($foreign->value, $s->sql->one($table, $key)['student_id']);
+        }
+        $s->sql->update($table, ['student_id' => $t->student->value], $key);
+        $accepted = $this->fixture->facts();
+        $s->sql->update($table, ['projection_json' => $stale['projection_json'], 'version' => $stale['version']], $key);
+        $damaged = $this->fixture->facts();
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($t->award, false, 500, repairAttribution: true));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $this->fixture->facts());
+
+        $receiptId = $revoked['operation_id'];
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $receiptId]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receiptId]);
+        try {
+            $repair->run($t->award, true, 500, repairAttribution: true);
+            self::fail('Attribution recovery accepted a missing revocation receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($stale, $s->sql->one($table, $key));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $checks = 0;
+        $changing = $this->createStub(MaintenanceMode::class);
+        $changing->method('status')->willReturnCallback(
+            static function () use (&$checks, $window): MaintenanceState {
+                return ++$checks === 1 ? $window : MaintenanceState::up();
+            },
+        );
+        $interrupted = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql, $history, $s->transferCredits(), $changing, $s->transactions,
+        );
+        try {
+            $interrupted->run($t->award, true, 500, repairAttribution: true);
+            self::fail('Attribution recovery committed after maintenance changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($damaged, $this->fixture->facts());
+        }
+        self::assertSame('applied', $repair->run($t->award, true, 500, repairAttribution: true));
+        $s->sql->execute('DELETE FROM sis_work_pursuit_scopes WHERE id = ?', [$t->credit->value]);
+        self::assertSame('applied', $repair->run($t->award, true, 500, repairAttribution: true));
+        self::assertSame('ready', $repair->run($t->award, false, 500, repairAttribution: true));
+        $projection = new \Infrastructure\Persistence\Repository\SqlWorkPursuitRepository($s->sql)
+            ->projection($t->credit);
+        self::assertSame($expected, $projection);
+        self::assertSame($approved, $service->commitReuse($t->student, $review['review_token']));
+        self::assertSame($revoked, $service->commit($t->student, $t->credit, $revoke['review_token']));
+        self::assertSame($accepted, $this->fixture->facts());
+        $fresh = $service->review(
+            $t->student, $t->credit, $target, 'approve_reuse', 'Fictional subsequent reviewed approval.',
+        );
+        $service->commit($t->student, $t->credit, $fresh['review_token']);
+        self::assertSame('ready', $repair->run($t->award, false, 500, repairAttribution: true));
+    }
+
     public function testTransferCourseBindingRecoveryRestoresTheAcceptedReplacementPublication(): void
     {
         require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
@@ -2009,6 +2114,13 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_credit_course_versions WHERE id = ?', [$lineage['credit_id']]);
         self::assertSame('applied', $repair->run($award, true, 500, repairCourseBinding: true));
         self::assertSame($binding, $s->sql->one('sis_credit_course_versions', $credit));
+        self::assertSame($before, $this->fixture->facts());
+        $attribution = $s->sql->one('sis_work_pursuit_scopes', $credit);
+        $s->sql->update('sis_work_pursuit_scopes', ['projection_json' => 'invalid'], $credit);
+        self::assertSame('applied', $repair->run($award, true, 500, repairAttribution: true));
+        $restored = $s->sql->one('sis_work_pursuit_scopes', $credit);
+        self::assertSame($attribution, $restored);
+        self::assertSame($target->value, json_decode($restored['projection_json'], true)['owner_assignment_id']);
         self::assertSame($before, $this->fixture->facts());
     }
 

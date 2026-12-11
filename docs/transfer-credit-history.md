@@ -168,3 +168,19 @@ The command verifies the transfer journal and its receipts, then checks the exac
 The award, credit, and journal route must already verify. Do not combine this mode with `--repair-facts`. If more than the course link is damaged, or the retained publication itself is missing or conflicts, preserve the source and follow the [emergency recovery runbook](emergency-history-recovery.md). The command does not select a new course, change academic credit or billing, or recreate retained course definitions.
 
 Isolated PostgreSQL passed 5 tests with 62 assertions for transfer course binding, fact, and route recovery. The course-binding tests covered an incorrect link, a missing link for external and same-institution awards, missing publication-receipt and damaged definition refusal, rollback when maintenance changed, and an ordinary later course selection. A newer publication did not replace the previously accepted version during repair.
+
+## Restore a transfer award’s pursuit attribution
+
+Use the internal **award** ULID and select attribution repair.
+
+```sh
+php codex sis:projections:transfer-routing --award=AWARD_ULID --repair-attribution --json
+```
+
+Inspect first. If inspection reports `needs_reconciliation`, preserve the database and drain web, worker, and administrative writers. Add `--apply` during stable maintenance, then inspect again for `ready`. Have an authorized registrar verify the owning pursuit and any still-effective approvals to use the work in another pursuit.
+
+The tool checks the transfer award, credit, journal route, and course link before replaying the separate attribution history and verifying its receipts. It restores only the attribution view for one credit. A later revocation remains in effect. Same-institution credit stays with the originally approved receiving pursuit. A conflicting student, missing receipt, or missing target pursuit stops the repair. When no attribution history is recorded, the tool does not guess from the student’s primary program.
+
+This mode does not create new approval or attribution decisions, change an award or grade, recalculate degree progress, or change billing. Do not combine it with the fact or course-binding repair modes.
+
+Isolated PostgreSQL passed 3 tests with 49 assertions for transfer pursuit attribution and companion recovery. The tests covered read-only inspection, refusal for a conflicting student or missing revocation receipt, rollback when maintenance changed, restoration of missing and damaged views, preservation of a later revocation and original retries, and the same-institution receiving pursuit.
