@@ -60,6 +60,7 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcileInstitutionalGradeCommand::NAME,
             \Application\Console\Commands\ReconcileInstitutionalPostingTermCommand::NAME,
             \Application\Console\Commands\ReconcileInstitutionalCourseCommand::NAME,
+            \Application\Console\Commands\ReconcileEarnedCeuCommand::NAME,
             \Application\Console\Commands\ReconcileGradeCertificationCommand::NAME,
             \Application\Console\Commands\ReconcileGradeComparisonPolicyCommand::NAME,
             \Application\Console\Commands\ReconcileGradingScaleCommand::NAME,

@@ -1720,6 +1720,100 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testEarnedCeuRecoveryPreservesExplicitZeroRevocationAndEarlyRemoval(): void
+    {
+        require_once dirname(__DIR__) . '/Support/EarnedCeuFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\EarnedCeuFixture(complete: false, sis: $s);
+        $section = $f->offering->section->id;
+        $scope = ['id' => $f->credit->value];
+        $table = 'sis_academic_credit_streams';
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $checks = 0;
+        $mode->method('status')->willReturnCallback(static function () use (
+            &$window,
+            &$expire,
+            &$checks,
+        ): MaintenanceState {
+            return $expire && ++$checks > 1 ? MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlEarnedCeuRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->academicCredits(),
+            $s->enrollmentLedger(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('unrecorded', $repair->run($f->credit, false, 500));
+        $zero = $f->review(0);
+        $zeroReceipt = $f->confirm($zero);
+        $zeroRow = $s->sql->one($table, $scope);
+        $credit = $s->sql->one('sis_academic_credits', $scope);
+        self::assertNull($credit['grade_id']);
+
+        $s->sql->update($table, ['earned_ceus' => '{'], $scope);
+        self::assertSame('maintenance_required', $repair->run($f->credit, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($f->credit, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame('{', $s->sql->one($table, $scope)['earned_ceus']);
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $expire = true;
+        try {
+            $repair->run($f->credit, true, 500);
+            self::fail('CEU projection repair committed after maintenance ended.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame('{', $s->sql->one($table, $scope)['earned_ceus']);
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run($f->credit, true, 500));
+        self::assertSame($zeroRow, $s->sql->one($table, $scope));
+        self::assertSame($credit, $s->sql->one('sis_academic_credits', $scope));
+        self::assertSame(0, $f->service->view($f->student, $section, $f->enrollment)['earned_ceus']['earned_milli']);
+
+        $f->confirm($f->review(null));
+        $s->service->drop($f->student, $section);
+        $removed = $s->sql->one($table, $scope);
+        $before = $this->fixture->facts();
+        $s->sql->update($table, ['earned_ceus' => $zeroRow['earned_ceus']], $scope);
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $zeroReceipt['operation_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($f->credit, true, 500);
+            self::fail('CEU repair accepted a missing earlier receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($zeroRow['earned_ceus'], $s->sql->one($table, $scope)['earned_ceus']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        self::assertSame('applied', $repair->run($f->credit, true, 500));
+        $s->sql->update($table, ['earned_ceus' => null], $scope);
+        self::assertSame([], $f->service->records($f->student, removed: true)['items']);
+        self::assertSame('needs_reconciliation', $repair->run($f->credit, false, 500));
+        self::assertSame('applied', $repair->run($f->credit, true, 500));
+        self::assertSame('ready', $repair->run($f->credit, true, 500));
+        self::assertSame($removed, $s->sql->one($table, $scope));
+        self::assertSame([], $s->sql->rows('sis_academic_credits', $scope));
+        self::assertSame([], $s->sql->rows('sis_enrollments', ['id' => $f->enrollment->value]));
+        self::assertSame([$f->credit->value], array_column(
+            $f->service->records($f->student, removed: true)['items'],
+            'id',
+        ));
+        self::assertNull($f->service->view($f->student, $section, $f->enrollment, true)['earned_ceus']['earned_milli']);
+        self::assertSame($zeroReceipt, $f->confirm($zero));
+        self::assertSame($before, $this->fixture->facts());
+    }
+
     public function testInstitutionalCourseRecoveryPreservesTheAcceptedAwardedPublication(): void
     {
         $s = $this->fixture->sis;

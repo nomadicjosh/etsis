@@ -1054,3 +1054,7 @@ The [operator procedure](academic-completion-dates.md#restore-a-recorded-institu
 ## Institutional awarded-course view recovery
 
 The [operator procedure](academic-credit-history.md#restore-an-institutional-awarded-course-view) restores awarded course identity, code, transcript title, and version binding together. It verifies the original accepted course publication rather than adopting a later catalog edit, and preserves enrollment, grades, and billing.
+
+## Earned CEU view recovery
+
+The [operator procedure](earned-ceu-records.md#restore-a-recorded-earned-ceu-view) repairs the CEU field on an existing credit route from authenticated decisions, the retained section publication, and original receipts. It preserves explicit zero and revocation, checks the paired early-removal decisions for a removed attempt, and does not recreate an enrollment or academic credit. Reviewed correction of an already removed attempt stays open.

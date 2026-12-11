@@ -131,3 +131,19 @@ Prepared documents retain their actual snapshot and artifact bytes. A later CEU 
 The current CEU projection is a nullable bounded JSON field on the existing academic-credit stream routing row. Ordinary credit snapshots and academic quantity columns retain their contracts. Replay compares the projection to authenticated history, and award/projection/version/receipt/required audit writes commit together. Missing earlier CEUs remain unknown; the migration backfills no award or event. Existing grade, chronology, credit-unit, pursuit and transcript workflows continue to verify the same academic history.
 
 Migrations **20261124000001_AddSisEarnedCeuProjection** and **20261124000002_AddSisEarnedCeuPermission** are additive and idempotent and refuse destructive downgrade. The former compiles through the supported schema abstraction; the latter registers a protected ULID duty and its reflexive implication without implicit grants. Tests cover five SQL dialect compilers, populated prior rows and the configured MariaDB development database; this does not certify all engines in production.
+
+## Restore a recorded earned CEU view
+
+Use this procedure when a recorded earned CEU award or revocation fails to load, or when a revoked award is missing from the restricted early-removal archive because the CEU field on the credit’s routing row is missing or damaged. Use the internal **academic credit** ULID, not the section or enrollment ULID.
+
+```sh
+php codex sis:projections:earned-ceus --credit=CREDIT_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve a matched backup, drain ordinary writers, and repeat the command with `--apply` during stable maintenance. Reinspect for `ready`. Confirm that the authorized CEU view or restricted archive shows the recorded outcome before reopening.
+
+The command verifies the enrollment and credit histories, the accepted section publication and its offered CEU limit, and the original operation receipts. It restores only the recorded CEU field on the existing route. A recorded zero remains an award. A revocation remains a revocation, including when the paired enrollment and academic-credit histories show that the attempt was later removed. The command never brings back the removed enrollment or credit, changes grades or academic units, generates a transcript, or touches billing.
+
+If no award was recorded and the CEU field is empty, the command returns `unrecorded`. It does not award the section’s offered amount automatically, delete unexplained data, or recreate a missing routing row. If the evidence fails verification, use the [emergency recovery runbook](emergency-history-recovery.md). A request to correct the amount on an already removed attempt is a separate policy and workflow, not a projection repair.
+
+Isolated PostgreSQL passed **3 tests with 59 assertions** across earned CEU, institutional grade and awarded-course recovery. The CEU case verified read-only inspection, rollback when maintenance ended, refusal on a missing earlier receipt, and restricted archive recovery while the original enrollment and credit remained absent.

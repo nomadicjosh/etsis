@@ -1924,15 +1924,23 @@ final readonly class InstitutionalCreditLedger
      * @throws TypeException
      */
     /** Internal recovery read. Routing and grade-change evidence stay enforced.
-     * A posting-term repair must compare that projection separately. */
+     * A posting-term or earned-CEU repair must compare its selected projection separately. */
     public function recoveryFacts(
         EntityId $id,
         HistoryReadBudget $budget,
         bool $checkCurrent = false,
         ?\Closure $observe = null,
         bool $checkPostingTerm = true,
+        bool $checkEarnedCeus = true,
     ): AcademicCredit {
-        return $this->load($id, $budget, $observe, $checkCurrent, checkPostingTerm: $checkPostingTerm);
+        return $this->load(
+            $id,
+            $budget,
+            $observe,
+            $checkCurrent,
+            checkPostingTerm: $checkPostingTerm,
+            checkEarnedCeus: $checkEarnedCeus,
+        );
     }
 
     /** Verify the current credit while leaving its request views for the explicit recovery comparison. */
@@ -1955,6 +1963,7 @@ final readonly class InstitutionalCreditLedger
         bool $checkRouting = true,
         bool $checkGradeChanges = true,
         bool $checkPostingTerm = true,
+        bool $checkEarnedCeus = true,
     ): AcademicCredit {
         $budget ??= new HistoryReadBudget();
         $root = AcademicCredit::root(new AcademicCreditId($id->value));
@@ -1967,7 +1976,7 @@ final readonly class InstitutionalCreditLedger
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        if ($checkRouting && !$this->same($this->records->earnedCeus($id), $root->earnedCeus())) {
+        if ($checkRouting && $checkEarnedCeus && !$this->same($this->records->earnedCeus($id), $root->earnedCeus())) {
             throw new CorruptHistoryException();
         }
         $m = $checkRouting ? $this->records->mapping($id) : null;

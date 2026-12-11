@@ -37,6 +37,44 @@ if ($send('confirm', $confirmation) !== $receipt || $send('view')['earned_ceus']
     throw new RuntimeException('Earned CEU confirmation or original retry failed.');
 }
 $send('history');
+$creditScope = ['id' => $earnedFixture->credit->value];
+$ceuIndex = $sis->sql->one('sis_academic_credit_streams', $creditScope);
+$ceuJournal = $sis->sql->rows('sis_history_events');
+$sis->sql->update('sis_academic_credit_streams', ['earned_ceus' => null], $creditScope);
+$command = 'sis:projections:earned-ceus';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command, $creditScope): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => $command, '--credit' => $creditScope['id'], '--json' => true,
+    ]);
+    if (
+        $kernel->handle($input, $out) !== $exit ||
+        json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('CEU recovery returned an unexpected or non-minimized status.');
+    }
+};
+try {
+    $recover([], 3, 'needs_reconciliation');
+    $recover(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--apply' => true], 0, 'applied');
+    $recover([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $ceuIndex !== $sis->sql->one('sis_academic_credit_streams', $creditScope) ||
+    $ceuJournal !== $sis->sql->rows('sis_history_events')
+) {
+    throw new RuntimeException('CEU recovery changed the verified decision or routing.');
+}
+
 $otherStudent = $sis->student();
 $originalActor = $sis->access->actor;
 $person = $sis->admissions->person($sis->admissions->student($earnedFixture->student)->personId);
