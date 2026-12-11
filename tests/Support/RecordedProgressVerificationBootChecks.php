@@ -110,3 +110,24 @@ if (
 ) {
     throw new RuntimeException('Progress recovery did not restore the exact view without changing the journal.');
 }
+
+$selectionRows = $sis->sql->rows('sis_student_requirements');
+$selectionRecovery = [
+    'command' => 'sis:projections:requirement-selection', '--pursuit' => $f->assignment->value, '--json' => true,
+];
+$sis->sql->execute('DELETE FROM sis_student_requirements WHERE id = ?', [$f->assignment->value]);
+$run($selectionRecovery, 3, 'needs_reconciliation');
+$run($selectionRecovery + ['--apply' => true], 1, 'maintenance_required');
+$mode->down();
+try {
+    $run($selectionRecovery + ['--apply' => true], 0, 'applied');
+    $run($selectionRecovery, 0, 'ready');
+} finally {
+    $mode->up();
+}
+if (
+    $before !== \EventStoreFixture::historyDigest($sis->sql) ||
+    $selectionRows !== $sis->sql->rows('sis_student_requirements')
+) {
+    throw new RuntimeException('Requirement selection recovery did not restore the exact recorded view.');
+}

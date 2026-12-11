@@ -760,6 +760,99 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($accepted, $snapshot());
     }
 
+    public function testRequirementSelectionRecoveryRestoresTheSelectedPublicationInsteadOfTheLatest(): void
+    {
+        require_once dirname(__DIR__) . '/Support/StudentSpecializationRequirementsFixture.php';
+        $s = $this->fixture->sis;
+        $catalog = new \ReusableGroupFixture($s);
+        $f = new \StudentSpecializationRequirementsFixture($catalog);
+        $service = $f->requirements();
+        $catalog->saveDegree();
+        $originalVersion = new EntityId($catalog->publishDegree()['operation_id']);
+        $start = new \Domain\DegreeAudit\ValueObject\PursuitStart('2026-01-31');
+        $review = $service->review(
+            $f->student, $f->assignment, $catalog->degree, $originalVersion, $start, 'Fictional original selection',
+        );
+        $accepted = $service->assign($f->student, $f->assignment, $review['review_token']);
+        $definition = $catalog->definition;
+        $definition['name'] = 'Fictional later rules';
+        $catalog->degrees->save($catalog->degree, 1, new \Domain\DegreeAudit\ValueObject\AuditRequirementsV3($definition));
+        $later = new EntityId($catalog->publishDegree()['operation_id']);
+
+        $key = ['id' => $f->assignment->value];
+        $table = 'sis_student_requirements';
+        $original = $s->sql->one($table, $key);
+        $history = $catalog->history;
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repo = new \Infrastructure\Persistence\Repository\SqlStudentRequirementsRepository($s->sql);
+        $reader = new \Domain\DegreeAudit\Service\PublishedRequirementsReader($history);
+        $repair = new \Infrastructure\Projection\SqlRequirementSelectionRecovery(
+            $s->sql, $history, $repo, $reader, $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($f->assignment, true, 500));
+        self::assertSame('ready', $repair->run($f->assignment, false, 500));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->update($table, ['requirements_version_id' => $later->value], $key);
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($f->assignment, false, 500));
+            self::assertSame($later->value, $s->sql->one($table, $key)['requirements_version_id']);
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame('applied', $repair->run($f->assignment, true, 500));
+        self::assertSame($original, $s->sql->one($table, $key));
+
+        $s->sql->execute('DELETE FROM sis_student_requirements WHERE id = ?', [$f->assignment->value]);
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $originalVersion->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$originalVersion->value]);
+        try {
+            $repair->run($f->assignment, true, 500);
+            self::fail('Repair accepted an unverified publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, $key));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $before = $this->fixture->facts();
+        $changing = $this->createStub(MaintenanceMode::class);
+        $calls = 0;
+        $changing->method('status')->willReturnCallback(
+            static function () use (&$calls, $window): MaintenanceState {
+                return ++$calls === 1 ? $window : MaintenanceState::up();
+            },
+        );
+        $interrupted = new \Infrastructure\Projection\SqlRequirementSelectionRecovery(
+            $s->sql, $history, $repo, $reader, $changing, $s->transactions,
+        );
+        try {
+            $interrupted->run($f->assignment, true, 500);
+            self::fail('A changed recovery window did not roll back the insert.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $s->sql->rows($table, $key));
+        }
+
+        self::assertSame('applied', $repair->run($f->assignment, true, 500));
+        self::assertSame($original, $s->sql->one($table, $key));
+        self::assertSame('ready', $repair->run($f->assignment, false, 500));
+        self::assertSame($accepted, $service->assign($f->student, $f->assignment, $review['review_token']));
+        self::assertSame($before, $this->fixture->facts());
+        $actual = $service->view($f->student, $f->assignment);
+        self::assertSame($originalVersion->value, $actual['selection']['requirements_version_id']);
+        $review = $service->review(
+            $f->student, $f->assignment, $catalog->degree, $later, $start, 'Fictional subsequent selection',
+        );
+        $service->assign($f->student, $f->assignment, $review['review_token']);
+        self::assertSame($later->value, $service->view($f->student, $f->assignment)['selection']['requirements_version_id']);
+        self::assertSame('ready', $repair->run($f->assignment, false, 500));
+    }
+
     public function testGraduationCaseRecoveryRestoresCredentialViewsWithoutIssuingAnotherAward(): void
     {
         require_once dirname(__DIR__) . '/Support/GraduationFixture.php';

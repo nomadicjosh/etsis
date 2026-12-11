@@ -90,3 +90,17 @@ Authorized support staff can choose **Check degree selection history** in **Stud
 This action requires `sis:history:verify`, `sis:audit:read`, `sis:student:read` and `sis:degree-audit:assign` together, with existing super-owner protections. Student ownership and assigned-advisor access alone do not grant support authority. It does not assign or update requirements, grant access, verify every mutable catalog cache or determine graduation eligibility. A missing original selection remains unrecorded. The browser allowance is fixed at 200 events; the existing operator command offers the separately bounded selected mode.
 
 The degree dialog closes before the shared support drawer opens. **Back to record** restores the same pursuit's requirements dialog. Checks preserve private/no-store responses, framework CSRF and minimized audited support receipts; neither academic history nor current student facts change. Drafts/results stay in page memory. See [selected checks and their limits](event-history-foundation.md#selected-advisor-and-degree-selection-checks).
+
+## Restore a pursuit’s recorded requirement selection
+
+Use the internal **pursuit** ULID, not the student, program, template, or publication ULID.
+
+```sh
+php codex sis:projections:requirement-selection --pursuit=PURSUIT_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve the database and drain web, worker, and administrative writers. Add `--apply` only during stable maintenance, then inspect again for `ready`. Have an authorized registrar reopen the pursuit’s requirements and confirm that the original publication and start date are displayed.
+
+The command verifies the pursuit's assignment history and original operation receipts, the selected requirements publication and its receipt, and the recorded catalog binding. It restores only the selection row. It does not choose the latest publication, update the cohort, recalculate progress, or change grades or credits. If the cohort changed after the selection, the normal workflow still shows that the selection needs review. If no selection was recorded or the source does not verify, the command does not make a new selection. Use the [emergency recovery runbook](emergency-history-recovery.md) for unverified sources.
+
+Isolated PostgreSQL passed 2 tests with 36 assertions for requirement selection and degree-progress recovery. The selection test covered read-only inspection, refusal when the selected publication’s receipt was missing, rollback after a maintenance-window change, preservation of the original selection beside a newer publication, and a subsequent ordinary reassignment.

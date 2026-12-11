@@ -198,6 +198,7 @@ return [
         \Application\Console\Commands\ReconcileAdvisorAssignmentsCommand::class,
         \Application\Console\Commands\ReconcileGraduationCaseCommand::class,
         \Application\Console\Commands\ReconcileApplicationRoutingCommand::class,
+        \Application\Console\Commands\ReconcileRequirementSelectionCommand::class,
         \Application\Console\Commands\ReconcileRestrictionCommand::class,
         \Application\Console\Commands\ReconcileGraduationReportsCommand::class,
         \Application\Console\Commands\ReconcileCurriculumReportsCommand::class,

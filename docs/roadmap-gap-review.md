@@ -994,3 +994,8 @@ The [operator procedure](graduation-and-credentials.md#restore-a-graduation-case
 ## Current application routing recovery
 
 The [operator procedure](admissions-workbench.md#restore-current-application-routing) restores the recorded route on an existing application row. The repair checks decision and matriculation histories, operation receipts, submission evidence, and the existing original student and pursuit route. It keeps a completed matriculation in effect and does not recreate an application, student, answer artifact, or notice.
+
+
+## Degree requirement selection recovery
+
+The [operator procedure](student-degree-requirements.md#restore-a-pursuits-recorded-requirement-selection) restores a missing or damaged selection row without changing the pursuit or its catalog. The original assignment and publication receipts must verify. A newer publication is not substituted for the selected one. A wholly missing admissions row still follows the matched-backup restore path because the protected admissions decision stream does not contain the operational request counters needed to reconstruct that row safely.
