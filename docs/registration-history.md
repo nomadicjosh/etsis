@@ -968,3 +968,19 @@ The [connected qualification](student-browser-qualification.md#registrar-prerequ
 In the same student program and section, choose **Find a saved prerequisite decision** and enter the reference shown during review. The finder verifies the original operation and returns its approval or revocation, version, recorded time and original expiry when applicable. It omits reasons and review proofs. Only the registrar who confirmed the decision can retrieve it, and that registrar must still have both prerequisite-exception and student-read duties.
 
 Use **Read current prerequisite exception** to check current eligibility separately. Reopening an earlier approval does not reactivate it after revocation or change an enrollment or charge. The saved-decision reader does not submit another registrar command. See the [connected qualification](student-browser-qualification.md#saved-prerequisite-decision-recovery).
+
+## Recover a billed enrollment and its academic and billing views
+
+Use this procedure when one tracked, billed enrollment cannot be read because its current enrollment, academic-credit, balance, or posting views are missing or damaged. Use the original **enrollment ULID**, not the student, section, credit, or account ULID.
+
+```sh
+php codex sis:projections:registration --enrollment=ENROLLMENT_ULID --json
+```
+
+1. Preserve the incident evidence and verify the journal before planning recovery. Inspection writes nothing. `needs_reconciliation` means the selected views disagree with the retained evidence. A failed check is not a reason to submit another registration or create another charge.
+2. Drain writers and enter stable maintenance. Run the same command with `--apply`. One transaction authenticates the enrollment, credit, and account streams and the receipts referenced by their events. It verifies the student, section, original course and publication, account, original fixed or per-credit price, and reversal evidence. It repairs only the selected current enrollment and credit rows and their credit bindings, plus the selected term account’s disposable balance, posting rows, and posting checkpoint. It does not append events, reissue notices, charge, refund, or touch payment providers.
+3. Repeat inspection and expect `ready`. Verify the authorized registration and academic reads and the term balance. An original accepted retry should return the original result without modifying records. An actual correction or withdrawal must use its normal authorized workflow. An early-dropped enrollment stays removed, including its academic-credit view. Its verified reversal still contributes to the reconstructed balance.
+
+Do not apply if routing or support evidence is missing, the selected projection version disagrees, the journal or an operation receipt fails verification, or an unexpected live row remains for a removed enrollment. A missing or damaged receipt can report `failure_stage: operation_receipt`. For those cases, preserve the source and follow the [emergency recovery runbook](emergency-history-recovery.md). This is not a rebuild for untracked or audit attempts, section-wide routing or decision indexes, cross-term corrections, unsupported financial settlement adjustments, or a substitute for a verified backup. It uses a shared replay allowance of 500 events by default, at most 2,000 with `--events`, four MiB of decoded replay, five cooperative seconds, and no more than 2,000 posting rows. Set deployment statement and lock timeouts for database waits.
+
+The isolated PostgreSQL run passed two cases with 26 assertions. It covered fixed-fee and fractional per-credit registrations, a missing receipt, atomic rollback, exact original retries, and no resurrection after a genuine early drop. See the [native qualification](native-workflow-qualification.md#coupled-registration-credit-and-billing-projection-recovery) for the test setup.

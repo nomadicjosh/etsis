@@ -214,3 +214,38 @@ if (
 ) {
     throw new RuntimeException('Institutional dates bypassed independent student-data permission.');
 }
+
+$sis->access->staff = true;
+$sis->access->grants = [];
+$billedStudent = $sis->student()->id;
+$billedSection = $sis->section(fee: 1250)->id;
+$billedEnrollment = $sis->service->register($billedStudent, $billedSection, true)->id;
+$account = $sis->sql->one('sis_student_accounts', ['student_id' => $billedStudent->value]);
+$balance = $sis->sql->one('sis_account_balances', ['id' => $account['id']]);
+$sis->sql->execute('DELETE FROM sis_account_balances WHERE id = ?', [$account['id']]);
+$registered = $kernel->all()['sis:projections:registration'];
+$console = $registered->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$tryRecovery = static function (array $flags, int $exit, string $status) use ($kernel, $billedEnrollment): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => 'sis:projections:registration', '--enrollment' => $billedEnrollment->value, '--json' => true,
+    ]), $output);
+    if ($code !== $exit || json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Coupled recovery returned the wrong or non-minimized console result.');
+    }
+};
+try {
+    $tryRecovery(['--apply' => true], 1, 'maintenance_required');
+    $tryRecovery([], 3, 'needs_reconciliation');
+    $mode->down();
+    $tryRecovery(['--apply' => true], 0, 'applied');
+    $tryRecovery([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($balance !== $sis->sql->one('sis_account_balances', ['id' => $account['id']])) {
+    throw new RuntimeException('Coupled recovery did not restore the original account balance.');
+}

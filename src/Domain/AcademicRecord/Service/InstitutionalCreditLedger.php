@@ -1912,10 +1912,21 @@ final readonly class InstitutionalCreditLedger
     /**
      * @throws TypeException
      */
+    /** Internal recovery read. The caller cannot bypass routing, posting or grade-change evidence. */
+    public function recoveryFacts(
+        EntityId $id,
+        HistoryReadBudget $budget,
+        bool $checkCurrent = false,
+        ?\Closure $observe = null,
+    ): AcademicCredit {
+        return $this->load($id, $budget, $observe, $checkCurrent);
+    }
+
     private function load(
         EntityId $id,
         ?HistoryReadBudget $budget = null,
         ?\Closure $observe = null,
+        bool $checkCurrent = true,
     ): AcademicCredit {
         $budget ??= new HistoryReadBudget();
         $root = AcademicCredit::root(new AcademicCreditId($id->value));
@@ -1967,13 +1978,16 @@ final readonly class InstitutionalCreditLedger
         $posting = $this->records->postingTerm($id);
         if (
             ($c["status"] === "D" && $posting !== null) ||
-            ($c["status"] !== "D" && !$this->same($posting, $root->postingTerm()))
+            ($c["status"] !== "D" && ($checkCurrent || $posting !== null) &&
+                !$this->same($posting, $root->postingTerm()))
         ) {
             throw new CorruptHistoryException();
         }
-        $p = $this->records->projection($id);
-        if ($c["status"] === "D" ? $p !== null : !$this->same($p, $c)) {
-            throw new CorruptHistoryException();
+        if ($checkCurrent) {
+            $p = $this->records->projection($id);
+            if ($c["status"] === "D" ? $p !== null : !$this->same($p, $c)) {
+                throw new CorruptHistoryException();
+            }
         }
         $pending = $this->changes->pending($id);
         $expected = $root->pendingGradeChange();

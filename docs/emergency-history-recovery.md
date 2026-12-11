@@ -107,6 +107,10 @@ php codex sis:projections:person-profile --person=PERSON_ULID --component=all_pr
 
 After reopening, verify that the authorized editor can read the original values. Use the normal correction workflow for any intentional edit. Keep the operator's approval and outcome in the deployment incident record. The repair does not append a business event.
 
+## Recover coupled registration, academic credit and billing
+
+Use [selected billed-enrollment recovery](registration-history.md#recover-a-billed-enrollment-and-its-academic-and-billing-views) when the three journals verify but their current views disagree. Inspect by original enrollment reference, preserve the source, and apply only in stable maintenance. The selected enrollment and credit rows, credit bindings and disposable term-account views rebuild together or not at all. A damaged journal, missing original receipt or unsupported linkage stops recovery. Do not treat an original retry as a new registration, charge or refund.
+
 ## Qualify an isolated restore and reopen deliberately
 
 1. Restore a matched database, original application key, complete original event keyring and required private files **into isolation**. Use the [encrypted restore procedure](encrypted-backups.md#restore-and-qualify-an-isolated-copy) where applicable. Check copied connection settings before booting. Keep users, payment systems, messaging, Moodle and queue consumers disconnected.

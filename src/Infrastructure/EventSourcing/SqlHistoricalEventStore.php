@@ -567,6 +567,7 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                 $context,
                 $this->date($row["recorded_at"]),
                 $hash,
+                new EntityId($data["operation_id"]),
             );
         } catch (CorruptHistoryException $failure) {
             throw new CorruptHistoryException($failure->kind);

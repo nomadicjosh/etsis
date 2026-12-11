@@ -185,11 +185,16 @@ final readonly class SqlAccountEntryProjection
     public function verify(
         #[\SensitiveParameter] StudentAccount $account,
         #[\SensitiveParameter] array $events,
+        bool $lockHead = true,
     ): void {
         $id = (string) $account->aggregateId();
         [$created] = $this->changes($account, $events);
         $entries = $account->entries();
-        $head = $this->sql->current('sis_account_entry_heads', $id);
+        if ($lockHead) {
+            $head = $this->sql->current('sis_account_entry_heads', $id);
+        } else {
+            $head = $this->sql->rows('sis_account_entry_heads', ['id' => $id], 1)[0] ?? null;
+        }
         $rows = $this->rows($id);
         if ($head === null || count($entries) > 2000 || count($created) !== count($entries)) {
             throw new CorruptHistoryException();

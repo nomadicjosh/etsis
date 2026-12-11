@@ -16,6 +16,7 @@ final readonly class StoredEvent implements \JsonSerializable
         public EventContext $context,
         public DateTimeImmutable $recordedAt,
         public string $hash,
+        public ?EntityId $operation = null,
     ) {
     }
 

@@ -744,9 +744,24 @@ final readonly class EnrollmentLedger
         ] + ($includeProvenance ? ['provenance' => $root->provenance()] : []);
     }
 
+    /** Internal recovery read. Retained routes, decisions and publications still have to verify. */
+    public function recoveryFacts(EntityId $id, HistoryReadBudget $budget, \Closure $observe): EnrollmentHistory
+    {
+        return $this->load($id, $budget, checkCurrent: false, observe: $observe);
+    }
+
+    /** Verify the ordinary current view and section inventory after a staged repair. */
+    public function verifyRecovery(EntityId $id, Section $section, HistoryReadBudget $budget): void
+    {
+        $this->load($id, $budget);
+        $this->head($section, $budget);
+    }
+
     private function load(
         EntityId $id,
         ?HistoryReadBudget $budget = null,
+        bool $checkCurrent = true,
+        ?\Closure $observe = null,
     ): EnrollmentHistory {
         $budget ??= new HistoryReadBudget();
         $root = EnrollmentHistory::root(new EnrollmentHistoryId($id->value));
@@ -757,6 +772,7 @@ final readonly class EnrollmentLedger
             $page = $budget->page($this->history, $this->stream($id), $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event, $stored->context);
+                $observe?->__invoke($stored);
                 $review = $stored->event->metadata()['reinstatement_evidence']['offering_review'] ?? null;
                 if (isset($review['publications'])) {
                     $offeringReviews[] = new ReinstatementOfferingReview($review);
@@ -851,13 +867,11 @@ final readonly class EnrollmentLedger
         ) {
             throw new CorruptHistoryException();
         }
-        $current = $this->records->current($id);
-        if (
-            $f["status"] === "D"
-                ? $current !== null
-                : !$this->same($f, $current)
-        ) {
-            throw new CorruptHistoryException();
+        if ($checkCurrent) {
+            $current = $this->records->current($id);
+            if ($f["status"] === "D" ? $current !== null : !$this->same($f, $current)) {
+                throw new CorruptHistoryException();
+            }
         }
         $indices = $this->records->decisions($id);
         if (count($indices) !== count($root->decisions())) {

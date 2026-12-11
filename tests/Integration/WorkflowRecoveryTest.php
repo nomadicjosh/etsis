@@ -9,10 +9,19 @@ use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Registration\Waitlist\WaitlistPolicy;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
+use Domain\Shared\EventSourcing\HistoryVerificationStage;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Operations\MaintenanceMode;
+use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
+use Infrastructure\Persistence\Repository\SqlAcademicCreditRepository;
+use Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository;
+use Infrastructure\Projection\SqlRegistrationRecovery;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\WorkflowRecoveryFixture;
@@ -326,6 +335,136 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($beforeRetry, $r->facts());
         self::assertSame($later->id->value, $s->registration->enrollment($student->id, $section->id)->id->value);
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
+    }
+
+    public function testCoupledProjectionRepairRestoresBilledRegistrationAndPreservesEarlyDrop(): void
+    {
+        $f = $this->fixture;
+        $s = $f->sis;
+        $student = $s->student();
+        $section = $s->section(2, 1250);
+        $command = $this->registration($section->id, $student->id);
+        $receipt = $this->confirmRegistration($command);
+        $enrollment = $s->registration->enrollment($student->id, $section->id)->id;
+        $credit = $s->sql->one('sis_academic_credit_streams', ['enrollment_id' => $enrollment->value])['id'];
+        $account = $this->account($student->id);
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new SqlRegistrationRecovery(
+            $s->sql,
+            \EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->registration,
+            new SqlEnrollmentHistoryRepository($s->sql),
+            $s->enrollmentLedger(),
+            new SqlAcademicCreditRepository($s->sql),
+            $s->academicCredits(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($enrollment, true, 500));
+        self::assertSame('ready', $repair->run($enrollment, false, 500));
+        $accepted = $f->facts();
+
+        $s->transactions->run(static function () use ($s, $credit, $enrollment, $account): void {
+            $targets = [
+                'sis_credit_course_versions' => $credit,
+                'sis_credit_posting_terms' => $credit,
+                'sis_academic_credits' => $credit,
+                'sis_enrollments' => $enrollment->value,
+                'sis_account_balances' => (string) $account,
+            ];
+            foreach ($targets as $table => $id) {
+                $s->sql->execute('DELETE FROM ' . $s->sql->quote($table) . ' WHERE id = ?', [$id]);
+            }
+        });
+        $s->sql->execute('DELETE FROM sis_account_entry_heads WHERE id = ?', [(string) $account]);
+        $s->sql->execute('DELETE FROM sis_account_entries WHERE account_id = ?', [(string) $account]);
+        $damage = $f->facts();
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        $readOnly = $postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON';
+        $readWrite = $postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF';
+        $pdo->exec($readOnly);
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($enrollment, false, 500));
+        } finally {
+            $pdo->exec($readWrite);
+        }
+        self::assertSame($damage, $f->facts());
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $headKey = ['stream_type' => 'academic_credit', 'aggregate_id' => $credit];
+        $anchor = $s->sql->one('sis_history_streams', $headKey);
+        $s->sql->update('sis_history_streams', ['sealed_anchor' => 'Fictional damaged academic source'], $headKey);
+        try {
+            $repair->run($enrollment, true, 500);
+            self::fail('Coupled repair accepted a damaged academic stream.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_enrollments', ['id' => $enrollment->value]));
+        }
+        $s->sql->update('sis_history_streams', ['sealed_anchor' => $anchor['sealed_anchor']], $headKey);
+
+        $billing = $s->sql->one('sis_history_streams', [
+            'stream_type' => 'student_account', 'aggregate_id' => (string) $account,
+        ]);
+        $billingReceipt = $s->sql->rows('sis_history_operations', ['stream_id' => $billing['id']], 1)[0];
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$billingReceipt['id']]);
+        $missingReceipt = $f->facts();
+        try {
+            $repair->run($enrollment, true, 500);
+            self::fail('Coupled repair accepted a missing original billing receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($missingReceipt, $f->facts());
+        }
+        $s->sql->insert('sis_history_operations', $billingReceipt);
+
+        // Fail the last of the three main rows after registration and credit have been staged.
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_balance() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional repair refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_balance BEFORE INSERT ON sis_account_balances
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_balance()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_balance BEFORE INSERT ON sis_account_balances
+                BEGIN SELECT RAISE(ABORT, 'fictional repair refusal'); END");
+        }
+        try {
+            try {
+                $repair->run($enrollment, true, 500);
+                self::fail('Coupled repair accepted a failed balance insert.');
+            } catch (PDOException) {
+                self::assertSame($damage, $f->facts());
+            }
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_balance ON sis_account_balances');
+                $pdo->exec('DROP FUNCTION reject_fixture_balance()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_balance');
+            }
+        }
+        self::assertSame('applied', $repair->run($enrollment, true, 500));
+        self::assertSame($accepted, $f->facts());
+        self::assertSame('ready', $repair->run($enrollment, true, 500));
+        self::assertSame($receipt, $this->confirmRegistration($command));
+        self::assertSame($accepted, $f->facts());
+
+        $drop = ['student' => $student->id->value, 'section' => $section->id->value,
+            'review' => $s->drops->review($student->id, $section->id)];
+        $dropReceipt = $this->confirmDrop($drop);
+        $dropped = $f->facts();
+        $s->sql->execute('DELETE FROM sis_account_balances WHERE id = ?', [(string) $account]);
+        self::assertSame('applied', $repair->run($enrollment, true, 500));
+        self::assertSame($dropped, $f->facts());
+        self::assertNull($s->registration->enrollment($student->id, $section->id));
+        self::assertSame(0, $s->accounts->get($account)->balance()->minor);
+        self::assertSame($dropReceipt, $this->confirmDrop($drop));
+        self::assertSame($dropped, $f->facts());
     }
 
     public function testTerminatedDropDoesNotReleaseItsSeatOrChargeBeforeACompetingRequest(): void

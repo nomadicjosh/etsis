@@ -13,9 +13,14 @@ use Domain\Registration\Waitlist\WaitlistLedger;
 use Domain\Registration\Waitlist\WaitlistPolicy;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Operations\MaintenanceMode;
+use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
 use Infrastructure\Persistence\Repository\EventSourcedBillingRuleRepository;
+use Infrastructure\Persistence\Repository\SqlAcademicCreditRepository;
+use Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository;
+use Infrastructure\Projection\SqlRegistrationRecovery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\OfferingCreditFixture;
@@ -43,10 +48,10 @@ final class VariableCreditRecoveryTest extends TestCase
         }
     }
 
-    private function offering(int $capacity): OfferingCreditFixture
+    private function offering(int $capacity, int $fee = 1250): OfferingCreditFixture
     {
         $s = $this->fixture->sis;
-        $f = new OfferingCreditFixture($s, 1250);
+        $f = new OfferingCreditFixture($s, $fee);
         $s->sql->update('sis_sections', ['capacity' => $capacity], ['id' => $f->section->id->value]);
         $f->range();
         $f->bind();
@@ -75,6 +80,45 @@ final class VariableCreditRecoveryTest extends TestCase
             BillingBasis::RegisteredCredit
         );
         return $f;
+    }
+
+    public function testCoupledProjectionRepairWithOnlyRetainedPerCreditCharges(): void
+    {
+        $f = $this->fixture;
+        $s = $f->sis;
+        $offering = $this->offering(2, fee: 0);
+        $student = $s->student()->id;
+        $command = $this->command($offering->section->id, [$student], [$student->value => 2500]);
+        $receipt = $this->confirm($command);
+        $enrollment = $s->registration->enrollment($student, $offering->section->id)->id;
+        $credit = $s->sql->one('sis_academic_credit_streams', ['enrollment_id' => $enrollment->value])['id'];
+        $account = new AccountId($s->sql->one('sis_student_accounts', ['student_id' => $student->value])['id']);
+        $expected = $f->facts();
+        $s->sql->execute('DELETE FROM sis_credit_course_versions WHERE id = ?', [$credit]);
+        $s->sql->execute('DELETE FROM sis_academic_credits WHERE id = ?', [$credit]);
+        $s->sql->execute('DELETE FROM sis_enrollments WHERE id = ?', [$enrollment->value]);
+        $s->sql->execute('DELETE FROM sis_account_balances WHERE id = ?', [(string) $account]);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new SqlRegistrationRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->registration,
+            new SqlEnrollmentHistoryRepository($s->sql),
+            $s->enrollmentLedger(),
+            new SqlAcademicCreditRepository($s->sql),
+            $s->academicCredits(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('applied', $repair->run($enrollment, true, 500));
+        self::assertSame($expected, $f->facts());
+        self::assertSame(253, $s->accounts->get($account)->balance()->minor);
+        self::assertSame($receipt, $this->confirm($command));
+        self::assertSame($expected, $f->facts());
+        $this->drop($student, $offering->section->id);
+        self::assertSame(0, $s->accounts->get($account)->balance()->minor);
+        self::assertSame('ready', $repair->run($enrollment, false, 500));
     }
 
     private function command(EntityId $section, array $students, array $choices = []): array
