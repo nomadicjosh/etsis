@@ -18,7 +18,7 @@ final readonly class SqlSubmissionProjection implements SubmissionProjection
 
     public function project(SubmissionFact $fact): void
     {
-        $data = self::data($fact);
+        $data = self::snapshot($fact);
         $existing = $this->sql->rows('sis_application_intake', ['id' => $fact->application->value], 1)[0] ?? null;
         if ($existing === null) {
             $this->sql->insert('sis_application_intake', $data);
@@ -47,14 +47,14 @@ final readonly class SqlSubmissionProjection implements SubmissionProjection
         if (count($actual) !== 1) {
             throw new CorruptHistoryException();
         }
-        foreach (self::data($fact) as $key => $value) {
+        foreach (self::snapshot($fact) as $key => $value) {
             if (!array_key_exists($key, $actual[0]) || $actual[0][$key] !== $value) {
                 throw new CorruptHistoryException();
             }
         }
     }
 
-    private static function data(SubmissionFact $fact): array
+    public static function snapshot(SubmissionFact $fact): array
     {
         $utc = new DateTimeZone('UTC');
         return [

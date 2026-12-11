@@ -70,3 +70,32 @@ $s->sql->update('sis_application_intake', ['channel' => 'Fictional changed sourc
 if ($test->execute(['--application' => $application->id->value, '--json' => true]) !== 1) {
     throw new RuntimeException('Application verification accepted an altered intake projection.');
 }
+
+$repair = $kernel->all()['sis:projections:application-intake'];
+$console = $repair->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $application): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => 'sis:projections:application-intake', '--application' => $application->id->value, '--json' => true,
+    ]), $out);
+    if ($code !== $exit || json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Intake repair returned a wrong or non-minimized status.');
+    }
+};
+try {
+    $recover(['--apply' => true], 1, 'maintenance_required');
+    $recover([], 3, 'needs_reconciliation');
+    $mode->down();
+    $recover(['--application' => $untracked->id->value, '--apply' => true], 1, 'unrecorded');
+    $recover(['--apply' => true], 0, 'applied');
+    $recover([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($test->execute(['--application' => $application->id->value, '--json' => true]) !== 0 || $digest() !== $before) {
+    throw new RuntimeException('Intake repair did not restore the exact verified view.');
+}

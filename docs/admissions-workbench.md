@@ -352,3 +352,17 @@ The applicant can open the same education-only follow-up on **Portal → Applica
 ## Optional encrypted cloud placement
 
 Deployment operators can select [private S3 document storage](private-s3-documents.md) while keeping the same upload, quarantine, clean scan, owner/staff visibility, evidence and reviewed disposition workflow. Local storage remains the default. New uploads stay encrypted locally through quarantine; the scan worker transfers only clean files after committing the result. A pending transfer keeps the clean local original available. Students never receive bucket URLs or credentials; new placement does not change an earlier file's retention deadline or historical decisions. Operators must cache verified encrypted copies before a complete backup and retain the original placement receipts for recovery and exact-version removal.
+
+## Recover an application intake view
+
+Use the internal application ULID to inspect an intake view that is missing or disagrees with the original submission.
+
+```sh
+php codex sis:projections:application-intake --application=APPLICATION_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve the original evidence, drain writers, enter maintenance, and rerun with `--apply`. Reinspect for `ready`, then confirm the original submission dates and intake in the authorized reader or report. The repair verifies the selected admission history, the recorded matriculation history when present, and the receipts referenced by those events. It restores only the intake index from the original submission, including its channel, original term, and recorded dates. It does not use the current planned term or a later program decision as the submission date or context.
+
+An application without an original retained submission returns `unrecorded` when no intake view exists. The tool will not infer a submission for it. A damaged journal, missing receipt, competing claim on the original submission, or changed source stops repair. It does not restore submitted answers or other retained originals, change the application or matriculation outcome, create a student, or send an update. Use the [emergency recovery runbook](emergency-history-recovery.md) for those failures. Replay is bounded by 500 events by default, at most 2,000, four MiB of decoded history and five cooperative seconds. Set deployment statement and lock timeouts for database waits.
+
+The isolated PostgreSQL case verified read-only inspection, refusal on missing or conflicting evidence, rollback after an injected write failure, and exact intake restoration after later program correction, acceptance and matriculation. Original retries returned the same outcomes without duplicating the canonical student or pursuit. See the [native qualification](native-workflow-qualification.md#application-intake-view-recovery) for the test selection.

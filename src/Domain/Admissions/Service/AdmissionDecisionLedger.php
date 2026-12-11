@@ -42,12 +42,12 @@ final readonly class AdmissionDecisionLedger
         return $this->load($a)["root"]->playhead();
     }
     /** Internal read-only inspection; callers capture/recheck projections around this shared replay. */
-    public function inspect(AdmissionApplication $a, HistoryReadBudget $budget): array
+    public function inspect(AdmissionApplication $a, HistoryReadBudget $budget, ?\Closure $observe = null): array
     {
-        $loaded = $this->load($a, budget: $budget);
+        $loaded = $this->load($a, budget: $budget, observe: $observe);
         $matriculation = $loaded['matriculation_position'];
         if ($a->status === ApplicationStatus::Matriculated && $loaded['root']->application() === null) {
-            $matriculation = $this->verifyMatriculation($a, $a->version - 1, $budget, true);
+            $matriculation = $this->verifyMatriculation($a, $a->version - 1, $budget, true, $observe);
         }
         return ['decision_position' => $loaded['root']->playhead(),
             'matriculation_position' => $matriculation,
@@ -648,6 +648,7 @@ final readonly class AdmissionDecisionLedger
         ?EntityId $operation = null,
         ?EntityId $receiptActor = null,
         ?HistoryReadBudget $budget = null,
+        ?\Closure $observe = null,
     ): array {
         $root = AdmissionDecision::root(new AdmissionDecisionId($a->id->value));
         $budget ??= new HistoryReadBudget(25, 500);
@@ -667,6 +668,7 @@ final readonly class AdmissionDecisionLedger
             $page = $budget->page($this->history, $this->stream($a->id), $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event);
+                $observe?->__invoke($stored, 'admission_decision');
                 if ($stored->event instanceof \Domain\Admissions\Event\ApplicationAnswersWereResubmitted) {
                     $p = $stored->event->payload();
                     $ref = $p['revision'];
@@ -801,7 +803,7 @@ final readonly class AdmissionDecisionLedger
                 if ($facts["status"] !== "accepted" || $a->version !== $facts["version"] + 1) {
                     throw new CorruptHistoryException();
                 }
-                $matriculationPosition = $this->verifyMatriculation($a, $facts["version"], $budget);
+                $matriculationPosition = $this->verifyMatriculation($a, $facts["version"], $budget, observe: $observe);
                 $expected["status"] = "accepted";
                 $expected["version"] = $facts["version"];
             }
@@ -836,6 +838,7 @@ final readonly class AdmissionDecisionLedger
         int $version,
         HistoryReadBudget $budget,
         bool $allowUnrecorded = false,
+        ?\Closure $observe = null,
     ): int {
         $root = Matriculation::root(new MatriculationId($a->id->value));
         $page = $budget->page(
@@ -847,6 +850,7 @@ final readonly class AdmissionDecisionLedger
         }
         foreach ($page->events as $stored) {
             $root->acceptHistorical($stored->event);
+            $observe?->__invoke($stored, 'matriculation');
         }
         $f = $root->facts();
         if ($f === null && $allowUnrecorded && $root->playhead() === 0) {

@@ -4,12 +4,20 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
+use Domain\Shared\EventSourcing\HistoryVerificationStage;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Operations\MaintenanceMode;
+use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Transfer\ValueObject\AwardChange;
 use Infrastructure\Persistence\Repository\SqlAcademicInputRepository;
 use Infrastructure\Projection\SqlAcademicProjectionVerifier;
 use Infrastructure\Projection\SqlApplicationProjectionVerifier;
+use Infrastructure\Projection\SqlApplicationIntakeRecovery;
+use EventStoreFixture;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\AcademicRecoveryServices;
@@ -143,6 +151,143 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($accepted, $decision->commit($application, $accept['token']));
         self::assertSame($enrolled, $matriculation->commit($application, $matriculate['token']));
         self::assertSame($before, $r->facts(), 'Original retries rewound a later decision or duplicated a person.');
+    }
+
+    public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void
+    {
+        $r = $this->fixture;
+        $s = $r->sis;
+        [$application, $target, $person, $term] = $this->application();
+        $legacy = $s->legacyApplication($person->id, $s->program, $term);
+        $programs = new AcademicRecoveryServices($s)->programs();
+        $programReview = $programs->review($application, $target, 'Fictional target correction before repair.');
+        $corrected = $programs->commit($application, $programReview['review_token']);
+        $key = ['id' => $application->value];
+        $original = $s->sql->one('sis_application_intake', $key);
+        $before = $r->facts();
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new SqlApplicationIntakeRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->admissions,
+            $s->decisionLedger(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($application, true, 500));
+        self::assertSame('ready', $repair->run($application, false, 500));
+        $s->sql->update('sis_application_intake', ['channel' => 'Fictional'], $key);
+        $damaged = $r->facts();
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($application, false, 500));
+        } finally {
+            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $r->facts());
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('unrecorded', $repair->run($legacy->id, true, 500));
+        self::assertSame($damaged, $r->facts());
+        $s->sql->update('sis_application_intake', ['source_event_id' => EntityId::generate()->value], $key);
+        $s->sql->insert('sis_application_intake', array_replace($original, ['id' => $legacy->id->value]));
+        $conflict = $r->facts();
+        try {
+            $repair->run($application, true, 500);
+            self::fail('Intake repair took a source reference claimed by another application.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($conflict, $r->facts());
+        }
+        $s->sql->execute('DELETE FROM sis_application_intake WHERE id = ?', [$legacy->id->value]);
+        $s->sql->update('sis_application_intake', ['source_event_id' => $original['source_event_id']], $key);
+
+        $source = $s->sql->one('sis_history_events', ['id' => $original['source_event_id']]);
+        $anchor = $s->sql->one('sis_history_streams', ['id' => $source['stream_id']]);
+        $s->sql->update('sis_history_streams', ['sealed_anchor' => 'Fictional damaged source'], [
+            'id' => $anchor['id'],
+        ]);
+        $broken = $r->facts();
+        try {
+            $repair->run($application, true, 500);
+            self::fail('Intake repair accepted a damaged decision stream.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($broken, $r->facts());
+        }
+        $s->sql->update('sis_history_streams', ['sealed_anchor' => $anchor['sealed_anchor']], ['id' => $anchor['id']]);
+
+        $first = EventStoreFixture::history($s->connection->queryBuilder())->page(
+            new \Domain\Shared\EventSourcing\StreamReference(
+                new \Domain\Admissions\ValueObject\AdmissionDecisionId($application->value),
+                'admission_decision',
+            ),
+            limit: 1,
+        )->events[0];
+        $saved = $s->sql->one('sis_history_operations', ['id' => $first->operation->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$saved['id']]);
+        $missing = $r->facts();
+        try {
+            $repair->run($application, true, 500);
+            self::fail('Intake repair accepted a missing original submission receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($missing, $r->facts());
+        }
+        $s->sql->insert('sis_history_operations', $saved);
+
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_intake() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional intake refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_intake AFTER UPDATE ON sis_application_intake
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_intake()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_intake AFTER UPDATE ON sis_application_intake
+                BEGIN SELECT RAISE(ABORT, 'fictional intake refusal'); END");
+        }
+        try {
+            try {
+                $repair->run($application, true, 500);
+                self::fail('Intake repair committed after a failed replacement.');
+            } catch (PDOException) {
+                self::assertSame($damaged, $r->facts());
+            }
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_intake ON sis_application_intake');
+                $pdo->exec('DROP FUNCTION reject_fixture_intake()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_intake');
+            }
+        }
+        self::assertSame('applied', $repair->run($application, true, 500));
+        self::assertSame($before, $r->facts());
+        self::assertSame('ready', $repair->run($application, true, 500));
+
+        $decisions = $s->decisionService();
+        $acceptance = $decisions->review($application, true, 'Fictional later acceptance.');
+        $accepted = $decisions->commit($application, $acceptance['review_token']);
+        $matriculation = $s->matriculationService();
+        $enrollment = $matriculation->review($application, 'Fictional later matriculation.');
+        $matriculated = $matriculation->commit($application, $enrollment['review_token']);
+        $later = $r->facts();
+        $s->sql->execute('DELETE FROM sis_application_intake WHERE id = ?', [$application->value]);
+        self::assertSame('applied', $repair->run($application, true, 500));
+        self::assertSame($original, $s->sql->one('sis_application_intake', $key));
+        self::assertSame($later, $r->facts());
+        self::assertSame($corrected, $programs->commit($application, $programReview['review_token']));
+        self::assertSame($accepted, $decisions->commit($application, $acceptance['review_token']));
+        self::assertSame($matriculated, $matriculation->commit($application, $enrollment['review_token']));
+        self::assertSame(
+            $application->value,
+            $s->submissionService()->apply($application, $person->id, $s->program, $term)->id->value,
+        );
+        self::assertSame($later, $r->facts());
     }
 
     private function graded(): array

@@ -29,7 +29,7 @@ use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlRegistrationRecovery
 {
-    private SqlRegistrationRecoveryEvidence $evidence;
+    private SqlProjectionRecoveryEvidence $evidence;
 
     public function __construct(
         private SqlRecords $sql,
@@ -42,7 +42,7 @@ final readonly class SqlRegistrationRecovery
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
     ) {
-        $this->evidence = new SqlRegistrationRecoveryEvidence($sql, $history);
+        $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
     public function run(EntityId $enrollment, bool $apply, int $limit): string
@@ -90,14 +90,14 @@ final readonly class SqlRegistrationRecovery
                 $enrollment,
                 $budget,
                 static function (StoredEvent $event) use (&$receipts, $anchors): void {
-                    SqlRegistrationRecoveryEvidence::registerReceipt($receipts, $event, $anchors[0]['id']);
+                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchors[0]['id']);
                 },
             );
             $creditRoot = $this->creditLedger->recoveryFacts(
                 $credit,
                 $budget,
                 observe: static function (StoredEvent $event) use (&$receipts, $anchors): void {
-                    SqlRegistrationRecoveryEvidence::registerReceipt($receipts, $event, $anchors[1]['id']);
+                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchors[1]['id']);
                 },
             );
             $facts = $enrollmentRoot->facts() ?? throw new CorruptHistoryException();
@@ -128,7 +128,7 @@ final readonly class SqlRegistrationRecovery
                 }
                 foreach ($page->events as $event) {
                     $events[] = $event->event;
-                    SqlRegistrationRecoveryEvidence::registerReceipt($receipts, $event, $anchors[2]['id']);
+                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchors[2]['id']);
                 }
                 $cursor = $page->nextCursor;
             } while ($cursor !== null);

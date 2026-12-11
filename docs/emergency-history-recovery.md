@@ -113,6 +113,10 @@ When the routing or decision indexes are damaged, first use [selected registrati
 
 When only the selected waitlist view is damaged, use [section waitlist recovery](registration-history.md#recover-a-section-waitlist-view). It restores queue routing and status, not seats, charges or notifications.
 
+## Recover an admissions intake view
+
+Use [selected application intake recovery](admissions-workbench.md#recover-an-application-intake-view) when the current admissions record is intact but the original submission is missing from its intake view. The repair checks the selected admissions and matriculation histories and their receipts. It restores only the intake index and does not recreate answers, decisions, notices, or a student.
+
 ## Qualify an isolated restore and reopen deliberately
 
 1. Restore a matched database, original application key, complete original event keyring and required private files **into isolation**. Use the [encrypted restore procedure](encrypted-backups.md#restore-and-qualify-an-isolated-copy) where applicable. Check copied connection settings before booting. Keep users, payment systems, messaging, Moodle and queue consumers disconnected.

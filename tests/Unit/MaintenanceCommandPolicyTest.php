@@ -22,6 +22,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:history:anchor --action=compare', 'sis:backup --action=capture --quiesced',
             'sis:database:postgres --switch',
             'sis:projections:academic-dates --apply',
+            'sis:projections:application-intake --application=01K00000000000000000000001 --apply',
             'sis:projections:waitlist --section=01K00000000000000000000001 --apply',
             'sis:projections:registration --enrollment=01K00000000000000000000001 --apply',
             'sis:projections:registration-routing --enrollment=01K00000000000000000000001 --apply',

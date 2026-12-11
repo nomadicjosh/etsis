@@ -26,7 +26,7 @@ use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlRegistrationRoutingRecovery
 {
-    private SqlRegistrationRecoveryEvidence $evidence;
+    private SqlProjectionRecoveryEvidence $evidence;
 
     public function __construct(
         private SqlRecords $sql,
@@ -38,7 +38,7 @@ final readonly class SqlRegistrationRoutingRecovery
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
     ) {
-        $this->evidence = new SqlRegistrationRecoveryEvidence($sql, $history);
+        $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
     public function run(EntityId $enrollment, EntityId $credit, bool $apply, int $limit): string
@@ -60,7 +60,7 @@ final readonly class SqlRegistrationRoutingRecovery
                 $enrollment,
                 $budget,
                 static function (StoredEvent $event) use (&$receipts, &$firstEnrollment, $anchors): void {
-                    SqlRegistrationRecoveryEvidence::registerReceipt($receipts, $event, $anchors[0]['id']);
+                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchors[0]['id']);
                     $firstEnrollment ??= $event;
                 },
             );
@@ -68,7 +68,7 @@ final readonly class SqlRegistrationRoutingRecovery
                 $credit,
                 $budget,
                 static function (StoredEvent $event) use (&$receipts, &$firstCredit, $anchors): void {
-                    SqlRegistrationRecoveryEvidence::registerReceipt($receipts, $event, $anchors[1]['id']);
+                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchors[1]['id']);
                     $firstCredit ??= $event;
                 },
             );

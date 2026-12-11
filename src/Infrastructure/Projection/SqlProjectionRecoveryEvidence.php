@@ -16,7 +16,7 @@ use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\EventSourcing\SqlStreamPositionBoundary;
 use Infrastructure\Persistence\SqlRecords;
 
-final readonly class SqlRegistrationRecoveryEvidence
+final readonly class SqlProjectionRecoveryEvidence
 {
     public function __construct(private SqlRecords $sql, private HistoricalEventStore $history)
     {

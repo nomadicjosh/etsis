@@ -23,7 +23,7 @@ use Infrastructure\Persistence\Waitlist\SqlWaitlistRepository;
 
 final readonly class SqlWaitlistRecovery
 {
-    private SqlRegistrationRecoveryEvidence $evidence;
+    private SqlProjectionRecoveryEvidence $evidence;
     private SqlWaitlistRepository $views;
 
     public function __construct(
@@ -34,7 +34,7 @@ final readonly class SqlWaitlistRecovery
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
     ) {
-        $this->evidence = new SqlRegistrationRecoveryEvidence($sql, $history);
+        $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
         $this->views = new SqlWaitlistRepository($sql, $cipher);
     }
 
@@ -68,7 +68,7 @@ final readonly class SqlWaitlistRecovery
                 }
                 foreach ($page->events as $stored) {
                     $root->accept($stored);
-                    SqlRegistrationRecoveryEvidence::registerReceipt($receipts, $stored, $anchor['id']);
+                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $stored, $anchor['id']);
                 }
                 $cursor = $page->nextCursor;
             } while ($cursor !== null);
