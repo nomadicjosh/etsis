@@ -721,3 +721,22 @@ Inspection writes nothing. If it reports `needs_reconciliation`, preserve a matc
 The command verifies the institutional stream, its publication chain, and all original operation receipts before updating or recreating the checkpoint. It does not publish rules, reset them to defaults, change section overrides, recalculate coursework, or change existing grade decisions. `unrecorded` means the zero checkpoint is present but the command found no policy journal. It makes no change and is not independent proof that no publication ever existed. If the stream is misrouted, a receipt does not verify, or an absent or nonzero checkpoint has no journal, follow the [emergency recovery runbook](emergency-history-recovery.md). Do not republish rules as a substitute for recovering the original history.
 
 The policy checkpoint and companion certification recovery passed **2 tests with 40 assertions on isolated PostgreSQL**. Qualification covered inspection under enforced read-only access, stale and missing checkpoints, refusal on a missing receipt or displaced journal, replay limits, rollback when the maintenance window changed, retry of the original publication, and a new authorized publication after recovery.
+
+## Restore published grading scales and grade definitions
+
+Use this procedure when a published grading scale points to the wrong version, or when grade definitions from a verified publication are missing or damaged. The grading scale holds grade codes, score bands, grade points and passing or GPA rules. This is separate from the comparison policy that sets rounding and caps.
+
+Select exactly one scale. Use the internal program ULID when recovering a program scale.
+
+```sh
+php codex sis:projections:grading-scale --institution --json
+php codex sis:projections:grading-scale --program=PROGRAM_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve a matched backup, drain ordinary writers, and rerun that same command with `--apply` during stable maintenance. Reinspect for `ready`. Verify the authorized current scale and a representative older grade definition before reopening. For a program that returned to institutional grading, verify both that inheritance still applies and that its earlier publication remains available. Repair the institutional scale separately if necessary.
+
+Recovery verifies the selected protected stream and every original operation receipt. It can restore the scale's current publication pointer and recreate or repair the exact retained definitions, including older definitions referenced by already posted grades. It uses the original grade IDs. It does not publish a scale, recalculate grades, move an award, or write a student record. It leaves unversioned legacy grades untouched.
+
+`unrecorded` means no journal or projection was found for the selected scale. The command creates nothing in that case. It refuses unexplained rows or competing identities and does not guess where a misrouted grade belongs. Follow the [emergency recovery runbook](emergency-history-recovery.md) if the evidence does not verify. The default replay allowance is 500 events and can be raised to 1,000 with `--events`. The procedure also caps the repair at 999 grade definitions and never applies a partial plan if it reaches a limit.
+
+The scale recovery and its comparison-policy and certification companion checks passed **3 tests with 65 assertions on isolated PostgreSQL**. The grading-scale test used genuine institutional and program publications, a posted grade tied to an older definition, and a later return to institutional rules. It exercised read-only inspection, refusal on missing receipts and competing routes, rollback on maintenance-window change, and normal publication after repair.

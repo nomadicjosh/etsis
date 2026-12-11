@@ -1038,3 +1038,7 @@ Certification decisions remain in the protected journal. A minimal, rebuildable 
 ## Institutional grade-comparison policy checkpoint recovery
 
 The [operator procedure](academic-credit-history.md#restore-the-institutional-grade-comparison-policy-checkpoint) restores the version counter from the verified institutional publication stream and original operation receipts. It preserves the latest accepted publication, section overrides and recorded grades. It does not cover damaged section calculation settings or any other grading projection.
+
+## Published grading scale recovery
+
+The [operator procedure](academic-credit-history.md#restore-published-grading-scales-and-grade-definitions) repairs the selected scale checkpoint and current and historical grade definitions from verified publication evidence. It preserves original grade IDs, recorded program inheritance and posted student grades. Legacy unversioned definitions, conflicting routes and unrelated teaching projections remain outside this repair.

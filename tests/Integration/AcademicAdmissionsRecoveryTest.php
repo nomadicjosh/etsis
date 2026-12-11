@@ -1720,6 +1720,128 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testGradingScaleRecoveryRetainsHistoricalGradesAndProgramInheritance(): void
+    {
+        $s = $this->fixture->sis;
+        [, , , $postedGrades] = $this->graded();
+        $service = $s->gradingScales();
+        $original = $service->resolve();
+        $originalVersion = new EntityId($original['version_id']);
+        $definition = $original['definition']['grades'];
+        $definition[0]['points_milli'] = 4500;
+        $latest = $s->gradeScale($definition);
+        $programReceipt = $s->gradeScale($definition, $s->program);
+        $inherited = $service->review($s->program, null, 'Fictional return to institutional grading.');
+        $inheritReceipt = $service->commit($s->program, $inherited['review_token']);
+
+        $globalId = \Domain\Gradebook\Service\GradingScaleService::GLOBAL_ID;
+        $global = ['id' => $globalId];
+        $programScope = ['id' => $s->program->value];
+        $scales = 'sis_grading_scales';
+        $grades = 'sis_grades';
+        $gradeRow = ['id' => $postedGrades['B']];
+        $missing = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
+            new EntityId($latest['operation_id']),
+            'B',
+        );
+        $oldGrade = $s->sql->one($grades, $gradeRow);
+        $programScale = $s->sql->one($scales, $programScope);
+        $globalScale = $s->sql->one($scales, $global);
+        $expected = $service->resolve();
+        $before = $this->fixture->facts();
+        $sqlState = static function () use ($s, $scales, $grades): array {
+            $scaleRows = array_column($s->sql->rows($scales), null, 'id');
+            $gradeRows = array_column($s->sql->rows($grades), null, 'id');
+            ksort($scaleRows);
+            ksort($gradeRows);
+            return [$scaleRows, $gradeRows];
+        };
+        $originalState = $sqlState();
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $checks = 0;
+        $mode->method('status')->willReturnCallback(static function () use (&$window, &$expire, &$checks) {
+            return $expire && ++$checks > 1 ? MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlGradingScaleRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run(null, false, 500));
+        self::assertSame('ready', $repair->run($s->program, false, 500));
+
+        $s->sql->update($grades, ['points_milli' => 1, 'ordinal' => 88], $gradeRow);
+        $s->sql->update($scales, ['version_id' => $originalVersion->value, 'position' => 1], $global);
+        $s->sql->execute('DELETE FROM sis_grades WHERE id = ?', [$missing->value]);
+        $damaged = $sqlState();
+        self::assertSame('maintenance_required', $repair->run(null, true, 500));
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo = $s->connection->pdo;
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run(null, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $sqlState());
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $originalVersion->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run(null, true, 500);
+            self::fail('Grading recovery accepted a missing original receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $sqlState());
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $s->sql->update($grades, ['scale_id' => $s->program->value], $gradeRow);
+        try {
+            $repair->run(null, true, 500);
+            self::fail('Grading recovery took over a competing grade route.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($s->program->value, $s->sql->one($grades, $gradeRow)['scale_id']);
+        }
+        $s->sql->update($grades, ['scale_id' => $globalId], $gradeRow);
+        $expire = true;
+        try {
+            $repair->run(null, true, 500);
+            self::fail('Grading recovery committed after its maintenance window changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($damaged, $sqlState());
+            self::assertSame($before, $this->fixture->facts());
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run(null, true, 500));
+        self::assertSame($originalState, $sqlState());
+        self::assertSame($oldGrade, $s->sql->one($grades, $gradeRow));
+        self::assertSame($globalScale, $s->sql->one($scales, $global));
+        self::assertSame($expected, $service->resolve());
+
+        $s->sql->execute('DELETE FROM sis_grades WHERE scale_id = ?', [$s->program->value]);
+        $s->sql->execute('DELETE FROM sis_grading_scales WHERE id = ?', [$s->program->value]);
+        self::assertSame('needs_reconciliation', $repair->run($s->program, false, 500));
+        self::assertSame('applied', $repair->run($s->program, true, 500));
+        self::assertSame('ready', $repair->run($s->program, true, 500));
+        self::assertSame($programScale, $s->sql->one($scales, $programScope));
+        self::assertSame($expected, $service->resolve($s->program));
+        self::assertSame($programReceipt['operation_id'], $service->publication(
+            $s->program,
+            new EntityId($programReceipt['operation_id']),
+        )['version_id']);
+        self::assertSame($inheritReceipt, $service->commit($s->program, $inherited['review_token']));
+        self::assertSame($originalState, $sqlState());
+        self::assertSame($before, $this->fixture->facts());
+        $s->gradeScale($definition, $s->program);
+        self::assertSame('ready', $repair->run($s->program, false, 500));
+    }
+
     public function testGradeComparisonPolicyRecoveryRestoresOnlyTheVerifiedCheckpoint(): void
     {
         $s = $this->fixture->sis;

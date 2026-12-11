@@ -196,3 +196,43 @@ if ($readComparison()['publication_id'] !== $receipt['publication_id']
 ) {
     throw new RuntimeException('Checkpoint recovery changed the accepted policy publication.');
 }
+
+$command = 'sis:projections:grading-scale';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => $command,
+        '--json' => true,
+    ]), $out);
+    if ($code !== $exit || json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Grading scale recovery returned an unexpected result.');
+    }
+};
+try {
+    $recover([], 2, 'invalid_input');
+    $recover(['--institution' => true, '--program' => $sis->program->value], 2, 'invalid_input');
+    $recover(['--institution' => true], 0, 'unrecorded');
+    $publication = $sis->gradeScale([
+        ['code' => 'A', 'min_score_milli' => 90000, 'max_score_milli' => 100000,
+            'points_milli' => 4000, 'passes' => true, 'counts_gpa' => true],
+    ]);
+    $before = $sis->sql->rows('sis_history_events');
+    $scale = ['id' => \Domain\Gradebook\Service\GradingScaleService::GLOBAL_ID];
+    $sis->sql->update('sis_grading_scales', ['position' => 0], $scale);
+    $recover(['--institution' => true], 3, 'needs_reconciliation');
+    $recover(['--institution' => true, '--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--institution' => true, '--apply' => true], 0, 'applied');
+    $recover(['--institution' => true], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($sis->gradingScales()->resolve()['version_id'] !== $publication['operation_id']
+    || $before !== $sis->sql->rows('sis_history_events')
+) {
+    throw new RuntimeException('Grading scale recovery changed publication history.');
+}
