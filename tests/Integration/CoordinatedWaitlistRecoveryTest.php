@@ -9,12 +9,21 @@ use Domain\Registration\Service\RegistrationUpdatesService;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Registration\Waitlist\WaitlistLedger;
 use Domain\Registration\Waitlist\WaitlistPolicy;
+use Domain\Registration\Waitlist\WaitlistId;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
+use Domain\Shared\EventSourcing\HistoryVerificationStage;
+use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Operations\MaintenanceMode;
+use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\ValueObject\EntityId;
+use EventStoreFixture;
 use Infrastructure\Identity\RandomInstitutionalIdGenerator;
 use Infrastructure\Persistence\Repository\SqlPersonAccountRepository;
 use Infrastructure\Persistence\Repository\SqlRegistrationUpdatesRepository;
+use Infrastructure\Projection\SqlWaitlistRecovery;
+use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\WorkflowRecoveryFixture;
@@ -225,6 +234,122 @@ final class CoordinatedWaitlistRecoveryTest extends TestCase
     public static function competingOutcomes(): array
     {
         return ['first interrupted' => [false], 'first accepted' => [true]];
+    }
+
+    public function testWaitlistViewRecoveryKeepsAcceptedOrderAndDoesNotReissueDismissedUpdates(): void
+    {
+        $f = $this->fixture;
+        $s = $f->sis;
+        [$section, $students, $entries] = $this->queue(2);
+        $command = $this->review($section->id, [$students[0]]);
+        $receipt = $this->confirm($command);
+        $this->drop($students[0]->id, $section->id);
+
+        $actor = $s->access->actor;
+        $s->access->actor = $s->admissions->person($students[0]->personId)->ownerUserId;
+        try {
+            $updates = new RegistrationUpdatesService(
+                new SqlRegistrationUpdatesRepository($s->sql),
+                new SqlPersonAccountRepository($s->sql, $s->admissions, new RandomInstitutionalIdGenerator()),
+                $s->admissions,
+                $s->waitlistLedger(),
+                $s->access,
+                $s->transactions,
+                $s->audit,
+                $s->clock
+            );
+            $notice = $updates->page()['items'][0];
+            $updates->delete(new EntityId($notice['id']), $notice['revision']);
+        } finally {
+            $s->access->actor = $actor;
+        }
+        $original = $f->facts();
+        $history = EventStoreFixture::history($s->connection->queryBuilder());
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new SqlWaitlistRecovery(
+            $s->sql,
+            $history,
+            $s->registration,
+            $s->dropCipher,
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($section->id, false, 500));
+        self::assertSame('maintenance_required', $repair->run($section->id, true, 500));
+
+        $s->sql->update('sis_waitlist_state', ['encrypted_state' => 'Fictional damaged view'], [
+            'section_id' => $section->id->value,
+        ]);
+        $s->sql->execute('DELETE FROM sis_waitlist_entries WHERE id = ?', [$entries[0]]);
+        $s->sql->update('sis_waitlist_entries', ['status' => 'removed'], ['id' => $entries[1]]);
+        $damaged = $f->facts();
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($section->id, false, 500));
+        } finally {
+            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $f->facts());
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $tip = $history->latest(new StreamReference(new WaitlistId($section->id->value), 'section_waitlist'));
+        $receiptKey = ['id' => $tip->operation->value];
+        $saved = $s->sql->one('sis_history_operations', $receiptKey);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receiptKey['id']]);
+        $missingReceipt = $f->facts();
+        try {
+            $repair->run($section->id, true, 500);
+            self::fail('Waitlist recovery accepted a missing operation receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($missingReceipt, $f->facts());
+        }
+        $s->sql->insert('sis_history_operations', $saved);
+
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_waitlist() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional waitlist refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_waitlist BEFORE INSERT ON sis_waitlist_entries
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_waitlist()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_waitlist BEFORE INSERT ON sis_waitlist_entries
+                BEGIN SELECT RAISE(ABORT, 'fictional waitlist refusal'); END");
+        }
+        try {
+            try {
+                $repair->run($section->id, true, 500);
+                self::fail('Waitlist recovery committed after the entry restore failed.');
+            } catch (PDOException) {
+                self::assertSame($damaged, $f->facts());
+            }
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_waitlist ON sis_waitlist_entries');
+                $pdo->exec('DROP FUNCTION reject_fixture_waitlist()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_waitlist');
+            }
+        }
+        self::assertSame('applied', $repair->run($section->id, true, 500));
+        $repaired = $f->facts();
+        self::assertSame(
+            array_diff_key($original, ['sis_waitlist_state' => true]),
+            array_diff_key($repaired, ['sis_waitlist_state' => true]),
+        );
+        self::assertSame('ready', $repair->run($section->id, true, 500));
+        self::assertSame($receipt, $this->confirm($command));
+        self::assertSame($repaired, $f->facts());
+        self::assertSame([$students[1]->id->value], $this->active($section->id));
+        self::assertNull($s->registration->enrollment($students[0]->id, $section->id));
+        $this->confirm($this->review($section->id, [$students[1]]));
+        self::assertSame([], $this->active($section->id));
+        self::assertNotNull($s->registration->enrollment($students[1]->id, $section->id));
     }
 
     public function testConcurrentRetriesReturnOneFifoGroupReceiptWithoutRepeatingAnyEffects(): void

@@ -257,3 +257,38 @@ if (
 ) {
     throw new RuntimeException('The real group route lost accepted FIFO, atomic results or its original receipt.');
 }
+
+$kernel->bootstrap();
+$repairCommand = $kernel->all()['sis:projections:waitlist'];
+$repairConsole = $repairCommand->getApplication();
+$autoExit = $repairConsole->isAutoExitEnabled();
+$repairConsole->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$before = [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_registration_updates')];
+$sis->sql->execute('DELETE FROM sis_waitlist_state WHERE section_id = ?', [$groupSection->id->value]);
+$restoreQueue = static function (array $flags, int $exit, string $status) use ($kernel, $groupSection): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => 'sis:projections:waitlist', '--section' => $groupSection->id->value, '--json' => true,
+    ]), $out);
+    if ($code !== $exit || json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Waitlist recovery returned the wrong status or exposed fixture values.');
+    }
+};
+try {
+    $restoreQueue(['--apply' => true], 1, 'maintenance_required');
+    $restoreQueue([], 3, 'needs_reconciliation');
+    $mode->down();
+    $restoreQueue(['--apply' => true], 0, 'applied');
+    $restoreQueue([], 0, 'ready');
+} finally {
+    $mode->up();
+    $repairConsole->setAutoExit($autoExit);
+}
+if (
+    $read($groupPath)['waiting_count'] !== 0 ||
+    $postData('/sis/registration-batches/commit/', $groupCommit) !== $groupResult ||
+    $before !== [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_registration_updates')]
+) {
+    throw new RuntimeException('Waitlist recovery did not restore its authorized reader and original retry.');
+}

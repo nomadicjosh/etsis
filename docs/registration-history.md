@@ -1001,3 +1001,17 @@ An unrelated claim on the same enrollment or decision slot, an unexpected decisi
 This procedure uses a shared replay limit of 500 events by default, at most 2,000 with `--events`, up to four MiB of decoded replay, and five cooperative seconds. A selected enrollment must have fewer than 1,000 indexed decisions. Set database statement and lock timeouts. The operator must verify the affected authorized readers before reopening.
 
 The isolated PostgreSQL run passed four routing and coupled-projection cases with 58 assertions. It restored missing and misrouted rows, refused a mismatched pair, an occupied decision slot and a missing original receipt, and rolled back an injected decision-insert failure. It also verified that routing repair can run before a separate current-view repair, that an early drop remains removed, and that a recorded CEU award remains available after rebuilding its lookup row.
+
+## Recover a section waitlist view
+
+Use the original internal section ULID to inspect a broken waitlist without writing.
+
+```sh
+php codex sis:projections:waitlist --section=SECTION_ULID --json
+```
+
+If inspection reports `needs_reconciliation`, preserve the source and drain writers. During maintenance rerun with `--apply`, then reinspect for `ready`. The command authenticates the section waitlist journal and the original receipts referenced by its events. It rebuilds the encrypted queue state and affected entry views, including original order, recorded statuses, accepted enrollment links and retained credit selections. It leaves healthy rows alone, never allocates a seat or charges an account, and never recreates a dismissed update.
+
+A damaged receipt, conflicting entry ownership or position, unexpected row, incomplete replay or changed recovery boundary stops apply. Preserve the source for review. A section with no tracked waitlist cannot be reconstructed from current rows. This repair does not restore enrollment, billing, external messages or the journal itself. It uses at most 2,000 replayed events, four MiB of decoded data and five cooperative seconds. Set database statement and lock timeouts for deployment use.
+
+The isolated PostgreSQL case verified read-only inspection, refusal without an original receipt, rollback when an archived entry could not be written, and successful recovery without resurrecting an early-dropped enrollment or reissuing a dismissed update. An original accepted registration retry was harmless, and the next waiting student could register through the normal workflow.

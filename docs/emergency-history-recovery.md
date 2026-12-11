@@ -111,6 +111,8 @@ After reopening, verify that the authorized editor can read the original values.
 
 When the routing or decision indexes are damaged, first use [selected registration routing recovery](registration-history.md#recover-registration-and-academic-credit-routing-indexes) with the original enrollment and institutional credit references. Use [selected billed-enrollment recovery](registration-history.md#recover-a-billed-enrollment-and-its-academic-and-billing-views) when the three journals verify but their current views disagree. Inspect by original enrollment reference, preserve the source, and apply only in stable maintenance. The selected enrollment and credit rows, credit bindings and disposable term-account views rebuild together or not at all. A damaged journal, missing original receipt or unsupported linkage stops recovery. Do not treat an original retry as a new registration, charge or refund.
 
+When only the selected waitlist view is damaged, use [section waitlist recovery](registration-history.md#recover-a-section-waitlist-view). It restores queue routing and status, not seats, charges or notifications.
+
 ## Qualify an isolated restore and reopen deliberately
 
 1. Restore a matched database, original application key, complete original event keyring and required private files **into isolation**. Use the [encrypted restore procedure](encrypted-backups.md#restore-and-qualify-an-isolated-copy) where applicable. Check copied connection settings before booting. Keep users, payment systems, messaging, Moodle and queue consumers disconnected.

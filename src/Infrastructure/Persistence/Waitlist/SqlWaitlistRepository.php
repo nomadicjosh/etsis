@@ -33,6 +33,18 @@ final readonly class SqlWaitlistRepository implements WaitlistRepository
     public function current(EntityId $section): ?array
     {
         $row = $this->sql->current("sis_waitlist_state", $section->value, "section_id");
+        return $this->decodeState($row);
+    }
+
+    /** Read-only variant for inspection, including inside read-only transactions. */
+    public function observe(EntityId $section): ?array
+    {
+        $rows = $this->sql->rows('sis_waitlist_state', ['section_id' => $section->value], 1);
+        return $this->decodeState($rows[0] ?? null);
+    }
+
+    private function decodeState(?array $row): ?array
+    {
         if ($row === null) {
             return null;
         }
