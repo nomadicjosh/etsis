@@ -126,6 +126,8 @@ $s->sql->update('sis_students', ['primary_program_id' => $priorProgram->value], 
 
 $s->sql->execute('DELETE FROM sis_load_determinations WHERE id = ?', [$f->determination->value]);
 
+$institutionalPolicy = \Domain\Student\ValueObject\EnrollmentLoadPolicyId::GLOBAL;
+$s->sql->update('sis_enrollment_load_policies', ['definition' => 'invalid'], ['id' => $institutionalPolicy]);
 $console = $kernel->all()['sis:projections:student-activity']->getApplication();
 $autoExit = $console->isAutoExitEnabled();
 $console->setAutoExit(false);
@@ -135,6 +137,7 @@ $commands = [
     ['command' => 'sis:projections:restrictions', '--person' => $lifecycleStudent->personId->value],
     ['command' => 'sis:projections:pursuit', '--pursuit' => $recoveryPursuit->value],
     ['command' => 'sis:projections:primary-program', '--student' => $lifecycleStudent->id->value],
+    ['command' => 'sis:projections:load-policy', '--institution' => true],
     ['command' => 'sis:projections:load-determination', '--determination' => $f->determination->value],
 ];
 $runRecovery = static function (array $input, int $exit, string $status) use ($kernel): void {

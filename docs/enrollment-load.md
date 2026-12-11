@@ -183,3 +183,18 @@ The default inspection writes nothing. If it returns `needs_reconciliation`, pre
 The command authenticates the original event and its operation receipt, checks the student, pursuit, and term binding, then restores the retained reporting row. Missing or damaged summaries can be repaired. A conflicting route, missing identity, unauthenticated history, or changed maintenance window stops the repair. A changed term label, enrollment, or load policy is not applied retroactively. Later determinations, registrations, billing, and protected history remain untouched. Use the [emergency recovery runbook](emergency-history-recovery.md) if the evidence does not verify.
 
 Isolated PostgreSQL qualification passed three tests and 40 assertions for load recovery and companion leave-case regressions. The load case verified server-enforced read-only inspection, missing receipt refusal, rollback after an injected insert failure, exact restoration after a term rename, and preservation of a later determination and its accepted retry.
+
+## Restore a published enrollment-load policy view
+
+Select exactly one scope. Use the program's internal ULID, not a pursuit, publication, or student ULID.
+
+```sh
+php codex sis:projections:load-policy --institution --json
+php codex sis:projections:load-policy --program=PROGRAM_ULID --json
+```
+
+Inspection is read-only. If it returns `needs_reconciliation`, preserve the affected database and drain web, worker, and administrative writers before applying in stable maintenance. Add `--apply` to the same command, then inspect again for `ready`. After reopening, have an authorized registrar check the effective policy and publication history through the ordinary workflow.
+
+Recovery authenticates all publications and original receipts in the selected scope. It repairs the current row, including the last publication reference and the recorded choice to inherit, if any. It neither republishes rules nor updates student determinations, credits, or charges. Repair a missing institutional row from verified institutional history before repairing a program. A program with no recorded publications returns `unrecorded` when no projection claims otherwise. A missing institution row without verified history is not proof that no policy was configured and is not recreated. Conflicting routing or unverified history requires the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed 2 tests with 40 assertions for policy and determination recovery. The policy test covered read-only inspection, repair of a damaged institutional row, recovery of missing rows, refusal when an older receipt was missing, rollback after a maintenance-window change, and an ordinary publication after recovery. Previously recorded student determinations stayed unchanged.

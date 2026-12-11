@@ -974,3 +974,8 @@ One retained determination can now be restored from its authenticated event and 
 ## Recorded degree-progress view recovery
 
 One saved degree-progress observation can now be found again after a missing or damaged index row. The [operator procedure](student-degree-progress.md#restore-a-recorded-degree-progress-view) requires the authenticated observation and original receipt, refuses conflicting routing, and leaves later observations and underlying academic facts unchanged. Reproducing full audits from historical inputs and repairing advising or credential projections remain separate.
+
+
+## Published enrollment-load policy view recovery
+
+The [operator procedure](enrollment-load.md#restore-a-published-enrollment-load-policy-view) now covers a missing or damaged institutional or program policy row. The repair verifies the original publications and receipts and preserves recorded inheritance. It does not publish a replacement policy or modify retained student determinations. A missing institutional row without protected history is not reconstructed.

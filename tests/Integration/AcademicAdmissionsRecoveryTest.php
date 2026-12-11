@@ -780,6 +780,121 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $repair->progress($id, false));
     }
 
+    public function testEnrollmentLoadPolicyRecoveryRestoresInheritanceAndPreservesDeterminations(): void
+    {
+        require_once dirname(__DIR__) . '/Support/StudentDecisionFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\StudentDecisionFixture($s);
+        $service = $s->loadPolicies();
+        $publish = static function (?EntityId $program, ?array $bands) use ($service): array {
+            $review = $service->review(
+                $program,
+                $bands,
+                $service->view($program)['revision'],
+                'Fictional reviewed recovery policy',
+            );
+            return [$program, new EntityId($review['operation_id']), $review['definition'],
+                $review['revision'], $review['reason'], $review['review_token']];
+        };
+        $bands = ['bands' => [
+            ['code' => 'LOW', 'label' => 'Fictional review band', 'min_credits_milli' => 0],
+        ]];
+        $program = $s->program;
+        $first = $publish($program, $bands);
+        $firstReceipt = $service->publish(...$first);
+        $inherit = $publish($program, null);
+        $inheritReceipt = $service->publish(...$inherit);
+        $actual = $service->view($program);
+        self::assertSame('global', $actual['effective']['source']);
+
+        $table = 'sis_enrollment_load_policies';
+        $institutionId = \Domain\Student\ValueObject\EnrollmentLoadPolicyId::GLOBAL;
+        $institution = $s->sql->one($table, ['id' => $institutionId]);
+        $expected = $s->sql->one($table, ['id' => $program->value]);
+        $determinations = $s->sql->rows('sis_load_determinations');
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlEnrollmentLoadPolicyRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentLoadPolicyRepository($s->sql),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($program, true, 500));
+        self::assertSame('ready', $repair->run(null, false, 500));
+        $s->sql->update($table, ['definition' => 'invalid'], ['id' => $institutionId]);
+        self::assertSame('needs_reconciliation', $repair->run(null, false, 500));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('applied', $repair->run(null, true, 500));
+        self::assertSame($institution, $s->sql->one($table, ['id' => $institutionId]));
+        $s->sql->execute('DELETE FROM sis_enrollment_load_policies WHERE id = ?', [$program->value]);
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($program, false, 500));
+            self::assertSame([], $s->sql->rows($table, ['id' => $program->value]));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $first[1]->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($program, true, 500);
+            self::fail('Recovery accepted a missing older publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, ['id' => $program->value]));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $before = $this->fixture->facts();
+        $s->sql->execute('DELETE FROM sis_enrollment_load_policies WHERE id = ?', [$institutionId]);
+        try {
+            $repair->run($program, true, 500);
+            self::fail('Program recovery accepted an absent institutional anchor.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table));
+        }
+
+        $checks = 0;
+        $changing = $this->createStub(MaintenanceMode::class);
+        $changing->method('status')->willReturnCallback(
+            static function () use (&$checks, $window): MaintenanceState {
+                return ++$checks === 1 ? $window : MaintenanceState::up();
+            },
+        );
+        $interrupted = new \Infrastructure\Projection\SqlEnrollmentLoadPolicyRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            new \Infrastructure\Persistence\Repository\SqlEnrollmentLoadPolicyRepository($s->sql),
+            $changing,
+            $s->transactions,
+        );
+        try {
+            $interrupted->run(null, true, 500);
+            self::fail('Institutional recovery committed after the maintenance window changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $s->sql->rows($table));
+        }
+        self::assertSame('applied', $repair->run(null, true, 500));
+        self::assertSame($institution, $s->sql->one($table, ['id' => $institutionId]));
+        self::assertSame('applied', $repair->run($program, true, 500));
+        self::assertSame($expected, $s->sql->one($table, ['id' => $program->value]));
+        self::assertSame('ready', $repair->run($program, false, 500));
+        self::assertSame($actual, $service->view($program));
+        self::assertSame($firstReceipt, $service->publish(...$first));
+        self::assertSame($inheritReceipt, $service->publish(...$inherit));
+        self::assertSame($before, $this->fixture->facts());
+        $service->publish(...$publish($program, $bands));
+        self::assertSame('program', $service->view($program)['effective']['source']);
+        self::assertSame($determinations, $s->sql->rows('sis_load_determinations'));
+    }
+
     public function testLoadDeterminationRecoveryRestoresRetainedFactsWithoutRecalculating(): void
     {
         require_once dirname(__DIR__) . '/Support/StudentDecisionFixture.php';
