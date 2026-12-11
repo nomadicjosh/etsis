@@ -78,6 +78,10 @@ if ($before !== $f->facts()) {
 
 $s->connection->pdo->exec('PRAGMA query_only = OFF');
 $lifecycleStudent = $s->student();
+$secondary = \Domain\Shared\ValueObject\EntityId::generate();
+$s->sql->insert('sis_programs', ['id' => $secondary->value, 'code' => 'REC', 'title' => 'Fictional secondary']);
+$recoveryPursuit = $s->assignProgram($lifecycleStudent->id, $secondary, $s->term);
+$s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$recoveryPursuit->value]);
 $lifecycle = $s->activityService();
 $lifecycleReview = $lifecycle->review(
     $lifecycleStudent->id,
@@ -109,6 +113,7 @@ $mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
 $commands = [
     ['command' => 'sis:projections:student-activity', '--student' => $lifecycleStudent->id->value],
     ['command' => 'sis:projections:restrictions', '--person' => $lifecycleStudent->personId->value],
+    ['command' => 'sis:projections:pursuit', '--pursuit' => $recoveryPursuit->value],
 ];
 $runRecovery = static function (array $input, int $exit, string $status) use ($kernel): void {
     $output = new \Symfony\Component\Console\Output\BufferedOutput();

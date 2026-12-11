@@ -21,6 +21,10 @@ use Infrastructure\Projection\SqlAcademicProjectionVerifier;
 use Infrastructure\Projection\SqlApplicationProjectionVerifier;
 use Infrastructure\Projection\SqlApplicationIntakeRecovery;
 use Infrastructure\Projection\SqlStudentActivityRecovery;
+use Infrastructure\Projection\SqlPursuitRecovery;
+use Domain\Catalog\Service\PublishedProgramReader;
+use Infrastructure\Persistence\Repository\SqlCatalogYearRepository;
+use Infrastructure\Persistence\Repository\SqlProgramDefinitionRepository;
 use Infrastructure\Projection\SqlRestrictionRecovery;
 use EventStoreFixture;
 use PDOException;
@@ -497,6 +501,159 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         );
         self::assertSame($s->clock->now()->format('Y-m-d'), $holds->view($first->id)['ends_on']);
         self::assertSame('ready', $repair->run($person, false, 500));
+    }
+
+    public function testPursuitRecoveryPreservesRecordedCohortAndLaterClosure(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ProgramPublicationFixture.php';
+        $f = $this->fixture;
+        $s = $f->sis;
+        $student = $s->student()->id;
+        $program = EntityId::generate();
+        $s->sql->insert('sis_programs', [
+            'id' => $program->value, 'code' => 'SECOND', 'title' => 'Fictional secondary',
+        ]);
+        $publisher = new \ProgramPublicationFixture($s);
+        $firstYear = $publisher->calendar->year(2024);
+        $first = $publisher->service->review($program, new EntityId($firstYear['id']), 'Fictional first catalog.');
+        $publisher->service->publish($program, $first['review_token']);
+        $term = new EntityId($firstYear['terms'][0]['id']);
+        $pursuit = $s->assignProgram($student, $program, $term);
+        $nextYear = $publisher->calendar->year(2025);
+        $next = $publisher->service->review($program, new EntityId($nextYear['id']), 'Fictional later catalog.');
+        $nextId = new EntityId($publisher->service->publish($program, $next['review_token'])['operation_id']);
+
+        $catalogs = $s->studentCatalogs();
+        $review = $catalogs->review(
+            $student,
+            $pursuit,
+            $nextId,
+            $catalogs->view($student, $pursuit)['version'],
+            'Fictional accepted cohort change.',
+        );
+        $commitCohort = static fn(): array => $catalogs->commit(
+            $student,
+            $pursuit,
+            $nextId,
+            new EntityId($review['operation_id']),
+            $review['version'],
+            'Fictional accepted cohort change.',
+            $review['review_token'],
+        );
+        $cohortReceipt = $commitCohort();
+        $expectedBinding = $s->sql->one('sis_student_catalogs', ['assignment_id' => $pursuit->value]);
+        $records = new SqlStudentRecordRepository($s->sql);
+        $history = EventStoreFixture::history($s->connection->queryBuilder());
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new SqlPursuitRecovery(
+            $s->sql,
+            $history,
+            $records,
+            new SqlCatalogYearRepository($s->sql),
+            new PublishedProgramReader($history, new SqlProgramDefinitionRepository($s->sql)),
+            $s->programStatusLedger(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($pursuit, true, 500));
+        self::assertSame('ready', $repair->run($pursuit, false, 500));
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit->value]);
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($pursuit, false, 500));
+        } finally {
+            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame([], $s->sql->rows('sis_student_catalogs', ['assignment_id' => $pursuit->value]));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('applied', $repair->run($pursuit, true, 500));
+        $restored = $s->sql->one('sis_student_catalogs', ['assignment_id' => $pursuit->value]);
+        self::assertNotSame($expectedBinding['id'], $restored['id']);
+        self::assertSame(
+            array_diff_key($expectedBinding, ['id' => true]),
+            array_diff_key($restored, ['id' => true]),
+        );
+        self::assertSame($cohortReceipt, $commitCohort());
+
+        $statuses = $s->programStatusService();
+        $beforeClosure = $records->assignment($pursuit);
+        $revision = hash('sha256', json_encode([
+            $pursuit->value, $student->value, $program->value, $term->value, $beforeClosure->status,
+        ], JSON_THROW_ON_ERROR));
+        $closure = $statuses->review($student, $pursuit, false, $revision, 'Fictional later closure.');
+        $closureReceipt = $statuses->commit($student, $pursuit, $closure['review_token']);
+        $snapshot = static fn(): array => [
+            $f->facts(),
+            $s->sql->rows('sis_program_status_streams'),
+            $s->sql->rows('sis_student_catalogs'),
+            $s->sql->rows('sis_student_catalog_changes'),
+        ];
+        $accepted = $snapshot();
+        $s->sql->update('sis_student_programs', ['status' => 'active'], ['id' => $pursuit->value]);
+        $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$pursuit->value]);
+        $s->sql->update('sis_student_catalogs', ['version' => 0], ['id' => $restored['id']]);
+        $damaged = $snapshot();
+
+        $releaseKey = ['id' => $nextId->value];
+        $release = $s->sql->one('sis_program_catalogs', $releaseKey);
+        $s->sql->update('sis_program_catalogs', ['program_title' => 'Fictional damaged title'], $releaseKey);
+        try {
+            $repair->run($pursuit, true, 500);
+            self::fail('Pursuit repair trusted damaged publication data.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($damaged, $snapshot());
+        }
+        $s->sql->update('sis_program_catalogs', ['program_title' => $release['program_title']], $releaseKey);
+
+        $publicationReceipt = $s->sql->one('sis_history_operations', $releaseKey);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$nextId->value]);
+        $withoutReceipt = $snapshot();
+        try {
+            $repair->run($pursuit, true, 500);
+            self::fail('Pursuit repair accepted a missing publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($withoutReceipt, $snapshot());
+        }
+        $s->sql->insert('sis_history_operations', $publicationReceipt);
+
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_pursuit() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional pursuit refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_pursuit BEFORE UPDATE OF status ON sis_student_programs
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_pursuit()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_pursuit BEFORE UPDATE OF status ON sis_student_programs
+                BEGIN SELECT RAISE(ABORT, 'fictional pursuit refusal'); END");
+        }
+        try {
+            try {
+                $repair->run($pursuit, true, 500);
+                self::fail('Pursuit repair committed after the status write failed.');
+            } catch (PDOException) {
+                self::assertSame($damaged, $snapshot());
+            }
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_pursuit ON sis_student_programs');
+                $pdo->exec('DROP FUNCTION reject_fixture_pursuit()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_pursuit');
+            }
+        }
+        self::assertSame('applied', $repair->run($pursuit, true, 500));
+        self::assertSame($accepted, $snapshot());
+        self::assertSame('ready', $repair->run($pursuit, true, 500));
+        self::assertSame('closed', $records->assignment($pursuit)->status);
+        self::assertSame($closureReceipt, $statuses->commit($student, $pursuit, $closure['review_token']));
+        self::assertSame($cohortReceipt, $commitCohort());
+        self::assertSame($accepted, $snapshot());
     }
 
     private function graded(): array

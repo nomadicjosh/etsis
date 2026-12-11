@@ -22,6 +22,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:history:anchor --action=compare', 'sis:backup --action=capture --quiesced',
             'sis:database:postgres --switch',
             'sis:projections:academic-dates --apply',
+            'sis:projections:pursuit --pursuit=01K00000000000000000000001 --apply',
             'sis:projections:student-activity --student=01K00000000000000000000001 --apply',
             'sis:projections:restrictions --person=01K00000000000000000000001 --apply',
             'sis:projections:application-intake --application=01K00000000000000000000001 --apply',
