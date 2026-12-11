@@ -40,9 +40,12 @@ final readonly class StudentProgramStatusLedger
     /**
      * @throws TypeException
      */
-    public function verify(StudentProgram $assignment, ?HistoryReadBudget $budget = null): int
-    {
-        return $this->load($assignment, budget: $budget)["root"]->playhead();
+    public function verify(
+        StudentProgram $assignment,
+        ?HistoryReadBudget $budget = null,
+        ?\Closure $observe = null,
+    ): int {
+        return $this->load($assignment, budget: $budget, observe: $observe)["root"]->playhead();
     }
     /** Resolve the exact active pursuit behind the student's primary program pointer. */
     public function primaryAssignment(
@@ -455,6 +458,7 @@ final readonly class StudentProgramStatusLedger
         ?EntityId $actor = null,
         ?HistoryReadBudget $budget = null,
         ?int $cohortPosition = null,
+        ?\Closure $observe = null,
     ): array {
         $budget ??= new HistoryReadBudget();
         $root = StudentProgramStatus::root(new StudentProgramStatusId($assignment->id->value));
@@ -465,6 +469,7 @@ final readonly class StudentProgramStatusLedger
             $page = $budget->page($this->history, $this->stream($assignment->id), $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event);
+                $observe?->__invoke($stored);
                 if ($cohortPosition === null || $cohortPosition === $root->playhead()) {
                     $recorded = $root->cohort() ?? ($root->assignmentSource()['cohort'] ?? null);
                     $cohortSource = ['position' => $root->playhead(), 'catalog' => $recorded === null ? null :

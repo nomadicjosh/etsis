@@ -160,3 +160,17 @@ The repair does not change the primary program, pursuit ownership, entry term, c
 The replay is bounded by 500 events by default, at most 2,000 with `--events`, four MiB of decoded history, and five cooperative seconds. Set database statement and lock timeouts during deployment.
 
 The isolated PostgreSQL pursuit case verified read-only inspection, exact restoration of the recorded cohort, refusal on damaged publication data or a missing publication receipt, and rollback when the status write failed. It also verified that a later closure remains closed and original cohort and closure retries do not change any records.
+
+## Recover a primary-program designation
+
+Use the internal student ULID when the current primary-program pointer or designation marker disagrees with the verified selection.
+
+```sh
+php codex sis:projections:primary-program --student=STUDENT_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve the evidence, drain writers, enter maintenance, and repeat with `--apply`. Inspect again for `ready` and verify the selection through the authorized student record.
+
+The command verifies the complete selected designation history and its referenced receipts. Before changing a view it also verifies the exact active pursuit, its marker and receipts, and that the pursuit belongs to the same student. It restores the pointer and marker together. It does not reopen a closed pursuit, choose between competing active pursuits, or infer a designation when none was recorded. If the target pursuit's own projections are damaged, use [pursuit recovery](#recover-a-pursuit-status-and-cohort) first. A healthy closed designation may still be read for historical work. This command does not change pursuit status, the original institutional entry term, the cohort, credits, or billing.
+
+The isolated PostgreSQL drill verified rollback after an injected pointer-write failure, refusal of a closed target and a missing target receipt, and preservation of later selections and original retries. A normal later primary-program selection still worked after recovery.

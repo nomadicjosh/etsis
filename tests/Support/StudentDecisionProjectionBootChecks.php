@@ -82,6 +82,22 @@ $secondary = \Domain\Shared\ValueObject\EntityId::generate();
 $s->sql->insert('sis_programs', ['id' => $secondary->value, 'code' => 'REC', 'title' => 'Fictional secondary']);
 $recoveryPursuit = $s->assignProgram($lifecycleStudent->id, $secondary, $s->term);
 $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$recoveryPursuit->value]);
+$priorProgram = $lifecycleStudent->programId;
+$primaryProgram = \Domain\Shared\ValueObject\EntityId::generate();
+$s->sql->insert('sis_programs', ['id' => $primaryProgram->value, 'code' => 'PR', 'title' => 'Fictional primary']);
+$primaryPursuit = $s->assignProgram($lifecycleStudent->id, $primaryProgram, $s->term);
+$primary = $s->primaryProgramService();
+$primaryReview = $primary->review(
+    $lifecycleStudent->id,
+    $primaryPursuit,
+    hash('sha256', json_encode([
+        $lifecycleStudent->id->value, $lifecycleStudent->personId->value, $lifecycleStudent->programId->value,
+        $lifecycleStudent->entryTermId->value, $lifecycleStudent->active,
+    ], JSON_THROW_ON_ERROR)),
+    'Fictional recorded primary program.',
+);
+$primary->commit($lifecycleStudent->id, $primaryPursuit, $primaryReview['review_token']);
+$lifecycleStudent = $s->admissions->student($lifecycleStudent->id);
 $lifecycle = $s->activityService();
 $lifecycleReview = $lifecycle->review(
     $lifecycleStudent->id,
@@ -105,6 +121,8 @@ $hold = new \Domain\Student\Restriction(
 $s->restrictions()->create($hold, 'Fictional hold for recovery.', $s->office);
 $s->sql->execute('DELETE FROM sis_student_activity WHERE id = ?', [$lifecycleStudent->id->value]);
 $s->sql->update('sis_restrictions', ['severity' => 0], ['id' => $hold->id->value]);
+$s->sql->execute('DELETE FROM sis_primary_program_streams WHERE id = ?', [$lifecycleStudent->id->value]);
+$s->sql->update('sis_students', ['primary_program_id' => $priorProgram->value], ['id' => $lifecycleStudent->id->value]);
 
 $console = $kernel->all()['sis:projections:student-activity']->getApplication();
 $autoExit = $console->isAutoExitEnabled();
@@ -114,6 +132,7 @@ $commands = [
     ['command' => 'sis:projections:student-activity', '--student' => $lifecycleStudent->id->value],
     ['command' => 'sis:projections:restrictions', '--person' => $lifecycleStudent->personId->value],
     ['command' => 'sis:projections:pursuit', '--pursuit' => $recoveryPursuit->value],
+    ['command' => 'sis:projections:primary-program', '--student' => $lifecycleStudent->id->value],
 ];
 $runRecovery = static function (array $input, int $exit, string $status) use ($kernel): void {
     $output = new \Symfony\Component\Console\Output\BufferedOutput();
@@ -138,7 +157,8 @@ try {
 }
 if (
     $lifecycle->history($lifecycleStudent->id)['active'] !== false ||
-    $s->restrictions()->view($hold->id)['severity'] !== 99
+    $s->restrictions()->view($hold->id)['severity'] !== 99 ||
+    $s->admissions->student($lifecycleStudent->id)->programId->value !== $primaryProgram->value
 ) {
     throw new RuntimeException('The ordinary readers did not reopen after the recovery commands.');
 }
