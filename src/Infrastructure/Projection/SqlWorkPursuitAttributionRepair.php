@@ -14,11 +14,10 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
-use Domain\Transfer\TransferCredit;
 use Infrastructure\Persistence\Repository\SqlWorkPursuitRepository;
 use Infrastructure\Persistence\SqlRecords;
 
-final readonly class SqlTransferAttributionRepair
+final readonly class SqlWorkPursuitAttributionRepair
 {
     public const string TABLE = 'sis_work_pursuit_scopes';
     private SqlProjectionRecoveryEvidence $evidence;
@@ -32,10 +31,13 @@ final readonly class SqlTransferAttributionRepair
      * @param array<string, array{stream: string, count: int}> $receipts
      * @return array{stream: StreamReference, anchor: ?array, pursuits: array, plan: array}
      */
-    public function prepare(TransferCredit $transfer, HistoryReadBudget $budget, array &$receipts): array
-    {
-        $credit = $transfer->credit() ?? throw new CorruptHistoryException();
-        $source = WorkPursuitLedger::source($credit);
+    public function prepare(
+        array $source,
+        HistoryReadBudget $budget,
+        array &$receipts,
+        ?string $initial = null,
+        ?string $restrictedTo = null,
+    ): array {
         $id = $source['credit_id'];
         $student = $source['student_id'];
         $before = $this->evidence->row(self::TABLE, $id);
@@ -47,8 +49,6 @@ final readonly class SqlTransferAttributionRepair
         $heads = $this->sql->rows('sis_history_streams', [
             'stream_type' => $stream->type, 'aggregate_id' => $id,
         ], 2);
-        $receiving = $transfer->source()['internal']['receiving_assignment_id'] ?? null;
-        $initial = $receiving ?? $transfer->originalAssignmentId();
         if ($heads === []) {
             if ($before !== null || $initial !== null) {
                 throw new CorruptHistoryException();
@@ -78,7 +78,7 @@ final readonly class SqlTransferAttributionRepair
                     $stored->context->reason === null ||
                     WorkPursuitLedger::fingerprint($payload['source']) !== WorkPursuitLedger::fingerprint($source) ||
                     ($root->playhead() === 1 && $initial !== null && $payload['assignment_id'] !== $initial) ||
-                    ($receiving !== null && $payload['assignment_id'] !== $receiving)
+                    ($restrictedTo !== null && $payload['assignment_id'] !== $restrictedTo)
                 ) {
                     throw new CorruptHistoryException();
                 }

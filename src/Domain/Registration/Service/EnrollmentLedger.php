@@ -745,9 +745,13 @@ final readonly class EnrollmentLedger
     }
 
     /** Internal recovery read. Retained routes, decisions and publications still have to verify. */
-    public function recoveryFacts(EntityId $id, HistoryReadBudget $budget, \Closure $observe): EnrollmentHistory
-    {
-        return $this->load($id, $budget, checkCurrent: false, observe: $observe);
+    public function recoveryFacts(
+        EntityId $id,
+        HistoryReadBudget $budget,
+        \Closure $observe,
+        bool $checkCurrent = false,
+    ): EnrollmentHistory {
+        return $this->load($id, $budget, checkCurrent: $checkCurrent, observe: $observe);
     }
 
     /** Internal replay to reconstruct routing, without reading the selected disposable indexes. */

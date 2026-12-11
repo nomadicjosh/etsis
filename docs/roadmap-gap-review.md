@@ -1019,3 +1019,8 @@ The [operator procedure](transfer-credit-history.md#restore-a-transfer-course-ve
 ## Transfer pursuit attribution recovery
 
 The [operator procedure](transfer-credit-history.md#restore-a-transfer-awards-pursuit-attribution) restores the recorded owner and reuse view for one verified transfer credit. The tool checks both chains and receipts, including a selected approval recorded in a batch. It preserves later revocations and the original same-institution receiving pursuit, and refuses conflicting student ownership. It does not create academic or financial decisions or repair other types of academic-work attribution.
+
+
+## Institutional coursework pursuit attribution recovery
+
+The [operator procedure](student-academic-work.md#restore-institutional-coursework-pursuit-attribution) restores one verified institutional credit’s owning pursuit and effective reuse approvals. Enrollment and academic-credit decisions and receipts must verify alongside attribution, and a conflicting student blocks recovery. A later revocation or early removal is preserved. The repair does not repair an enrollment or credit row, replay grade changes, or change billing.

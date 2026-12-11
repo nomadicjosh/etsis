@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Infrastructure\Projection;
 
+use Domain\AcademicRecord\Service\WorkPursuitLedger;
 use Domain\Catalog\Service\PublishedCourseReader;
 use Domain\Catalog\ValueObject\CoursePublicationId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
@@ -100,8 +101,9 @@ final readonly class SqlTransferRoutingRecovery
                 $this->sql->lock('sis_students', $credit['student_id'], 'id');
             }
             $source = $this->binding($expected);
-            $repair = new SqlTransferFactRepair($this->sql, $this->history);
-            $plan = $repairFacts ? $repair->plan($root) : [];
+            $facts = new SqlTransferFactRepair($this->sql, $this->history);
+            $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+            $plan = $repairFacts ? $facts->plan($root) : [];
             $version = $root->courseVersion();
             if ($repairCourseBinding) {
                 $this->ledger->verifyAwardFacts($award, $root);
@@ -120,13 +122,20 @@ final readonly class SqlTransferRoutingRecovery
             } elseif (!$repairFacts) {
                 $this->ledger->verifyAwardProjection($award, $root);
             }
-            $attribution = new SqlTransferAttributionRepair($this->sql, $this->history);
+            $attribution = new SqlWorkPursuitAttributionRepair($this->sql, $this->history);
             $preparedAttribution = null;
             if ($repairAttribution) {
                 if ($before === null || ($source['credit']['basis'] ?? null) !== 'standard') {
                     throw new CorruptHistoryException();
                 }
-                $preparedAttribution = $attribution->prepare($root, $budget, $receipts);
+                $receiving = $root->source()['internal']['receiving_assignment_id'] ?? null;
+                $preparedAttribution = $attribution->prepare(
+                    WorkPursuitLedger::source($credit),
+                    $budget,
+                    $receipts,
+                    initial: $receiving ?? $root->originalAssignmentId(),
+                    restrictedTo: $receiving,
+                );
                 $plan = $preparedAttribution['plan'];
             }
             $changed = $before === null || $repair->changed($plan);
@@ -170,7 +179,7 @@ final readonly class SqlTransferRoutingRecovery
                 ($apply && !$repairFacts && !$repairCourseBinding && $sourceAfter !== $source) ||
                 ($apply && $repairCourseBinding && $sourceAfter !== $expectedAfterBinding) ||
                 ($apply && $repairFacts && (
-                    $repair->changed($repair->plan($root)) || $source['student'] !== $sourceAfter['student']
+                    $repair->changed($facts->plan($root)) || $source['student'] !== $sourceAfter['student']
                 )) ||
                 $this->evidence->anchor($stream) !== $anchor ||
                 ($courseStream !== null && $this->evidence->anchor($courseStream) !== $courseAnchor) ||

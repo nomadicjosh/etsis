@@ -1720,6 +1720,136 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testInstitutionalAttributionRecoveryDoesNotReinstateAnEarlyRemovedAttempt(): void
+    {
+        $s = $this->fixture->sis;
+        $student = $s->student()->id;
+        $section = $s->section();
+        $enrollment = $s->service->register($student, $section->id);
+        $credit = new EntityId($s->sql->one('sis_academic_credits', ['source_id' => $enrollment->id->value])['id']);
+        $s->dropService()->drop($student, $section->id);
+        self::assertSame([], $s->sql->rows('sis_academic_credits', ['id' => $credit->value]));
+        self::assertSame([], $s->sql->rows('sis_enrollments', ['id' => $enrollment->id->value]));
+        $before = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlInstitutionalAttributionRecovery(
+            $s->sql, EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->academicCredits(), $s->enrollmentLedger(), $mode, $s->transactions,
+        );
+        $s->sql->execute('DELETE FROM sis_work_pursuit_scopes WHERE id = ?', [$credit->value]);
+        self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        self::assertSame('ready', $repair->run($credit, false, 500));
+        self::assertSame($before, $this->fixture->facts());
+    }
+
+    public function testInstitutionalAttributionRecoveryPreservesGradesAndTheLaterReuseRevocation(): void
+    {
+        $s = $this->fixture->sis;
+        $this->prepareTransferSourceView($s);
+        $student = $s->student()->id;
+        $section = $s->section(faculty: $s->access->actor);
+        $enrollment = $s->service->register($student, $section->id);
+        $credit = new EntityId($s->sql->one('sis_academic_credits', ['source_id' => $enrollment->id->value])['id']);
+        $s->legacyGrade(new \Domain\Gradebook\GradeDefinition(EntityId::generate(), 'P', 0, true, false));
+        $grade = $s->gradeCatalog()->byCode('P', $student);
+        $gradeReview = $s->academicCredits()->review(
+            $student, $section->id, $enrollment->id, new EntityId($grade['id']), 0,
+        );
+        $s->academicCredits()->commit($student, $section->id, $gradeReview['review_token']);
+        $program = EntityId::generate();
+        $s->sql->insert('sis_programs', [
+            'id' => $program->value, 'code' => 'INST.REUSE', 'title' => 'Fictional receiving pursuit',
+        ]);
+        $target = $s->assignProgram($student, $program, $s->term);
+        $service = $s->workPursuits();
+        $approval = $service->reviewReuse($student, $target, [$credit->value], 'Fictional recorded reuse approval.');
+        $approved = $service->commitReuse($student, $approval['review_token']);
+        $key = ['id' => $credit->value];
+        $table = 'sis_work_pursuit_scopes';
+        $stale = $s->sql->one($table, $key);
+        $review = $service->review($student, $credit, $target, 'revoke_reuse', 'Fictional later revocation.');
+        $revoked = $service->commit($student, $credit, $review['review_token']);
+        $expected = $s->workPursuitLedger()->load($credit)->projection();
+        self::assertSame([], $expected['reuse']);
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $history = EventStoreFixture::history($s->connection->queryBuilder());
+        $repair = new \Infrastructure\Projection\SqlInstitutionalAttributionRecovery(
+            $s->sql, $history, $s->academicCredits(), $s->enrollmentLedger(), $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($credit, true, 500));
+        self::assertSame('ready', $repair->run($credit, false, 500));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $foreign = $s->student($s->user())->id;
+        $s->sql->update($table, ['student_id' => $foreign->value], $key);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Institutional attribution recovery overrode conflicting ownership.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($foreign->value, $s->sql->one($table, $key)['student_id']);
+        }
+        $s->sql->update($table, ['student_id' => $student->value], $key);
+        $before = $this->fixture->facts();
+        $s->sql->update($table, ['projection_json' => $stale['projection_json'], 'version' => $stale['version']], $key);
+        $damaged = $this->fixture->facts();
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $this->fixture->facts());
+
+        $receiptKey = ['id' => $credit->value];
+        $receipt = $s->sql->one('sis_history_operations', $receiptKey);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$credit->value]);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Institutional attribution recovery accepted a missing academic receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($stale, $s->sql->one($table, $key));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $calls = 0;
+        $changing = $this->createStub(MaintenanceMode::class);
+        $changing->method('status')->willReturnCallback(static function () use (&$calls, $window): MaintenanceState {
+            return ++$calls === 1 ? $window : MaintenanceState::up();
+        });
+        $interrupted = new \Infrastructure\Projection\SqlInstitutionalAttributionRecovery(
+            $s->sql, $history, $s->academicCredits(), $s->enrollmentLedger(), $changing, $s->transactions,
+        );
+        try {
+            $interrupted->run($credit, true, 500);
+            self::fail('Institutional attribution recovery committed after maintenance changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($damaged, $this->fixture->facts());
+        }
+
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        self::assertSame($before, $this->fixture->facts());
+        $s->sql->execute('DELETE FROM sis_work_pursuit_scopes WHERE id = ?', [$credit->value]);
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        self::assertSame($expected, $s->workPursuitLedger()->load($credit)->projection());
+        self::assertSame($approved, $service->commitReuse($student, $approval['review_token']));
+        self::assertSame($revoked, $service->commit($student, $credit, $review['review_token']));
+        self::assertSame($before, $this->fixture->facts());
+        $next = $service->review(
+            $student, $credit, $target, 'approve_reuse', 'Fictional fresh reuse approval after repair.',
+        );
+        $service->commit($student, $credit, $next['review_token']);
+        self::assertSame('ready', $repair->run($credit, false, 500));
+    }
+
     public function testTransferAttributionRecoveryPreservesLaterReuseRevocationAndOriginalOwner(): void
     {
         require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';

@@ -97,3 +97,19 @@ The required policy for this system is that coursework used in a previously **gr
 Structured same-institution receiving transfer evaluation and lineage authoring remain roadmap work. Do not move or relabel the original attempt, create a fictional external institution/equivalency, or treat a general reuse approval as completed-degree transfer. A closed pursuit without a genuine recorded credential is not presumed graduated, and no award or transfer event is inferred from present rows or a program naming convention.
 
 Optional [prerequisite recency](course-publication.md#prerequisite-recency-at-section-start) is a separate eligibility check, applied after pursuit/source eligibility. It uses an actual completion date and the receiving section's published start. Meeting an age limit does not approve transfer, reuse, admission, degree placement or graduation.
+
+## Restore institutional coursework pursuit attribution
+
+Use the internal **academic credit** ULID, not the enrollment, course, student, or pursuit ULID. Use the retained credit reference if an early drop removed the current credit row.
+
+```sh
+php codex sis:projections:institutional-attribution --credit=CREDIT_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve the database and drain web, worker, and administrative writers. Rerun with `--apply` only during stable maintenance, then inspect again for `ready`. After reopening, have an authorized registrar confirm the owning pursuit and any effective reuse approvals in the ordinary academic-work workflow.
+
+The command verifies the linked institutional enrollment and academic-credit histories, their original receipts, and the separate pursuit attribution history. It restores only the attribution row. Later revocations stay in effect, and an early-removed attempt stays absent from the current enrollment and credit views. Recovery does not recalculate grades, change billing, or assign work to the student’s current primary program.
+
+If the protected source, original receipts, student ownership, or receiving pursuits do not verify, repair stops. The tool does not infer attribution for older untracked coursework, repair enrollment or credit routing, or operate on transfer awards. Use [transfer attribution recovery](transfer-credit-history.md#restore-a-transfer-awards-pursuit-attribution) for a transfer award and the [emergency recovery runbook](emergency-history-recovery.md) for unverified sources.
+
+Isolated PostgreSQL passed 3 tests with 40 assertions for institutional and companion transfer attribution. The institutional cases covered read-only inspection, conflicting ownership and missing academic receipt refusal, rollback when maintenance changed, original approval retries after revocation, an ordinary later approval, and restoration of history for an early-removed attempt without reinstating it.

@@ -266,9 +266,10 @@ $tryRouting = static function (
     $billedEnrollment,
 ): void {
     $output = new \Symfony\Component\Console\Output\BufferedOutput();
-    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($flags + [
-        'command' => 'sis:projections:registration-routing', '--enrollment' => $billedEnrollment->value,
-        '--credit' => $billedCredit['id'], '--json' => true,
+    $command = $flags['command'] ?? 'sis:projections:registration-routing';
+    $scope = $command === 'sis:projections:registration-routing' ? ['--enrollment' => $billedEnrollment->value] : [];
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($flags + $scope + [
+        'command' => $command, '--credit' => $billedCredit['id'], '--json' => true,
     ]), $output);
     if ($code !== $exit || json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
         throw new RuntimeException('Routing recovery returned the wrong or non-minimized console result.');
@@ -284,4 +285,26 @@ try {
 } finally {
     $mode->up();
     $console->setAutoExit($autoExit);
+}
+
+$academicScope = $sis->sql->one('sis_work_pursuit_scopes', ['id' => $billedCredit['id']]);
+$protectedBefore = \EventStoreFixture::historyDigest($sis->sql);
+$sis->sql->execute('DELETE FROM sis_work_pursuit_scopes WHERE id = ?', [$billedCredit['id']]);
+$console->setAutoExit(false);
+try {
+    $selection = ['command' => 'sis:projections:institutional-attribution'];
+    $tryRouting($selection, 3, 'needs_reconciliation');
+    $tryRouting($selection + ['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $tryRouting($selection + ['--apply' => true], 0, 'applied');
+    $tryRouting($selection, 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $academicScope !== $sis->sql->one('sis_work_pursuit_scopes', ['id' => $billedCredit['id']]) ||
+    $protectedBefore !== \EventStoreFixture::historyDigest($sis->sql)
+) {
+    throw new RuntimeException('Institutional attribution recovery did not restore only the selected view.');
 }
