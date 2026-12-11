@@ -74,6 +74,7 @@ final class EventClassMap
             \Domain\Student\Event\StandingProposalPolicyWasPublished::class,
             \Domain\Registration\Event\GraduateRegistrationPolicyWasPublished::class,
             \Domain\Registration\Event\GraduateCourseApprovalWasRecorded::class,
+            \Domain\AcademicRecord\Event\GradeChangePolicyWasPublished::class,
             \Domain\Gradebook\Event\GradeComparisonPolicyWasPublished::class,
             \Domain\HumanResources\Event\TimeApprovalPolicyWasPublished::class,
             \Domain\HumanResources\Event\TimeEntryWasDecided::class,

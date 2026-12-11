@@ -88,6 +88,30 @@ $policy = $teachingPost("/sis/grade-change-policy/", ["mode" => "approval", "rev
 if ($policy->getStatusCode() !== 200) {
     throw new RuntimeException("The real grade-change policy route failed.");
 }
+$policyScope = ['id' => \Domain\AcademicRecord\Repository\GradeChangeRepository::POLICY_ID];
+$approvedPolicy = $sis->sql->one('sis_grade_change_policy', $policyScope);
+$policyEvents = $sis->sql->rows('sis_history_events');
+$policyInput = ['command' => 'sis:projections:grade-change-policy', '--json' => true];
+$console = $kernel->all()[$policyInput['command']]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$sis->sql->update('sis_grade_change_policy', ['mode' => 'direct'], $policyScope);
+try {
+    $runGradeRecovery($policyInput, 3, 'needs_reconciliation');
+    $runGradeRecovery($policyInput + ['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $runGradeRecovery($policyInput + ['--apply' => true], 0, 'applied');
+    $runGradeRecovery($policyInput, 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $approvedPolicy !== $sis->sql->one('sis_grade_change_policy', $policyScope) ||
+    $policyEvents !== $sis->sql->rows('sis_history_events')
+) {
+    throw new RuntimeException('Grade-change policy recovery changed accepted policy facts.');
+}
 $base = "/sis/sections/" . $section->id->value . "/final-grades";
 $unitMoney = $sis->financialEvents();
 $review = $teachingPost($base . "/review/", [

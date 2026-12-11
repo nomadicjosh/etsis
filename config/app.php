@@ -208,6 +208,7 @@ return [
         \Application\Console\Commands\ReconcileEarnedCeuCommand::class,
         \Application\Console\Commands\ReconcileGradeCertificationCommand::class,
         \Application\Console\Commands\ReconcileGradeComparisonPolicyCommand::class,
+        \Application\Console\Commands\ReconcileGradeChangePolicyCommand::class,
         \Application\Console\Commands\ReconcileGradingScaleCommand::class,
         \Application\Console\Commands\ReconcileRestrictionCommand::class,
         \Application\Console\Commands\ReconcileGraduationReportsCommand::class,

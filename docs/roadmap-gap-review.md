@@ -1082,3 +1082,7 @@ The [operator procedure](academic-credit-history.md#restore-a-recorded-grade-wit
 ## Existing ungraded institutional credit view recovery
 
 The [operator procedure](academic-credit-history.md#restore-an-existing-ungraded-institutional-credit-view) restores the three grade fields when protected history establishes an ungraded active credit or a paired late withdrawal with an unknown grade. The normal grade review remains available after recovery.
+
+## Grade-change approval policy recovery
+
+The [operator procedure](academic-credit-history.md#restore-the-recorded-grade-change-approval-policy) restores the recorded approval mode and revision. Pre-journal settings and mutable gradebook drafts depend on a matched backup. Reviewed correction of a removed-attempt CEU is a separate academic decision.

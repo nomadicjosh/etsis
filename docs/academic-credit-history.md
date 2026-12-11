@@ -854,3 +854,15 @@ The repair checks the credit and enrollment histories and their receipts, then v
 `unrecorded` means the histories do not establish a course publication for the selected credit and the remaining course fields agree. The repair does not infer that publication or recreate missing and early-removed credits. If a source, publication, receipt, or unrelated part of the credit does not verify, use the [emergency recovery runbook](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed **3 recovery tests with 58 assertions** across awarded-course, posting-term and grade recovery. The awarded-course case covered read-only inspection, missing publication receipt and unrelated grade damage refusal, rollback of both writes when maintenance ended, exact recovery after a later catalog publication, and safe retry of the original correction.
+
+## Restore the recorded grade-change approval policy
+
+Use this repair when the institutional setting for direct grade corrections or independent approval is missing or disagrees with the latest recorded policy change.
+
+```sh
+php codex sis:projections:grade-change-policy --json
+```
+
+Inspection verifies the policy journal and its operation receipts. For `needs_reconciliation`, preserve a matched backup, drain writers and rerun with `--apply` during maintenance. Reinspect for `ready` and open the authorized grade-change policy view to confirm the restored mode and revision. Pending proposals still follow their recorded approval workflow.
+
+Policy changes now record the setting and revision in the protected journal. The first recorded change captures the existing setting as its starting state. `unrecorded` means the command found a settings row and the journal contains no policy change. With the settings row also missing, it reports `unsupported_scope`. Use the institution’s matched backup and change records to recover the pre-journal setting in either case when its accuracy is in doubt.

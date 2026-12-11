@@ -10,6 +10,8 @@ use DateMalformedStringException;
 use DateTimeImmutable;
 use DateTimeZone;
 use Domain\AcademicRecord\AcademicCredit;
+use Domain\AcademicRecord\Event\GradeChangePolicyWasPublished;
+use Domain\AcademicRecord\GradeChangePolicy;
 use Domain\AcademicRecord\Event\InstitutionalCreditWasEstablished;
 use Domain\AcademicRecord\Event\FinalGradeWasDecided;
 use Domain\AcademicRecord\Event\InstitutionalCreditWasDropped;
@@ -257,7 +259,7 @@ final readonly class InstitutionalCreditLedger
                 $observedGrade !== null &&
                 $facts["grade_id"] !== null &&
                 $this->canCorrectUnits(),
-            "requires_approval" => $this->changes->policy()["mode"] === "approval",
+            "requires_approval" => $this->currentGradeChangePolicy()["mode"] === "approval",
             "pending_grade_change" =>
                 $root->pendingGradeChange() === null
                     ? null
@@ -393,7 +395,7 @@ final readonly class InstitutionalCreditLedger
                     "Confirm that you verified this grade against institutional records.",
                 );
             }
-            $policy = $this->changes->policy();
+            $policy = $this->currentGradeChangePolicy();
             $reason = trim($reason);
             if ($reason === "" && !$amend) {
                 $reason = "Initial final grade recorded.";
@@ -624,7 +626,7 @@ final readonly class InstitutionalCreditLedger
             if ($receipt["event_ids"] === [(string) $event->eventId()]) {
                 if ($d["amendment"]) {
                     if (
-                        !$this->same($d["grade_change_policy"] ?? null, $this->changes->policy(current: true))
+                        !$this->same($d["grade_change_policy"] ?? null, $this->currentGradeChangePolicy(current: true))
                     ) {
                         throw new ConcurrentModificationException(
                             "The grade-change policy changed. Review the correction again.",
@@ -729,7 +731,7 @@ final readonly class InstitutionalCreditLedger
                 }
                 if (
                     $d["amendment"] &&
-                    !$this->same($d["grade_change_policy"], $this->changes->policy(current: true))
+                    !$this->same($d["grade_change_policy"], $this->currentGradeChangePolicy(current: true))
                 ) {
                     throw new ConcurrentModificationException(
                         "The grade-change policy changed during confirmation. Review again.",
@@ -798,8 +800,21 @@ final readonly class InstitutionalCreditLedger
     public function gradeChangePolicy(): array
     {
         $this->access->requirePermission("sis:gradebook:policy");
-        return $this->changes->policy();
+        return $this->currentGradeChangePolicy();
     }
+    private function currentGradeChangePolicy(bool $current = false): array
+    {
+        $projection = $this->changes->policy($current);
+        $recorded = GradeChangePolicy::restore($this->history, new HistoryReadBudget())->policy();
+        if ($recorded !== null && !$this->same($projection, $recorded)) {
+            if ($current) {
+                throw new ConcurrentModificationException(trans('The grade-change policy needs verification.'));
+            }
+            throw new CorruptHistoryException();
+        }
+        return $projection;
+    }
+
     public function saveGradeChangePolicy(string $mode, int $revision): array
     {
         $actor = $this->access->requirePermission("sis:gradebook:policy");
@@ -807,7 +822,30 @@ final readonly class InstitutionalCreditLedger
             $this->changes->lockPolicy();
             $this->actor($actor);
             $this->access->requirePermission("sis:gradebook:policy");
+            $previous = $this->changes->policy(current: true);
+            $root = GradeChangePolicy::restore($this->history, new HistoryReadBudget());
+            if ($root->policy() !== null && !$this->same($previous, $root->policy())) {
+                throw new CorruptHistoryException();
+            }
+            if ($root->playhead() >= 2000) {
+                throw new ValidationException([[
+                    'field' => 'mode', 'message' => trans('The grade-change policy reached its retained history limit.'),
+                ]]);
+            }
             $this->changes->savePolicy($mode, $revision);
+            $stream = GradeChangePolicy::stream();
+            $operation = EntityId::generate();
+            $next = ['mode' => $mode, 'revision' => $revision + 1];
+            $event = GradeChangePolicyWasPublished::occur($stream->aggregateId, [
+                'operation_id' => $operation->value, 'previous' => $previous, 'policy' => $next,
+            ], ['__aggregate_type' => $stream->type])->withPlayhead($root->playhead() + 1);
+            $this->history->append(
+                $stream,
+                $operation,
+                $root->playhead(),
+                new EventContext($actor, $this->clock->now(), $operation),
+                [$event],
+            );
             $this->audit->record(
                 $actor,
                 "academic.grade_change_policy_updated",
@@ -815,7 +853,7 @@ final readonly class InstitutionalCreditLedger
             );
             $this->actor($actor);
             $this->access->requirePermission("sis:gradebook:policy");
-            return $this->changes->policy();
+            return $this->currentGradeChangePolicy();
         });
     }
     public function gradeChangePage(?EntityId $after = null): array

@@ -153,8 +153,8 @@ final class GradeChangeApprovalTest extends TestCase
             1,
             reason: "Fictional correction.",
         );
-        $before = $f->sql->rows("sis_history_events");
         $ledger->saveGradeChangePolicy("approval", 0);
+        $before = $f->sql->rows("sis_history_events");
         try {
             $ledger->commit($student->id, $section->id, $review["review_token"]);
             self::fail("A policy change must invalidate a previously direct correction.");

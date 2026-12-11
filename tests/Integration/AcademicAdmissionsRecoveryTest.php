@@ -2811,6 +2811,82 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $repair->run($s->program, false, 500));
     }
 
+    public function testGradeChangePolicyRecoveryRestoresApprovalAndVerifiesEarlierReceipts(): void
+    {
+        $s = $this->fixture->sis;
+        $this->graded();
+        $ledger = $s->academicCredits();
+        $table = 'sis_grade_change_policy';
+        $scope = ['id' => \Domain\AcademicRecord\Repository\GradeChangeRepository::POLICY_ID];
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlGradeChangePolicyRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $mode,
+            $s->transactions,
+        );
+        $s->sql->update($table, ['mode' => 'approval', 'revision' => 7], $scope);
+        self::assertSame('unrecorded', $repair->run(false, 500));
+        self::assertSame(['mode' => 'approval', 'revision' => 7], $ledger->gradeChangePolicy());
+        $ledger->saveGradeChangePolicy('direct', 7);
+        $ledger->saveGradeChangePolicy('approval', 8);
+        $expected = $s->sql->one($table, $scope);
+        $facts = $this->fixture->facts();
+        $s->sql->update($table, ['mode' => 'direct'], $scope);
+        try {
+            $ledger->gradeChangePolicy();
+            self::fail('A changed row silently replaced the recorded approval policy.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('direct', $s->sql->one($table, $scope)['mode']);
+        }
+        self::assertSame('maintenance_required', $repair->run(true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run(false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame('direct', $s->sql->one($table, $scope)['mode']);
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $stream = \Domain\AcademicRecord\GradeChangePolicy::stream();
+        $history = EventStoreFixture::history($s->connection->queryBuilder());
+        $first = $history->page($stream)->events[0];
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $first->operation->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run(true, 500);
+            self::fail('Policy recovery accepted a missing earlier publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame('direct', $s->sql->one($table, $scope)['mode']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run(true, 500));
+        $s->sql->execute('DELETE FROM sis_grade_change_policy WHERE id = ?', [$scope['id']]);
+        self::assertSame('applied', $repair->run(true, 500));
+        self::assertSame('ready', $repair->run(false, 500));
+        self::assertSame($expected, $s->sql->one($table, $scope));
+        self::assertSame($facts, $this->fixture->facts());
+        $audit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->method('record')->willThrowException(new \RuntimeException('Fictional policy audit failure.'));
+        try {
+            $s->academicCredits($audit)->saveGradeChangePolicy('direct', 9);
+            self::fail('A failed audit committed a grade-change policy publication.');
+        } catch (\RuntimeException $failure) {
+            self::assertSame('Fictional policy audit failure.', $failure->getMessage());
+            self::assertSame($expected, $s->sql->one($table, $scope));
+            self::assertSame($facts, $this->fixture->facts());
+        }
+        self::assertSame(['mode' => 'direct', 'revision' => 10], $ledger->saveGradeChangePolicy('direct', 9));
+    }
+
     public function testGradeComparisonPolicyRecoveryRestoresOnlyTheVerifiedCheckpoint(): void
     {
         $s = $this->fixture->sis;

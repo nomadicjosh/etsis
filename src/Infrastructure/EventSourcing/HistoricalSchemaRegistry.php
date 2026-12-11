@@ -246,6 +246,11 @@ final readonly class HistoricalSchemaRegistry
                 'type' => 'graduate_course_approvals', 'root' => \Domain\Registration\GraduateCourseApprovals::class,
                 'fields' => \Domain\Registration\GraduateCourseApprovals::FIELDS,
             ],
+            \Domain\AcademicRecord\Event\GradeChangePolicyWasPublished::class => [
+                'type' => 'grade_change_policy',
+                'root' => \Domain\AcademicRecord\GradeChangePolicy::class,
+                'fields' => \Domain\AcademicRecord\GradeChangePolicy::FIELDS,
+            ],
             \Domain\Gradebook\Event\GradeComparisonPolicyWasPublished::class => [
                 'type' => 'grade_comparison_policy',
                 'root' => \Domain\Gradebook\GradeComparisonPolicy::class,
@@ -1074,6 +1079,12 @@ final readonly class HistoricalSchemaRegistry
                     throw new CorruptHistoryException();
                 }
             }
+            if ($class === \Domain\AcademicRecord\Event\GradeChangePolicyWasPublished::class) {
+                \Domain\AcademicRecord\GradeChangePolicy::validate($payload);
+                if ((string) $stream->aggregateId !== \Domain\AcademicRecord\Repository\GradeChangeRepository::POLICY_ID) {
+                    throw new CorruptHistoryException();
+                }
+            }
             if ($class === \Domain\Gradebook\Event\GradeComparisonPolicyWasPublished::class) {
                 \Domain\Gradebook\GradeComparisonPolicy::validate($payload);
                 if ((string) $stream->aggregateId !== \Domain\Gradebook\GradeComparisonPolicy::ID) {
@@ -1592,6 +1603,7 @@ final readonly class HistoricalSchemaRegistry
                     \Domain\Student\Event\StandingProposalPolicyWasPublished::class,
                     \Domain\Registration\Event\GraduateRegistrationPolicyWasPublished::class,
                     \Domain\Registration\Event\GraduateCourseApprovalWasRecorded::class,
+                    \Domain\AcademicRecord\Event\GradeChangePolicyWasPublished::class,
                     \Domain\Gradebook\Event\GradeComparisonPolicyWasPublished::class,
                     \Domain\HumanResources\Event\TimeApprovalPolicyWasPublished::class,
                     \Domain\HumanResources\Event\TimeEntryWasDecided::class,
@@ -2557,6 +2569,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Student\StandingProposalPolicy::class => 'standing_proposal_policy',
             \Domain\Registration\GraduateRegistrationPolicy::class => 'graduate_registration_policy',
             \Domain\Registration\GraduateCourseApprovals::class => 'graduate_course_approvals',
+            \Domain\AcademicRecord\GradeChangePolicy::class => 'grade_change_policy',
             \Domain\Gradebook\GradeComparisonPolicy::class => 'grade_comparison_policy',
             \Domain\HumanResources\TimeApprovalPolicy::class => 'timesheet_policy',
             \Domain\HumanResources\TimeDecision::class => 'timesheet_decision',
@@ -2655,6 +2668,7 @@ final readonly class HistoricalSchemaRegistry
             'standing_proposal_policy' => new \Domain\Student\ValueObject\StandingProposalPolicyId($id),
             'graduate_registration_policy' => new \Domain\Registration\ValueObject\GraduateRegistrationPolicyId($id),
             'graduate_course_approvals' => new \Domain\Registration\ValueObject\GraduateCourseApprovalsId($id),
+            'grade_change_policy' => new \Domain\AcademicRecord\ValueObject\GradeChangePolicyId($id),
             'grade_comparison_policy' => new \Domain\Gradebook\ValueObject\GradeComparisonPolicyId($id),
             'timesheet_policy' => new \Domain\HumanResources\ValueObject\TimeApprovalPolicyId($id),
             'timesheet_decision' => new \Domain\HumanResources\ValueObject\TimeDecisionId($id),
