@@ -98,3 +98,35 @@ $repeated = $service->commit(
 if ($receipt !== $repeated || $sis->sql->rows('sis_standing_updates') !== []) {
     throw new RuntimeException('An accepted retry recreated a disposable standing update.');
 }
+
+$command = $kernel->all()['sis:projections:standing'];
+$console = $command->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$sis->sql->execute('DELETE FROM sis_student_standing WHERE pursuit_id = ?', [$pursuit->value]);
+$runRepair = static function (array $flags, int $exit, string $status) use ($kernel, $pursuit): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => 'sis:projections:standing', '--pursuit' => $pursuit->value, '--json' => true,
+    ]), $output);
+    if ($code !== $exit || json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Standing repair returned the wrong or non-minimized operator result.');
+    }
+};
+try {
+    $runRepair(['--apply' => true], 1, 'maintenance_required');
+    $runRepair([], 3, 'needs_reconciliation');
+    $mode->down();
+    $runRepair(['--apply' => true], 0, 'applied');
+    $runRepair([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $source !== [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_student_standing')] ||
+    $sis->sql->rows('sis_standing_updates') !== []
+) {
+    throw new RuntimeException('The standing console repair changed historical facts or reissued a notice.');
+}

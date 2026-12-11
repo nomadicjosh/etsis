@@ -183,6 +183,7 @@ return [
         \Application\Console\Commands\ConvertPostgresCommand::class,
         \Application\Console\Commands\VerifyHistoryCommand::class,
         \Application\Console\Commands\ReconcileAcademicDatesCommand::class,
+        \Application\Console\Commands\ReconcileStandingCommand::class,
         \Application\Console\Commands\ReconcileGraduationReportsCommand::class,
         \Application\Console\Commands\ReconcileCurriculumReportsCommand::class,
         \Application\Console\Commands\ReconcileAdvisingDatesCommand::class,

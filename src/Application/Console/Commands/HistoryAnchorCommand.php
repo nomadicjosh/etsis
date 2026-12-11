@@ -19,6 +19,7 @@ final class HistoryAnchorCommand extends ConsoleCommand
     protected string $description = 'Create or compare an independently encrypted checkpoint of verified history.';
     protected array $options = [
         ['action', null, 'required', 'keygen, capture or compare.'],
+        ['cutover-file', null, 'required', 'Second independent checkpoint, for compare only.'],
         ['key-file', null, 'required', 'Absolute private independent Defuse key file; never key bytes.'],
         ['file', null, 'required', 'Absolute checkpoint artifact path; capture never overwrites a file.'],
         ['scope', null, 'required', 'Stable installation scope, identical before backup and after restore.'],
@@ -43,10 +44,13 @@ final class HistoryAnchorCommand extends ConsoleCommand
             $key = $this->getOptions('key-file');
             $file = $this->getOptions('file');
             $scope = $this->getOptions('scope');
+            $cutoverFile = $this->getOptions('cutover-file');
             $rows = $this->getOptions('rows');
             if (
                 !in_array($action, ['keygen', 'capture', 'compare'], true) || !is_string($key) || $key === '' ||
                 !is_string($rows) || preg_match('/^[1-9][0-9]{0,4}$/D', $rows) !== 1 || (int) $rows > 10000 ||
+                ($cutoverFile !== null && ($action !== 'compare' || !is_string($cutoverFile) || $cutoverFile === '' ||
+                    $cutoverFile === $file)) ||
                 ($action === 'keygen' &&
                     ($file !== null || $scope !== null || $this->input->hasParameterOption('--rows'))) ||
                 ($action !== 'keygen' && (!is_string($file) || $file === '' || !is_string($scope) ||
@@ -61,11 +65,14 @@ final class HistoryAnchorCommand extends ConsoleCommand
             } else {
                 // Invalid artifacts fail before any database dependency is resolved.
                 $anchor = $action === 'compare' ? $storage->read($file, $key) : null;
+                $cutover = $cutoverFile === null ? null : $storage->read($cutoverFile, $key);
                 $service = $this->codefy->make(HistoryAnchorService::class);
                 if ($action === 'capture') {
                     $anchor = $service->capture($scope, (int) $rows);
                     $storage->write($file, $key, $anchor);
                     $result = $anchor->describe('captured');
+                } elseif ($cutover !== null) {
+                    $result = $cutover->describe($service->compareCutover($anchor, $cutover, $scope, (int) $rows));
                 } else {
                     $matched = $service->compare($anchor, $scope, (int) $rows);
                     $result = $anchor->describe($matched ? 'matched' : 'mismatch');
@@ -85,6 +92,11 @@ final class HistoryAnchorCommand extends ConsoleCommand
                 'captured' => 'Verified journal checkpoint captured. Retain it independently of database backups.',
                 'matched' => 'Verified journal inventory matches the retained checkpoint. No database records changed.',
                 'mismatch' => 'Checkpoint mismatch. Keep the copy isolated; review backup selection and scope.',
+                'both_checkpoints_match', 'cutover_checkpoint_matches' =>
+                    'Journal matches the cutover checkpoint. This does not authorize reopening.',
+                'cutover_mismatch' => 'Journal matches the backup but not the cutover checkpoint. Keep it isolated.',
+                'checkpoint_mismatch' => 'Journal matches neither checkpoint. Keep it isolated.',
+                'scope_mismatch', 'cutoff_out_of_order' => 'Checkpoint scope or cutoff order is invalid.',
                 'invalid_input' => 'Use --action=keygen with --key-file, or --action=capture|compare with --key-file, '
                     . '--file, --scope and optional --rows=1..10000. Use absolute private file paths.',
                 default => 'Checkpoint not verified. Check private files, independent/event keys, complete inventory '
@@ -93,6 +105,7 @@ final class HistoryAnchorCommand extends ConsoleCommand
         }
         return match ($result['status']) {
             'key_created', 'captured', 'matched' => self::SUCCESS,
+            'both_checkpoints_match', 'cutover_checkpoint_matches' => self::SUCCESS,
             'invalid_input' => self::INVALID,
             default => self::FAILURE,
         };

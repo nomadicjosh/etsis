@@ -38,7 +38,29 @@ final readonly class HistoryAnchorService
         if (!hash_equals($anchor->data['scope'], $scope)) {
             return false;
         }
-        $current = $this->verified($rowLimit);
+        return self::matches($anchor, $this->verified($rowLimit));
+    }
+
+    public function compareCutover(HistoryAnchor $backup, HistoryAnchor $cutover, string $scope, int $rowLimit): string
+    {
+        self::scope($scope);
+        if (!hash_equals($backup->data['scope'], $scope) || !hash_equals($cutover->data['scope'], $scope)) {
+            return 'scope_mismatch';
+        }
+        if ($cutover->data['captured_at'] < $backup->data['captured_at']) {
+            return 'cutoff_out_of_order';
+        }
+
+        $candidate = $this->verified($rowLimit);
+        if (!self::matches($cutover, $candidate)) {
+            return self::matches($backup, $candidate) ? 'cutover_mismatch' : 'checkpoint_mismatch';
+        }
+        return self::matches($backup, $candidate) ? 'both_checkpoints_match' : 'cutover_checkpoint_matches';
+    }
+
+    /** @param array<string, mixed> $current */
+    private static function matches(HistoryAnchor $anchor, array $current): bool
+    {
         return array_all(
             ['streams', 'events', 'operations', 'digest'],
             fn($field) => $anchor->data['inventory'][$field] === $current[$field]

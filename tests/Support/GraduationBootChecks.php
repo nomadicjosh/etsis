@@ -156,6 +156,28 @@ if (
     throw new RuntimeException('Default graduation reporting inspection wrote data or could not resolve providers.');
 }
 $sis->connection->pdo->exec('PRAGMA query_only = OFF');
+$head = $sis->sql->one('sis_history_streams', ['stream_type' => 'graduation', 'aggregate_id' => $graduationPursuit]);
+$event = $sis->sql->one('sis_history_events', ['stream_id' => $head['id'], 'position' => $head['version']]);
+$extra = array_replace($event, [
+    'id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+    'event_id' => \Domain\Shared\ValueObject\EntityId::generate()->value,
+    'position' => (int) $head['version'] + 1,
+]);
+$sis->sql->insert('sis_history_events', $extra);
+$unsafeJournal = array_map($sis->sql->rows(...), $graduationTables);
+foreach ([[], ['--apply' => true]] as $extraOptions) {
+    $code = $graduationCommand->execute($extraOptions + ['--pursuit' => $graduationPursuit, '--json' => true]);
+    $result = json_decode($graduationCommand->getDisplay(), true, flags: JSON_THROW_ON_ERROR);
+    if (
+        $code !== 1 || $result !== [
+            'status' => 'not_verified', 'failure_kind' => 'journal_integrity', 'chain_check' => 'chain_continuity',
+        ] || $unsafeJournal !== array_map($sis->sql->rows(...), $graduationTables) ||
+        $sis->sql->rows('sis_graduation_report_index', ['id' => $graduationPursuit]) !== []
+    ) {
+        throw new RuntimeException('Graduation report recovery accepted or changed a journal row beyond the head.');
+    }
+}
+$sis->sql->execute('DELETE FROM sis_history_events WHERE id = ?', [$extra['id']]);
 $recoveryConsole = $kernel->all()['sis:projections:graduation-reports']->getApplication();
 $recoveryAutoExit = $recoveryConsole->isAutoExitEnabled();
 $recoveryConsole->setAutoExit(false);

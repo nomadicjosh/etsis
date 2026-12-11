@@ -46,6 +46,9 @@ The index retains an encrypted authenticated checkpoint, verified before a new w
 
 ## Recover a failed private academic-date export
 
+If the selected stream contains a stored event outside its committed positions, both inspection and apply refuse with `chain_continuity`. Preserve the journal and use the recovery runbook rather than deleting the row or rebuilding the report anyway.
+
+
 When the export worker reports `projection=academic_dates`, identify the affected institutional credit from authorized records. Use the read-only reconciliation command above to confirm that the date index needs repair. During a [stable maintenance window](maintenance-mode.md#a-stable-maintenance-window), the named command remains available while the export worker is paused. After reviewing scope and source, apply the selected repair and recheck for `ready`.
 
 If inspection or apply returns `not_verified` with a journal failure code, stop and follow the [incident runbook](emergency-history-recovery.md#choose-the-recovery-path). Do not rebuild academic dates from transcript text, current term settings or a prior CSV. The command rebuilds only the selected date index from authenticated evidence.

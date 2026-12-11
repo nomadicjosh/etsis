@@ -55,6 +55,26 @@ An ordinary `sis:history:verify` can succeed on an older internally consistent d
 
 Journal checkpoints cover the journal, heads and operation receipts. They do not fingerprint retained transcript rows. Use the separate [selected transcript-artifact check and combined database/key recovery exercise](transcript-recovery.md) for expected issued originals. An intact journal checkpoint can coexist with a missing or damaged encrypted document; both checks and the remaining restore acceptance are required.
 
+## Compare the proposed cutover boundary
+
+While the original writers are drained, capture a second independently protected checkpoint at the proposed cutover. Keep the original backup checkpoint and use the same checkpoint key and installation scope. On the isolated candidate, compare both at once.
+
+```sh
+php codex sis:history:anchor --action=compare --scope=INSTALLATION_SCOPE \
+  --key-file=/private/checkpoint.key --file=/private/backup.anchor \
+  --cutover-file=/private/cutover.anchor --json
+```
+
+| Result | Decision |
+| --- | --- |
+| `both_checkpoints_match` | The candidate journal matches both boundaries. Continue verifying the application and private files. |
+| `cutover_checkpoint_matches` | The candidate matches the later boundary but differs from the original backup. Retain the restore and roll-forward evidence before considering promotion. |
+| `cutover_mismatch` | The candidate matches the backup but not the cutover boundary. Keep the candidate isolated and account for later decisions. |
+| `checkpoint_mismatch`, invalid scope/order, or `not_verified` | Keep the candidate isolated and investigate. |
+
+The command reads one stable verified candidate inventory, writes no database records, and does not switch traffic or start workers. A match does not check non-journal rows, artifact access, message delivery, provider settlement, or institutional approval. Do not create the cutover checkpoint from the candidate to make a mismatch pass.
+
+
 ## Event-key rotation and recovery
 
 The existing [event keyring](event-history-foundation.md#encryption-and-key-rotation) supports a new active key while retaining older key identifiers/bytes. This workflow does not re-encrypt history or retire keys.

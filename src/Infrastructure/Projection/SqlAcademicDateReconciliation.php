@@ -16,6 +16,7 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\EventSourcing\ProtectedEventCodec;
+use Infrastructure\EventSourcing\SqlStreamPositionBoundary;
 use Infrastructure\Persistence\SqlRecords;
 use InvalidArgumentException;
 
@@ -57,6 +58,12 @@ final readonly class SqlAcademicDateReconciliation implements AcademicDateReconc
                 maximumBytes: 4_194_304,
                 maximumMilliseconds: 5000
             );
+            $headKey = ['stream_type' => $stream->type, 'aggregate_id' => $credit->value];
+            $streamRows = $this->sql->rows('sis_history_streams', $headKey, 2);
+            if (count($streamRows) > 1) {
+                throw new CorruptHistoryException();
+            }
+            $streamRow = $streamRows[0] ?? null;
             $head = $this->history->latest($stream);
             if ($head === null) {
                 return ['status' => 'not_tracked', 'credit_reference' => $credit->value, 'next_after' => $next];
@@ -66,14 +73,22 @@ final readonly class SqlAcademicDateReconciliation implements AcademicDateReconc
             $cursor = null;
             do {
                 $page = $budget->page($this->history, $stream, $cursor);
+                if ($page->throughVersion !== $head->event->playhead()) {
+                    throw new ConcurrentModificationException('The academic date source changed.');
+                }
                 foreach ($page->events as $stored) {
                     $root->acceptHistorical($stored->event);
                 }
                 $cursor = $page->nextCursor;
             } while ($cursor !== null);
-            if ($root->playhead() !== $head->event->playhead()) {
+            if (
+                $streamRow === null || (int) $streamRow['version'] !== $root->playhead() ||
+                $root->playhead() !== $head->event->playhead()
+            ) {
                 throw new ConcurrentModificationException('The academic date source changed.');
             }
+            $streamId = new EntityId($streamRow['id']);
+            SqlStreamPositionBoundary::assertCommitted($this->sql, $streamId);
             $this->verifyCurrentCredit($root);
             $plain = SqlAcademicDateProjection::fromRoot($root, $head->hash);
             $matches = false;
@@ -87,21 +102,17 @@ final readonly class SqlAcademicDateReconciliation implements AcademicDateReconc
             }
             if ($apply && !$matches) {
                 // Serialize with journal writers without modifying the protected head or anchor.
-                $streamRow = $this->sql->rows('sis_history_streams', [
-                    'stream_type' => 'academic_credit', 'aggregate_id' => $credit->value,
-                ], 1)[0] ?? throw new CorruptHistoryException();
-                $locked = $this->sql->current('sis_history_streams', $streamRow['id']);
-                if (
-                    $locked === null || (int) $locked['version'] !== $root->playhead() ||
-                    $locked['head_hash'] !== $head->hash || $locked['stream_type'] !== 'academic_credit' ||
-                    $locked['aggregate_id'] !== $credit->value
-                ) {
+                if ($this->sql->current('sis_history_streams', $streamId->value) !== $streamRow) {
                     throw new ConcurrentModificationException('The academic date source changed.');
                 }
                 $this->verifyCurrentCredit($root);
                 $this->projection->replace($plain, $previous);
             } elseif ($this->projection->current($credit) !== $previous) {
                 throw new ConcurrentModificationException('The academic date index changed.');
+            }
+            SqlStreamPositionBoundary::assertCommitted($this->sql, $streamId);
+            if ($this->sql->rows('sis_history_streams', $headKey, 2) !== $streamRows) {
+                throw new ConcurrentModificationException('The academic date source changed.');
             }
             $end = $this->history->latest($stream);
             $budget->checkTime();

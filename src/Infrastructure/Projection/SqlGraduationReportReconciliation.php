@@ -15,6 +15,7 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\StudentRecordRepository;
 use Infrastructure\EventSourcing\ProtectedEventCodec;
+use Infrastructure\EventSourcing\SqlStreamPositionBoundary;
 use Infrastructure\Persistence\SqlRecords;
 use InvalidArgumentException;
 
@@ -61,6 +62,12 @@ final readonly class SqlGraduationReportReconciliation implements GraduationRepo
                 maximumBytes: 4_194_304,
                 maximumMilliseconds: 5000
             );
+            $headKey = ['stream_type' => $stream->type, 'aggregate_id' => $pursuit->value];
+            $streamRows = $this->sql->rows('sis_history_streams', $headKey, 2);
+            if (count($streamRows) > 1) {
+                throw new CorruptHistoryException();
+            }
+            $streamRow = $streamRows[0] ?? null;
             $head = $this->history->latest($stream);
             if ($head === null) {
                 return ['status' => 'not_tracked', 'pursuit_reference' => $pursuit->value, 'next_after' => $next];
@@ -72,9 +79,14 @@ final readonly class SqlGraduationReportReconciliation implements GraduationRepo
             $case = $this->records->find($pursuit);
             $previous = $this->projection->current($pursuit);
             $root = $this->reader->load($assignment->studentId, $pursuit, $budget);
-            if ($root->playhead() !== $head->event->playhead()) {
+            if (
+                $streamRow === null || (int) $streamRow['version'] !== $root->playhead() ||
+                $root->playhead() !== $head->event->playhead()
+            ) {
                 throw new ConcurrentModificationException('The graduation reporting source changed.');
             }
+            $streamId = new EntityId($streamRow['id']);
+            SqlStreamPositionBoundary::assertCommitted($this->sql, $streamId);
             $plain = SqlGraduationReportProjection::fromRoot($root, $head->hash);
             $matches = false;
             if ($previous !== null) {
@@ -89,6 +101,10 @@ final readonly class SqlGraduationReportReconciliation implements GraduationRepo
                 $this->projection->replace($plain, $previous);
             } elseif ($this->projection->current($pursuit) !== $previous) {
                 throw new ConcurrentModificationException('The graduation reporting projection changed.');
+            }
+            SqlStreamPositionBoundary::assertCommitted($this->sql, $streamId);
+            if ($this->sql->rows('sis_history_streams', $headKey, 2) !== $streamRows) {
+                throw new ConcurrentModificationException('The graduation reporting source changed.');
             }
             $end = $this->history->latest($stream);
             if (

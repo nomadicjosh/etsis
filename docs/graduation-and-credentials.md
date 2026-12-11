@@ -172,6 +172,9 @@ Omit `--pursuit` to inspect one next stream. Resume only with the returned `next
 
 ### Recover a failed private graduation export
 
+If the selected stream contains a stored event outside its committed positions, both inspection and apply refuse with `chain_continuity`. Preserve the journal and use the recovery runbook rather than deleting the row or rebuilding the report anyway.
+
+
 If the worker reports a graduation projection failure, identify the affected pursuit through authorized records and inspect it using the exact reconciliation command above. During a [stable maintenance window](maintenance-mode.md#a-stable-maintenance-window), that command remains available while the export worker is paused. Proceed with `--apply` only after reviewing the selected scope and a `needs_reconciliation` result. Recheck for `ready` before resuming jobs. A `not_verified` result with a journal failure code is a stop condition, not permission to reconstruct an award from the report or header.
 
 After reopening, request a **new** export using the normal report duties. The failed job stays failed and has no downloadable artifact. The recovered reporting row is derived from verified events and does not change credentials, academic records, or event receipts.

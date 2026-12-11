@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Operations\MaintenanceMode;
+use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Transcript\Service\TranscriptDocumentRenderer;
@@ -12,6 +15,8 @@ use Domain\Transcript\Service\TranscriptReleasePolicyService;
 use Domain\Transcript\Service\TranscriptStandingSource;
 use Domain\Transcript\ValueObject\TranscriptStandingPresentation;
 use Infrastructure\Persistence\Repository\SqlStudentRecordRepository;
+use Infrastructure\Persistence\Repository\SqlStudentStandingRepository;
+use Infrastructure\Projection\SqlStandingReconciliation;
 use Infrastructure\Persistence\Repository\SqlTranscriptReleasePolicyRepository;
 use PHPUnit\Framework\TestCase;
 use TranscriptFixture;
@@ -125,6 +130,62 @@ final class TranscriptStandingTest extends TestCase
         $document = new EntityId($review["operation_id"]);
         $result = $service->prepare($request, $document, $review["revision"], true, $review["review_token"]);
         return [$document, $review, $result];
+    }
+
+    public function testStandingRecoveryVerifiesHistoryAndReopensOrdinaryCorrections(): void
+    {
+        [$t, , $student, $pursuit, $row] = $this->fixture();
+        $s = $t->sis;
+        $records = new SqlStudentStandingRepository($s->sql);
+        $expected = $records->rows($student, $pursuit);
+        $key = ['pursuit_id' => $pursuit->value];
+        $s->sql->execute('DELETE FROM sis_student_standing WHERE pursuit_id = ?', [$pursuit->value]);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new SqlStandingReconciliation(
+            $s->sql,
+            \EventStoreFixture::history($s->connection->queryBuilder()),
+            new SqlStudentRecordRepository($s->sql),
+            $records,
+            $s->standingLedger(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($pursuit, true, 500));
+        $s->connection->pdo->exec('PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($pursuit, false, 500));
+        } finally {
+            $s->connection->pdo->exec('PRAGMA query_only = OFF');
+        }
+        self::assertSame([], $s->sql->rows('sis_student_standing', $key));
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $headKey = ['stream_type' => 'student_standing', 'aggregate_id' => $pursuit->value];
+        $head = $s->sql->one('sis_history_streams', $headKey);
+        $s->sql->update('sis_history_streams', ['sealed_anchor' => 'Fictional damage'], $headKey);
+        try {
+            $repair->run($pursuit, true, 500);
+            self::fail('Standing repair accepted a damaged journal head.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_student_standing', $key));
+        }
+        $s->sql->update('sis_history_streams', ['sealed_anchor' => $head['sealed_anchor']], $headKey);
+
+        $protected = ['sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_audit',
+            'sis_student_programs', 'sis_academic_credits', 'sis_account_entries'];
+        $before = array_map($s->sql->rows(...), $protected);
+        self::assertSame('applied', $repair->run($pursuit, true, 500));
+        self::assertSame('ready', $repair->run($pursuit, true, 500));
+        self::assertSame($before, array_map($s->sql->rows(...), $protected));
+        self::assertSame($expected, $records->rows($student, $pursuit));
+
+        $row['ends_on'] = '2026-09-01';
+        $this->standing($t, $student, $pursuit, [$row]);
+        self::assertSame('2026-09-01', $records->rows($student, $pursuit)[0]['ends_on']);
     }
 
     public function testPreparedSelectionSurvivesPolicyAndLabelChanges(): void

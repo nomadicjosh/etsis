@@ -114,3 +114,27 @@ if (
 ) {
     throw new RuntimeException('Plain checkpoint output or database preservation failed.');
 }
+
+$cutover = $private . '/cutover';
+if (
+    $test->execute(['--action' => 'capture', '--file' => $cutover] + $options) !== 0 ||
+    $test->execute(['--action' => 'compare', '--cutover-file' => $cutover] + $options) !== 0 ||
+    json_decode($test->getDisplay(), true)['status'] !== 'both_checkpoints_match' || $before !== $f->digest() ||
+    $test->execute(['--action' => 'compare', '--cutover-file' => $path] + $options) !== 2
+) {
+    throw new RuntimeException('The explicit two-checkpoint comparison did not preserve read-only isolation.');
+}
+$s->connection->pdo->exec('PRAGMA query_only = OFF');
+$f->stream(1);
+$later = $private . '/later-cutover';
+$after = $f->digest();
+$s->connection->pdo->exec('PRAGMA query_only = ON');
+if (
+    $test->execute(['--action' => 'capture', '--file' => $later] + $options) !== 0 ||
+    $test->execute(['--action' => 'compare', '--cutover-file' => $later] + $options) !== 0 ||
+    json_decode($test->getDisplay(), true)['status'] !== 'cutover_checkpoint_matches' ||
+    $test->execute(['--action' => 'compare', '--cutover-file' => $cutover] + $options) !== 1 ||
+    json_decode($test->getDisplay(), true)['status'] !== 'checkpoint_mismatch' || $after !== $f->digest()
+) {
+    throw new RuntimeException('The two-checkpoint command did not distinguish a later verified inventory.');
+}

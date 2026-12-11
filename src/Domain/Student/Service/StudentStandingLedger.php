@@ -93,6 +93,20 @@ final readonly class StudentStandingLedger implements TranscriptStandingSource
         ?HistoryReadBudget $budget = null,
         ?EntityId $selectedOperation = null,
     ): StudentStanding {
+        $root = $this->replay($student, $pursuit, $budget, $selectedOperation);
+        if ($root->rows() !== $this->records->rows($student, $pursuit)) {
+            throw new CorruptHistoryException();
+        }
+        return $root;
+    }
+
+    /** Internal recovery replay. The caller must independently verify scope and the committed boundary. */
+    public function replay(
+        EntityId $student,
+        EntityId $pursuit,
+        ?HistoryReadBudget $budget = null,
+        ?EntityId $selectedOperation = null,
+    ): StudentStanding {
         $root = StudentStanding::root(new StudentStandingId($pursuit->value));
         $budget ??= new HistoryReadBudget();
         $cursor = null;
@@ -110,9 +124,6 @@ final readonly class StudentStandingLedger implements TranscriptStandingSource
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        if ($root->rows() !== $this->records->rows($student, $pursuit)) {
-            throw new CorruptHistoryException();
-        }
         return $root;
     }
 

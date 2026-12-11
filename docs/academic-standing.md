@@ -305,3 +305,15 @@ Calculate the proposal, complete its effective dates, then review and confirm th
 Accepted staff history displays minimized retained load evidence. Staff who later lack enrollment-load duty see a restricted-details explanation while retaining otherwise authorized standing/GPA history. Student/advisor standing responses receive no proposal input snapshot, reasons or load-source references. Access loss clears private drafts and requires reopening; late detached picker/calculation replies cannot restore them. Working selections remain in memory, with Bootstrap controls, keyboard support and narrow/enlarged-text reflow.
 
 The existing standing/policy events carry optional protected evidence; older absent shapes remain unchanged. No backfill, new journal, permission grant, projection, table, migration or background job is required. Institutional date-selection rules, backdated GPA and broader standing criteria remain separate roadmap work.
+
+## Recover a standing view for one pursuit
+
+Use the internal pursuit reference to inspect without writing.
+
+```sh
+php codex sis:projections:standing --pursuit=PURSUIT_ULID --json
+```
+
+If inspection reports `needs_reconciliation`, preserve the original evidence and drain writers. During maintenance add `--apply`, then repeat inspection and expect `ready`. The command verifies the selected standing history, retained proposal evidence and current student-to-pursuit assignment. It restores only the disposable standing rows, preserving recorded periods, labels, decisions, and the original journal. After reopening, verify the ordinary authorized standing read and correction.
+
+`not_tracked` is not permission to create standing from present rows. Journal damage, ambiguous routing, an exceeded replay allowance or changed evidence stops recovery. The command does not determine a new standing, recreate transcript originals, or post anything to academic credit or finance.

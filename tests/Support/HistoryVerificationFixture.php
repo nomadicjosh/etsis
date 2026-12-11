@@ -36,7 +36,7 @@ final class HistoryVerificationFixture
         );
         $this->verifier = new SqlHistoricalIntegrityVerifier($s->sql, $this->store, $this->codec, $schemas);
     }
-    public function stream(int $length = 3): StreamReference
+    public function stream(int $length = 3, ?SqlHistoricalEventStore $store = null): StreamReference
     {
         $stream = new StreamReference(new AccountId(), "student_account");
         $context = new EventContext(
@@ -71,7 +71,7 @@ final class HistoryVerificationFixture
             )->withPlayhead($position);
         }
         foreach (array_chunk($events, 50) as $index => $batch) {
-            $this->store->append($stream, EntityId::generate(), $index * 50, $context, $batch);
+            ($store ?? $this->store)->append($stream, EntityId::generate(), $index * 50, $context, $batch);
         }
         return $stream;
     }

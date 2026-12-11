@@ -93,6 +93,12 @@ final class EncryptedBackupNativeTest extends TestCase
                 $f->config->budget(),
                 true,
             );
+            // A genuine later journal write on the fictional source must not be silently lost on promotion.
+            $sameCutoff = $anchorService->capture("fictional-campus");
+            $f->history->stream(1, $store);
+            $laterCutoff = $anchorService->capture("fictional-campus");
+            $laterSource = $this->facts($sourceConnection->pdo);
+            self::assertNotSame($before, $laterSource);
             $manifest = $engine->read(
                 $captured["snapshot"],
                 $f->config->budget(),
@@ -158,7 +164,7 @@ final class EncryptedBackupNativeTest extends TestCase
                 "Fictional PostgreSQL restore did not complete.",
             );
             self::assertSame($before, $this->facts($target->connection()->pdo));
-            self::assertSame($before, $this->facts($sourceConnection->pdo));
+            self::assertSame($laterSource, $this->facts($sourceConnection->pdo));
             $restoredSql = new SqlRecords(
                 $target->connection()->queryBuilder(),
             );
@@ -200,6 +206,22 @@ final class EncryptedBackupNativeTest extends TestCase
             );
             self::assertTrue($verifier->compare($anchor, "fictional-campus"));
             self::assertSame(3, $anchor->data["inventory"]["events"]);
+            self::assertFalse($anchorService->compare($anchor, "fictional-campus"));
+            $target->connection()->pdo->exec("SET default_transaction_read_only = on");
+            self::assertSame(
+                "both_checkpoints_match",
+                $verifier->compareCutover($anchor, $sameCutoff, "fictional-campus", 2000),
+            );
+            self::assertSame(
+                "cutover_mismatch",
+                $verifier->compareCutover($anchor, $laterCutoff, "fictional-campus", 2000),
+            );
+            self::assertSame(
+                "cutover_checkpoint_matches",
+                $anchorService->compareCutover($anchor, $laterCutoff, "fictional-campus", 2000),
+            );
+            self::assertSame($before, $this->facts($target->connection()->pdo));
+            self::assertSame($laterSource, $this->facts($sourceConnection->pdo));
         } finally {
             $target?->close();
             $source?->close();
