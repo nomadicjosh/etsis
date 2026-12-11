@@ -1923,14 +1923,16 @@ final readonly class InstitutionalCreditLedger
     /**
      * @throws TypeException
      */
-    /** Internal recovery read. The caller cannot bypass routing, posting or grade-change evidence. */
+    /** Internal recovery read. Routing and grade-change evidence stay enforced.
+     * A posting-term repair must compare that projection separately. */
     public function recoveryFacts(
         EntityId $id,
         HistoryReadBudget $budget,
         bool $checkCurrent = false,
         ?\Closure $observe = null,
+        bool $checkPostingTerm = true,
     ): AcademicCredit {
-        return $this->load($id, $budget, $observe, $checkCurrent);
+        return $this->load($id, $budget, $observe, $checkCurrent, checkPostingTerm: $checkPostingTerm);
     }
 
     /** Verify the current credit while leaving its request views for the explicit recovery comparison. */
@@ -1952,6 +1954,7 @@ final readonly class InstitutionalCreditLedger
         bool $checkCurrent = true,
         bool $checkRouting = true,
         bool $checkGradeChanges = true,
+        bool $checkPostingTerm = true,
     ): AcademicCredit {
         $budget ??= new HistoryReadBudget();
         $root = AcademicCredit::root(new AcademicCreditId($id->value));
@@ -2004,9 +2007,11 @@ final readonly class InstitutionalCreditLedger
         }
         $posting = $this->records->postingTerm($id);
         if (
-            ($c["status"] === "D" && $posting !== null) ||
-            ($c["status"] !== "D" && ($checkCurrent || $posting !== null) &&
-                !$this->same($posting, $root->postingTerm()))
+            $checkPostingTerm && (
+                ($c["status"] === "D" && $posting !== null) ||
+                ($c["status"] !== "D" && ($checkCurrent || $posting !== null) &&
+                    !$this->same($posting, $root->postingTerm()))
+            )
         ) {
             throw new CorruptHistoryException();
         }

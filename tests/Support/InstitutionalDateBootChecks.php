@@ -308,3 +308,55 @@ if (
 ) {
     throw new RuntimeException('Institutional attribution recovery did not restore only the selected view.');
 }
+
+$target = \Domain\Shared\ValueObject\EntityId::generate();
+$reference = $sis->sql->one('sis_terms', ['id' => $sis->term->value]);
+$sis->sql->insert('sis_terms', array_replace($reference, ['id' => $target->value, 'code' => 'FICTIONAL-PLACEMENT']));
+$review = $dates->reviewDetails(
+    $student,
+    $section,
+    $enrollment,
+    null,
+    '2026-07-15',
+    $target,
+    (int) $sis->sql->one('sis_academic_credits', ['id' => $credit])['version'],
+    'Fictional accepted academic placement.',
+    '2026-08-10',
+);
+$dates->commitDetails($student, $section, $review['review_token']);
+$placement = $sis->sql->one('sis_credit_posting_terms', ['id' => $credit]);
+$journal = $sis->sql->rows('sis_history_events');
+$sis->sql->execute('DELETE FROM sis_credit_posting_terms WHERE id = ?', [$credit]);
+$command = 'sis:projections:institutional-posting-term';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$runPlacementRepair = static function (array $flags, int $exit, string $status) use ($kernel, $command, $credit): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => $command, '--credit' => $credit, '--json' => true,
+    ]);
+    if (
+        $kernel->handle($input, $out) !== $exit ||
+        json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Posting-term recovery returned an unexpected or non-minimized status.');
+    }
+};
+try {
+    $runPlacementRepair([], 3, 'needs_reconciliation');
+    $runPlacementRepair(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $runPlacementRepair(['--apply' => true], 0, 'applied');
+    $runPlacementRepair([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $placement !== $sis->sql->one('sis_credit_posting_terms', ['id' => $credit]) ||
+    $journal !== $sis->sql->rows('sis_history_events')
+) {
+    throw new RuntimeException('Posting-term recovery did not preserve the accepted academic placement.');
+}

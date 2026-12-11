@@ -40,6 +40,7 @@ final readonly class SqlInstitutionalSourceRecovery
         bool $checkingRequests = true,
         ?Closure $observe = null,
         bool $checkingCredit = true,
+        bool $checkingPostingTerm = true,
     ): array {
         $row = $this->evidence->row('sis_academic_credits', $credit->value);
         $route = $this->evidence->row('sis_academic_credit_streams', $credit->value);
@@ -74,7 +75,13 @@ final readonly class SqlInstitutionalSourceRecovery
             $observe?->__invoke($event);
         };
         $academic = $checkingRequests
-        ? $this->credits->recoveryFacts($credit, $budget, checkCurrent: $checkingCredit, observe: $record)
+        ? $this->credits->recoveryFacts(
+            $credit,
+            $budget,
+            checkCurrent: $checkingCredit,
+            observe: $record,
+            checkPostingTerm: $checkingPostingTerm,
+        )
         : $this->credits->gradeChangeRecoveryFacts($credit, $budget, $record);
         $firstEnrollment = null;
         $registration = $this->enrollments->recoveryFacts(

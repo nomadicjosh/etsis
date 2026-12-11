@@ -1720,6 +1720,134 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testInstitutionalPostingTermRecoveryRestoresLatestPlacementWithoutMovingRegistration(): void
+    {
+        $s = $this->fixture->sis;
+        [$student, $section, $enrollment, $grades] = $this->graded();
+        $credit = new EntityId($s->sql->one('sis_academic_credits', ['source_id' => $enrollment->id->value])['id']);
+        $scope = ['id' => $credit->value];
+        $originalTerm = $s->sql->one('sis_terms', ['id' => $s->term->value]);
+        $dates = $s->academicDates();
+        $commit = static fn (array $review): array => $dates->commitDetails(
+            $student->id,
+            $section->id,
+            $review['review_token'],
+        );
+        $publish = static function (string $code, ?string $completedOn) use (
+            $s,
+            $originalTerm,
+            $dates,
+            $student,
+            $section,
+            $enrollment,
+            $scope,
+        ): array {
+            $term = EntityId::generate();
+            $s->sql->insert('sis_terms', array_replace($originalTerm, ['id' => $term->value, 'code' => $code]));
+            return $dates->reviewDetails(
+                $student->id,
+                $section->id,
+                $enrollment->id,
+                null,
+                $completedOn,
+                $term,
+                (int) $s->sql->one('sis_academic_credits', $scope)['version'],
+                'Fictional approved posting placement.',
+                '2026-08-10',
+            );
+        };
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $calls = 0;
+        $mode->method('status')->willReturnCallback(static function () use (
+            &$window,
+            &$expire,
+            &$calls,
+        ): MaintenanceState {
+            return $expire && ++$calls > 1 ? MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlInstitutionalPostingTermRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->academicCredits(),
+            $s->enrollmentLedger(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('unrecorded', $repair->run($credit, false, 500));
+        $first = $publish('FICTIONAL-FIRST', '2026-08-03');
+        $firstReceipt = $commit($first);
+        $second = $publish('FICTIONAL-SECOND', '2026-08-04');
+        $commit($second);
+        $placement = $s->sql->one('sis_credit_posting_terms', $scope);
+        $original = $s->sql->one('sis_academic_credits', $scope);
+        $s->sql->update('sis_terms', ['code' => 'FICTIONAL-RENAMED'], ['id' => $placement['term_id']]);
+        $before = $this->fixture->facts();
+        self::assertSame('ready', $repair->run($credit, false, 500));
+
+        $s->sql->update('sis_academic_credits', ['term_id' => $s->term->value], $scope);
+        $s->sql->execute('DELETE FROM sis_credit_posting_terms WHERE id = ?', [$credit->value]);
+        $damaged = $s->sql->one('sis_academic_credits', $scope);
+        self::assertSame('maintenance_required', $repair->run($credit, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $s->sql->one('sis_academic_credits', $scope));
+        self::assertSame([], $s->sql->rows('sis_credit_posting_terms', $scope));
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $first['operation_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Placement recovery accepted a missing earlier correction receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $s->sql->one('sis_academic_credits', $scope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $s->sql->update('sis_academic_credits', ['grade_id' => $grades['A']], $scope);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Placement recovery accepted damage outside the posting term.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($grades['A'], $s->sql->one('sis_academic_credits', $scope)['grade_id']);
+        }
+        $s->sql->update('sis_academic_credits', ['grade_id' => $grades['B']], $scope);
+
+        $expire = true;
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Placement recovery committed after maintenance ended.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($damaged, $s->sql->one('sis_academic_credits', $scope));
+            self::assertSame([], $s->sql->rows('sis_credit_posting_terms', $scope));
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        $s->sql->update('sis_credit_posting_terms', ['term_code' => 'WRONG'], $scope);
+        self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        self::assertSame('ready', $repair->run($credit, true, 500));
+        self::assertSame($placement, $s->sql->one('sis_credit_posting_terms', $scope));
+        self::assertSame($original, $s->sql->one('sis_academic_credits', $scope));
+        $audit = $s->academicCredits()->auditFacts($credit, $student->id);
+        self::assertSame($s->term->value, $audit['registration_term_id']);
+        self::assertSame('FICTIONAL-SECOND', $audit['retained_term_code']);
+        self::assertSame('2026-08-04', $audit['completed_on']);
+        self::assertSame($firstReceipt, $commit($first));
+        self::assertSame($before, $this->fixture->facts());
+        $commit($publish('FICTIONAL-THIRD', '2026-08-05'));
+        self::assertSame('ready', $repair->run($credit, false, 500));
+    }
+
     public function testInstitutionalGradeRecoveryRestoresLatestRecordedGradeWithoutReposting(): void
     {
         $s = $this->fixture->sis;

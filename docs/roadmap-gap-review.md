@@ -1046,3 +1046,7 @@ The [operator procedure](academic-credit-history.md#restore-published-grading-sc
 ## Recorded institutional grade view recovery
 
 The [operator procedure](academic-credit-history.md#restore-a-recorded-institutional-grade-view) restores three grade fields from protected enrollment, credit and grading publication evidence on an otherwise verified institutional credit. Attempted credits, billing, accepted corrections and notices remain unchanged. Missing academic credits, legacy unversioned grades and unrelated row damage are outside this command.
+
+## Recorded institutional posting-term recovery
+
+The [operator procedure](academic-completion-dates.md#restore-a-recorded-institutional-posting-term) restores the academic credit term and its companion row together from verified enrollment and academic-credit histories. It preserves the accepted historical term code after a catalog rename, without changing the original registration term, grade, dates, or billing.

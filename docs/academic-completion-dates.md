@@ -90,3 +90,19 @@ Date-only corrections require no table migration or event conversion. Posting-te
 ## Institutional dates in reports
 
 The accepted dates are now available in the existing academic-credit and authorized student/application reports through [Institutional academic date reporting](institutional-academic-date-reporting.md). One reconstructible index advances atomically with academic events; missing older dates remain unknown. Reports use the index, never journal replay. Existing protected streams require the documented bounded operator reconciliation after installation; original command retries never rebuild a missing projection. Static results and earlier issued documents retain their accepted values.
+
+## Restore a recorded institutional posting term
+
+Use this repair when an existing institutional credit’s academic posting term is wrong, or when the accompanying row that retains its accepted term code and correction reference is missing or damaged. Select the internal academic **credit** ULID, not the enrollment or term ULID.
+
+```sh
+php codex sis:projections:institutional-posting-term --credit=CREDIT_ULID --json
+```
+
+Inspection writes nothing. For `needs_reconciliation`, preserve a matched backup, drain ordinary writers, and repeat the same command with `--apply` during stable maintenance. Reinspect for `ready`, then check that the authorized academic record shows the accepted posting term while the registration remains in its original term.
+
+The repair authenticates the selected enrollment and credit histories and their original receipts. It restores the credit’s term reference and its companion row together, using the accepted label even if the term was renamed later. It refuses unrelated credit damage and does not change grades, credits earned, academic dates, registration, charges, or previously prepared transcripts. It creates no new decision or receipt.
+
+`unrecorded` means the verified credit has no recorded posting-term correction and the current placement agrees. The command does not infer a correction, move a registration, or recreate a missing or early-removed credit. If protected evidence does not verify, use the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed **3 recovery tests with 54 assertions**, including posting-term, grade, and grade-change request repairs. The posting-term case covered read-only inspection, missing earlier receipt refusal, unrelated grade damage refusal, rollback of both writes when maintenance ended, and normal later correction after recovery.
