@@ -857,10 +857,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
     {
         require_once dirname(__DIR__) . '/Support/GraduationFixture.php';
         $s = $this->fixture->sis;
-        if (!\Infrastructure\Persistence\Migration\PortableView::exists($s->connection, 'sis_transfer_sources')) {
-            require_once dirname(__DIR__, 2) . '/database/migrations/20261127000009_CreateSisInternalTransfers.php';
-            $s->connection->command(\CreateSisInternalTransfers::viewSql($s->connection));
-        }
+        $this->prepareTransferSourceView($s);
         $f = new \Tests\Support\GraduationFixture(sis: $s);
         $pursuit = $f->curriculum->assignment;
         $f->confirm($f->review());
@@ -973,11 +970,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
     {
         require_once dirname(__DIR__) . '/Support/RecordedProgressVerificationFixture.php';
         $s = $this->fixture->sis;
-        if (!\Infrastructure\Persistence\Migration\PortableView::exists($s->connection, 'sis_transfer_sources')) {
-            // The disposable native fixture copies tables, not views. Use the production view definition.
-            require_once dirname(__DIR__, 2) . '/database/migrations/20261127000009_CreateSisInternalTransfers.php';
-            $s->connection->command(\CreateSisInternalTransfers::viewSql($s->connection));
-        }
+        $this->prepareTransferSourceView($s);
         $f = new \Tests\Support\RecordedProgressVerificationFixture($s);
         $student = $f->curriculum->student;
         $pursuit = $f->curriculum->assignment;
@@ -1727,14 +1720,125 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testTransferFactRecoveryRestoresMissingRowsAndRetainedCourseBinding(): void
+    {
+        require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
+        $r = $this->fixture;
+        $s = $r->sis;
+        $this->prepareTransferSourceView($s);
+        $t = new \TransferAwardFixture($s, $s->dropCipher);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql, EventStoreFixture::history($s->connection->queryBuilder()), $s->transferCredits(),
+            $mode, $s->transactions,
+        );
+        $credit = $s->sql->one('sis_academic_credits', ['id' => $t->credit->value]);
+        $award = $s->sql->one('sis_transfer_awards', ['id' => $t->award->value]);
+        foreach (['sis_transfer_awards', 'sis_academic_credits'] as $table) {
+            $id = $table === 'sis_transfer_awards' ? $t->award->value : $t->credit->value;
+            $s->sql->execute('DELETE FROM ' . $s->sql->quote($table) . ' WHERE id = ?', [$id]);
+        }
+        $without = $r->facts();
+        self::assertSame('needs_reconciliation', $repair->run($t->award, false, 500, repairFacts: true));
+        self::assertSame($without, $r->facts());
+        self::assertSame('applied', $repair->run($t->award, true, 500, repairFacts: true));
+        self::assertSame($credit, $s->sql->one('sis_academic_credits', ['id' => $t->credit->value]));
+        self::assertSame($award, $s->sql->one('sis_transfer_awards', ['id' => $t->award->value]));
+        self::assertSame(
+            $t->courseVersion->value,
+            $s->sql->one('sis_credit_course_versions', ['id' => $t->credit->value])['course_version_id'],
+        );
+        self::assertSame('ready', $repair->run($t->award, false, 500, repairFacts: true));
+    }
+
+    public function testTransferFactRecoveryRepairsDamagedRowsAndPreservesTheLaterVoid(): void
+    {
+        require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
+        $r = $this->fixture;
+        $s = $r->sis;
+        $this->prepareTransferSourceView($s);
+        $t = new \TransferAwardFixture($s, $s->dropCipher);
+        $service = new AcademicRecoveryServices($s)->transfers();
+        $change = new AwardChange('amend', 4500, 'B', 'Fictional retained correction.');
+        $amend = $service->preview($t->student, $t->award, $change);
+        $commit = static fn (array $review, AwardChange $request): array => $service->confirm(
+            $t->student,
+            $t->award,
+            new EntityId($review['operation_id']),
+            $request,
+            $review['revision'],
+            $review['review_token'],
+        );
+        $accepted = $commit($amend, $change);
+        $void = new AwardChange('void', null, null, 'Fictional later void.');
+        $commit($service->preview($t->student, $t->award, $void), $void);
+        $awardKey = ['id' => $t->award->value];
+        $creditKey = ['id' => $t->credit->value];
+        $before = $r->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $mode->method('status')->willReturn($window);
+        $repair = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql, EventStoreFixture::history($s->connection->queryBuilder()), $s->transferCredits(),
+            $mode, $s->transactions,
+        );
+        $s->sql->update('sis_transfer_awards', ['completed_on' => '2026-03-03'], $awardKey);
+        $s->sql->update('sis_academic_credits', ['status' => 'A', 'completed_milli' => 3000], $creditKey);
+        $damaged = $r->facts();
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($t->award, false, 500, repairFacts: true));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $r->facts());
+        try {
+            $repair->run($t->award, true, 500);
+            self::fail('Route-only repair accepted damaged award facts.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($damaged, $r->facts());
+        }
+
+        if ($pg) {
+            $pdo->exec("CREATE FUNCTION reject_transfer_facts() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional award refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_transfer_facts BEFORE UPDATE ON sis_transfer_awards
+                FOR EACH ROW EXECUTE FUNCTION reject_transfer_facts()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_transfer_facts BEFORE UPDATE ON sis_transfer_awards
+                BEGIN SELECT RAISE(ABORT, 'fictional award refusal'); END");
+        }
+        try {
+            $repair->run($t->award, true, 500, repairFacts: true);
+            self::fail('Transfer recovery committed a partial credit repair.');
+        } catch (PDOException) {
+            self::assertSame($damaged, $r->facts());
+        } finally {
+            if ($pg) {
+                $pdo->exec('DROP TRIGGER reject_transfer_facts ON sis_transfer_awards');
+                $pdo->exec('DROP FUNCTION reject_transfer_facts()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_transfer_facts');
+            }
+        }
+        self::assertSame('applied', $repair->run($t->award, true, 500, repairFacts: true));
+        self::assertSame($before, $r->facts());
+        self::assertSame('V', $s->sql->one('sis_academic_credits', $creditKey)['status']);
+        self::assertSame($accepted, $commit($amend, $change));
+        self::assertSame('ready', $repair->run($t->award, false, 500, repairFacts: true));
+        $reinstate = new AwardChange('reinstate', 4500, 'B', 'Fictional reviewed reinstatement after repair.');
+        $commit($service->preview($t->student, $t->award, $reinstate), $reinstate);
+        self::assertSame('A', $s->sql->one('sis_academic_credits', $creditKey)['status']);
+    }
+
     public function testTransferRoutingRecoveryPreservesSameInstitutionLineage(): void
     {
         require_once dirname(__DIR__) . '/Support/GraduationFixture.php';
         $s = $this->fixture->sis;
-        if (!\Infrastructure\Persistence\Migration\PortableView::exists($s->connection, 'sis_transfer_sources')) {
-            require_once dirname(__DIR__, 2) . '/database/migrations/20261127000009_CreateSisInternalTransfers.php';
-            $s->connection->command(\CreateSisInternalTransfers::viewSql($s->connection));
-        }
+        $this->prepareTransferSourceView($s);
         $g = new \Tests\Support\GraduationFixture(sis: $s);
         $g->confirm($g->review());
         $g->confirm($g->review('confer'));
@@ -1787,10 +1891,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         } catch (CorruptHistoryException) {
             self::assertSame([], $s->sql->rows('sis_transfer_credit_streams', ['id' => $award->value]));
         }
-        $s->sql->update('sis_internal_transfer_awards', ['lineage_hash' => $lineage['lineage_hash']], [
-            'id' => $award->value,
-        ]);
-        self::assertSame('applied', $repair->run($award, true, 500));
+        self::assertSame('applied', $repair->run($award, true, 500, repairFacts: true));
         self::assertSame('ready', $repair->run($award, false, 500));
         self::assertSame($receipt, $confirm());
         self::assertSame($lineage, $s->sql->one('sis_internal_transfer_awards', ['id' => $award->value]));
@@ -1802,6 +1903,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
         $r = $this->fixture;
         $s = $r->sis;
+        $this->prepareTransferSourceView($s);
         $t = new \TransferAwardFixture($s, $s->dropCipher);
         $service = new AcademicRecoveryServices($s)->transfers();
         $change = new AwardChange('amend', 4500, 'B', 'Fictional original transfer correction.');
@@ -1915,6 +2017,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
         $r = $this->fixture;
         $s = $r->sis;
+        $this->prepareTransferSourceView($s);
         $t = new \TransferAwardFixture($s, $s->dropCipher);
         $service = new AcademicRecoveryServices($s)->transfers();
         $change = new AwardChange('amend', 4500, 'B', 'Fictional accepted transfer correction.');
@@ -1966,6 +2069,15 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             $s->inputVerifier()
         )->credit($t->credit)->status);
     }
+    private function prepareTransferSourceView(\SisFixture $s): void
+    {
+        // The native fixture copies tables, not views. Install the production view on disposable storage only.
+        if (!\Infrastructure\Persistence\Migration\PortableView::exists($s->connection, 'sis_transfer_sources')) {
+            require_once dirname(__DIR__, 2) . '/database/migrations/20261127000009_CreateSisInternalTransfers.php';
+            $s->connection->command(\CreateSisInternalTransfers::viewSql($s->connection));
+        }
+    }
+
     private function financialFacts(): array
     {
         return array_intersect_key($this->fixture->facts(), array_flip([

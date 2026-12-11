@@ -133,6 +133,22 @@ php codex sis:projections:transfer-routing --award=AWARD_ULID --json
 
 Inspection writes nothing. If it reports `needs_reconciliation`, preserve the database, drain web, worker, and administrative writers, and add `--apply` during stable maintenance. Inspect again for `ready`. Have an authorized registrar reopen the award and its original decision history after service resumes.
 
-The repair verifies the award’s protected decisions and operation receipts and compares the retained award and academic credit against them. For a same-institution award it checks the recorded lineage to the original work and credential. It restores only the missing route to the journal. It does not reinstate a voided award, rewrite completion dates or grades, change billing, or reapply an equivalency. An unrecorded award, damaged award or credit, or conflicting existing route is not a candidate for this repair. Preserve the source and follow the [emergency recovery runbook](emergency-history-recovery.md).
+The repair verifies the award’s protected decisions and operation receipts and compares the retained award and academic credit against them. For a same-institution award it checks the recorded lineage to the original work and credential. It restores only the missing route to the journal. It does not reinstate a voided award, rewrite completion dates or grades, change billing, or reapply an equivalency. An unrecorded award or conflicting existing route is not a candidate for this repair. Use [explicit fact repair](#restore-damaged-transfer-award-and-academic-credit-rows) when the award or credit row itself is damaged. Preserve the source and follow the [emergency recovery runbook](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed 3 tests with 33 assertions. The qualification covered external and same-institution recovery, read-only inspection, refusal for a missing receipt or competing route, refusal for conflicting lineage, rollback after a changed maintenance window, and preservation of later voids and original retries.
+
+## Restore damaged transfer award and academic-credit rows
+
+Use the internal **award** ULID and explicitly select fact repair. The default route-only command still refuses damaged award or credit rows.
+
+```sh
+php codex sis:projections:transfer-routing --award=AWARD_ULID --repair-facts --json
+```
+
+Inspect first. If the result is `needs_reconciliation`, preserve the database and drain web, worker, and administrative writers. Rerun with `--apply` during stable maintenance, then inspect again for `ready`. Have an authorized registrar reopen the award and its decision history.
+
+The repair verifies the protected award history and its receipts. It restores the retained award and credit together, including original and corrected completion dates, posting term, grade, credit quantity, status, and the same-institution lineage checksum. When reconstructing a missing credit row, it can also restore its missing course-version link after verifying the retained course publication and receipt. The award, credit, and missing journal route are restored in one transaction.
+
+An award that was voided stays voided. The command does not reevaluate the equivalency, duplicate an award, reattribute work, reissue notices, or change charges. Conflicting award ownership, original lineage references, or competing award and credit claims stop the repair. A missing or conflicting course binding on an existing credit, or missing source publications, require separate reconciliation. Unrecorded awards are not reconstructed. Use the [emergency recovery runbook](emergency-history-recovery.md) when the source does not verify.
+
+Isolated PostgreSQL passed 4 tests with 41 assertions for transfer fact and route recovery. The tests covered read-only inspection, restoring missing rows and the verified course link, rollback when the award write failed after the credit write, preservation of a later void and original retry, an ordinary reviewed reinstatement, and restoration of the same-institution lineage checksum.

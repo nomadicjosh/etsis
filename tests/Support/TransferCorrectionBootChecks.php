@@ -259,3 +259,21 @@ if (
 ) {
     throw new RuntimeException('Transfer routing recovery changed recorded academic facts.');
 }
+
+$creditBefore = $sis->sql->one('sis_academic_credits', ['id' => $transfer->credit->value]);
+$sis->sql->update('sis_academic_credits', ['status' => 'A', 'completed_milli' => 3000], [
+    'id' => $transfer->credit->value,
+]);
+$factInput = $input + ['--repair-facts' => true];
+$runRecovery($factInput, 3, 'needs_reconciliation');
+$runRecovery($factInput + ['--apply' => true], 1, 'maintenance_required');
+$mode->down();
+try {
+    $runRecovery($factInput + ['--apply' => true], 0, 'applied');
+    $runRecovery($factInput, 0, 'ready');
+} finally {
+    $mode->up();
+}
+if ($creditBefore !== $sis->sql->one('sis_academic_credits', ['id' => $transfer->credit->value])) {
+    throw new RuntimeException('Transfer fact recovery did not preserve the original recorded credit.');
+}

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Infrastructure\Projection;
 
+use Domain\Catalog\ValueObject\CoursePublicationId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
@@ -32,14 +33,14 @@ final readonly class SqlTransferRoutingRecovery
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $award, bool $apply, int $limit): string
+    public function run(EntityId $award, bool $apply, int $limit, bool $repairFacts = false): string
     {
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($award, $apply, $window, $budget): string {
+        return $this->transactions->run(function () use ($award, $apply, $window, $budget, $repairFacts): string {
             $id = $award->value;
             $before = $this->evidence->row(self::TABLE, $id);
             $aggregate = new TransferCreditId($id);
@@ -79,11 +80,33 @@ final readonly class SqlTransferRoutingRecovery
                 $this->sql->lock('sis_students', $credit['student_id'], 'id');
             }
             $source = $this->binding($expected);
-            $this->ledger->verifyAwardProjection($award, $root);
+            $repair = new SqlTransferFactRepair($this->sql, $this->history);
+            $plan = $repairFacts ? $repair->plan($root, $budget) : [];
+            if (!$repairFacts) {
+                $this->ledger->verifyAwardProjection($award, $root);
+            }
+            $changed = $before === null || $repair->changed($plan);
             $this->verifyRoute($before, $expected);
+            $courseStream = $courseAnchor = null;
+            if (isset($plan['sis_credit_course_versions'])) {
+                $courseStream = new StreamReference(
+                    new CoursePublicationId($credit['course_id']),
+                    'course_publication',
+                );
+                $courseAnchor = $this->evidence->anchor($courseStream);
+                $version = $root->courseVersion();
+                if ($version === null || isset($receipts[$version])) {
+                    throw new CorruptHistoryException();
+                }
+                $receipts[$version] = ['stream' => $courseAnchor['id'], 'count' => 1];
+            }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
-            if ($this->evidence->row(self::TABLE, $id) !== $before) {
+            if ($this->evidence->row(self::TABLE, $id) !== $before || $this->binding($expected) !== $source) {
                 throw new ConcurrentModificationException();
+            }
+            if ($apply && $repairFacts) {
+                $repair->apply($plan);
+                $this->ledger->verifyAwardProjection($award, $root);
             }
             if ($apply && $before === null) {
                 $this->sql->insert(self::TABLE, $expected);
@@ -92,15 +115,18 @@ final readonly class SqlTransferRoutingRecovery
             $this->verifyRoute($after, $expected);
             if (
                 ($apply ? $after === null : $after !== $before) ||
-                $this->binding($expected) !== $source ||
+                ((!$apply || !$repairFacts) && $this->binding($expected) !== $source) ||
+                ($apply && $repairFacts && ($repair->changed($repair->plan($root, $budget)) ||
+                    $source[0] !== $this->binding($expected)[0])) ||
                 $this->evidence->anchor($stream) !== $anchor ||
+                ($courseStream !== null && $this->evidence->anchor($courseStream) !== $courseAnchor) ||
                 $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
                 ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
             ) {
                 throw new ConcurrentModificationException();
             }
             $budget->checkTime();
-            return $before !== null ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
+            return !$changed ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
         });
     }
 
