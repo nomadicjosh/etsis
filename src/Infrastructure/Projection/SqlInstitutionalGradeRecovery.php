@@ -23,7 +23,7 @@ use Infrastructure\Persistence\Repository\SqlCourseVersionProjection;
 use Infrastructure\Persistence\SqlRecords;
 use InvalidArgumentException;
 
-/** Restore selected grade fields or a missing posted credit from verified institutional history. */
+/** Restore selected grade fields or a missing credit from verified institutional history. */
 final readonly class SqlInstitutionalGradeRecovery
 {
     private const string TABLE = 'sis_academic_credits';
@@ -91,7 +91,9 @@ final readonly class SqlInstitutionalGradeRecovery
             $before = $binding['academic_credit'];
             if (
                 (!$missingCredit && $before === null) || $facts['status'] === 'D' ||
-                $grade === null || $grade['scale_id'] === null
+                ($grade !== null && $grade['scale_id'] === null) ||
+                ($grade === null && (!$missingCredit || !in_array($facts['status'], ['A', 'N'], true) ||
+                    ($facts['basis'] ?? 'standard') !== 'standard'))
             ) {
                 return 'unsupported_scope';
             }
@@ -105,7 +107,8 @@ final readonly class SqlInstitutionalGradeRecovery
             $expected = array_diff_key($facts, ['course_version_id' => true]) + ['basis' => 'standard'];
             $fields = array_intersect_key($expected, $writable);
             if (
-                $grade['id'] !== $fields['grade_id'] ||
+                ($grade['id'] ?? null) !== $fields['grade_id'] ||
+                ($grade === null && ($facts['completed_milli'] !== 0 || $facts['grade_points_milli'] !== 0)) ||
                 (!$missingCredit && (
                     ($binding['course_version']['course_version_id'] ?? null) !== $facts['course_version_id'] ||
                     ($binding['posting_term'] === null) !== ($root->postingTerm() === null) ||
@@ -115,19 +118,7 @@ final readonly class SqlInstitutionalGradeRecovery
                 throw new CorruptHistoryException();
             }
 
-            $published = new StreamReference(new GradingScaleId($grade['scale_id']), 'grading_scale');
-            $anchor = $this->evidence->anchor($published);
-            $gradeId = new EntityId($grade['id']);
-            $gradeRow = $this->evidence->row('sis_grades', $gradeId->value) ?? throw new CorruptHistoryException();
-            $verifiedGrade = GradeSnapshot::fromRow($this->grades->snapshot($gradeId, $budget));
-            if ($verifiedGrade->facts !== GradeSnapshot::fromRow($grade)->facts) {
-                throw new CorruptHistoryException();
-            }
-            $version = $grade['scale_version_id'];
-            if (isset($receipts[$version])) {
-                throw new CorruptHistoryException();
-            }
-            $receipts[$version] = ['stream' => $anchor['id'], 'count' => 1];
+            $gradeSource = $grade === null ? null : $this->verifyGrade($grade, $budget, $receipts);
             if ($missingCredit) {
                 $restore = $this->missingPlan($credit, $input, $expected, $budget, $receipts);
                 $plan = $restore['plan'];
@@ -153,8 +144,10 @@ final readonly class SqlInstitutionalGradeRecovery
             if (
                 ($apply && ($after === null || $this->differs($after, $expected))) ||
                 ($missingCredit && !$this->matchesMissingSource($restore)) ||
-                $this->evidence->row('sis_grades', $gradeId->value) !== $gradeRow ||
-                $this->evidence->anchor($published) !== $anchor ||
+                ($gradeSource !== null && (
+                    $this->evidence->row('sis_grades', $gradeSource['row']['id']) !== $gradeSource['row'] ||
+                    $this->evidence->anchor($gradeSource['stream']) !== $gradeSource['anchor']
+                )) ||
                 $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
                 ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
             ) {
@@ -163,6 +156,24 @@ final readonly class SqlInstitutionalGradeRecovery
             $budget->checkTime();
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function verifyGrade(array $grade, HistoryReadBudget $budget, array &$receipts): array
+    {
+        $published = new StreamReference(new GradingScaleId($grade['scale_id']), 'grading_scale');
+        $anchor = $this->evidence->anchor($published);
+        $gradeId = new EntityId($grade['id']);
+        $gradeRow = $this->evidence->row('sis_grades', $gradeId->value) ?? throw new CorruptHistoryException();
+        $verifiedGrade = GradeSnapshot::fromRow($this->grades->snapshot($gradeId, $budget));
+        if ($verifiedGrade->facts !== GradeSnapshot::fromRow($grade)->facts) {
+            throw new CorruptHistoryException();
+        }
+        $version = $grade['scale_version_id'];
+        if (isset($receipts[$version])) {
+            throw new CorruptHistoryException();
+        }
+        $receipts[$version] = ['stream' => $anchor['id'], 'count' => 1];
+        return ['row' => $gradeRow, 'stream' => $published, 'anchor' => $anchor];
     }
 
     private function missingPlan(

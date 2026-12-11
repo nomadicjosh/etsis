@@ -781,11 +781,23 @@ php codex sis:projections:institutional-grade --credit=CREDIT_ULID --missing-cre
 
 Inspection writes nothing. For `needs_reconciliation`, preserve a matched backup, drain ordinary writers, and repeat the command with `--apply` during stable maintenance. Reinspect for `ready`, then verify the posted grade, awarded units and original enrollment through authorized academic records.
 
-The repair verifies the enrollment and credit histories, the retained grade publication, any recorded course publication, and their original receipts. It recreates the missing credit using its original identity and restores the recorded course-version and posting-term bindings in the same transaction. It leaves any unrecorded binding absent. It does not reopen an enrollment, restore an early-removed or ungraded attempt, take over a competing credit, or repair a missing journal route. It also does not reissue a grade notice, prepare a transcript, or update billing. It works even when there was no course charge.
+The repair verifies the enrollment and credit histories, the retained grade publication, any recorded course publication, and their original receipts. It recreates the missing credit using its original identity and restores the recorded course-version and posting-term bindings in the same transaction. It leaves any unrecorded binding absent. It does not reopen an enrollment, restore an early-removed attempt, take over a competing credit, or repair a missing journal route. It also does not reissue a grade notice, prepare a transcript, or update billing. It works even when there was no course charge.
 
 Do not combine this option with `--credit-units`. If the credit row still exists but is damaged, use the narrower repair for that field. If source evidence does not verify, use the [emergency recovery runbook](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed **3 tests with 60 assertions** across missing-credit, attempted-unit, and grade-view recovery. The missing-credit case used a no-charge enrollment and checked read-only inspection, competing credit and missing receipt refusal, rollback after a binding insert failed, and early-removal preservation.
+
+## Restore a missing ungraded institutional credit
+
+Use the same missing-credit option when a verified active credit disappears before its first grade. Select the original internal academic credit ULID.
+
+```sh
+php codex sis:projections:institutional-grade --credit=CREDIT_ULID --missing-credit --json
+```
+
+Inspection checks the registration and credit histories, their original receipts and any retained course publication. If it reports `needs_reconciliation`, preserve a matched backup, drain writers and repeat the command with `--apply` during maintenance. Reinspect for `ready`. The restored credit appears at its original revision with an empty grade and the recorded attempted credits. Staff can then use the ordinary first-grade workflow. The ungraded scope covers active institutional credits opened by recorded registration.
+
+Isolated PostgreSQL passed **3 tests with 51 assertions**. The ungraded case verified read-only inspection, refusal when the opening receipt was missing, and successful first-grade posting after recovery.
 
 ## Restore an institutional awarded-course view
 

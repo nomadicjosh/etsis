@@ -1622,7 +1622,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $repair->run($student, false, 500));
     }
 
-    private function graded(int $fee = 1250): array
+    private function graded(int $fee = 1250, bool $post = true): array
     {
         $s = $this->fixture->sis;
         $s->gradeScale([
@@ -1643,8 +1643,10 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $enrollment = $s->service->register($student->id, $section->id, true);
         $ledger = $s->academicCredits();
         $grades = array_column($ledger->choices($student->id, $section->id, $enrollment->id)['items'], 'id', 'code');
-        $review = $ledger->review($student->id, $section->id, $enrollment->id, new EntityId($grades['B']), 0);
-        $ledger->commit($student->id, $section->id, $review['review_token']);
+        if ($post) {
+            $review = $ledger->review($student->id, $section->id, $enrollment->id, new EntityId($grades['B']), 0);
+            $ledger->commit($student->id, $section->id, $review['review_token']);
+        }
         return [$student, $section, $enrollment, $grades, $publication];
     }
 
@@ -2049,6 +2051,61 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($before, $this->fixture->facts());
         $commit($publish('FICTIONAL-THIRD', '2026-08-05'));
         self::assertSame('ready', $repair->run($credit, false, 500));
+    }
+
+    public function testMissingUngradedCreditRecoveryResumesFirstGradePosting(): void
+    {
+        $s = $this->fixture->sis;
+        [$student, $section, $enrollment, $grades] = $this->graded(fee: 0, post: false);
+        $ledger = $s->academicCredits();
+        $table = 'sis_academic_credits';
+        $expected = $s->sql->one($table, ['source_id' => $enrollment->id->value]);
+        $credit = new EntityId($expected['id']);
+        $scope = ['id' => $credit->value];
+        $binding = $s->sql->one('sis_credit_course_versions', $scope);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlInstitutionalGradeRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $ledger,
+            $s->enrollmentLedger(),
+            $s->gradeCatalog(),
+            $mode,
+            $s->transactions,
+        );
+        $before = $this->fixture->facts();
+        $s->sql->execute('DELETE FROM sis_academic_credits WHERE id = ?', [$credit->value]);
+        self::assertSame('unsupported_scope', $repair->run($credit, false, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($credit, false, 500, missingCredit: true));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame([], $s->sql->rows($table, $scope));
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $credit->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($credit, true, 500, missingCredit: true);
+            self::fail('Missing ungraded-credit recovery accepted an unverified opening.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, $scope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run($credit, true, 500, missingCredit: true));
+        self::assertSame('ready', $repair->run($credit, true, 500, missingCredit: true));
+        self::assertSame($expected, $s->sql->one($table, $scope));
+        self::assertSame($binding, $s->sql->one('sis_credit_course_versions', $scope));
+        self::assertSame([], $s->sql->rows('sis_academic_updates', ['credit_id' => $credit->value]));
+        self::assertSame($before, $this->fixture->facts());
+
+        $review = $ledger->review($student->id, $section->id, $enrollment->id, new EntityId($grades['B']), 0);
+        $ledger->commit($student->id, $section->id, $review['review_token']);
+        self::assertSame($grades['B'], $ledger->auditFacts($credit, $student->id)['grade']['id']);
     }
 
     public function testMissingInstitutionalCreditRecoveryRestoresPostedGradeWithoutBillingOrNotices(): void

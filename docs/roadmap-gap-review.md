@@ -1066,3 +1066,7 @@ The [operator procedure](academic-credit-history.md#restore-attempted-credits-af
 ## Missing posted institutional credit recovery
 
 The [operator procedure](academic-credit-history.md#restore-a-missing-posted-institutional-credit) recreates a wholly missing posted institutional credit and its exact retained bindings without a billing dependency. It refuses competing claims, missing routes, early-removed attempts, and unverified publications. It does not reissue private notices or record a new academic decision.
+
+## Missing ungraded institutional credit recovery
+
+The [operator procedure](academic-credit-history.md#restore-a-missing-ungraded-institutional-credit) restores a verified active credit and its retained course reference for the ordinary first-grade workflow. Isolated PostgreSQL qualification exercised receipt verification and the subsequent grade posting.

@@ -32,6 +32,37 @@ $student = $sis->student($sis->user());
 $section = $sis->section(faculty: $sis->access->actor);
 $enrollment = $sis->service->register($student->id, $section->id, true);
 $ledger = $sis->academicCredits();
+$runGradeRecovery = static function (array $options, int $exit, string $status) use ($kernel): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options), $out);
+    if ($code !== $exit || json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Grade-change recovery produced an unexpected or non-minimized status.');
+    }
+};
+$ungraded = $sis->sql->one('sis_academic_credits', ['source_id' => $enrollment->id->value]);
+$ungradedInput = [
+    'command' => 'sis:projections:institutional-grade',
+    '--credit' => $ungraded['id'],
+    '--missing-credit' => true,
+    '--json' => true,
+];
+$console = $kernel->all()[$ungradedInput['command']]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$sis->sql->execute('DELETE FROM sis_academic_credits WHERE id = ?', [$ungraded['id']]);
+try {
+    $runGradeRecovery($ungradedInput, 3, 'needs_reconciliation');
+    $mode->down();
+    $runGradeRecovery($ungradedInput + ['--apply' => true], 0, 'applied');
+    $runGradeRecovery($ungradedInput, 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($ungraded !== $sis->sql->one('sis_academic_credits', ['id' => $ungraded['id']])) {
+    throw new RuntimeException('The recovered credit differs from the original ungraded credit.');
+}
 $grades = array_column($ledger->choices($student->id, $section->id, $enrollment->id)["items"], "id", "code");
 $initial = $ledger->review(
     $student->id,
@@ -131,13 +162,6 @@ $console = $kernel->all()['sis:projections:grade-change-requests']->getApplicati
 $autoExit = $console->isAutoExitEnabled();
 $console->setAutoExit(false);
 $recoveryMode = \Application\Provider\MaintenanceServiceProvider::mode($app);
-$runGradeRecovery = static function (array $options, int $exit, string $status) use ($kernel): void {
-    $out = new \Symfony\Component\Console\Output\BufferedOutput();
-    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options), $out);
-    if ($code !== $exit || json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
-        throw new RuntimeException('Grade-change recovery produced an unexpected or non-minimized status.');
-    }
-};
 $sis->sql->execute('DELETE FROM sis_grade_change_requests WHERE id = ?', [$id]);
 $runGradeRecovery($gradeRecoveryInput, 3, 'needs_reconciliation');
 $runGradeRecovery($gradeRecoveryInput + ['--apply' => true], 1, 'maintenance_required');
