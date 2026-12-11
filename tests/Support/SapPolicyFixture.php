@@ -12,10 +12,10 @@ final class SapPolicyFixture
     public EntityId $schedule;
     public array $scheduleInput;
 
-    public function __construct()
+    public function __construct(?\SisFixture $fixture = null)
     {
         require_once __DIR__ . '/SapAssessmentFixture.php';
-        $this->sap = new SapAssessmentFixture();
+        $this->sap = new SapAssessmentFixture(fixture: $fixture);
         $this->sap->input['minimum_gpa_milli'] = 1500;
         $this->sap->input['pace_numerator'] = 1;
         $this->sap->input['pace_denominator'] = 2;

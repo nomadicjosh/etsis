@@ -89,3 +89,18 @@ A later cohort change leaves the original assessment readable and correctable wi
 Credit bands do not identify completed academic years. In particular, the separate numeric second-year checkpoint is supported through an explicit [academic-year review](sap-academic-year-reviews.md), rather than inferred from progression credits. Complete program/calendar and additional-category qualification, automatic derivation of remaining requirements, special-program rules, institution-qualified notice delivery, general eligibility and federal packaging/disbursement acceptance remain open in the [roadmap](development-roadmap.md).
 
 [Reviewed academic-year applicability and second-year GPA](sap-academic-year-reviews.md) now retain explicit program-length rules, actual stage/calendar attestations and a numeric qualitative checkpoint. Existing outcomes and plans consume the combined GPA result. Automatic year/calendar derivation, comparable non-GPA standards and complete remaining-requirement qualification remain separate work.
+
+## Restore a published SAP policy or program schedule
+
+Use the original policy or schedule ULID from the accepted publication. The SAP recovery command uses the assessment selector for both kinds of policy record.
+
+```sh
+php codex sis:projections:sap --assessment=POLICY_ULID --json
+php codex sis:projections:sap --assessment=SCHEDULE_ULID --json
+```
+
+Inspect each affected record. If inspection reports `needs_reconciliation`, preserve a matched backup, drain writers and repeat the selected command with `--apply` during maintenance. Reinspect for `ready`, then verify the authorized schedule and policy match for a representative student and period.
+
+Policy recovery verifies the protected publications and their operation receipts. Schedule recovery also verifies the exact policy revisions selected by its entries and their receipts. After recovery each period still uses its selected revision, including when the policy has a newer publication. For unverifiable evidence, follow the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed **2 tests with 36 assertions** across SAP publication and student outcome recovery. The publication case covered read-only inspection, refusal on a missing selected policy receipt, and a new assessment using the recovered schedule’s original policy selection. The focused local suite passed **28 tests with 142 assertions**.

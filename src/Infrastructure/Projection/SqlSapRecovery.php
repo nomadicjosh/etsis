@@ -72,33 +72,23 @@ final readonly class SqlSapRecovery
                 throw new CorruptHistoryException();
             }
             $facts = $outcome ? $record['state']['decision'] : $record['definition'];
-            if (!$outcome && $facts['kind'] !== 'student') {
-                return 'unsupported_scope';
-            }
-            $sourceStream = $sourceAnchor = null;
-            if ($outcome) {
-                $reference = $facts['assessment'];
-                $assessment = new EntityId($reference['id']);
-                $sourceStream = SapAssessmentLedger::stream($assessment);
-                $sourceAnchor = $this->evidence->anchor($sourceStream);
-                $history = $this->assessments->replay($assessment, $budget, $observe($sourceAnchor['id']));
-                $source = $history['history'][$reference['version'] - 1] ?? null;
-                if (
-                    ($history['version'] ?? null) !== (int) $sourceAnchor['version'] ||
-                    ($source['event_id'] ?? null) !== $reference['event_id'] ||
-                    LedgerSchema::hash($source['definition']) !== LedgerSchema::hash($reference['definition'])
-                ) {
-                    throw new CorruptHistoryException();
+            $sources = $this->retainedSources($facts, $outcome, $budget, $observe);
+            $studentScope = $outcome || $facts['kind'] === 'student';
+            $identity = $this->identity($facts, $studentScope);
+            if ($apply) {
+                if ($studentScope) {
+                    $this->sql->lock('sis_persons', $facts['person_id'], 'id');
+                    $this->sql->lock('sis_students', $facts['student_id'], 'id');
+                } else {
+                    $this->sql->lock('sis_programs', $facts['program']['id'], 'id');
                 }
             }
-            $identity = $this->identity($facts);
-            if ($apply) {
-                $this->sql->lock('sis_persons', $facts['person_id'], 'id');
-                $this->sql->lock('sis_students', $facts['student_id'], 'id');
-            }
             if (
-                ($before !== null && $before['student_id'] !== $facts['student_id']) ||
-                ($before !== null && $outcome && $before['pursuit_id'] !== $facts['pursuit_id'])
+                ($before !== null && $before['student_id'] !== ($facts['student_id'] ?? null)) ||
+                ($before !== null && $outcome && $before['pursuit_id'] !== $facts['pursuit_id']) ||
+                ($before !== null && !$outcome && (
+                    $before['program_id'] !== $facts['program']['id'] || $before['kind'] !== $facts['kind']
+                ))
             ) {
                 throw new CorruptHistoryException();
             }
@@ -114,9 +104,9 @@ final readonly class SqlSapRecovery
             $stable = $apply ? !$repair->changed([$table => ['before' => $after, 'wanted' => $wanted]])
                 : $after === $before;
             if (
-                !$stable || $this->identity($facts) !== $identity ||
+                !$stable || $this->identity($facts, $studentScope) !== $identity ||
                 $this->evidence->anchor($stream) !== $anchor ||
-                ($sourceStream !== null && $this->evidence->anchor($sourceStream) !== $sourceAnchor) ||
+                !$this->sourcesMatch($sources) ||
                 $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
                 ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
             ) {
@@ -127,8 +117,58 @@ final readonly class SqlSapRecovery
         });
     }
 
-    private function identity(array $facts): array
+    /** Verify exact source revisions with one replay per referenced stream. */
+    private function retainedSources(array $facts, bool $outcome, HistoryReadBudget $budget, \Closure $observe): array
     {
+        $references = $outcome ? [$facts['assessment']] : [];
+        if (!$outcome && $facts['kind'] === 'schedule') {
+            $references = array_column($facts['entries'], 'policy');
+        }
+        $sources = $records = [];
+        foreach ($references as $reference) {
+            $id = $reference['id'];
+            if (!isset($sources[$id])) {
+                $identity = new EntityId($id);
+                $stream = SapAssessmentLedger::stream($identity);
+                $anchor = $this->evidence->anchor($stream);
+                $record = $this->assessments->replay($identity, $budget, $observe($anchor['id']));
+                if (($record['version'] ?? null) !== (int) $anchor['version']) {
+                    throw new CorruptHistoryException();
+                }
+                $sources[$id] = [$stream, $anchor];
+                $records[$id] = $record['history'];
+            }
+            $source = $records[$id][$reference['version'] - 1] ?? null;
+            if (
+                ($source['event_id'] ?? null) !== $reference['event_id'] ||
+                ($outcome && LedgerSchema::hash($source['definition']) !==
+                    LedgerSchema::hash($reference['definition'])) ||
+                (!$outcome && (
+                    $source['definition']['kind'] !== 'policy' ||
+                    $source['definition']['program']['id'] !== $facts['program']['id']
+                ))
+            ) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $sources;
+    }
+
+    private function sourcesMatch(array $sources): bool
+    {
+        foreach ($sources as [$stream, $anchor]) {
+            if ($this->evidence->anchor($stream) !== $anchor) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    private function identity(array $facts, bool $studentScope): array
+    {
+        if (!$studentScope) {
+            return $this->evidence->row('sis_programs', $facts['program']['id']) ?? throw new CorruptHistoryException();
+        }
         $student = $this->evidence->row('sis_students', $facts['student_id']) ?? throw new CorruptHistoryException();
         $pursuit = $this->evidence->row('sis_student_programs', $facts['pursuit_id'])
         ?? throw new CorruptHistoryException();

@@ -337,6 +337,82 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testSapPolicyScheduleRecoveryPreservesTheSelectedPolicyVersion(): void
+    {
+        require_once dirname(__DIR__) . '/Support/SapPolicyFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\SapPolicyFixture($s);
+        $policy = $f->sap->policy;
+        $schedule = $f->schedule;
+        $table = 'sis_sap_assessments';
+        $policyKey = ['id' => $policy->value];
+        $scheduleKey = ['id' => $schedule->value];
+        $matches = $f->match();
+        $f->sap->input['minimum_gpa_milli'] = 1750;
+        $f->sap->save($policy, 2, null, $f->sap->input);
+        $before = $this->fixture->facts();
+        $expectedPolicy = $s->sql->one($table, $policyKey);
+        $expectedSchedule = $s->sql->one($table, $scheduleKey);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $repair = new \Infrastructure\Projection\SqlSapRecovery(
+            $s->sql,
+            $history,
+            $f->sap->ledger,
+            new \Domain\Aid\Service\SapOutcomeLedger(
+                new \Infrastructure\Persistence\Repository\SqlSapOutcomeRepository($s->sql),
+                $history,
+            ),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($policy, false, false, 500));
+        self::assertSame('ready', $repair->run($schedule, false, false, 500));
+        $s->sql->execute('DELETE FROM sis_sap_assessments WHERE id = ?', [$policy->value]);
+        $s->sql->update($table, ['active' => 0, 'version' => 99], $scheduleKey);
+        $damaged = $s->sql->one($table, $scheduleKey);
+        self::assertSame('maintenance_required', $repair->run($schedule, false, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($policy, false, false, 500));
+            self::assertSame('needs_reconciliation', $repair->run($schedule, false, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $s->sql->one($table, $scheduleKey));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $events = $history->page(\Domain\Aid\Service\SapAssessmentLedger::stream($policy))->events;
+        $op = $events[1]->operation->value;
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $op]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$op]);
+        try {
+            $repair->run($schedule, false, true, 500);
+            self::fail('Schedule repair accepted a missing selected policy receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $s->sql->one($table, $scheduleKey));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run($schedule, false, true, 500));
+        self::assertSame('applied', $repair->run($policy, false, true, 500));
+        self::assertSame('ready', $repair->run($schedule, false, false, 500));
+        self::assertSame('ready', $repair->run($policy, false, false, 500));
+        self::assertSame($expectedPolicy, $s->sql->one($table, $policyKey));
+        self::assertSame($expectedSchedule, $s->sql->one($table, $scheduleKey));
+        self::assertSame($before, $this->fixture->facts());
+        $match = $f->match();
+        self::assertSame(2, $match['policy']['version']);
+        self::assertSame($matches['policy'], $match['policy']);
+        $accepted = $f->sap->save(null, 0, $f->sap->aid->student, $f->assessment());
+        self::assertSame(1, $accepted['version']);
+    }
+
     public function testSapRecoveryRestoresAssessmentAndDeliveredOutcome(): void
     {
         require_once dirname(__DIR__) . '/Support/SapAssessmentFixture.php';

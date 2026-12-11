@@ -20,9 +20,9 @@ final class ReconcileSapCommand extends ConsoleCommand
     public const string NAME = 'sis:projections:sap';
 
     protected string $name = self::NAME;
-    protected string $description = 'Inspect or restore a recorded student SAP assessment or outcome.';
+    protected string $description = 'Inspect or restore a recorded SAP assessment, outcome, policy or schedule.';
     protected array $options = [
-        ['assessment', null, 'required', 'Select the student assessment by ULID.'],
+        ['assessment', null, 'required', 'Select the assessment, policy or schedule by ULID.'],
         ['outcome', null, 'required', 'Select the student outcome by ULID.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore the verified view during maintenance.'],

@@ -85,3 +85,41 @@ if (
 ) {
     throw new RuntimeException('Another owner read a selected SAP assessment.');
 }
+
+$command = 'sis:projections:sap';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (\Domain\Shared\ValueObject\EntityId $id, bool $apply, int $exit, string $status) use (
+    $kernel,
+    $command,
+): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $flags = ['command' => $command, '--assessment' => $id->value, '--json' => true];
+    $input = new \Symfony\Component\Console\Input\ArrayInput($apply ? $flags + ['--apply' => true] : $flags);
+    if (
+        $kernel->handle($input, $out) !== $exit ||
+        json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('SAP publication recovery returned an unexpected status.');
+    }
+};
+$journal = \EventStoreFixture::historyDigest($sis->sql);
+try {
+    foreach ([$sap->policy, $policyFixture->schedule] as $id) {
+        $sis->sql->execute('DELETE FROM sis_sap_assessments WHERE id = ?', [$id->value]);
+        $recover($id, false, 3, 'needs_reconciliation');
+    }
+    $mode->down();
+    foreach ([$sap->policy, $policyFixture->schedule] as $id) {
+        $recover($id, true, 0, 'applied');
+        $recover($id, false, 0, 'ready');
+    }
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($journal !== \EventStoreFixture::historyDigest($sis->sql)) {
+    throw new RuntimeException('SAP publication recovery changed accepted history.');
+}

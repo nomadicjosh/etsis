@@ -1102,3 +1102,7 @@ The [operator procedure](registration-history.md#restore-prerequisite-permission
 ## Student SAP assessment and outcome recovery
 
 The [operator procedure](sap-outcomes-and-notices.md#restore-student-sap-assessment-and-outcome-views) restores selected assessment headers and outcome views. Outcome repair verifies its retained assessment reference and returns the notice to its recorded delivery or acknowledgment state.
+
+## Published SAP policy and schedule recovery
+
+The [operator procedure](sap-policy-schedules-and-progression.md#restore-a-published-sap-policy-or-program-schedule) restores either publication view from protected history. Schedule recovery verifies the precise policy revisions and receipts its current entries select.
