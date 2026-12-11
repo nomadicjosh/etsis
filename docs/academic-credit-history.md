@@ -753,7 +753,7 @@ Inspection writes nothing. If it reports `needs_reconciliation`, preserve a matc
 
 The repair verifies the selected enrollment and credit histories and their receipts, the original versioned grade definition and its publication receipt, and the non-grade fields and bindings of the existing credit. It restores the grade reference, completed credits and grade points exactly as retained. It does not reapprove a correction, recalculate against today's scale, change attempted credits, adjust charges, reopen an enrollment, or send notices. No new event or receipt is created.
 
-The default repair does not recreate a missing credit row or repair attempted-credit, routing, or posting-term damage. Use the [missing-credit option](#restore-a-missing-posted-institutional-credit) only when the entire posted credit row is absent. Use the [separate credit-unit option](#restore-attempted-credits-after-a-recorded-grade-correction) only for an accepted unit correction. Early-removed, ungraded, legacy unversioned and non-institutional credits are outside its scope. If the grade definition is damaged, use [grading scale recovery](#restore-published-grading-scales-and-grade-definitions) first. If the protected evidence does not verify, start with the [emergency recovery runbook](emergency-history-recovery.md).
+The default repair does not recreate a missing credit row or repair attempted-credit, routing, or posting-term damage. Use the [missing-credit option](#restore-a-missing-posted-institutional-credit) only when the entire posted credit row is absent. Use the [separate credit-unit option](#restore-attempted-credits-after-a-recorded-grade-correction) only for an accepted unit correction. The default repair covers posted institutional credits, including [recorded grades with an unversioned definition](#restore-a-recorded-grade-with-an-unversioned-definition). If a published grade definition is damaged, use [grading scale recovery](#restore-published-grading-scales-and-grade-definitions) first. If the protected evidence does not verify, start with the [emergency recovery runbook](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed **3 tests with 56 assertions** across institutional grade, grade-change request and grading-scale recovery. The institutional grade case used an independently approved correction and verified read-only inspection, refusal on unrelated damage and a missing publication receipt, maintenance rollback, and a safe retry of the original approval after repair.
 
@@ -798,6 +798,20 @@ php codex sis:projections:institutional-grade --credit=CREDIT_ULID --missing-cre
 Inspection checks the registration and credit histories, their original receipts and any retained course publication. If it reports `needs_reconciliation`, preserve a matched backup, drain writers and repeat the command with `--apply` during maintenance. Reinspect for `ready`. The restored credit appears at its original revision with an empty grade and the recorded attempted credits. Staff can then use the ordinary first-grade workflow. The ungraded scope covers active institutional credits opened by recorded registration.
 
 Isolated PostgreSQL passed **3 tests with 51 assertions**. The ungraded case verified read-only inspection, refusal when the opening receipt was missing, and successful first-grade posting after recovery.
+
+## Restore a recorded grade with an unversioned definition
+
+Use the ordinary institutional-grade repair when a protected grade decision retained the facts of an older grade whose original definition has no scale publication. Select the internal academic credit ULID.
+
+```sh
+php codex sis:projections:institutional-grade --credit=CREDIT_ULID --json
+```
+
+For a wholly missing credit opened by recorded registration, add `--missing-credit`. Inspect first. If it reports `needs_reconciliation`, preserve a matched backup, drain writers and repeat with `--apply` during maintenance.
+
+The existing grade definition must match the protected decision’s grade ID, code, point value, passing flag, and GPA flag. The repair preserves the original grade identity and its unknown publication provenance. A missing or changed grade definition requires source recovery through the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed **3 tests with 51 assertions**. The selected legacy-grade case verified refusal when the retained definition was changed or missing and successful restoration of both a damaged grade view and a missing credit.
 
 ## Restore a missing withdrawn credit with an unknown grade
 

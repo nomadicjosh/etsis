@@ -100,7 +100,6 @@ final readonly class SqlInstitutionalGradeRecovery
             $before = $binding['academic_credit'];
             if (
                 (!$missingCredit && $before === null) || $facts['status'] === 'D' ||
-                ($grade !== null && $grade['scale_id'] === null) ||
                 ($grade === null && (!$missingCredit || !in_array($facts['status'], ['A', 'N', 'W'], true) ||
                     ($facts['basis'] ?? 'standard') !== 'standard'))
             ) {
@@ -158,7 +157,8 @@ final readonly class SqlInstitutionalGradeRecovery
                 ($missingCredit && !$this->matchesMissingSource($restore)) ||
                 ($gradeSource !== null && (
                     $this->evidence->row('sis_grades', $gradeSource['row']['id']) !== $gradeSource['row'] ||
-                    $this->evidence->anchor($gradeSource['stream']) !== $gradeSource['anchor']
+                    ($gradeSource['stream'] !== null &&
+                        $this->evidence->anchor($gradeSource['stream']) !== $gradeSource['anchor'])
                 )) ||
                 $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
                 ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
@@ -193,10 +193,22 @@ final readonly class SqlInstitutionalGradeRecovery
 
     private function verifyGrade(array $grade, HistoryReadBudget $budget, array &$receipts): array
     {
-        $published = new StreamReference(new GradingScaleId($grade['scale_id']), 'grading_scale');
-        $anchor = $this->evidence->anchor($published);
         $gradeId = new EntityId($grade['id']);
         $gradeRow = $this->evidence->row('sis_grades', $gradeId->value) ?? throw new CorruptHistoryException();
+        if ($grade['scale_id'] === null) {
+            if (
+                $gradeRow['scale_id'] !== null || $gradeRow['scale_version_id'] !== null ||
+                (string) $gradeRow['points_milli'] !== (string) $grade['points_milli'] ||
+                !in_array($gradeRow['passes'], [0, 1, '0', '1'], true) ||
+                !in_array($gradeRow['counts_gpa'], [0, 1, '0', '1'], true) ||
+                GradeSnapshot::fromRow($gradeRow)->facts !== GradeSnapshot::fromRow($grade)->facts
+            ) {
+                throw new CorruptHistoryException();
+            }
+            return ['row' => $gradeRow, 'stream' => null, 'anchor' => null];
+        }
+        $published = new StreamReference(new GradingScaleId($grade['scale_id']), 'grading_scale');
+        $anchor = $this->evidence->anchor($published);
         $verifiedGrade = GradeSnapshot::fromRow($this->grades->snapshot($gradeId, $budget));
         if ($verifiedGrade->facts !== GradeSnapshot::fromRow($grade)->facts) {
             throw new CorruptHistoryException();

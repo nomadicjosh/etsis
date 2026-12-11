@@ -1074,3 +1074,7 @@ The [operator procedure](academic-credit-history.md#restore-a-missing-ungraded-i
 ## Missing withdrawn credit with an unknown grade
 
 The [operator procedure](academic-credit-history.md#restore-a-missing-withdrawn-credit-with-an-unknown-grade) restores the retained credit after verifying the paired late withdrawal. The ordinary evidence review governs any later grade decision.
+
+## Unversioned institutional grade recovery
+
+The [operator procedure](academic-credit-history.md#restore-a-recorded-grade-with-an-unversioned-definition) restores the credit using its protected grade snapshot and matching retained definition. The original grade identity and publication provenance are preserved.

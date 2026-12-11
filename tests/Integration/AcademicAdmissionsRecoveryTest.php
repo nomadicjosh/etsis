@@ -2053,6 +2053,74 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $repair->run($credit, false, 500));
     }
 
+    public function testUnversionedInstitutionalGradeRecoveryVerifiesTheOriginalRetainedDefinition(): void
+    {
+        $s = $this->fixture->sis;
+        $grade = EntityId::generate();
+        $s->legacyGrade(new \Domain\Gradebook\GradeDefinition($grade, 'B', 3000, true, true));
+        $s->sql->update(
+            'users',
+            ['email' => 'fictional-faculty@example.invalid'],
+            ['user_id' => $s->access->actor->value],
+        );
+        $s->admissionsService()->createPerson($s->access->actor, 'Fictional', 'Faculty');
+        $student = $s->student($s->user());
+        $section = $s->section(fee: 0, faculty: $s->access->actor);
+        $this->fixture->publishOffering($section);
+        $enrollment = $s->service->register($student->id, $section->id, true);
+        $ledger = $s->academicCredits();
+        $review = $ledger->review($student->id, $section->id, $enrollment->id, $grade, 0);
+        $receipt = $ledger->commit($student->id, $section->id, $review['review_token']);
+        $table = 'sis_academic_credits';
+        $expected = $s->sql->one($table, ['source_id' => $enrollment->id->value]);
+        $credit = new EntityId($expected['id']);
+        $scope = ['id' => $credit->value];
+        $gradeScope = ['id' => $grade->value];
+        self::assertNull($ledger->auditFacts($credit, $student->id)['grade']['scale_version_id']);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlInstitutionalGradeRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $ledger,
+            $s->enrollmentLedger(),
+            $s->gradeCatalog(),
+            $mode,
+            $s->transactions,
+        );
+        $before = $this->fixture->facts();
+        $s->sql->update($table, ['grade_id' => null, 'completed_milli' => 0, 'grade_points_milli' => 0], $scope);
+        $damaged = $s->sql->one($table, $scope);
+        $s->sql->update('sis_grades', ['points_milli' => 3999], $gradeScope);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('An edited legacy grade definition was accepted as the original.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($damaged, $s->sql->one($table, $scope));
+        }
+        $s->sql->update('sis_grades', ['points_milli' => 3000], $gradeScope);
+        self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        self::assertSame($expected, $s->sql->one($table, $scope));
+
+        $s->sql->execute('DELETE FROM sis_academic_credits WHERE id = ?', [$credit->value]);
+        $legacy = $s->sql->one('sis_grades', $gradeScope);
+        $s->sql->execute('DELETE FROM sis_grades WHERE id = ?', [$grade->value]);
+        try {
+            $repair->run($credit, true, 500, missingCredit: true);
+            self::fail('Recovery invented a missing shared legacy grade definition.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $scope));
+            self::assertSame([], $s->sql->rows('sis_grades', $gradeScope));
+        }
+        $s->sql->insert('sis_grades', $legacy);
+        self::assertSame('applied', $repair->run($credit, true, 500, missingCredit: true));
+        self::assertSame('ready', $repair->run($credit, false, 500, missingCredit: true));
+        self::assertSame($expected, $s->sql->one($table, $scope));
+        self::assertSame($receipt, $ledger->commit($student->id, $section->id, $review['review_token']));
+        self::assertSame($before, $this->fixture->facts());
+    }
+
     public function testMissingWithdrawnCreditRecoveryPreservesTheUnknownGrade(): void
     {
         require_once dirname(__DIR__) . '/Support/EarnedCeuFixture.php';

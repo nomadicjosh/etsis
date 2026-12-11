@@ -145,6 +145,8 @@ Use [missing ungraded-credit recovery](academic-credit-history.md#restore-a-miss
 
 Use [withdrawn-credit recovery](academic-credit-history.md#restore-a-missing-withdrawn-credit-with-an-unknown-grade) for a missing late-withdrawal credit with a recorded unknown grade. This path checks the original paired withdrawal decisions.
 
+Use [unversioned institutional grade recovery](academic-credit-history.md#restore-a-recorded-grade-with-an-unversioned-definition) when a protected grade decision and the retained legacy definition agree. Recoveries of a missing or changed shared grade definition still require separately verified source evidence.
+
 ## Recovery coverage and remaining work
 
 A completed row here means the stated repair exists and has selected fictional qualification. It does not mean every projection in that domain is reconstructible, or that the institution has approved cutover.
