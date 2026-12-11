@@ -142,3 +142,27 @@ if (
         "General student read access disclosed registrar case evidence.",
     );
 }
+
+$hiatusConsole = $kernel->all()['sis:projections:hiatus']->getApplication();
+$hiatusConsole->setAutoExit(false);
+$hiatusMode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$hiatusRecovery = [
+    'command' => 'sis:projections:hiatus', '--case' => $hiatusReview['operation_id'], '--json' => true,
+];
+$runHiatusRecovery = static function (array $options, int $exit, string $status) use ($kernel): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options), $output);
+    if ($code !== $exit || json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Leave-case recovery returned an unexpected or non-minimized status.');
+    }
+};
+$sis->sql->execute('DELETE FROM sis_student_hiatus_actions WHERE id = ?', [$returnReview['operation_id']]);
+$runHiatusRecovery($hiatusRecovery, 3, 'needs_reconciliation');
+$runHiatusRecovery($hiatusRecovery + ['--apply' => true], 1, 'maintenance_required');
+$hiatusMode->down();
+try {
+    $runHiatusRecovery($hiatusRecovery + ['--apply' => true], 0, 'applied');
+    $runHiatusRecovery($hiatusRecovery, 0, 'ready');
+} finally {
+    $hiatusMode->up();
+}

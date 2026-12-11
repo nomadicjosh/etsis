@@ -54,7 +54,7 @@ final readonly class HiatusLedger
             ) {
                 throw new CorruptHistoryException();
             }
-            $this->evidence($stored, $row);
+            $this->verifyEvidence($stored, $row);
         }
         return [
             "tracked" => $stored !== null,
@@ -214,7 +214,7 @@ final readonly class HiatusLedger
         $row =
         $this->records->action($operation) ??
         throw new CorruptHistoryException();
-        $this->evidence($stored, $row);
+        $this->verifyEvidence($stored, $row);
     }
 
     /** Verify a bounded action page in one bounded replay, without exposing raw events.
@@ -235,7 +235,7 @@ final readonly class HiatusLedger
                 $result[$row["id"]] = false;
                 continue;
             }
-            $this->evidence($stored, $row);
+            $this->verifyEvidence($stored, $row);
             $result[$row["id"]] = true;
         }
         return $result;
@@ -265,7 +265,7 @@ final readonly class HiatusLedger
     }
 
     /** @param array<string,mixed> $row */
-    private function evidence(
+    public function verifyEvidence(
         StoredEvent $stored,
         #[\SensitiveParameter] array $row,
     ): void {

@@ -657,6 +657,193 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($accepted, $snapshot());
     }
 
+    public function testHiatusRecoveryPreservesTheAcceptedReturnAndSeparateDecisions(): void
+    {
+        require_once dirname(__DIR__) . '/Support/HiatusFixture.php';
+        $f = $this->fixture;
+        $s = $f->sis;
+        $h = new \HiatusFixture($s);
+        $student = $s->student()->id;
+        $s->sql->update('sis_students', ['active' => 0], ['id' => $student->value]);
+        $case = new \Domain\Student\StudentHiatus(
+            EntityId::generate(),
+            $student,
+            \Domain\Student\Enum\HiatusCode::Leave,
+            new DateRange(new \DateTimeImmutable('2026-08-01'), null),
+        );
+        $h->history->create($case, 'Fictional original leave reason');
+        $returns = $h->returns();
+        $review = $returns->review($student, $case->id, new \DateTimeImmutable('2026-08-10'));
+        $plan = new \Domain\Student\ValueObject\HiatusReturnPlan(
+            new EntityId($review['operation_id']),
+            new \DateTimeImmutable($review['return_on']),
+            $review['revision'],
+            true,
+            $review['review_token'],
+        );
+        $note = 'Fictional reviewed return';
+        $accepted = $returns->commit($student, $case->id, $plan, $note);
+        $before = $f->facts();
+        $tables = [
+            'sis_students', 'sis_student_hiatuses', 'sis_student_hiatus_actions', 'sis_financial_reviews',
+        ];
+        $snapshot = static function () use ($s, $tables): array {
+            $result = [];
+            foreach ($tables as $table) {
+                $rows = array_column($s->sql->rows($table), null, 'id');
+                ksort($rows);
+                $result[$table] = $rows;
+            }
+            return $result;
+        };
+        $original = $snapshot();
+        $window = MaintenanceState::up();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlHiatusRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $h->repository,
+            $h->ledger(),
+            $h->cipher,
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($case->id, true, 500));
+        self::assertSame('ready', $repair->run($case->id, false, 500));
+        $s->sql->update('sis_student_hiatuses', ['ends_on' => null, 'history_position' => null], [
+            'id' => $case->id->value,
+        ]);
+        $s->sql->execute('DELETE FROM sis_student_hiatus_actions WHERE id = ?', [$plan->operation->value]);
+        $createId = array_key_first($snapshot()['sis_student_hiatus_actions']);
+        $s->sql->update('sis_student_hiatus_actions', ['encrypted_content' => 'invalid'], ['id' => $createId]);
+        $damaged = $snapshot();
+
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($case->id, false, 500));
+        } finally {
+            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $snapshot());
+        $window = MaintenanceState::down(300, $s->clock->now());
+
+        $head = $s->sql->one('sis_history_streams', [
+            'stream_type' => 'hiatus_case', 'aggregate_id' => $case->id->value,
+        ]);
+        $receipt = $s->sql->rows('sis_history_operations', ['stream_id' => $head['id']], 1)[0];
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($case->id, true, 500);
+            self::fail('Leave recovery accepted an absent history receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $snapshot());
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_hiatus() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional leave refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_hiatus BEFORE INSERT ON sis_student_hiatus_actions
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_hiatus()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_hiatus BEFORE INSERT ON sis_student_hiatus_actions
+                BEGIN SELECT RAISE(ABORT, 'fictional leave refusal'); END");
+        }
+        try {
+            $repair->run($case->id, true, 500);
+            self::fail('Leave recovery committed after an action write failed.');
+        } catch (PDOException) {
+            self::assertSame($damaged, $snapshot());
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_hiatus ON sis_student_hiatus_actions');
+                $pdo->exec('DROP FUNCTION reject_fixture_hiatus()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_hiatus');
+            }
+        }
+
+        self::assertSame('applied', $repair->run($case->id, true, 500));
+        $restored = $snapshot();
+        foreach ($original['sis_student_hiatus_actions'] as $id => $row) {
+            $actual = $restored['sis_student_hiatus_actions'][$id]['encrypted_content'];
+            self::assertTrue(\Domain\Student\Service\HiatusLedger::same(
+                json_decode($h->cipher->open($row['encrypted_content']), true, flags: JSON_THROW_ON_ERROR),
+                json_decode($h->cipher->open($actual), true, flags: JSON_THROW_ON_ERROR),
+            ));
+            $restored['sis_student_hiatus_actions'][$id]['encrypted_content'] = $row['encrypted_content'];
+        }
+        self::assertSame($original, $restored);
+        self::assertSame('ready', $repair->run($case->id, true, 500));
+        self::assertTrue(\Domain\Student\Service\HiatusLedger::same(
+            $accepted,
+            $returns->commit($student, $case->id, $plan, $note),
+        ));
+        self::assertSame($before, $f->facts());
+        self::assertSame($note, $h->history->history($student, $case->id)['items'][0]['note']);
+        $caseNow = $h->repository->find($case->id);
+        $h->history->void($student, $case->id, EntityId::generate(), $caseNow->revision(), 'Fictional correction');
+        self::assertTrue($h->repository->find($case->id)->voided);
+        self::assertTrue($s->admissions->student($student)->active);
+        self::assertSame('ready', $repair->run($case->id, false, 500));
+    }
+
+    public function testHiatusRecoveryLeavesUnrecordedLegacyEvidenceUntouched(): void
+    {
+        require_once dirname(__DIR__) . '/Support/HiatusFixture.php';
+        $s = $this->fixture->sis;
+        $h = new \HiatusFixture($s);
+        $student = $s->student()->id;
+        $legacy = new \Domain\Student\StudentHiatus(
+            EntityId::generate(),
+            $student,
+            \Domain\Student\Enum\HiatusCode::Leave,
+            new DateRange(new \DateTimeImmutable('2026-08-01')),
+        );
+        $h->repository->add($legacy);
+        $h->repository->addAction(
+            $legacy->id,
+            $legacy->id,
+            $s->access->actor,
+            'created',
+            $h->cipher->seal('Fictional retained legacy artifact'),
+            '2026-08-01T08:00:00+00:00',
+        );
+        $prior = $h->repository->action($legacy->id);
+        $operation = EntityId::generate();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlHiatusRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $h->repository,
+            $h->ledger(),
+            $h->cipher,
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('unrecorded', $repair->run($legacy->id, true, 500));
+        $h->history->end(
+            $student,
+            $legacy->id,
+            $operation,
+            new \DateTimeImmutable('2026-08-20'),
+            $legacy->revision(),
+            'Fictional recorded amendment',
+        );
+        $s->sql->execute('DELETE FROM sis_student_hiatus_actions WHERE id = ?', [$operation->value]);
+        self::assertSame('applied', $repair->run($legacy->id, true, 500));
+        self::assertSame($prior, $h->repository->action($legacy->id));
+        self::assertSame('2026-08-20', $h->repository->find($legacy->id)->dates->end->format('Y-m-d'));
+        self::assertSame('ready', $repair->run($legacy->id, false, 500));
+    }
+
     public function testPrimaryDesignationRepairKeepsTheLaterSelectedPursuit(): void
     {
         $f = $this->fixture;

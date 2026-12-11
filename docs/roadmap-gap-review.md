@@ -959,3 +959,8 @@ Three connected 2027 production-service journeys cover a genuine prospect throug
 ## Reviewed operational offering changes for student reinstatement (2026-12-03)
 
 The registrar can now review capacity, instructor, section-fee and self-registration changes while preserving the original withdrawn attempt’s academic and financial facts. Genuine published amendments retain both protected publication positions: original academic reference and current eligibility evidence. The staff comparison is readable again in restricted history. Unknown/removed attempts, changed pursuits, grading or academic offering definitions remain open reconciliation requirements. Current permission/hold/seat/waitlist/policy checks, source-bound expiry, exact original retries, bounded protected-publication verification and atomic final-audit rollback remain enforced. The focused evidence is248PHPtests/1212assertions and25distinct registration browser cases; broader native/institutional release acceptance remains open.
+
+
+## Recorded leave-case recovery
+
+The recovery tool can now compare and restore one leave-case view, its checkpoint and its recorded encrypted action evidence. It verifies the case's protected operation receipts and preserves unrecorded legacy artifacts without treating them as historical decisions. It does not repeat the activity, enrollment, academic or financial actions of a withdrawal or return. The [operator procedure](student-activity-history.md#restore-a-recorded-leave-case-view) covers inspection, maintenance-only repair and authorized recheck. Other lifecycle and progress projections remain separate recovery work.
