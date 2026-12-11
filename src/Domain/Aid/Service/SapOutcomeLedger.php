@@ -23,7 +23,7 @@ final readonly class SapOutcomeLedger
     {
     }
 
-    private function stream(EntityId $id): StreamReference
+    public static function stream(EntityId $id): StreamReference
     {
         return new StreamReference(new SapOutcomeId($id->value), 'sap_outcome');
     }
@@ -37,11 +37,31 @@ final readonly class SapOutcomeLedger
     {
         $row = $this->records->find($id);
         $budget ??= new HistoryReadBudget(maximumEvents: 128, maximumBytes: 2097152, maximumMilliseconds: 2000);
+        $result = $this->replay($id, $budget);
+        if ($row === null && $result === null) {
+            return null;
+        }
+        if ($row === null || $result === null) {
+            throw new CorruptHistoryException();
+        }
+        foreach ($result['header'] as $key => $value) {
+            $actual = is_int($value) ? (int) $row[$key] : $row[$key];
+            if ($actual !== $value) {
+                throw new CorruptHistoryException();
+            }
+        }
+        unset($result['header']);
+        return $result;
+    }
+
+    /** Internal protected replay for projection recovery. */
+    public function replay(EntityId $id, HistoryReadBudget $budget, ?\Closure $observe = null): ?array
+    {
         $cursor = null;
         $items = [];
         $old = null;
         do {
-            $page = $budget->page($this->history, $this->stream($id), $cursor);
+            $page = $budget->page($this->history, self::stream($id), $cursor);
             foreach ($page->events as $stored) {
                 $event = $stored->event;
                 $p = $event->payload();
@@ -73,6 +93,7 @@ final readonly class SapOutcomeLedger
                 if ($id->value !== self::studentId(new EntityId($old['decision']['pursuit_id']))->value) {
                     throw new CorruptHistoryException();
                 }
+                $observe?->__invoke($stored);
                 $items[] = ['version' => $event->playhead(), 'event_id' => (string) $event->eventId(),
                     'definition' => $p['definition'], 'actor_id' => $context->actor->value,
                          'reason' => $context->reason,
@@ -82,21 +103,15 @@ final readonly class SapOutcomeLedger
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        if ($row === null && $items === []) {
-            return null;
-        }
-        if ($row === null || $items === []) {
+        if (count($items) !== $page->throughVersion) {
             throw new CorruptHistoryException();
         }
-        $last = $items[count($items) - 1];
-        $expected = self::header($old, $last['version'], $last['event_id']);
-        foreach ($expected as $key => $value) {
-            $actual = in_array($key, ['version', 'notice_pending'], true) ? (int) $row[$key] : $row[$key];
-            if ($actual !== $value) {
-                throw new CorruptHistoryException();
-            }
+        if ($items === []) {
+            return null;
         }
-        return ['id' => $id->value, 'version' => $last['version'], 'state' => $old, 'history' => $items];
+        $last = $items[array_key_last($items)];
+        return ['id' => $id->value, 'version' => $last['version'], 'state' => $old, 'history' => $items,
+            'header' => self::header($old, $last['version'], $last['event_id'])];
     }
 
     private static function header(array $d, int $version, string $event): array
@@ -117,14 +132,14 @@ final readonly class SapOutcomeLedger
         EventContext $context
     ): array {
         $event = SapOutcomeWasRecorded::occur(
-            $this->stream($id)->aggregateId,
+            self::stream($id)->aggregateId,
             ['definition' => $d, 'operation_id' => $context->correlation->value,
                 'basis_hash' => $basis, 'input_hash' => $inputHash,
                 'intent' => LedgerSchema::hash([$d, $context->reason, $basis, $inputHash])],
             ['__aggregate_type' => 'sap_outcome']
         )->withPlayhead($version + 1);
         $old = $this->load($id);
-        $this->history->append($this->stream($id), $context->correlation, $version, $context, [$event]);
+        $this->history->append(self::stream($id), $context->correlation, $version, $context, [$event]);
         $state = SapOutcomeRules::apply($old['state'] ?? null, $d, $version + 1);
         $this->records->save($id, self::header($state, $version + 1, (string) $event->eventId()), $version);
         return ['id' => $id->value, 'version' => $version + 1, 'event_id' => (string) $event->eventId()];

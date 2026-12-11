@@ -88,3 +88,43 @@ $input = $outcomeFixture->decision() + ['id' => $saved['id'],
 if ($teachingPost($base . 'review/', $input)->getStatusCode() !== 403) {
     throw new RuntimeException('Outcome mutation ignored SQL duty revocation.');
 }
+
+$command = 'sis:projections:sap';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + ['command' => $command, '--json' => true]);
+    if (
+        $kernel->handle($input, $out) !== $exit ||
+        json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('SAP recovery returned an unexpected status.');
+    }
+};
+$assessment = $outcomeFixture->assessment->value;
+$journal = \EventStoreFixture::historyDigest($sis->sql);
+$sis->sql->execute('DELETE FROM sis_sap_assessments WHERE id = ?', [$assessment]);
+$sis->sql->execute('DELETE FROM sis_sap_outcomes WHERE id = ?', [$saved['id']]);
+try {
+    $assessmentScope = ['--assessment' => $assessment];
+    $outcomeScope = ['--outcome' => $saved['id']];
+    $recover($assessmentScope + $outcomeScope, 2, 'invalid_input');
+    foreach ([$assessmentScope, $outcomeScope] as $scope) {
+        $recover($scope, 3, 'needs_reconciliation');
+        $recover($scope + ['--apply' => true], 1, 'maintenance_required');
+    }
+    $mode->down();
+    foreach ([$assessmentScope, $outcomeScope] as $scope) {
+        $recover($scope + ['--apply' => true], 0, 'applied');
+        $recover($scope, 0, 'ready');
+    }
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($journal !== \EventStoreFixture::historyDigest($sis->sql)) {
+    throw new RuntimeException('SAP recovery changed accepted journal records.');
+}

@@ -31,12 +31,15 @@ final class PaymentGatewayFixture
     public EntityId $connection;
     public array $input;
 
-    public function __construct(bool $configure = true, ?\Domain\Audit\Repository\AuditTrail $audit = null)
-    {
+    public function __construct(
+        bool $configure = true,
+        ?\Domain\Audit\Repository\AuditTrail $audit = null,
+        ?\SisFixture $fixture = null,
+    ) {
         require_once __DIR__ . '/CampusFixture.php';
         require_once __DIR__ . '/FictionalGatewayPolicy.php';
         require_once __DIR__ . '/FictionalGatewayClient.php';
-        $this->campus = new \CampusFixture();
+        $this->campus = new \CampusFixture($fixture);
         $s = $this->sis = $this->campus->sis;
         $s->registrationService();
         $s->sql->update('users', ['sign_in_enabled' => 1], ['user_id' => $s->access->actor->value]);

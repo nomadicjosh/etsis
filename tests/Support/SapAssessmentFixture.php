@@ -21,10 +21,10 @@ final class SapAssessmentFixture
     public array $input;
     public EntityId $policy;
     public EntityId $pursuit;
-    public function __construct(?\DateTimeImmutable $now = null)
+    public function __construct(?\DateTimeImmutable $now = null, ?\SisFixture $fixture = null)
     {
         require_once __DIR__ . '/AidFixture.php';
-        $this->aid = new AidFixture();
+        $this->aid = new AidFixture($fixture);
         $s = $this->aid->g->sis;
         $s->clock->time = $now ?? new \DateTimeImmutable('2026-12-21T12:00:00Z');
         foreach ([SapAssessmentService::READ, SapAssessmentService::MANAGE, SapAssessmentService::EVALUATE] as $name) {

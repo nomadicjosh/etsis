@@ -22,7 +22,7 @@ final readonly class SapAssessmentLedger
     public function __construct(public SapAssessmentRepository $records, private HistoricalEventStore $history)
     {
     }
-    private function stream(EntityId $id): StreamReference
+    public static function stream(EntityId $id): StreamReference
     {
         return new StreamReference(new SapAssessmentId($id->value), 'sap_assessment');
     }
@@ -34,11 +34,31 @@ final readonly class SapAssessmentLedger
     {
         $row = $this->records->find($id);
         $budget ??= new HistoryReadBudget(maximumEvents: 64, maximumBytes: 1048576, maximumMilliseconds: 2000);
+        $result = $this->replay($id, $budget);
+        if ($row === null && $result === null) {
+            return null;
+        }
+        if ($row === null || $result === null) {
+            throw new CorruptHistoryException();
+        }
+        foreach ($result['header'] as $key => $value) {
+            $actual = is_int($value) ? (int) $row[$key] : $row[$key];
+            if ($actual !== $value) {
+                throw new CorruptHistoryException();
+            }
+        }
+        unset($result['header']);
+        return $result;
+    }
+
+    /** Internal protected replay for projection recovery. */
+    public function replay(EntityId $id, HistoryReadBudget $budget, ?\Closure $observe = null): ?array
+    {
         $cursor = null;
         $items = [];
         $old = null;
         do {
-            $page = $budget->page($this->history, $this->stream($id), $cursor);
+            $page = $budget->page($this->history, self::stream($id), $cursor);
             foreach ($page->events as $stored) {
                 $event = $stored->event;
                 $p = $event->payload();
@@ -70,6 +90,7 @@ final readonly class SapAssessmentLedger
                 ) {
                     throw new CorruptHistoryException();
                 }
+                $observe?->__invoke($stored);
                 $items[] = ['version' => $event->playhead(), 'event_id' => (string) $event->eventId(),
                     'definition' => $old, 'actor_id' => $context->actor->value, 'reason' => $context->reason,
                     'operation_id' => $p['operation_id'], 'basis_hash' => $p['basis_hash'],
@@ -78,22 +99,17 @@ final readonly class SapAssessmentLedger
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        if ($row === null && $items === []) {
-            return null;
-        }
-        if ($row === null || $items === []) {
+        if (count($items) !== $page->throughVersion) {
             throw new CorruptHistoryException();
         }
-        $last = $items[count($items) - 1];
-        $expected = self::header($old, $last['version'], $last['event_id']);
-        foreach ($expected as $key => $value) {
-            $actual = in_array($key, ['version', 'active'], true) ? (int) $row[$key] : $row[$key];
-            if ($actual !== $value) {
-                throw new CorruptHistoryException();
-            }
+        if ($items === []) {
+            return null;
         }
-        return ['id' => $id->value, 'version' => $last['version'], 'definition' => $old, 'history' => $items];
+        $last = $items[array_key_last($items)];
+        return ['id' => $id->value, 'version' => $last['version'], 'definition' => $old, 'history' => $items,
+            'header' => self::header($old, $last['version'], $last['event_id'])];
     }
+
     private static function header(array $d, int $version, string $event): array
     {
         return ['version' => $version, 'event_id' => $event, 'source_hash' => LedgerSchema::hash($d),
@@ -118,13 +134,13 @@ final readonly class SapAssessmentLedger
             throw new \Domain\Shared\EventSourcing\HistoryReadLimitException();
         }
         $event = SapAssessmentWasRecorded::occur(
-            $this->stream($id)->aggregateId,
+            self::stream($id)->aggregateId,
             ['definition' => $d, 'operation_id' => $context->correlation->value,
                 'basis_hash' => $basis, 'input_hash' => $inputHash,
                 'intent' => LedgerSchema::hash([$d, $context->reason, $basis, $inputHash])],
             ['__aggregate_type' => 'sap_assessment']
         )->withPlayhead($version + 1);
-        $this->history->append($this->stream($id), $context->correlation, $version, $context, [$event]);
+        $this->history->append(self::stream($id), $context->correlation, $version, $context, [$event]);
         $this->records->save($id, self::header($d, $version + 1, (string) $event->eventId()), $version);
         return ['id' => $id->value, 'version' => $version + 1, 'event_id' => (string) $event->eventId()];
     }

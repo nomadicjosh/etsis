@@ -177,6 +177,10 @@ Use [published drop policy recovery](registration-history.md#restore-published-t
 
 Use the [prerequisite permission and revocation procedure](registration-history.md#restore-prerequisite-permission-and-revocation-views) for the original permission stream. Recovery verifies the student, pursuit, and section before restoring the latest decision.
 
+## Student aid assessment recovery
+
+Use [SAP assessment and outcome recovery](sap-outcomes-and-notices.md#restore-student-sap-assessment-and-outcome-views) for the selected student decision. Outcome recovery checks the exact assessment used and restores recorded notice status.
+
 ## Recovery coverage and remaining work
 
 A completed row here means the stated repair exists and has selected fictional qualification. It does not mean every projection in that domain is reconstructible, or that the institution has approved cutover.
@@ -187,7 +191,7 @@ A completed row here means the stated repair exists and has selected fictional q
 | Admissions | Selected original intake index, existing current application and matriculation routing, and journal diagnostics | Entire missing application or student rows, offer and answer-revision recovery, and original document custody |
 | Registration and academic records | Selected enrollment and credit routing, transfer award routing, award/credit rows, course-version links and pursuit attribution, institutional coursework attribution, grade-change request views and recorded approval policy, grade-certification summaries, the institutional grade-comparison policy checkpoint, published institutional and program grading scales, recorded institutional grade views, missing posted, ungraded and withdrawn credits, corrected awarded units, posting terms, awarded-course bindings and earned CEU views, billed views, holds, waitlists, graduate policy and approval checkpoints, term and section drop policies, prerequisite permission and revocation views, academic-date reporting | Section-wide ambiguity, pre-journal approval settings, gradebook working data, other transfer companion indexes and teaching projections |
 | Student lifecycle and progress | Activity flag/marker, selected pursuit status and cohort, primary designation, recorded leave cases, retained enrollment-load determinations and policy views, retained degree-progress observations, advisor assignments, degree requirement selections, standing view, selected curriculum, graduation cases and credential reporting | Unrecorded leave artifacts and remaining advising operations, other progress projections and original credential artifacts |
-| Student finance and aid | Selected account and billed-enrollment views, receipt and source diagnostics | Remaining fee, payment, settlement, GL, payment-plan and non-Pell aid views, plus reconciliation of actual external settlement |
+| Student finance and aid | Selected account and billed-enrollment views, student SAP assessments and outcome views, receipt and source diagnostics | Remaining fee, payment, settlement, GL, payment-plan and non-Pell aid views, plus reconciliation of actual external settlement |
 | Deployment | Encrypted isolated restore and two-checkpoint cutover comparison | Institution-led end-to-end cutoff, reconciliation, promotion, rollback and worker resumption |
 
 Keep Pell and optional workforce/peripheral qualification separate from the student release scope. Protected journal or receipt damage in any domain uses the isolated restore and institutional reconciliation path, not an in-place history rewrite.

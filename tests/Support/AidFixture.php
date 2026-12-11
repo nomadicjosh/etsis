@@ -26,10 +26,10 @@ final class AidFixture
     public array $fundInput;
     public \Domain\Portal\Service\PortalPaymentService $checkout;
 
-    public function __construct()
+    public function __construct(?\SisFixture $fixture = null)
     {
         require_once __DIR__ . "/PaymentGatewayFixture.php";
-        $this->g = $g = new PaymentGatewayFixture();
+        $this->g = $g = new PaymentGatewayFixture(fixture: $fixture);
         $s = $g->sis;
         $this->staff = $s->access->actor;
         foreach (

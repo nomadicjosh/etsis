@@ -337,6 +337,86 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testSapRecoveryRestoresAssessmentAndDeliveredOutcome(): void
+    {
+        require_once dirname(__DIR__) . '/Support/SapAssessmentFixture.php';
+        require_once dirname(__DIR__) . '/Support/SapOutcomeFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\SapOutcomeFixture(new \Tests\Support\SapAssessmentFixture(fixture: $s));
+        $id = new EntityId($f->save(null, 0, $f->decision())['id']);
+        $notice = $f->service->show($id)['summary']['notice_id'];
+        $f->save($id, 1, ['kind' => 'delivery', 'notice_id' => $notice,
+            'channel' => 'email', 'matches_notice' => true, 'reference' => 'FICTIONAL.DELIVERY',
+            'occurred_on' => '2026-12-21']);
+        $assessment = $f->assessment;
+        $assessmentKey = ['id' => $assessment->value];
+        $outcomeKey = ['id' => $id->value];
+        $expectedAssessment = $s->sql->one('sis_sap_assessments', $assessmentKey);
+        $expectedOutcome = $s->sql->one('sis_sap_outcomes', $outcomeKey);
+        $before = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $calls = 0;
+        $mode->method('status')->willReturnCallback(static function () use (&$window, &$expire, &$calls): MaintenanceState {
+            return $expire && ++$calls > 1 ? MaintenanceState::up() : $window;
+        });
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $repair = new \Infrastructure\Projection\SqlSapRecovery(
+            $s->sql, $history, $f->sap->ledger, $f->ledger, $mode, $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($assessment, false, false, 500));
+        self::assertSame('ready', $repair->run($id, true, false, 500));
+        $s->sql->execute('DELETE FROM sis_sap_assessments WHERE id = ?', [$assessment->value]);
+        $s->sql->update('sis_sap_outcomes', ['notice_pending' => 1, 'source_hash' => str_repeat('0', 64)], $outcomeKey);
+        $damaged = $s->sql->one('sis_sap_outcomes', $outcomeKey);
+        self::assertSame('maintenance_required', $repair->run($id, true, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($assessment, false, false, 500));
+            self::assertSame('needs_reconciliation', $repair->run($id, true, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $s->sql->one('sis_sap_outcomes', $outcomeKey));
+        $window = MaintenanceState::down(300, $s->clock->now());
+
+        $stream = \Domain\Aid\Service\SapAssessmentLedger::stream($assessment);
+        $operation = $history->page($stream)->events[0]->operation->value;
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $operation]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation]);
+        try {
+            $repair->run($id, true, true, 500);
+            self::fail('Outcome repair accepted missing source assessment evidence.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $s->sql->one('sis_sap_outcomes', $outcomeKey));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $expire = true;
+        try {
+            $repair->run($assessment, false, true, 500);
+            self::fail('Assessment recovery committed outside maintenance.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $s->sql->rows('sis_sap_assessments', $assessmentKey));
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run($assessment, false, true, 500));
+        self::assertSame('applied', $repair->run($id, true, true, 500));
+        self::assertSame('ready', $repair->run($assessment, false, false, 500));
+        self::assertSame('ready', $repair->run($id, true, false, 500));
+        self::assertSame($expectedAssessment, $s->sql->one('sis_sap_assessments', $assessmentKey));
+        self::assertSame($expectedOutcome, $s->sql->one('sis_sap_outcomes', $outcomeKey));
+        self::assertSame($before, $this->fixture->facts());
+        self::assertFalse($f->service->show($id)['summary']['notice_pending']);
+        $f->sap->aid->asOwner();
+        $f->save($id, 2, ['kind' => 'acknowledgment', 'notice_id' => $notice], 'owner');
+        self::assertTrue($f->service->show($id, 'owner')['summary']['acknowledged']);
+    }
+
     public static function prerequisitePermissionRecoveryScopes(): array
     {
         return ['missing approval' => [false], 'damaged revocation' => [true]];

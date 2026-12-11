@@ -1098,3 +1098,7 @@ The [operator procedure](registration-history.md#restore-published-term-and-sect
 ## Prerequisite permission and revocation recovery
 
 The [operator procedure](registration-history.md#restore-prerequisite-permission-and-revocation-views) restores an approval or revocation from the original protected stream and operation receipts. Approval scope, expiry, retained publication and accepted registration receipts remain available through their ordinary workflows.
+
+## Student SAP assessment and outcome recovery
+
+The [operator procedure](sap-outcomes-and-notices.md#restore-student-sap-assessment-and-outcome-views) restores selected assessment headers and outcome views. Outcome repair verifies its retained assessment reference and returns the notice to its recorded delivery or acknowledgment state.

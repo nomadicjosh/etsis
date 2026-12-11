@@ -66,6 +66,7 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcileGradeChangePolicyCommand::NAME,
             \Application\Console\Commands\ReconcileGraduateCheckpointCommand::NAME,
             \Application\Console\Commands\ReconcileDropPolicyCommand::NAME,
+            \Application\Console\Commands\ReconcileSapCommand::NAME,
             \Application\Console\Commands\ReconcilePrerequisitePermissionCommand::NAME,
             \Application\Console\Commands\ReconcileGradingScaleCommand::NAME,
             \Application\Console\Commands\ReconcileRestrictionCommand::NAME,

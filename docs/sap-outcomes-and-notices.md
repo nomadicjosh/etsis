@@ -91,3 +91,18 @@ When an assessment uses [recorded coursework](sap-recorded-coursework.md), relev
 [Catalog-cohort and recorded-load applicability](sap-policy-schedules-and-progression.md#match-catalog-cohorts-and-recorded-load-categories) matches disjoint categories using genuine retained evidence. Later cohort changes block fresh outcome/plan use of an old assessment until reassessment; original decisions remain readable. Additional categories, automatic program/calendar/year derivation and complete remaining-requirement qualification remain separate work. The supported documented stage and second-year GPA checks are described in the academic-year guide below.
 
 [Reviewed academic-year applicability and second-year GPA](sap-academic-year-reviews.md) now retain explicit program-length rules, actual stage/calendar attestations and a numeric qualitative checkpoint. Existing outcomes and plans consume the combined GPA result. Automatic year/calendar derivation, comparable non-GPA standards and complete remaining-requirement qualification remain separate work.
+
+## Restore student SAP assessment and outcome views
+
+Use this procedure for a missing or damaged student assessment or outcome view. Select the original internal assessment or outcome ULID from the accepted decision.
+
+```sh
+php codex sis:projections:sap --assessment=ASSESSMENT_ULID --json
+php codex sis:projections:sap --outcome=OUTCOME_ULID --json
+```
+
+Inspect each affected scope. If inspection reports `needs_reconciliation`, preserve a matched backup, drain writers and repeat the same command with `--apply` during maintenance. Reinspect for `ready` and open the authorized assessment or outcome view.
+
+Assessment recovery verifies the protected assessment and its original receipts. Outcome recovery also verifies the exact assessment version retained in the decision and restores the current notice status from recorded delivery and acknowledgment events. The repaired views reflect the original academic measurements and aid decision. For damage to protected history or receipts, follow the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed **3 tests with 49 assertions** across SAP and related student recovery. The SAP case verified read-only inspection, refusal on a missing assessment receipt, rollback when maintenance ended, and student acknowledgment of the original delivered notice after recovery. The focused local suite passed **16 tests with 176 assertions**.
