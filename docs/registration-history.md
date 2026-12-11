@@ -1015,3 +1015,15 @@ If inspection reports `needs_reconciliation`, preserve the source and drain writ
 A damaged receipt, conflicting entry ownership or position, unexpected row, incomplete replay or changed recovery boundary stops apply. Preserve the source for review. A section with no tracked waitlist cannot be reconstructed from current rows. This repair does not restore enrollment, billing, external messages or the journal itself. It uses at most 2,000 replayed events, four MiB of decoded data and five cooperative seconds. Set database statement and lock timeouts for deployment use.
 
 The isolated PostgreSQL case verified read-only inspection, refusal without an original receipt, rollback when an archived entry could not be written, and successful recovery without resurrecting an early-dropped enrollment or reissuing a dismissed update. An original accepted registration retry was harmless, and the next waiting student could register through the normal workflow.
+
+## Restore a Person’s registration-hold views
+
+Use the internal Person ULID to compare current hold rows with their recorded facts.
+
+```sh
+php codex sis:projections:restrictions --person=PERSON_ULID --json
+```
+
+Inspection writes nothing. Preserve the source, drain writers, and use `--apply` during maintenance when the selected core hold rows need repair. Reinspect for `ready`, then confirm the ordinary authorized hold reader and registration behavior. Recovery verifies the protected hold chain and original receipts and restores the recorded codes, dates and blocking flags. A later release stays released. It does not change offices, follow-up assignments or dates, notes, enrollment, academic credit, or billing.
+
+If a recorded owning office is missing or disagrees with the protected decision, the tool refuses rather than guessing working ownership or resetting the office row. An unexpected or differently owned hold also stops the repair. Do not infer earlier holds from an unrecorded stream. For damaged protected history or missing office or note originals, follow the [emergency recovery runbook](emergency-history-recovery.md). Those originals are not rebuilt by this command.

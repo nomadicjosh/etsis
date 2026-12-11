@@ -75,3 +75,65 @@ foreach (['advisors', 'requirements'] as $kind) {
 if ($before !== $f->facts()) {
     throw new RuntimeException('Read-only student-decision verification changed recorded facts.');
 }
+
+$s->connection->pdo->exec('PRAGMA query_only = OFF');
+$lifecycleStudent = $s->student();
+$lifecycle = $s->activityService();
+$lifecycleReview = $lifecycle->review(
+    $lifecycleStudent->id,
+    false,
+    $s->clock->now()->format('Y-m-d'),
+    'Fictional recorded activity.',
+    hash('sha256', json_encode([
+        $lifecycleStudent->id->value, $lifecycleStudent->personId->value, $lifecycleStudent->programId->value,
+        $lifecycleStudent->entryTermId->value, $lifecycleStudent->active,
+    ], JSON_THROW_ON_ERROR)),
+);
+$lifecycle->commit($lifecycleStudent->id, $lifecycleReview['review_token']);
+$hold = new \Domain\Student\Restriction(
+    \Domain\Shared\ValueObject\EntityId::generate(),
+    $lifecycleStudent->personId,
+    'REG',
+    99,
+    new \Domain\Shared\ValueObject\DateRange($s->clock->now()),
+    true,
+);
+$s->restrictions()->create($hold, 'Fictional hold for recovery.', $s->office);
+$s->sql->execute('DELETE FROM sis_student_activity WHERE id = ?', [$lifecycleStudent->id->value]);
+$s->sql->update('sis_restrictions', ['severity' => 0], ['id' => $hold->id->value]);
+
+$console = $kernel->all()['sis:projections:student-activity']->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$commands = [
+    ['command' => 'sis:projections:student-activity', '--student' => $lifecycleStudent->id->value],
+    ['command' => 'sis:projections:restrictions', '--person' => $lifecycleStudent->personId->value],
+];
+$runRecovery = static function (array $input, int $exit, string $status) use ($kernel): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($input + ['--json' => true]), $output);
+    if ($code !== $exit || json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Student recovery returned an unexpected or non-minimized status.');
+    }
+};
+try {
+    foreach ($commands as $command) {
+        $runRecovery($command + ['--apply' => true], 1, 'maintenance_required');
+        $runRecovery($command, 3, 'needs_reconciliation');
+    }
+    $mode->down();
+    foreach ($commands as $command) {
+        $runRecovery($command + ['--apply' => true], 0, 'applied');
+        $runRecovery($command, 0, 'ready');
+    }
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $lifecycle->history($lifecycleStudent->id)['active'] !== false ||
+    $s->restrictions()->view($hold->id)['severity'] !== 99
+) {
+    throw new RuntimeException('The ordinary readers did not reopen after the recovery commands.');
+}

@@ -43,6 +43,8 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcileRegistrationRoutingCommand::NAME,
             \Application\Console\Commands\ReconcileWaitlistCommand::NAME,
             \Application\Console\Commands\ReconcileApplicationIntakeCommand::NAME,
+            \Application\Console\Commands\ReconcileStudentActivityCommand::NAME,
+            \Application\Console\Commands\ReconcileRestrictionCommand::NAME,
             'sis:accounts:prune-setup', 'sis:payments:prune-reviews',
             'list', 'help', 'route:list', 'schedule:list',
             'migrate', 'migrate:check', 'migrate:status', 'migrate:up', 'migrate:down', 'migrate:rollback',

@@ -115,13 +115,15 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [x] [Recover registration and academic-credit routing indexes](registration-history.md#recover-registration-and-academic-credit-routing-indexes) for one verified pair. Restore its route, decision order, retained offering and academic lookup without changing enrollment, credit or billing facts.
 - [x] [Recover a section waitlist view](registration-history.md#recover-a-section-waitlist-view). Rebuild queue state and entry routing from verified history, then verify atomic rollback, retained order and no reissued dismissed update on isolated PostgreSQL.
 - [x] [Recover an application intake view](admissions-workbench.md#recover-an-application-intake-view). Restore original submission timing and intake without rewinding later program, admission or matriculation decisions. Verify refusal and rollback on isolated PostgreSQL.
+- [x] [Restore student activity](student-activity-history.md#restore-the-current-student-activity-view). Recover the current flag and its marker atomically without undoing a later effective decision.
+- [x] [Restore registration-hold views](registration-history.md#restore-a-persons-registration-hold-views). Recover recorded hold facts while preserving office work and notes. Verify both lifecycle repairs on isolated PostgreSQL.
 - [ ] Qualify [emergency recovery for protected event history](development-roadmap.md#emergency-recovery-for-protected-event-history). Diagnose isolated or shared failures across event-backed workflows even without application logs, restore verified read and write access where possible, and contain unrecoverable cases without reinstalling. Keep the Person incident as a dedicated regression case.
 - [ ] Finish supported database and realistic scale acceptance, including contention, long histories and failed or retried jobs.
 - [x] Verify both transfer-award duties against a complete confirmation and verify exact recovery after a later catalog edit. [Transfer workflow](transfer-credit-history.md)
 - [ ] Complete independent authorization, ownership, privacy, upload and security review, plus keyboard and screen-reader acceptance against WCAG 2.2 AA.
 - [ ] Run connected admissions-to-graduation and registration-to-billing-to-refund journeys with fictional records, then obtain institution-led acceptance of the agreed scope.
 
-See [release qualification and operations](development-roadmap.md#8-release-qualification-and-operations) and [student browser qualification](student-browser-qualification.md).
+See [recovery coverage and remaining work](emergency-history-recovery.md#recovery-coverage-and-remaining-work), [release qualification and operations](development-roadmap.md#8-release-qualification-and-operations) and [student browser qualification](student-browser-qualification.md).
 
 ## How to mark work complete
 

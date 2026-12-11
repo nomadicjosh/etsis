@@ -67,3 +67,15 @@ After an uncertain confirmation, use **Retry original academic decision** to sen
 **Check saved case** and **Check saved return** remain available to read an accepted result. If no result exists, the current review and its private draft remain available; the lookup does not start another case or discard the original operation. Denied reads or confirmations clear private context with a focused notice. Closing or replacing the drawer ignores late replies. If details change while a review loads, the changed draft requires another review. Instructions and proofs never go into browser storage.
 
 The [connected withdrawal/readmission bundle](student-browser-qualification.md#withdrawal-readmission-and-hold-clearance-bundle) qualifies actual owner registration, delegated-office hold placement, reviewed late withdrawal, explicit return, separate hold clearance and one new registration. The original W attempt and charge remain intact; a return does not restore it or clear the hold. Original accepted withdrawal/return retries preserve the later active status, new attempt and added charge. A separate leave case keeps an existing course registered, refuses an intervening-hold review and revoked registrar authority, then completes a fresh authorized return. Wider backdated correction policies, removed-attempt resolution, operational rebuild/recovery and institution-led acceptance remain open.
+
+## Restore the current student activity view
+
+Use the internal student ULID to inspect a missing activity marker or a current active flag that disagrees with protected history.
+
+```sh
+php codex sis:projections:student-activity --student=STUDENT_ULID --json
+```
+
+Inspection writes nothing. After preserving evidence and draining writers, use `--apply` during maintenance and reinspect for `ready`. The repair authenticates the complete selected activity stream and its referenced receipts, then restores the marker and current flag in one transaction. Replay retains the existing effective-date ordering, so restoring the current flag does not mean applying the last recorded event out of order. A student with no recorded history remains `unrecorded`.
+
+Check the normal authorized activity reader after reopening. Existing decisions, the person link, academic pursuits, enrollments, hiatus cases and billing are not changed. If the protected journal or a receipt cannot be verified, preserve the source and use the [emergency recovery runbook](emergency-history-recovery.md). This is not a repair for the canonical student row itself or a way to fabricate earlier activity.

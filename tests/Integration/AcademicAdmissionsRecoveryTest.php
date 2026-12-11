@@ -11,11 +11,17 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\ValueObject\DateRange;
+use Domain\Student\Restriction;
 use Domain\Transfer\ValueObject\AwardChange;
 use Infrastructure\Persistence\Repository\SqlAcademicInputRepository;
+use Infrastructure\Persistence\Repository\SqlStudentRecordRepository;
+use Infrastructure\Persistence\Repository\SqlRestrictionRepository;
 use Infrastructure\Projection\SqlAcademicProjectionVerifier;
 use Infrastructure\Projection\SqlApplicationProjectionVerifier;
 use Infrastructure\Projection\SqlApplicationIntakeRecovery;
+use Infrastructure\Projection\SqlStudentActivityRecovery;
+use Infrastructure\Projection\SqlRestrictionRecovery;
 use EventStoreFixture;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -288,6 +294,209 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             $s->submissionService()->apply($application, $person->id, $s->program, $term)->id->value,
         );
         self::assertSame($later, $r->facts());
+    }
+
+    public function testStudentActivityRepairPreservesLaterStatusAndOriginalDecision(): void
+    {
+        $r = $this->fixture;
+        $s = $r->sis;
+        $student = $s->student()->id;
+        $untracked = $s->student()->id;
+        $activity = $s->activityService();
+        $review = static function (bool $active) use ($s, $student, $activity): array {
+            $current = $s->admissions->student($student);
+            $revision = hash('sha256', json_encode([
+                $student->value, $current->personId->value, $current->programId->value,
+                $current->entryTermId->value, $current->active,
+            ], JSON_THROW_ON_ERROR));
+            return $activity->review(
+                $student,
+                $active,
+                $s->clock->now()->format('Y-m-d'),
+                'Fictional recorded activity decision.',
+                $revision,
+            );
+        };
+        $first = $review(false);
+        $firstReceipt = $activity->commit($student, $first['review_token']);
+        $s->clock->time = $s->clock->now()->modify('+1 day');
+        $later = $review(true);
+        $laterReceipt = $activity->commit($student, $later['review_token']);
+        $before = $r->facts();
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new SqlStudentActivityRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            new SqlStudentRecordRepository($s->sql),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($student, true, 500));
+        self::assertSame('ready', $repair->run($student, false, 500));
+        $s->sql->update('sis_students', ['active' => 0], ['id' => $student->value]);
+        $s->sql->execute('DELETE FROM sis_student_activity WHERE id = ?', [$student->value]);
+        $damaged = $r->facts();
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($student, false, 500));
+        } finally {
+            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $r->facts());
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('unrecorded', $repair->run($untracked, true, 500));
+        $anchor = $s->sql->one('sis_history_streams', [
+            'stream_type' => 'student_activity', 'aggregate_id' => $student->value,
+        ]);
+        $receipt = $s->sql->rows('sis_history_operations', ['stream_id' => $anchor['id']], 1)[0];
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        $missing = $r->facts();
+        try {
+            $repair->run($student, true, 500);
+            self::fail('Activity repair accepted a missing original receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($missing, $r->facts());
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_activity() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional activity refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_activity BEFORE UPDATE OF active ON sis_students
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_activity()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_activity BEFORE UPDATE OF active ON sis_students
+                BEGIN SELECT RAISE(ABORT, 'fictional activity refusal'); END");
+        }
+        try {
+            try {
+                $repair->run($student, true, 500);
+                self::fail('Activity repair committed after a failed flag update.');
+            } catch (PDOException) {
+                self::assertSame($damaged, $r->facts());
+            }
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_activity ON sis_students');
+                $pdo->exec('DROP FUNCTION reject_fixture_activity()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_activity');
+            }
+        }
+        self::assertSame('applied', $repair->run($student, true, 500));
+        self::assertSame($before, $r->facts());
+        self::assertSame('ready', $repair->run($student, true, 500));
+        self::assertSame($firstReceipt, $activity->commit($student, $first['review_token']));
+        self::assertSame($laterReceipt, $activity->commit($student, $later['review_token']));
+        self::assertTrue($s->admissions->student($student)->active);
+        self::assertSame($before, $r->facts());
+
+        $s->clock->time = $s->clock->now()->modify('+1 day');
+        $activity->commit($student, $review(false)['review_token']);
+        self::assertFalse($s->admissions->student($student)->active);
+        self::assertSame('ready', $repair->run($student, false, 500));
+    }
+
+    public function testRestrictionViewRepairRetainsOfficeAndNotesWithoutReissuingDecisions(): void
+    {
+        $r = $this->fixture;
+        $s = $r->sis;
+        $person = $s->student()->personId;
+        $holds = $s->restrictions();
+        $first = new Restriction(EntityId::generate(), $person, 'FIN', 100, new DateRange($s->clock->now()), true);
+        $second = new Restriction(EntityId::generate(), $person, 'REG', 110, new DateRange($s->clock->now()), true);
+        $holds->create($first, 'Fictional financial hold reason.', $s->office);
+        $holds->create($second, 'Fictional registrar hold reason.', $s->office);
+        $tables = ['sis_restrictions', 'sis_restriction_notes', 'sis_restriction_offices'];
+        $snapshot = static fn(): array => [$r->facts(), array_map($s->sql->rows(...), $tables)];
+        $original = $snapshot();
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new SqlRestrictionRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            new SqlRestrictionRepository($s->sql),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($person, false, 500));
+        self::assertSame('maintenance_required', $repair->run($person, true, 500));
+        $s->sql->update('sis_restrictions', ['severity' => 0], ['id' => $first->id->value]);
+        $s->sql->update('sis_restrictions', ['blocks_staff' => 0], ['id' => $second->id->value]);
+        $damaged = $snapshot();
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($person, false, 500));
+        } finally {
+            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $snapshot());
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $office = $s->sql->one('sis_restriction_offices', ['id' => $second->id->value]);
+        $s->sql->execute('DELETE FROM sis_restriction_offices WHERE id = ?', [$second->id->value]);
+        $unrouted = $snapshot();
+        try {
+            $repair->run($person, true, 500);
+            self::fail('Restriction recovery invented missing office working data.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($unrouted, $snapshot());
+        }
+        $s->sql->insert('sis_restriction_offices', $office);
+
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_restriction() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional restriction refusal''; END'");
+            $pdo->exec("CREATE TRIGGER reject_fixture_restriction BEFORE UPDATE ON sis_restrictions
+                FOR EACH ROW WHEN (NEW.code = 'REG') EXECUTE FUNCTION reject_fixture_restriction()");
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_restriction BEFORE UPDATE ON sis_restrictions
+                WHEN NEW.code = 'REG' BEGIN SELECT RAISE(ABORT, 'fictional restriction refusal'); END");
+        }
+        try {
+            try {
+                $repair->run($person, true, 500);
+                self::fail('Restriction recovery left a partial repair after a later hold failed.');
+            } catch (PDOException) {
+                self::assertSame($damaged, $snapshot());
+            }
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_restriction ON sis_restrictions');
+                $pdo->exec('DROP FUNCTION reject_fixture_restriction()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_restriction');
+            }
+        }
+        self::assertSame('applied', $repair->run($person, true, 500));
+        self::assertSame($original, $snapshot());
+        self::assertSame('ready', $repair->run($person, true, 500));
+        $holds->create($first, 'Fictional financial hold reason.', $s->office);
+        self::assertSame($original, $snapshot());
+        $holds->end(
+            $first->id,
+            $s->clock->now(),
+            $holds->view($first->id)['revision'],
+            EntityId::generate(),
+            'Fictional later release.',
+        );
+        self::assertSame($s->clock->now()->format('Y-m-d'), $holds->view($first->id)['ends_on']);
+        self::assertSame('ready', $repair->run($person, false, 500));
     }
 
     private function graded(): array

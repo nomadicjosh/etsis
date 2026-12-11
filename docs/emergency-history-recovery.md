@@ -117,6 +117,25 @@ When only the selected waitlist view is damaged, use [section waitlist recovery]
 
 Use [selected application intake recovery](admissions-workbench.md#recover-an-application-intake-view) when the current admissions record is intact but the original submission is missing from its intake view. The repair checks the selected admissions and matriculation histories and their receipts. It restores only the intake index and does not recreate answers, decisions, notices, or a student.
 
+## Student lifecycle and hold recovery
+
+Use [student activity recovery](student-activity-history.md#restore-the-current-student-activity-view) for the current flag and marker, and [registration-hold recovery](registration-history.md#restore-a-persons-registration-hold-views) for recorded core hold rows. Both require verified history and receipts. They do not repair canonical identity, infer earlier decisions or reconstruct missing office work.
+
+## Recovery coverage and remaining work
+
+A completed row here means the stated repair exists and has selected fictional qualification. It does not mean every projection in that domain is reconstructible, or that the institution has approved cutover.
+
+| Domain | Delivered recovery | Still open |
+| --- | --- | --- |
+| Person and sign-in | Selected profile views, identity and account-link diagnosis, directory workflow receipt checks | Canonical identity/account-link repair and original private artifact recovery beyond the documented restore paths |
+| Admissions | Selected original intake index and journal diagnostics | Current admission and matriculation routing repair, offer and answer-revision recovery, and original document custody |
+| Registration and academic records | Selected enrollment and credit routing, billed views, holds, waitlists, academic-date reporting | Section-wide ambiguity, office working data, and remaining grading, transfer and teaching projections |
+| Student lifecycle and progress | Activity flag/marker, standing view, selected curriculum and graduation reporting | Pursuit status, primary designation, leave cases, and remaining advising, load, progress and credential projections |
+| Student finance and aid | Selected account and billed-enrollment views, receipt and source diagnostics | Remaining fee, payment, settlement, GL, payment-plan and non-Pell aid views, plus reconciliation of actual external settlement |
+| Deployment | Encrypted isolated restore and two-checkpoint cutover comparison | Institution-led end-to-end cutoff, reconciliation, promotion, rollback and worker resumption |
+
+Keep Pell and optional workforce/peripheral qualification separate from the student release scope. Protected journal or receipt damage in any domain uses the isolated restore and institutional reconciliation path, not an in-place history rewrite.
+
 ## Qualify an isolated restore and reopen deliberately
 
 1. Restore a matched database, original application key, complete original event keyring and required private files **into isolation**. Use the [encrypted restore procedure](encrypted-backups.md#restore-and-qualify-an-isolated-copy) where applicable. Check copied connection settings before booting. Keep users, payment systems, messaging, Moodle and queue consumers disconnected.
