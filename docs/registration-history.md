@@ -1042,3 +1042,17 @@ Run the command for each affected scope. Inspect first. If the result is `needs_
 The repair verifies the publication sequence and original operation receipts. It restores the latest accepted version, dates, windows, and section inheritance choice. Earlier drops and withdrawal credits retain their original decisions. `unrecorded` means the command found no publication for the selected scope. For an earlier settings row, use the institution’s backup and change records to establish the pre-publication policy.
 
 Isolated PostgreSQL passed **3 tests with 48 assertions** across policy repair and related enrollment recovery. The policy case covered repairs to a malformed term row and a missing section row, read-only inspection, refusal on a missing earlier receipt, rollback when maintenance ended, and effective inheritance after recovery. The focused local suite passed **28 tests with 255 assertions**.
+
+## Restore prerequisite permission and revocation views
+
+Use this procedure for a missing prerequisite approval or a current view that still shows an approval after a recorded revocation. Select the original permission **stream ULID**, available as `stream_id` in the authorized review or saved decision.
+
+```sh
+php codex sis:projections:prerequisite-permission --permission=PERMISSION_STREAM_ULID --json
+```
+
+Inspect first. For `needs_reconciliation`, preserve a matched backup, drain writers and rerun with `--apply` during maintenance. Reinspect for `ready`, then verify the authorized permission timeline and the current eligibility result.
+
+The repair checks the original student, pursuit, and section, verifies every operation receipt and restores the latest accepted view. An approval retains its original expiry and course publication. A revocation restores the revoked state, including when an older approval remains in the damaged view. An already accepted registration retains its original enrollment and receipt. For a conflicting route or unverifiable journal, follow the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed **4 tests with 69 assertions**, covering prerequisite approval and revocation recovery, drop-policy recovery, and billed registration recovery. The new cases verified read-only inspection, refusal on a conflicting route or missing original receipt, maintenance rollback, and original registration retry after revocation. The focused local suite passed **20 tests with 226 assertions**.

@@ -70,3 +70,41 @@ $revoke = $exceptionPost($path . "review/", [
 if ($exceptionPost($path . "commit/", $revoke)["status"] !== "revoked") {
     throw new RuntimeException("Explicit revocation did not commit.");
 }
+
+$command = 'sis:projections:prerequisite-permission';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$scope = ['id' => $review['stream_id']];
+$index = $sis->sql->one('sis_prerequisite_permissions', $scope);
+$journal = \EventStoreFixture::historyDigest($sis->sql);
+$sis->sql->execute('DELETE FROM sis_prerequisite_permissions WHERE id = ?', [$scope['id']]);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command, $scope): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => $command, '--permission' => $scope['id'], '--json' => true,
+    ]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Prerequisite permission recovery returned an unexpected status.');
+    }
+};
+try {
+    $recover([], 3, 'needs_reconciliation');
+    $recover(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--apply' => true], 0, 'applied');
+    $recover([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $index !== $sis->sql->one('sis_prerequisite_permissions', $scope) ||
+    $journal !== \EventStoreFixture::historyDigest($sis->sql)
+) {
+    throw new RuntimeException('Prerequisite permission recovery changed the recorded revocation.');
+}

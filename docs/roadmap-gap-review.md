@@ -1094,3 +1094,7 @@ The [operator procedure](graduate-course-registration.md#restore-graduate-regist
 ## Published drop policy recovery
 
 The [operator procedure](registration-history.md#restore-published-term-and-section-drop-policies) restores a term policy or a section’s retained override or inheritance choice from verified publications and receipts. Earlier decisions remain available through their original result and receipt.
+
+## Prerequisite permission and revocation recovery
+
+The [operator procedure](registration-history.md#restore-prerequisite-permission-and-revocation-views) restores an approval or revocation from the original protected stream and operation receipts. Approval scope, expiry, retained publication and accepted registration receipts remain available through their ordinary workflows.

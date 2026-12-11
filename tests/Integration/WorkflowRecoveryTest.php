@@ -337,6 +337,131 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public static function prerequisitePermissionRecoveryScopes(): array
+    {
+        return ['missing approval' => [false], 'damaged revocation' => [true]];
+    }
+
+    #[DataProvider('prerequisitePermissionRecoveryScopes')]
+    public function testPrerequisitePermissionRecoveryPreservesTheAcceptedDecision(bool $revoked): void
+    {
+        $s = $this->fixture->sis;
+        $student = $s->student()->id;
+        $pursuit = $s->workPursuits()->activePursuit($student);
+        $required = $s->section();
+        $section = $s->section(20, 1250);
+        $s->registration->addPrerequisite($section->courseId, $required->courseId);
+        $this->fixture->publishOffering($section);
+        $service = $s->prerequisitePermissions();
+        $review = static fn (?string $expires): array => $service->review(
+            $student,
+            $pursuit,
+            $section->id,
+            $expires,
+            $service->view($student, $pursuit, $section->id)['revision'],
+            'Fictional prerequisite decision.',
+        );
+        $confirm = static fn (array $r): array => $service->commit(
+            $student,
+            $pursuit,
+            $section->id,
+            new EntityId($r['stream_id']),
+            new EntityId($r['operation_id']),
+            $r['approval'],
+            $r['revision'],
+            $r['reason'],
+            $r['review_token'],
+        );
+        $original = $review('2026-08-20T17:00:00-04:00');
+        $originalReceipt = $confirm($original);
+        $permission = new EntityId($original['stream_id']);
+        $table = 'sis_prerequisite_permissions';
+        $scope = ['id' => $permission->value];
+        $approved = $s->sql->one($table, $scope);
+        $enrollment = null;
+        if ($revoked) {
+            $enrollment = $s->service->register($student, $section->id, true);
+            $confirm($review(null));
+        }
+        $expected = $s->sql->one($table, $scope);
+        $before = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expire = false;
+        $calls = 0;
+        $mode->method('status')->willReturnCallback(static function () use (&$window, &$expire, &$calls): MaintenanceState {
+            return $expire && ++$calls > 1 ? MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlPrerequisitePermissionRecovery(
+            $s->sql,
+            \EventStoreFixture::history($s->connection->queryBuilder()),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($permission, false, 500));
+        $s->sql->execute('DELETE FROM sis_prerequisite_permissions WHERE id = ?', [$permission->value]);
+        if ($revoked) {
+            $s->sql->insert($table, $approved);
+        }
+        $damaged = $s->sql->rows($table, $scope);
+        self::assertSame('maintenance_required', $repair->run($permission, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($permission, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $s->sql->rows($table, $scope));
+        $window = MaintenanceState::down(300, $s->clock->now());
+
+        if (!$revoked) {
+            $other = EntityId::generate();
+            $s->sql->insert($table, array_replace($approved, ['id' => $other->value]));
+            try {
+                $repair->run($permission, true, 500);
+                self::fail('Permission recovery took over a competing scope.');
+            } catch (CorruptHistoryException) {
+                self::assertSame([], $s->sql->rows($table, $scope));
+            }
+            $s->sql->execute('DELETE FROM sis_prerequisite_permissions WHERE id = ?', [$other->value]);
+        }
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $original['operation_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($permission, true, 500);
+            self::fail('Permission recovery accepted a missing original receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame($damaged, $s->sql->rows($table, $scope));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $expire = true;
+        try {
+            $repair->run($permission, true, 500);
+            self::fail('Permission recovery committed after maintenance ended.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($damaged, $s->sql->rows($table, $scope));
+        }
+        $expire = false;
+        self::assertSame('applied', $repair->run($permission, true, 500));
+        self::assertSame('ready', $repair->run($permission, true, 500));
+        $after = $s->sql->one($table, $scope);
+        self::assertSame($expected['position'], $after['position']);
+        self::assertSame($expected['operation_id'], $after['operation_id']);
+        self::assertSame($expected['approval'], $after['approval']);
+        self::assertSame($originalReceipt, $confirm($original));
+        self::assertSame($before, $this->fixture->facts());
+        if ($revoked) {
+            self::assertSame($enrollment->id->value, $s->service->register($student, $section->id, true)->id->value);
+        } else {
+            $s->service->register($student, $section->id, true);
+            self::assertSame(1, $s->registration->sectionCount($section->id));
+        }
+    }
+
     public function testDropPolicyRecoveryRestoresTermAndSectionPublicationsWithInheritance(): void
     {
         $s = $this->fixture->sis;

@@ -211,6 +211,7 @@ return [
         \Application\Console\Commands\ReconcileGradeChangePolicyCommand::class,
         \Application\Console\Commands\ReconcileGraduateCheckpointCommand::class,
         \Application\Console\Commands\ReconcileDropPolicyCommand::class,
+        \Application\Console\Commands\ReconcilePrerequisitePermissionCommand::class,
         \Application\Console\Commands\ReconcileGradingScaleCommand::class,
         \Application\Console\Commands\ReconcileRestrictionCommand::class,
         \Application\Console\Commands\ReconcileGraduationReportsCommand::class,
