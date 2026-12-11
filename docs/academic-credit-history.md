@@ -675,3 +675,19 @@ On **Course registration**, select the assignment-scores button on a currently r
 Choose **Assignment scores for …** from a class you are taking. The saved route identifies the section, not the student or enrollment. Each visit and refresh verifies the signed-in owner’s active enrollment before and after reading just that section’s working scores. A drop or withdrawal removes access. Teaching duties alone do not grant this owner view. A failed read offers **Retry assignment scores** for the same section; a denied or mismatched read clears earlier results rather than showing another class. The page uses the same coursework calculation explanations as Grades and coursework. It does not calculate, modify or certify an official final grade or expose a student identifier, gradebook revision or staff evidence.
 
 After a verified read, **Back to My timetable** restores the selected day and week or month view when the original term is still available in the current term choices. It focuses the class’s coursework link. If the class or term is no longer available, it explains that the class could not be selected and does not choose a replacement. The browser-only hint does not grant access or change academic records.
+
+## Restore institutional grade-change request views
+
+Use the internal **academic credit** ULID, not a request, student, enrollment, or section ULID. The command checks the request views for that one credit together so an older resolved request cannot replace a later pending request.
+
+```sh
+php codex sis:projections:grade-change-requests --credit=CREDIT_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve the database and drain web, worker, and administrative writers. Rerun with `--apply` during stable maintenance, then inspect again for `ready`. Have authorized academic records staff reopen the correction worklist and the original request history.
+
+The repair verifies the institutional enrollment and credit histories, including each request, its resolution, and original operation receipts. It restores the request rows and their encrypted details, preserving the original status, version, requester, and any reviewed academic-unit correction. A later pending request stays pending. An approved, rejected, or cancelled request is not put back into the queue.
+
+Recovery does not approve a request, post or reverse a grade, reopen a withdrawn course, change billing, or reissue notices. It refuses unexplained request rows, conflicting routing, or unverified sources. If no requests were recorded, it does not invent one. Use the [emergency recovery runbook](emergency-history-recovery.md) when protected history or a receipt does not verify.
+
+Isolated PostgreSQL passed 3 tests with 40 assertions for grade-change request and companion attribution recovery. The grade-change case covered read-only inspection, missing receipt and unexplained row refusal, rollback after a later request write failed, preservation of an already approved grade and a separate pending request, safe retry of the original approval, and a normal rejection after recovery.

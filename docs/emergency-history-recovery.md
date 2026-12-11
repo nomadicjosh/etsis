@@ -125,6 +125,8 @@ Use [transfer award route recovery](transfer-credit-history.md#restore-a-transfe
 
 Use [institutional coursework attribution recovery](student-academic-work.md#restore-institutional-coursework-pursuit-attribution) for a missing or damaged owning-pursuit and reuse view on institutional work. It verifies the selected enrollment and academic credit, including an early-removed attempt, without recreating any academic or financial facts.
 
+Use [institutional grade-change request recovery](academic-credit-history.md#restore-institutional-grade-change-request-views) for a credit’s missing or damaged request rows. It restores recorded outcomes and pending work without posting grades, reopening resolved requests, or retransmitting notices.
+
 ## Recovery coverage and remaining work
 
 A completed row here means the stated repair exists and has selected fictional qualification. It does not mean every projection in that domain is reconstructible, or that the institution has approved cutover.
@@ -133,7 +135,7 @@ A completed row here means the stated repair exists and has selected fictional q
 | --- | --- | --- |
 | Person and sign-in | Selected profile views, identity and account-link diagnosis, directory workflow receipt checks | Canonical identity/account-link repair and original private artifact recovery beyond the documented restore paths |
 | Admissions | Selected original intake index, existing current application and matriculation routing, and journal diagnostics | Entire missing application or student rows, offer and answer-revision recovery, and original document custody |
-| Registration and academic records | Selected enrollment and credit routing, transfer award routing, award/credit rows, course-version links and pursuit attribution, institutional coursework attribution, billed views, holds, waitlists, academic-date reporting | Section-wide ambiguity, office working data, and remaining grading, other transfer companion indexes and teaching projections |
+| Registration and academic records | Selected enrollment and credit routing, transfer award routing, award/credit rows, course-version links and pursuit attribution, institutional coursework attribution and grade-change request views, billed views, holds, waitlists, academic-date reporting | Section-wide ambiguity, office working data, and remaining grading, other transfer companion indexes and teaching projections |
 | Student lifecycle and progress | Activity flag/marker, selected pursuit status and cohort, primary designation, recorded leave cases, retained enrollment-load determinations and policy views, retained degree-progress observations, advisor assignments, degree requirement selections, standing view, selected curriculum, graduation cases and credential reporting | Unrecorded leave artifacts and remaining advising operations, other progress projections and original credential artifacts |
 | Student finance and aid | Selected account and billed-enrollment views, receipt and source diagnostics | Remaining fee, payment, settlement, GL, payment-plan and non-Pell aid views, plus reconciliation of actual external settlement |
 | Deployment | Encrypted isolated restore and two-checkpoint cutover comparison | Institution-led end-to-end cutoff, reconciliation, promotion, rollback and worker resumption |

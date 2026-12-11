@@ -1720,6 +1720,129 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testInstitutionalGradeChangeRecoveryPreservesResolvedAndPendingDecisions(): void
+    {
+        $r = $this->fixture;
+        $s = $r->sis;
+        [$student, $section, $enrollment, $grades] = $this->graded();
+        $ledger = $s->academicCredits();
+        $requester = $s->access->actor;
+        $approver = $s->user();
+        $ledger->saveGradeChangePolicy('approval', 0);
+        $review = $ledger->review(
+            $student->id, $section->id, $enrollment->id, new EntityId($grades['A']), 1,
+            reason: 'Fictional corrected assessment and units.', attemptedMilli: 4500,
+        );
+        $request = new EntityId($ledger->commit($student->id, $section->id, $review['review_token'])['operation_id']);
+        $s->access->actor = $approver;
+        $approval = $ledger->reviewGradeChange($request, 'approved', 'Fictional independent registrar approval.');
+        $approved = $ledger->resolveGradeChange($request, $approval['review_token']);
+        $credit = new EntityId($s->sql->one('sis_academic_credits', ['source_id' => $enrollment->id->value])['id']);
+        $s->access->actor = $requester;
+        $later = $ledger->review(
+            $student->id, $section->id, $enrollment->id, new EntityId($grades['B']), 2,
+            reason: 'Fictional later review.',
+        );
+        $pending = new EntityId($ledger->commit($student->id, $section->id, $later['review_token'])['operation_id']);
+        $originalApproved = $ledger->gradeChangeRequest($request);
+        $originalPending = $ledger->gradeChangeRequest($pending);
+        $otherFacts = static function () use ($r): array {
+            $data = $r->facts();
+            unset($data['sis_grade_change_requests']);
+            return $data;
+        };
+        $accepted = $otherFacts();
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlInstitutionalGradeChangeRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $ledger,
+            $s->enrollmentLedger(),
+            new \Infrastructure\Persistence\Repository\SqlGradeChangeRepository($s->sql, $s->dropCipher),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($credit, false, 500));
+        self::assertSame('maintenance_required', $repair->run($credit, true, 500));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $table = 'sis_grade_change_requests';
+        $s->sql->execute('DELETE FROM sis_grade_change_requests WHERE id = ?', [$request->value]);
+        $s->sql->update($table, ['details' => 'invalid', 'status' => 'rejected'], ['id' => $pending->value]);
+        $damaged = $r->facts();
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo = $s->connection->pdo;
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($credit, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $r->facts());
+
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $approved['operation_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Recovery accepted an unverified original approval receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, ['id' => $request->value]));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $conflict = $s->sql->one($table, ['id' => $pending->value]);
+        $conflict['id'] = EntityId::generate()->value;
+        $s->sql->insert($table, $conflict);
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Recovery accepted an unexplained request row.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($conflict, $s->sql->one($table, ['id' => $conflict['id']]));
+        }
+        $s->sql->execute('DELETE FROM sis_grade_change_requests WHERE id = ?', [$conflict['id']]);
+
+        if ($pg) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_grade_request() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional request refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_grade_request BEFORE UPDATE ON sis_grade_change_requests
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_grade_request()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_grade_request BEFORE UPDATE ON sis_grade_change_requests
+                BEGIN SELECT RAISE(ABORT, 'fictional request refusal'); END");
+        }
+        try {
+            $repair->run($credit, true, 500);
+            self::fail('Recovery committed a partial request rebuild.');
+        } catch (PDOException) {
+            self::assertSame($damaged, $r->facts());
+        } finally {
+            if ($pg) {
+                $pdo->exec('DROP TRIGGER reject_fixture_grade_request ON sis_grade_change_requests');
+                $pdo->exec('DROP FUNCTION reject_fixture_grade_request()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_grade_request');
+            }
+        }
+
+        self::assertSame('applied', $repair->run($credit, true, 500));
+        self::assertSame('ready', $repair->run($credit, false, 500));
+        self::assertSame($accepted, $otherFacts());
+        self::assertEquals($originalApproved, $ledger->gradeChangeRequest($request));
+        self::assertEquals($originalPending, $ledger->gradeChangeRequest($pending));
+        $read = $otherFacts();
+        $s->access->actor = $approver;
+        self::assertSame($approved, $ledger->resolveGradeChange($request, $approval['review_token']));
+        self::assertSame($read, $otherFacts());
+        $next = $ledger->reviewGradeChange($pending, 'rejected', 'Fictional independent rejection after recovery.');
+        $ledger->resolveGradeChange($pending, $next['review_token']);
+        self::assertSame('rejected', $ledger->gradeChangeRequest($pending)['status']);
+        self::assertSame($grades['A'], $s->sql->one('sis_academic_credits', ['id' => $credit->value])['grade_id']);
+    }
+
     public function testInstitutionalAttributionRecoveryDoesNotReinstateAnEarlyRemovedAttempt(): void
     {
         $s = $this->fixture->sis;

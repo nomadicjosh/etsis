@@ -1024,3 +1024,8 @@ The [operator procedure](transfer-credit-history.md#restore-a-transfer-awards-pu
 ## Institutional coursework pursuit attribution recovery
 
 The [operator procedure](student-academic-work.md#restore-institutional-coursework-pursuit-attribution) restores one verified institutional credit’s owning pursuit and effective reuse approvals. Enrollment and academic-credit decisions and receipts must verify alongside attribution, and a conflicting student blocks recovery. A later revocation or early removal is preserved. The repair does not repair an enrollment or credit row, replay grade changes, or change billing.
+
+
+## Institutional grade-change request recovery
+
+The [operator procedure](academic-credit-history.md#restore-institutional-grade-change-request-views) restores the encrypted request views for one institutional credit together. The linked enrollment and credit, request and resolution events, and operation receipts must verify. The repair keeps the approved grade and a separate later pending request intact, refuses unexplained rows, and never issues a new approval or notice.

@@ -123,8 +123,7 @@ final readonly class SqlGradeChangeRepository implements GradeChangeRepository
     }
     public function project(array $record, ?int $expected): void
     {
-        $row = $record;
-        $row["details"] = $this->cipher->seal(json_encode($row["details"], JSON_THROW_ON_ERROR));
+        $row = $this->protectProjection($record);
         if ($expected === null) {
             $this->sql->insert("sis_grade_change_requests", $row);
         } elseif (
@@ -137,6 +136,18 @@ final readonly class SqlGradeChangeRepository implements GradeChangeRepository
             throw new CorruptHistoryException();
         }
     }
+    public function protectProjection(#[\SensitiveParameter] array $row): array
+    {
+        $row["details"] = $this->cipher->seal(json_encode($row["details"], JSON_THROW_ON_ERROR));
+        return $row;
+    }
+
+    /** Decode one selected stored view without joining private display fields. */
+    public function decodeProjection(#[\SensitiveParameter] array $row): array
+    {
+        return $this->decode($row);
+    }
+
     private function decode(array $row): array
     {
         $version = filter_var($row["version"], FILTER_VALIDATE_INT);

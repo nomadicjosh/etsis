@@ -123,6 +123,39 @@ if (
 ) {
     throw new RuntimeException("The actual grade approval route did not post the reviewed correction.");
 }
+$recoveryCredit = $sis->sql->one('sis_academic_credits', ['source_id' => $enrollment->id->value]);
+$gradeRecoveryInput = [
+    'command' => 'sis:projections:grade-change-requests', '--credit' => $recoveryCredit['id'], '--json' => true,
+];
+$console = $kernel->all()['sis:projections:grade-change-requests']->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$recoveryMode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$runGradeRecovery = static function (array $options, int $exit, string $status) use ($kernel): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options), $out);
+    if ($code !== $exit || json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Grade-change recovery produced an unexpected or non-minimized status.');
+    }
+};
+$sis->sql->execute('DELETE FROM sis_grade_change_requests WHERE id = ?', [$id]);
+$runGradeRecovery($gradeRecoveryInput, 3, 'needs_reconciliation');
+$runGradeRecovery($gradeRecoveryInput + ['--apply' => true], 1, 'maintenance_required');
+$recoveryMode->down();
+try {
+    $runGradeRecovery($gradeRecoveryInput + ['--apply' => true], 0, 'applied');
+    $runGradeRecovery($gradeRecoveryInput, 0, 'ready');
+} finally {
+    $recoveryMode->up();
+    $console->setAutoExit($autoExit);
+}
+if (
+    $sis->sql->one('sis_grade_change_requests', ['id' => $id])['status'] !== 'approved' ||
+    $recoveryCredit !== $sis->sql->one('sis_academic_credits', ['id' => $recoveryCredit['id']])
+) {
+    throw new RuntimeException('Grade-change recovery changed the approved grade.');
+}
+
 // The same real routes handle a retained late-withdrawal grade without reopening it.
 $sis->access->staff = true;
 $student = $sis->student($sis->user());

@@ -1286,21 +1286,32 @@ final readonly class InstitutionalCreditLedger
         EntityId $enrollment,
         ?int $expected,
     ): void {
+        $projection = self::gradeChangeProjection($root, $id);
+        if (
+            $projection["student_id"] !== $student->value || $projection["section_id"] !== $section->value ||
+            $projection["enrollment_id"] !== $enrollment->value
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->changes->project($projection, $expected);
+    }
+
+    /** Canonical request view shared by normal decisions and explicit recovery. */
+    public static function gradeChangeProjection(AcademicCredit $root, EntityId $id): array
+    {
         $request = $root->gradeChange($id->value) ?? throw new CorruptHistoryException();
-        $this->changes->project(
-            [
-                "id" => $id->value,
-                "credit_id" => (string) $root->aggregateId(),
-                "student_id" => $student->value,
-                "section_id" => $section->value,
-                "enrollment_id" => $enrollment->value,
-                "actor_id" => $request["details"]["actor_id"],
-                "status" => $request["status"],
-                "version" => $request["version"],
-                "details" => $request["details"],
-            ],
-            $expected,
-        );
+        $facts = $root->credit() ?? throw new CorruptHistoryException();
+        return [
+            "id" => $id->value,
+            "credit_id" => (string) $root->aggregateId(),
+            "student_id" => $facts["student_id"],
+            "section_id" => $root->section() ?? throw new CorruptHistoryException(),
+            "enrollment_id" => $facts["source_id"],
+            "actor_id" => $request["details"]["actor_id"],
+            "status" => $request["status"],
+            "version" => $request["version"],
+            "details" => $request["details"],
+        ];
     }
 
     /** Internal drop command; caller owns registration authorization, effective-date validation and billing.
@@ -1922,6 +1933,12 @@ final readonly class InstitutionalCreditLedger
         return $this->load($id, $budget, $observe, $checkCurrent);
     }
 
+    /** Verify the current credit while leaving its request views for the explicit recovery comparison. */
+    public function gradeChangeRecoveryFacts(EntityId $id, HistoryReadBudget $budget, \Closure $observe): AcademicCredit
+    {
+        return $this->load($id, $budget, $observe, checkGradeChanges: false);
+    }
+
     /** Internal replay to reconstruct routing without accepting the indexes as evidence. */
     public function routingFacts(EntityId $id, HistoryReadBudget $budget, \Closure $observe): AcademicCredit
     {
@@ -1934,6 +1951,7 @@ final readonly class InstitutionalCreditLedger
         ?\Closure $observe = null,
         bool $checkCurrent = true,
         bool $checkRouting = true,
+        bool $checkGradeChanges = true,
     ): AcademicCredit {
         $budget ??= new HistoryReadBudget();
         $root = AcademicCredit::root(new AcademicCreditId($id->value));
@@ -1998,13 +2016,15 @@ final readonly class InstitutionalCreditLedger
                 throw new CorruptHistoryException();
             }
         }
-        $pending = $this->changes->pending($id);
-        $expected = $root->pendingGradeChange();
-        if (count($pending) !== ($expected === null ? 0 : 1)) {
-            throw new CorruptHistoryException();
-        }
-        if ($expected !== null) {
-            $this->verifyGradeChange($root, $pending[0]);
+        if ($checkGradeChanges) {
+            $pending = $this->changes->pending($id);
+            $expected = $root->pendingGradeChange();
+            if (count($pending) !== ($expected === null ? 0 : 1)) {
+                throw new CorruptHistoryException();
+            }
+            if ($expected !== null) {
+                $this->verifyGradeChange($root, $pending[0]);
+            }
         }
         return $root;
     }
