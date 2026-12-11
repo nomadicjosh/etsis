@@ -26,6 +26,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:projections:primary-program --student=01K00000000000000000000001 --apply',
             'sis:projections:hiatus --case=01K00000000000000000000001 --apply',
             'sis:projections:load-determination --determination=01K00000000000000000000001 --apply',
+            'sis:projections:degree-progress-record --record=01K00000000000000000000001 --apply',
             'sis:projections:student-activity --student=01K00000000000000000000001 --apply',
             'sis:projections:restrictions --person=01K00000000000000000000001 --apply',
             'sis:projections:application-intake --application=01K00000000000000000000001 --apply',

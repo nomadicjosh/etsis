@@ -10,7 +10,7 @@ use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
-use Infrastructure\Projection\SqlLoadDeterminationRecovery;
+use Infrastructure\Projection\SqlRetainedStudentDecisionRecovery;
 use InvalidArgumentException;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
@@ -34,7 +34,7 @@ final class ReconcileLoadDeterminationCommand extends ConsoleCommand
             if (!is_string($id)) {
                 throw new InvalidArgumentException();
             }
-            $result = ['status' => $this->codefy->make(SqlLoadDeterminationRecovery::class)->run(
+            $result = ['status' => $this->codefy->make(SqlRetainedStudentDecisionRecovery::class)->load(
                 new EntityId($id),
                 $this->getOptions('apply') === true,
             )];

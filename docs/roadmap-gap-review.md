@@ -969,3 +969,8 @@ The recovery tool can now compare and restore one leave-case view, its checkpoin
 ## Recorded enrollment-load determination recovery
 
 One retained determination can now be restored from its authenticated event and original receipt with no calculation against current registrations, term labels, or load policy. The repair refuses conflicting routes and leaves later determinations unchanged. The [operator procedure](enrollment-load.md#restore-a-recorded-enrollment-load-determination) records isolated PostgreSQL results. Enrollment-load policy recovery and other remaining student decision projections are separate.
+
+
+## Recorded degree-progress view recovery
+
+One saved degree-progress observation can now be found again after a missing or damaged index row. The [operator procedure](student-degree-progress.md#restore-a-recorded-degree-progress-view) requires the authenticated observation and original receipt, refuses conflicting routing, and leaves later observations and underlying academic facts unchanged. Reproducing full audits from historical inputs and repairing advising or credential projections remain separate.

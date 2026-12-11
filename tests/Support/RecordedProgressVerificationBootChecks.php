@@ -79,3 +79,34 @@ if (
 ) {
     throw new RuntimeException('Support checks changed the saved progress fact or bypassed authorization.');
 }
+
+$console = $kernel->all()['sis:projections:degree-progress-record']->getApplication();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$input = ['command' => 'sis:projections:degree-progress-record', '--record' => $recordId, '--json' => true];
+$run = static function (array $options, int $exit, string $status) use ($kernel): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $actual = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options), $output);
+    if (
+        $actual !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Progress recovery returned an unexpected or non-minimized status.');
+    }
+};
+$sis->sql->execute('DELETE FROM sis_degree_progress_records WHERE id = ?', [$recordId]);
+$run($input, 3, 'needs_reconciliation');
+$run($input + ['--apply' => true], 1, 'maintenance_required');
+$mode->down();
+try {
+    $run($input + ['--apply' => true], 0, 'applied');
+    $run($input, 0, 'ready');
+} finally {
+    $mode->up();
+}
+if (
+    $before !== \EventStoreFixture::historyDigest($sis->sql) ||
+    $projection !== $sis->sql->rows('sis_degree_progress_records')
+) {
+    throw new RuntimeException('Progress recovery did not restore the exact view without changing the journal.');
+}

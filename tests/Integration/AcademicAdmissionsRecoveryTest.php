@@ -657,6 +657,129 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($accepted, $snapshot());
     }
 
+    public function testDegreeProgressRecordRecoveryPreservesTheOriginalAuditObservation(): void
+    {
+        require_once dirname(__DIR__) . '/Support/RecordedProgressVerificationFixture.php';
+        $s = $this->fixture->sis;
+        if (!\Infrastructure\Persistence\Migration\PortableView::exists($s->connection, 'sis_transfer_sources')) {
+            // The disposable native fixture copies tables, not views. Use the production view definition.
+            require_once dirname(__DIR__, 2) . '/database/migrations/20261127000009_CreateSisInternalTransfers.php';
+            $s->connection->command(\CreateSisInternalTransfers::viewSql($s->connection));
+        }
+        $f = new \Tests\Support\RecordedProgressVerificationFixture($s);
+        $student = $f->curriculum->student;
+        $pursuit = $f->curriculum->assignment;
+        $id = $f->record;
+        $criteria = ['id' => $id->value];
+        $table = 'sis_degree_progress_records';
+        $row = $s->sql->one($table, $criteria);
+        $original = $f->records->show($student, $pursuit, $id, 'staff');
+        $accepted = $f->records->confirm(...$f->confirmation);
+
+        $s->clock->time = $s->clock->now()->modify('+1 day');
+        $review = $f->records->review($student, $pursuit, 'Fictional subsequent retained observation.');
+        $next = new EntityId($review['operation_id']);
+        $f->records->confirm($student, $pursuit, $next, $review['revision'], $review['reason'], $review['review_token']);
+        $later = $s->sql->one($table, ['id' => $next->value]);
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $history = $f->curriculum->r->history;
+        $repair = new \Infrastructure\Projection\SqlRetainedStudentDecisionRecovery(
+            $s->sql,
+            $history,
+            new \Domain\Student\Service\LoadDeterminationLedger(
+                new \Infrastructure\Persistence\Repository\SqlLoadDeterminationRepository($s->sql),
+                $history,
+            ),
+            new \Domain\DegreeAudit\Service\RecordedProgressReader(
+                new \Infrastructure\Persistence\Repository\SqlDegreeProgressRecordRepository($s->sql),
+                $history,
+            ),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->progress($id, true));
+        self::assertSame('ready', $repair->progress($id, false));
+        $window = MaintenanceState::down(300, $s->clock->now());
+
+        $other = $s->student()->id;
+        self::assertNotSame($student->value, $other->value);
+        $s->sql->update($table, ['student_id' => $other->value], $criteria);
+        try {
+            $repair->progress($id, true);
+            self::fail('Recovery accepted a conflicting student route.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($other->value, $s->sql->one($table, $criteria)['student_id']);
+        }
+        $s->sql->update($table, ['student_id' => $student->value, 'source_hash' => str_repeat('0', 64)], $criteria);
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->progress($id, false));
+            self::assertSame(str_repeat('0', 64), $s->sql->one($table, $criteria)['source_hash']);
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame('applied', $repair->progress($id, true));
+        self::assertSame($row, $s->sql->one($table, $criteria));
+
+        $s->sql->execute('DELETE FROM sis_degree_progress_records WHERE id = ?', [$id->value]);
+        $receipt = $s->sql->one('sis_history_operations', $criteria);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$id->value]);
+        try {
+            $repair->progress($id, true);
+            self::fail('Recovery accepted a missing progress receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, $criteria));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        // A post-write verification failure must roll back the inserted row.
+        $calls = 0;
+        $changing = $this->createStub(MaintenanceMode::class);
+        $changing->method('status')->willReturnCallback(
+            static function () use (&$calls, $window): MaintenanceState {
+                return ++$calls === 1 ? $window : MaintenanceState::up();
+            },
+        );
+        $interrupted = new \Infrastructure\Projection\SqlRetainedStudentDecisionRecovery(
+            $s->sql,
+            $history,
+            new \Domain\Student\Service\LoadDeterminationLedger(
+                new \Infrastructure\Persistence\Repository\SqlLoadDeterminationRepository($s->sql),
+                $history,
+            ),
+            new \Domain\DegreeAudit\Service\RecordedProgressReader(
+                new \Infrastructure\Persistence\Repository\SqlDegreeProgressRecordRepository($s->sql),
+                $history,
+            ),
+            $changing,
+            $s->transactions,
+        );
+        $before = $this->fixture->facts();
+        try {
+            $interrupted->progress($id, true);
+            self::fail('Recovery committed after the maintenance window changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $s->sql->rows($table, $criteria));
+            self::assertSame($before, $this->fixture->facts());
+        }
+
+        self::assertSame('applied', $repair->progress($id, true));
+        self::assertSame($row, $s->sql->one($table, $criteria));
+        self::assertSame($later, $s->sql->one($table, ['id' => $next->value]));
+        self::assertSame($accepted, $f->records->confirm(...$f->confirmation));
+        self::assertSame($before, $this->fixture->facts());
+        self::assertSame($original, $f->records->show($student, $pursuit, $id, 'staff'));
+        self::assertSame('ready', $repair->progress($id, false));
+    }
+
     public function testLoadDeterminationRecoveryRestoresRetainedFactsWithoutRecalculating(): void
     {
         require_once dirname(__DIR__) . '/Support/StudentDecisionFixture.php';
@@ -668,11 +791,15 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
             return $window;
         });
-        $repair = new \Infrastructure\Projection\SqlLoadDeterminationRecovery(
+        $repair = new \Infrastructure\Projection\SqlRetainedStudentDecisionRecovery(
             $s->sql,
             $history,
             new \Domain\Student\Service\LoadDeterminationLedger(
                 new \Infrastructure\Persistence\Repository\SqlLoadDeterminationRepository($s->sql),
+                $history,
+            ),
+            new \Domain\DegreeAudit\Service\RecordedProgressReader(
+                new \Infrastructure\Persistence\Repository\SqlDegreeProgressRecordRepository($s->sql),
                 $history,
             ),
             $mode,
@@ -697,8 +824,8 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         );
         $accepted = $confirm();
         $laterRow = $s->sql->one('sis_load_determinations', ['id' => $later->value]);
-        self::assertSame('ready', $repair->run($id, false));
-        self::assertSame('maintenance_required', $repair->run($id, true));
+        self::assertSame('ready', $repair->load($id, false));
+        self::assertSame('maintenance_required', $repair->load($id, true));
         $window = MaintenanceState::down(300, $s->clock->now());
         $s->sql->update('sis_load_determinations', ['classification_title' => 'Damaged'], $where);
         $pdo = $s->connection->pdo;
@@ -706,19 +833,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
         $damaged = $this->fixture->facts();
         try {
-            self::assertSame('needs_reconciliation', $repair->run($id, false));
+            self::assertSame('needs_reconciliation', $repair->load($id, false));
         } finally {
             $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
         }
         self::assertSame($damaged, $this->fixture->facts());
-        self::assertSame('applied', $repair->run($id, true));
+        self::assertSame('applied', $repair->load($id, true));
         self::assertSame($row, $s->sql->one('sis_load_determinations', $where));
 
         $s->sql->execute('DELETE FROM sis_load_determinations WHERE id = ?', [$id->value]);
         $receipt = $s->sql->one('sis_history_operations', $where);
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$id->value]);
         try {
-            $repair->run($id, true);
+            $repair->load($id, true);
             self::fail('Recovery accepted an absent load determination receipt.');
         } catch (HistoryVerificationFailedException $failure) {
             self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
@@ -736,7 +863,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 BEGIN SELECT RAISE(ABORT, 'fictional load refusal'); END");
         }
         try {
-            $repair->run($id, true);
+            $repair->load($id, true);
             self::fail('Expected an injected load projection write failure.');
         } catch (PDOException) {
             self::assertSame([], $s->sql->rows('sis_load_determinations', $where));
@@ -749,9 +876,9 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 $pdo->exec('DROP TRIGGER reject_fixture_load');
             }
         }
-        self::assertSame('applied', $repair->run($id, true));
+        self::assertSame('applied', $repair->load($id, true));
         self::assertSame($row, $s->sql->one('sis_load_determinations', $where));
-        self::assertSame('ready', $repair->run($id, true));
+        self::assertSame('ready', $repair->load($id, true));
         self::assertSame($accepted, $confirm());
         self::assertSame($before, $this->fixture->facts());
         self::assertSame($laterRow, $s->sql->one('sis_load_determinations', ['id' => $later->value]));

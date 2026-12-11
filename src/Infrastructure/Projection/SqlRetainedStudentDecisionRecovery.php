@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace Infrastructure\Projection;
 
+use Closure;
 use DateTimeImmutable;
+use Domain\DegreeAudit\RecordedDegreeProgress;
+use Domain\DegreeAudit\Service\RecordedProgressReader;
+use Domain\DegreeAudit\ValueObject\DegreeProgressRecordId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
@@ -18,32 +23,88 @@ use Domain\Student\Service\LoadDeterminationLedger;
 use Domain\Student\ValueObject\LoadDeterminationId;
 use Infrastructure\Persistence\SqlRecords;
 
-final readonly class SqlLoadDeterminationRecovery
+final readonly class SqlRetainedStudentDecisionRecovery
 {
-    private const string TABLE = 'sis_load_determinations';
     private SqlProjectionRecoveryEvidence $evidence;
 
     public function __construct(
         private SqlRecords $sql,
         private HistoricalEventStore $history,
-        private LoadDeterminationLedger $ledger,
+        private LoadDeterminationLedger $load,
+        private RecordedProgressReader $progress,
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
     ) {
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $id, bool $apply): string
+    public function load(EntityId $id, bool $apply): string
     {
+        $aggregateId = new LoadDeterminationId($id->value);
+        return $this->run(
+            $id,
+            $apply,
+            new StreamReference($aggregateId, 'enrollment_load_determination'),
+            'sis_load_determinations',
+            ['student_id', 'pursuit_id', 'term_id'],
+            function (StoredEvent $stored) use ($id, $aggregateId): array {
+                $root = EnrollmentLoadDetermination::root($aggregateId);
+                $root->accept($stored);
+                return $this->load->projection(
+                    $id,
+                    $root->snapshot() ?? throw new CorruptHistoryException(),
+                    $stored->context->effectiveAt ?? throw new CorruptHistoryException(),
+                );
+            },
+        );
+    }
+
+    public function progress(EntityId $id, bool $apply): string
+    {
+        $aggregateId = new DegreeProgressRecordId($id->value);
+        return $this->run(
+            $id,
+            $apply,
+            new StreamReference($aggregateId, 'recorded_degree_progress'),
+            'sis_degree_progress_records',
+            ['student_id', 'pursuit_id'],
+            function (StoredEvent $stored) use ($id, $aggregateId): array {
+                $root = RecordedDegreeProgress::root($aggregateId);
+                $root->accept($stored);
+                return $this->progress->projection(
+                    $id,
+                    $root->snapshot() ?? throw new CorruptHistoryException(),
+                    $stored->context->effectiveAt ?? throw new CorruptHistoryException(),
+                );
+            },
+        );
+    }
+
+    /** @param list<string> $route */
+    private function run(
+        EntityId $id,
+        bool $apply,
+        StreamReference $stream,
+        string $table,
+        array $route,
+        Closure $project,
+    ): string {
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
         }
 
-        return $this->transactions->run(function () use ($id, $apply, $window): string {
+        return $this->transactions->run(function () use (
+            $id,
+            $apply,
+            $window,
+            $stream,
+            $table,
+            $route,
+            $project,
+        ): string {
             $budget = new HistoryReadBudget(maximumEvents: 1, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-            $stream = new StreamReference(new LoadDeterminationId($id->value), 'enrollment_load_determination');
-            $before = $this->evidence->row(self::TABLE, $id->value);
+            $before = $this->evidence->row($table, $id->value);
             if ($before === null && $this->history->latest($stream) === null) {
                 return 'not_found';
             }
@@ -60,17 +121,13 @@ final readonly class SqlLoadDeterminationRecovery
             if ($stored->operation?->value !== $id->value) {
                 throw new CorruptHistoryException();
             }
-            $root = EnrollmentLoadDetermination::root($stream->aggregateId);
-            $root->accept($stored);
-            $expected = $this->ledger->projection(
-                $id,
-                $root->snapshot() ?? throw new CorruptHistoryException(),
-                $stored->context->effectiveAt ?? throw new CorruptHistoryException(),
-            );
-            foreach (['student_id', 'pursuit_id', 'term_id'] as $route) {
-                if ($before !== null && $before[$route] !== $expected[$route]) {
+            $expected = $project($stored);
+            $criteria = ['id' => $id->value];
+            foreach ($route as $field) {
+                if ($before !== null && $before[$field] !== $expected[$field]) {
                     throw new CorruptHistoryException();
                 }
+                $criteria[$field] = $expected[$field];
             }
             if ($apply) {
                 $this->sql->lock('sis_students', $expected['student_id'], 'id');
@@ -80,24 +137,17 @@ final readonly class SqlLoadDeterminationRecovery
             SqlProjectionRecoveryEvidence::registerReceipt($receipts, $stored, $anchor['id']);
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $changed = !$this->matches($before, $expected);
-            if ($this->evidence->row(self::TABLE, $id->value) !== $before) {
+            if ($this->evidence->row($table, $id->value) !== $before) {
                 throw new ConcurrentModificationException();
             }
             if ($apply && $changed) {
                 if ($before === null) {
-                    $this->sql->insert(self::TABLE, $expected);
-                } elseif (
-                    $this->sql->update(self::TABLE, $expected, [
-                    'id' => $id->value,
-                    'student_id' => $expected['student_id'],
-                    'pursuit_id' => $expected['pursuit_id'],
-                    'term_id' => $expected['term_id'],
-                    ]) !== 1
-                ) {
+                    $this->sql->insert($table, $expected);
+                } elseif ($this->sql->update($table, $expected, $criteria) !== 1) {
                     throw new ConcurrentModificationException();
                 }
             }
-            $after = $this->evidence->row(self::TABLE, $id->value);
+            $after = $this->evidence->row($table, $id->value);
             if (
                 ($apply ? !$this->matches($after, $expected) : $after !== $before) ||
                 $this->binding($expected) !== $binding ||
@@ -117,7 +167,9 @@ final readonly class SqlLoadDeterminationRecovery
         $student = $this->evidence->row('sis_students', $route['student_id']) ?? throw new CorruptHistoryException();
         $pursuit = $this->evidence->row('sis_student_programs', $route['pursuit_id'])
         ?? throw new CorruptHistoryException();
-        $term = $this->evidence->row('sis_terms', $route['term_id']) ?? throw new CorruptHistoryException();
+        $term = isset($route['term_id'])
+        ? ($this->evidence->row('sis_terms', $route['term_id']) ?? throw new CorruptHistoryException())
+        : null;
         $person = $this->evidence->row('sis_persons', $student['person_id']) ?? throw new CorruptHistoryException();
         if ($pursuit['student_id'] !== $student['id']) {
             throw new CorruptHistoryException();

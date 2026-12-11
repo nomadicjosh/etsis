@@ -322,7 +322,7 @@ The ordinary staff and owner readers intentionally withhold individual historica
 
 Each accepted observation is one **`DegreeProgressWasRecorded`** event in its own immutable record stream within the existing **`sis_history_events`** journal. The ULID-keyed `sis_degree_progress_records` table is only a bounded routing/index projection; it contains no copied snapshot or competing degree authority. Selected reads authenticate the original event, reason/intent context and projection before returning a minimized summary, and audit access with a final actor/scope check. The internal reproduction method evaluates frozen inputs/components through the shared engine and immutable publication readers without changing the accepted record or running external effects. Ordinary reads do not recompute history using today's data. Operational rebuild/cutover and future-engine reproduction acceptance remain separate work.
 
-Migration **`20261121000016_CreateSisRecordedDegreeProgress`** creates the portable index and protected duty with no automatic role/user grants. It converts no current rows or earlier events and fabricates no past reviews. Full final evaluation policy, remaining chronology/equivalence rules, operational reproduction/recovery and institutional acceptance remain open. Supported reviewed graduation eligibility and credential decisions use the separate [graduation workflow](graduation-and-credentials.md).
+Migration **`20261121000016_CreateSisRecordedDegreeProgress`** creates the portable index and protected duty with no automatic role/user grants. It converts no current rows or earlier events and fabricates no past reviews. Full final evaluation policy, remaining chronology/equivalence rules, full operational reproduction from historical inputs and institutional acceptance remain open. Supported reviewed graduation eligibility and credential decisions use the separate [graduation workflow](graduation-and-credentials.md).
 
 
 ### Check a saved review's history
@@ -375,3 +375,17 @@ The same gates apply to named courses, substitutions, saved-rule matches, select
 ## Graduation decisions
 
 Use [Graduation & credentials](graduation-and-credentials.md) from the student’s program record for eligibility review, individual or group conferral, corrections and revocation. A progress result or recorded progress review never confers a credential by itself. Students can read their own credentials from Degree progress in the portal. In credential decision history, **View recorded evaluation** opens the selected original graduation eligibility summary, including retained component versions, minimums and course-group placement. Later corrections and current progress do not rewrite it. This separately audited graduation reader reuses the recorded-summary renderer; it does not fetch or recalculate current academic work.
+
+## Restore a recorded degree-progress view
+
+Use the internal **record** ULID from the accepted observation, not the student or pursuit ULID.
+
+```sh
+php codex sis:projections:degree-progress-record --record=RECORD_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve the affected database, drain web, worker, and administrative writers, and run the same command with `--apply` during stable maintenance. Inspect again for `ready`, then have an authorized registrar reopen the saved observation through the normal degree-progress workflow.
+
+The repair verifies the protected observation and its original operation receipt. It restores only the index row used to find that saved observation, including its original recording date and snapshot fingerprint. It does not run a new audit, apply current requirements, change academic credit, or overwrite a later observation. A missing or damaged receipt, conflicting student or pursuit route, or changed maintenance window stops the repair. A `ready` result confirms the saved record's index, not that the current audit or every historical audit input can be reproduced. If the evidence does not verify, use the [emergency recovery runbook](emergency-history-recovery.md).
+
+On isolated PostgreSQL, the degree-progress and enrollment-load recovery cases passed 2 tests with 36 assertions. The progress case covered server-enforced read-only inspection, conflicting ownership and missing receipt refusal, rollback after a maintenance-window change, exact index restoration, and reopening and retrying the original observation without changing a later one.

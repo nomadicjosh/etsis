@@ -17,12 +17,13 @@ final class RecordedProgressVerificationFixture
     public \SisFixture $sis;
     public EntityId $record;
     public DegreeProgressRecordService $records;
+    public array $confirmation;
 
-    public function __construct()
+    public function __construct(?\SisFixture $sis = null)
     {
         require_once __DIR__ . '/StudentSpecializationRequirementsFixture.php';
         require_once __DIR__ . '/DegreeProgressFixture.php';
-        $this->curriculum = $f = new \StudentSpecializationRequirementsFixture();
+        $this->curriculum = $f = new \StudentSpecializationRequirementsFixture(new \ReusableGroupFixture($sis));
         $this->sis = $s = $f->r->sis;
         $f->r->saveDegree();
         $version = new EntityId($f->r->publishDegree()['operation_id']);
@@ -56,14 +57,15 @@ final class RecordedProgressVerificationFixture
         );
         $review = $this->records->review($f->student, $f->assignment, 'Fictional private progress evidence.');
         $this->record = new EntityId($review['operation_id']);
-        $this->records->confirm(
+        $this->confirmation = [
             $f->student,
             $f->assignment,
             $this->record,
             $review['revision'],
             $review['reason'],
-            $review['review_token']
-        );
+            $review['review_token'],
+        ];
+        $this->records->confirm(...$this->confirmation);
     }
 
     public function facts(): array
