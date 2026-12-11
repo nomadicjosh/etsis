@@ -999,3 +999,8 @@ The [operator procedure](admissions-workbench.md#restore-current-application-rou
 ## Degree requirement selection recovery
 
 The [operator procedure](student-degree-requirements.md#restore-a-pursuits-recorded-requirement-selection) restores a missing or damaged selection row without changing the pursuit or its catalog. The original assignment and publication receipts must verify. A newer publication is not substituted for the selected one. A wholly missing admissions row still follows the matched-backup restore path because the protected admissions decision stream does not contain the operational request counters needed to reconstruct that row safely.
+
+
+## Transfer award routing recovery
+
+The [operator procedure](transfer-credit-history.md#restore-a-transfer-awards-journal-route) repairs a missing protected-history route for one external or same-institution award. The source decisions, original receipts, current academic credit, and any same-institution lineage must verify. Recovery leaves the award and credit untouched, including later corrections and voids, and refuses a conflicting route instead of overwriting it. Other transfer award and credit projections remain separate.

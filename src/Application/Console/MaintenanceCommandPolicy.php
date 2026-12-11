@@ -54,6 +54,7 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcileGraduationCaseCommand::NAME,
             \Application\Console\Commands\ReconcileApplicationRoutingCommand::NAME,
             \Application\Console\Commands\ReconcileRequirementSelectionCommand::NAME,
+            \Application\Console\Commands\ReconcileTransferRoutingCommand::NAME,
             \Application\Console\Commands\ReconcileRestrictionCommand::NAME,
             'sis:accounts:prune-setup', 'sis:payments:prune-reviews',
             'list', 'help', 'route:list', 'schedule:list',

@@ -122,3 +122,17 @@ Apply `20261109000004_CreateSisTransferCreditStreams` before deploying this writ
 The registered version-1 contracts are `transfer-credit-was-established` and `transfer-credit-was-changed`. They use the same authenticated journal, expected-version append, protected context and operation receipts as the rest of the application. Initial award, correction/observation, SQL projections, retry metadata and operational audit share their unit of work. Verified reads serialize with the student's award writers, and replay uses bounded pages. Replay performs no billing, prerequisite side effects, sends or new business decisions.
 
 Fictional integration checks cover initial/correction replay, retained labels and grading policies, void/reinstatement, effective dates, current authority, stale/duplicate requests, unchanged prior event/receipt bytes, old receipt access, audit-failure rollback, tamper rejection and reconstruction in an isolated staging database. Provider/router checks exercise real dependency wiring, CSRF and private responses. Browser checks cover explicit review, date preservation, interrupted retries, escaped reasons, mobile layout and automated accessibility scans. All 97 SIS table definitions compile through the five installed schema dialects; runtime integration uses SQLite. Live cross-engine locking/LOB verification, operational rebuild/swap tools, retention operations, request/waitlist histories and lifecycle conversions remain outstanding. [Accepted registration and releases](registration-history.md) now have protected enrollment histories and section decision order. Development tooling has not migrated the working database.
+
+## Restore a transfer award’s journal route
+
+Use the internal **award** ULID, not the academic credit, person, or equivalency ULID. This works for external and same-institution transfer awards with recorded history.
+
+```sh
+php codex sis:projections:transfer-routing --award=AWARD_ULID --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve the database, drain web, worker, and administrative writers, and add `--apply` during stable maintenance. Inspect again for `ready`. Have an authorized registrar reopen the award and its original decision history after service resumes.
+
+The repair verifies the award’s protected decisions and operation receipts and compares the retained award and academic credit against them. For a same-institution award it checks the recorded lineage to the original work and credential. It restores only the missing route to the journal. It does not reinstate a voided award, rewrite completion dates or grades, change billing, or reapply an equivalency. An unrecorded award, damaged award or credit, or conflicting existing route is not a candidate for this repair. Preserve the source and follow the [emergency recovery runbook](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed 3 tests with 33 assertions. The qualification covered external and same-institution recovery, read-only inspection, refusal for a missing receipt or competing route, refusal for conflicting lineage, rollback after a changed maintenance window, and preservation of later voids and original retries.

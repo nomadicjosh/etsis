@@ -1727,6 +1727,189 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testTransferRoutingRecoveryPreservesSameInstitutionLineage(): void
+    {
+        require_once dirname(__DIR__) . '/Support/GraduationFixture.php';
+        $s = $this->fixture->sis;
+        if (!\Infrastructure\Persistence\Migration\PortableView::exists($s->connection, 'sis_transfer_sources')) {
+            require_once dirname(__DIR__, 2) . '/database/migrations/20261127000009_CreateSisInternalTransfers.php';
+            $s->connection->command(\CreateSisInternalTransfers::viewSql($s->connection));
+        }
+        $g = new \Tests\Support\GraduationFixture(sis: $s);
+        $g->confirm($g->review());
+        $g->confirm($g->review('confer'));
+        $student = $g->curriculum->student;
+        $program = EntityId::generate();
+        $target = EntityId::generate();
+        $s->sql->insert('sis_programs', [
+            'id' => $program->value, 'code' => 'RECOV.NEXT', 'title' => 'Fictional receiving degree',
+        ]);
+        new SqlStudentRecordRepository($s->sql)->addAssignment(
+            new \Domain\Student\StudentProgram($target, $student, $program, $s->term),
+        );
+        $source = $s->sql->rows('sis_academic_credits', ['student_id' => $student->value], 1)[0];
+        $course = new EntityId($source['course_id']);
+        $service = $s->internalTransfers();
+        $review = $service->review($student, $target, 'grant', [
+            'source_credit_id' => $source['id'], 'course_id' => $course->value,
+            'course_version_id' => $s->publishCourse($course)->value, 'term_id' => $s->term->value,
+            'credits_milli' => 3000, 'grade_code' => 'A',
+        ], 'Fictional reviewed internal award.');
+        $confirm = static fn (): array => $service->confirm(
+            $student,
+            $target,
+            new EntityId($review['operation_id']),
+            $review['action'],
+            $review['request'],
+            $review['reason'],
+            $review['revision'],
+            $review['review_token'],
+        );
+        $receipt = $confirm();
+        $lineage = $s->sql->rows('sis_internal_transfer_awards')[0];
+        $award = new EntityId($lineage['id']);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->transferCredits(),
+            $mode,
+            $s->transactions,
+        );
+        $before = $this->fixture->facts();
+        $s->sql->execute('DELETE FROM sis_transfer_credit_streams WHERE id = ?', [$award->value]);
+        self::assertSame('needs_reconciliation', $repair->run($award, false, 500));
+        $s->sql->update('sis_internal_transfer_awards', ['lineage_hash' => str_repeat('0', 64)], ['id' => $award->value]);
+        try {
+            $repair->run($award, true, 500);
+            self::fail('Recovery accepted conflicting same-institution lineage.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_transfer_credit_streams', ['id' => $award->value]));
+        }
+        $s->sql->update('sis_internal_transfer_awards', ['lineage_hash' => $lineage['lineage_hash']], [
+            'id' => $award->value,
+        ]);
+        self::assertSame('applied', $repair->run($award, true, 500));
+        self::assertSame('ready', $repair->run($award, false, 500));
+        self::assertSame($receipt, $confirm());
+        self::assertSame($lineage, $s->sql->one('sis_internal_transfer_awards', ['id' => $award->value]));
+        self::assertSame($before, $this->fixture->facts());
+    }
+
+    public function testTransferRoutingRecoveryRestoresOnlyTheVerifiedAwardRoute(): void
+    {
+        require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
+        $r = $this->fixture;
+        $s = $r->sis;
+        $t = new \TransferAwardFixture($s, $s->dropCipher);
+        $service = new AcademicRecoveryServices($s)->transfers();
+        $change = new AwardChange('amend', 4500, 'B', 'Fictional original transfer correction.');
+        $review = $service->preview($t->student, $t->award, $change);
+        $confirm = static fn (): array => $service->confirm(
+            $t->student,
+            $t->award,
+            new EntityId($review['operation_id']),
+            $change,
+            $review['revision'],
+            $review['review_token'],
+        );
+        $accepted = $confirm();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->transferCredits(),
+            $mode,
+            $s->transactions,
+        );
+        $table = 'sis_transfer_credit_streams';
+        $where = ['id' => $t->award->value];
+        $mapping = $s->sql->one($table, $where);
+        self::assertSame('ready', $repair->run($t->award, false, 500));
+        self::assertSame('maintenance_required', $repair->run($t->award, true, 500));
+        $s->sql->execute('DELETE FROM sis_transfer_credit_streams WHERE id = ?', [$t->award->value]);
+        $damaged = $r->facts();
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($t->award, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $r->facts());
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $other = EntityId::generate()->value;
+        $s->sql->insert($table, array_replace($mapping, ['id' => $other]));
+        try {
+            $repair->run($t->award, true, 500);
+            self::fail('Recovery overrode a competing transfer route.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($other, $s->sql->one($table, ['credit_id' => $t->credit->value])['id']);
+        }
+        $s->sql->execute('DELETE FROM sis_transfer_credit_streams WHERE id = ?', [$other]);
+
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $t->openingRequest->operation->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($t->award, true, 500);
+            self::fail('Recovery accepted a missing original award receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, $where));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $changing = $this->createStub(MaintenanceMode::class);
+        $checks = 0;
+        $changing->method('status')->willReturnCallback(
+            static function () use (&$checks, $window): MaintenanceState {
+                return ++$checks === 1 ? $window : MaintenanceState::up();
+            },
+        );
+        $interrupted = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->transferCredits(),
+            $changing,
+            $s->transactions,
+        );
+        try {
+            $interrupted->run($t->award, true, 500);
+            self::fail('Transfer recovery committed after the maintenance window changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($damaged, $r->facts());
+        }
+
+        self::assertSame('applied', $repair->run($t->award, true, 500));
+        self::assertSame($mapping, $s->sql->one($table, $where));
+        self::assertSame($accepted, $confirm());
+        $after = $r->facts();
+        unset($after[$table], $damaged[$table]);
+        self::assertSame($damaged, $after);
+
+        $void = new AwardChange('void', null, null, 'Fictional subsequent void.');
+        $later = $service->preview($t->student, $t->award, $void);
+        $service->confirm($t->student, $t->award, new EntityId($later['operation_id']), $void,
+            $later['revision'], $later['review_token']);
+        $expected = $r->facts();
+        $s->sql->execute('DELETE FROM sis_transfer_credit_streams WHERE id = ?', [$t->award->value]);
+        self::assertSame('applied', $repair->run($t->award, true, 500));
+        self::assertSame('ready', $repair->run($t->award, false, 500));
+        self::assertSame('V', $s->sql->one('sis_academic_credits', ['id' => $t->credit->value])['status']);
+        self::assertSame($expected, $r->facts());
+        self::assertSame('verified', new SqlAcademicProjectionVerifier(
+            $s->sql,
+            new SqlAcademicInputRepository($s->sql),
+            $s->inputVerifier(),
+        )->credit($t->credit)->status);
+    }
+
     public function testTransferCorrectionsAndVoidsPreserveOriginalReceiptsAcrossProcessLoss(): void
     {
         require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';

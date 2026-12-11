@@ -625,6 +625,22 @@ final readonly class TransferCreditLedger
             }
             return;
         }
+        if (
+            $m === null || count($m) !== 3 || $m["credit_id"] !== $c["id"] ||
+            $m["student_id"] !== $c["student_id"]
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->verifyAwardProjection($award, $root);
+    }
+
+    /** Validate the retained award and credit independently of the disposable stream route. */
+    public function verifyAwardProjection(EntityId $award, TransferCredit $root): void
+    {
+        if ((string) $root->aggregateId() !== $award->value) {
+            throw new CorruptHistoryException();
+        }
+        $c = $root->credit() ?? throw new CorruptHistoryException();
         $s = $root->source() ?? throw new CorruptHistoryException();
         if ($this->records->courseVersion(new EntityId($c["id"]))?->value !== $root->courseVersion()) {
             throw new CorruptHistoryException();
@@ -651,10 +667,6 @@ final readonly class TransferCreditLedger
         }
 
         if (
-            $m === null ||
-            count($m) !== 3 ||
-            $m["credit_id"] !== $c["id"] ||
-            $m["student_id"] !== $c["student_id"] ||
             $a["credit_id"] !== $c["id"] ||
             $a["student_id"] !== $c["student_id"] ||
             $a["equivalency_id"] !== $s["equivalency_id"] ||

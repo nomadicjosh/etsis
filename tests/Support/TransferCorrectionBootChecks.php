@@ -228,3 +228,34 @@ $sis->access->grants = ['sis:transfer:manage'];
 if ($teachingPost('/sis/transfer-awards/', $opening)->getStatusCode() !== 403) {
     throw new RuntimeException('Initial transfer awards bypassed the independent student-read duty.');
 }
+
+$console = $kernel->all()['sis:projections:transfer-routing']->getApplication();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$route = $sis->sql->one('sis_transfer_credit_streams', ['id' => $transfer->award->value]);
+$input = [
+    'command' => 'sis:projections:transfer-routing', '--award' => $transfer->award->value, '--json' => true,
+];
+$runRecovery = static function (array $options, int $exit, string $status) use ($kernel): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($options), $output);
+    if ($code !== $exit || json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Transfer routing recovery returned an unexpected or non-minimized status.');
+    }
+};
+$sis->sql->execute('DELETE FROM sis_transfer_credit_streams WHERE id = ?', [$transfer->award->value]);
+$runRecovery($input, 3, 'needs_reconciliation');
+$runRecovery($input + ['--apply' => true], 1, 'maintenance_required');
+$mode->down();
+try {
+    $runRecovery($input + ['--apply' => true], 0, 'applied');
+    $runRecovery($input, 0, 'ready');
+} finally {
+    $mode->up();
+}
+if (
+    $route !== $sis->sql->one('sis_transfer_credit_streams', ['id' => $transfer->award->value]) ||
+    $acceptedBeforeRetry !== [$sis->sql->rows('sis_history_events'), $sis->sql->rows('sis_academic_credits')]
+) {
+    throw new RuntimeException('Transfer routing recovery changed recorded academic facts.');
+}
