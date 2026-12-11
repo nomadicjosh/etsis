@@ -989,3 +989,8 @@ The [operator procedure](academic-advising.md#restore-a-pursuits-recorded-adviso
 ## Graduation case and credential view recovery
 
 The [operator procedure](graduation-and-credentials.md#restore-a-graduation-case-and-its-credential-view) restores one case and its current reporting row from authenticated graduation decisions. Awarded cases require the corresponding protected pursuit closure and authenticated receipts. The repair is atomic, preserves corrections and revocations, and does not create awards, notices, or document artifacts. Broader institutional restore and cutover acceptance remains open.
+
+
+## Current application routing recovery
+
+The [operator procedure](admissions-workbench.md#restore-current-application-routing) restores the recorded route on an existing application row. The repair checks decision and matriculation histories, operation receipts, submission evidence, and the existing original student and pursuit route. It keeps a completed matriculation in effect and does not recreate an application, student, answer artifact, or notice.

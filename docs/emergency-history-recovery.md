@@ -115,7 +115,7 @@ When only the selected waitlist view is damaged, use [section waitlist recovery]
 
 ## Recover an admissions intake view
 
-Use [selected application intake recovery](admissions-workbench.md#recover-an-application-intake-view) when the current admissions record is intact but the original submission is missing from its intake view. The repair checks the selected admissions and matriculation histories and their receipts. It restores only the intake index and does not recreate answers, decisions, notices, or a student.
+Use [selected application intake recovery](admissions-workbench.md#recover-an-application-intake-view) when the current admissions record is intact but the original submission is missing from its intake view. The repair checks the selected admissions and matriculation histories and their receipts. It restores only the intake index and does not recreate answers, decisions, notices, or a student. Use [current application routing recovery](admissions-workbench.md#restore-current-application-routing) if the existing application row’s status, version, program, or entry term disagrees with protected history. This does not recreate the application or student.
 
 ## Student lifecycle and hold recovery
 
@@ -128,7 +128,7 @@ A completed row here means the stated repair exists and has selected fictional q
 | Domain | Delivered recovery | Still open |
 | --- | --- | --- |
 | Person and sign-in | Selected profile views, identity and account-link diagnosis, directory workflow receipt checks | Canonical identity/account-link repair and original private artifact recovery beyond the documented restore paths |
-| Admissions | Selected original intake index and journal diagnostics | Current admission and matriculation routing repair, offer and answer-revision recovery, and original document custody |
+| Admissions | Selected original intake index, existing current application and matriculation routing, and journal diagnostics | Entire missing application or student rows, offer and answer-revision recovery, and original document custody |
 | Registration and academic records | Selected enrollment and credit routing, billed views, holds, waitlists, academic-date reporting | Section-wide ambiguity, office working data, and remaining grading, transfer and teaching projections |
 | Student lifecycle and progress | Activity flag/marker, selected pursuit status and cohort, primary designation, recorded leave cases, retained enrollment-load determinations and policy views, retained degree-progress observations, advisor assignments, standing view, selected curriculum, graduation cases and credential reporting | Unrecorded leave artifacts and remaining advising operations, other progress projections and original credential artifacts |
 | Student finance and aid | Selected account and billed-enrollment views, receipt and source diagnostics | Remaining fee, payment, settlement, GL, payment-plan and non-Pell aid views, plus reconciliation of actual external settlement |

@@ -164,6 +164,109 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($before, $r->facts(), 'Original retries rewound a later decision or duplicated a person.');
     }
 
+    public function testApplicationRoutingRecoveryPreservesMatriculationAndOriginalReceipts(): void
+    {
+        $r = $this->fixture;
+        $s = $r->sis;
+        [$id, $target, $person, $term] = $this->application();
+        $legacy = $s->legacyApplication($person->id, $s->program, $term);
+        $programs = new AcademicRecoveryServices($s)->programs();
+        $correction = $programs->review($id, $target, 'Fictional reviewed target correction');
+        $corrected = $programs->commit($id, $correction['review_token']);
+        $decision = $s->decisionService();
+        $acceptance = $decision->review($id, true, 'Fictional acceptance');
+        $accepted = $decision->commit($id, $acceptance['review_token']);
+        $matriculation = $s->matriculationService();
+        $review = $matriculation->review($id, 'Fictional original matriculation');
+        $enrolled = $matriculation->commit($id, $review['review_token']);
+        $where = ['id' => $id->value];
+        $table = 'sis_applications';
+        $before = $r->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlApplicationRoutingRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->admissions,
+            $s->decisionLedger(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('ready', $repair->run($id, false, 500));
+        self::assertSame('maintenance_required', $repair->run($id, true, 500));
+        $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('unrecorded', $repair->run($legacy->id, true, 500));
+        $s->sql->update($table, [
+            'program_id' => $s->program->value, 'status' => 'accepted', 'version' => 0,
+        ], $where);
+        $damaged = $r->facts();
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($id, false, 500));
+        } finally {
+            $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame($damaged, $r->facts());
+
+        $matHead = $s->sql->one('sis_history_streams', ['aggregate_id' => $id->value, 'stream_type' => 'matriculation']);
+        $receipt = $s->sql->one('sis_history_operations', ['stream_id' => $matHead['id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($id, true, 500);
+            self::fail('Application routing accepted a missing matriculation operation receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame('accepted', $s->sql->one($table, $where)['status']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $pursuit = ['id' => $enrolled['assignment_id']];
+        $s->sql->update('sis_student_programs', ['program_id' => $s->program->value], $pursuit);
+        try {
+            $repair->run($id, true, 500);
+            self::fail('Application routing accepted a conflicting original pursuit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('accepted', $s->sql->one($table, $where)['status']);
+        }
+        $s->sql->update('sis_student_programs', ['program_id' => $target->value], $pursuit);
+
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION reject_fixture_application_route() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional application refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_fixture_application_route BEFORE UPDATE OF status ON sis_applications
+                FOR EACH ROW EXECUTE FUNCTION reject_fixture_application_route()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_fixture_application_route BEFORE UPDATE OF status ON sis_applications
+                BEGIN SELECT RAISE(ABORT, 'fictional application refusal'); END");
+        }
+        try {
+            $repair->run($id, true, 500);
+            self::fail('Application routing committed after an injected write failure.');
+        } catch (PDOException) {
+            self::assertSame($damaged, $r->facts());
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER reject_fixture_application_route ON sis_applications');
+                $pdo->exec('DROP FUNCTION reject_fixture_application_route()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_fixture_application_route');
+            }
+        }
+
+        self::assertSame('applied', $repair->run($id, true, 500));
+        self::assertSame('ready', $repair->run($id, true, 500));
+        self::assertSame($before, $r->facts());
+        self::assertSame($corrected, $programs->commit($id, $correction['review_token']));
+        self::assertSame($accepted, $decision->commit($id, $acceptance['review_token']));
+        self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
+        self::assertSame($before, $r->facts());
+    }
+
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void
     {
         $r = $this->fixture;

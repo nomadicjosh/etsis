@@ -32,6 +32,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:projections:student-activity --student=01K00000000000000000000001 --apply',
             'sis:projections:restrictions --person=01K00000000000000000000001 --apply',
             'sis:projections:application-intake --application=01K00000000000000000000001 --apply',
+            'sis:projections:application-routing --application=01K00000000000000000000001 --apply',
             'sis:projections:waitlist --section=01K00000000000000000000001 --apply',
             'sis:projections:registration --enrollment=01K00000000000000000000001 --apply',
             'sis:projections:registration-routing --enrollment=01K00000000000000000000001 --apply',

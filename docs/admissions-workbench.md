@@ -366,3 +366,19 @@ Inspection writes nothing. If it reports `needs_reconciliation`, preserve the or
 An application without an original retained submission returns `unrecorded` when no intake view exists. The tool will not infer a submission for it. A damaged journal, missing receipt, competing claim on the original submission, or changed source stops repair. It does not restore submitted answers or other retained originals, change the application or matriculation outcome, create a student, or send an update. Use the [emergency recovery runbook](emergency-history-recovery.md) for those failures. Replay is bounded by 500 events by default, at most 2,000, four MiB of decoded history and five cooperative seconds. Set deployment statement and lock timeouts for database waits.
 
 The isolated PostgreSQL case verified read-only inspection, refusal on missing or conflicting evidence, rollback after an injected write failure, and exact intake restoration after later program correction, acceptance and matriculation. Original retries returned the same outcomes without duplicating the canonical student or pursuit. See the [native qualification](native-workflow-qualification.md#application-intake-view-recovery) for the test selection.
+
+## Restore current application routing
+
+Use the internal **application** ULID.
+
+```sh
+php codex sis:projections:application-routing --application=APPLICATION_ULID --json
+```
+
+Inspection is read-only. If the command returns `needs_reconciliation`, preserve the database and drain web, worker, and administrative writers. Add `--apply` in stable maintenance, then inspect again for `ready`. Have an authorized admissions officer reopen the application and verify its current status and original matriculation receipt, if one exists.
+
+This repair restores the status, version, program, and entry term on an **existing** application row. It verifies the protected admissions and matriculation evidence, original operation receipts, and retained submission evidence. Where matriculation was recorded, it checks the existing student and original pursuit route and preserves the matriculated status. It does not create a second student, reopen a pursuit, restore old activity or primary-program choices, resend notices, or replace answers or documents. It also leaves the original submission index and the application’s operational answer-revision counter unchanged.
+
+If the application row is missing, no decisions were recorded, the Person route conflicts, or evidence does not verify, this command does not reconstruct the record. Do not resubmit or repeat a decision as a repair. See the [emergency recovery runbook](emergency-history-recovery.md), and use [application intake recovery](#recover-an-application-intake-view) separately if only the intake view is damaged. The `--events` allowance covers both the source replay and the independent application verification pass.
+
+Isolated PostgreSQL passed 2 tests with 38 assertions for application routing and intake recovery. The routing case covered server-enforced read-only inspection, refusal for a missing matriculation receipt or conflicting original pursuit, rollback after an injected write failure, exact restoration, and retries of the original correction, acceptance, and matriculation.

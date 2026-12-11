@@ -99,3 +99,20 @@ try {
 if ($test->execute(['--application' => $application->id->value, '--json' => true]) !== 0 || $digest() !== $before) {
     throw new RuntimeException('Intake repair did not restore the exact verified view.');
 }
+
+$s->sql->update('sis_applications', ['version' => 25], ['id' => $application->id->value]);
+$console->setAutoExit(false);
+try {
+    $flags = ['command' => 'sis:projections:application-routing'];
+    $recover($flags, 3, 'needs_reconciliation');
+    $recover($flags + ['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover($flags + ['--apply' => true], 0, 'applied');
+    $recover($flags, 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($digest() !== $before) {
+    throw new RuntimeException('Application routing recovery did not restore the exact original route.');
+}
