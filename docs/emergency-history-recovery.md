@@ -129,6 +129,8 @@ Use [institutional grade-change request recovery](academic-credit-history.md#res
 
 Use [class grade-certification summary recovery](academic-credit-history.md#restore-class-grade-certification-summaries) to rebuild one section’s summary index. The archive still uses verified certification records if the index is absent or damaged. Never recertify a section to restore its old summaries.
 
+Use [institutional grade-comparison policy checkpoint recovery](academic-credit-history.md#restore-the-institutional-grade-comparison-policy-checkpoint) if a stale or missing checkpoint prevents the institutional policy or inherited section rules from loading. It does not restore section-specific working settings or recalculate grades.
+
 ## Recovery coverage and remaining work
 
 A completed row here means the stated repair exists and has selected fictional qualification. It does not mean every projection in that domain is reconstructible, or that the institution has approved cutover.
@@ -137,7 +139,7 @@ A completed row here means the stated repair exists and has selected fictional q
 | --- | --- | --- |
 | Person and sign-in | Selected profile views, identity and account-link diagnosis, directory workflow receipt checks | Canonical identity/account-link repair and original private artifact recovery beyond the documented restore paths |
 | Admissions | Selected original intake index, existing current application and matriculation routing, and journal diagnostics | Entire missing application or student rows, offer and answer-revision recovery, and original document custody |
-| Registration and academic records | Selected enrollment and credit routing, transfer award routing, award/credit rows, course-version links and pursuit attribution, institutional coursework attribution, grade-change request views, and grade-certification summaries, billed views, holds, waitlists, academic-date reporting | Section-wide ambiguity, office working data, and remaining grading, other transfer companion indexes and teaching projections |
+| Registration and academic records | Selected enrollment and credit routing, transfer award routing, award/credit rows, course-version links and pursuit attribution, institutional coursework attribution, grade-change request views, grade-certification summaries, the institutional grade-comparison policy checkpoint, billed views, holds, waitlists, academic-date reporting | Section-wide ambiguity, office working data, and remaining grading, other transfer companion indexes and teaching projections |
 | Student lifecycle and progress | Activity flag/marker, selected pursuit status and cohort, primary designation, recorded leave cases, retained enrollment-load determinations and policy views, retained degree-progress observations, advisor assignments, degree requirement selections, standing view, selected curriculum, graduation cases and credential reporting | Unrecorded leave artifacts and remaining advising operations, other progress projections and original credential artifacts |
 | Student finance and aid | Selected account and billed-enrollment views, receipt and source diagnostics | Remaining fee, payment, settlement, GL, payment-plan and non-Pell aid views, plus reconciliation of actual external settlement |
 | Deployment | Encrypted isolated restore and two-checkpoint cutover comparison | Institution-led end-to-end cutoff, reconciliation, promotion, rollback and worker resumption |

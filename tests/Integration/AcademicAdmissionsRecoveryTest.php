@@ -1720,6 +1720,128 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         )->credit(new EntityId($credit['id']))->status);
     }
 
+    public function testGradeComparisonPolicyRecoveryRestoresOnlyTheVerifiedCheckpoint(): void
+    {
+        $s = $this->fixture->sis;
+        $this->graded();
+        $service = $s->comparisonPolicies();
+        $table = 'sis_grade_comparison_policy_state';
+        $scope = ['id' => \Domain\Gradebook\GradeComparisonPolicy::ID];
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $expireOnCommit = false;
+        $calls = 0;
+        $mode->method('status')->willReturnCallback(static function () use (
+            &$window,
+            &$expireOnCommit,
+            &$calls,
+        ): MaintenanceState {
+            return $expireOnCommit && ++$calls > 1 ? MaintenanceState::up() : $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlGradeComparisonPolicyRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('unrecorded', $repair->run(false, 500));
+        $s->sql->execute("DELETE FROM $table WHERE id = ?", [$scope['id']]);
+        try {
+            $repair->run(false, 500);
+            self::fail('Recovery assumed defaults without a checkpoint or journal.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $scope));
+        }
+        $s->sql->insert($table, $scope + ['version' => 0]);
+
+        $publish = static fn (array $review): array => $service->publish(
+            new EntityId($review['publication_id']),
+            $review['rules'],
+            $review['version'],
+            $review['reason'],
+            $review['review_token'],
+        );
+        $default = \Domain\Gradebook\ValueObject\CourseworkGradePolicy::DEFAULT;
+        $rounded = ['rounding' => 'half_up', 'decimal_places' => 0, 'cap_at_hundred' => true];
+        $first = $service->review($default, 0, 'Fictional initial reviewed policy.');
+        $originalReceipt = $publish($first);
+        $second = $service->review($rounded, 1, 'Fictional subsequent reviewed policy.');
+        $publish($second);
+        $expected = $service->view();
+        $before = $this->fixture->facts();
+
+        $s->sql->update($table, ['version' => 1], $scope);
+        self::assertSame('maintenance_required', $repair->run(true, 500));
+        try {
+            $service->view();
+            self::fail('A stale checkpoint exposed an inconsistent policy.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame('1', (string) $s->sql->one($table, $scope)['version']);
+        }
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo = $s->connection->pdo;
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run(false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        try {
+            $repair->run(true, 1);
+            self::fail('Recovery exceeded its replay budget.');
+        } catch (\Domain\Shared\EventSourcing\HistoryReadLimitException) {
+            self::assertSame('1', (string) $s->sql->one($table, $scope)['version']);
+        }
+        $stream = $s->sql->one('sis_history_streams', ['stream_type' => 'grade_comparison_policy']);
+        $streamKey = ['id' => $stream['id']];
+        $s->sql->update('sis_history_streams', ['aggregate_id' => EntityId::generate()->value], $streamKey);
+        $s->sql->update($table, ['version' => 0], $scope);
+        try {
+            $repair->run(false, 500);
+            self::fail('Recovery mistook a displaced journal for an unpublished policy.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('0', (string) $s->sql->one($table, $scope)['version']);
+        }
+        $s->sql->update('sis_history_streams', ['aggregate_id' => $stream['aggregate_id']], $streamKey);
+        $s->sql->update($table, ['version' => 1], $scope);
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $first['publication_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run(true, 500);
+            self::fail('Recovery applied without the earlier authenticated receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame('1', (string) $s->sql->one($table, $scope)['version']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+
+        $expireOnCommit = true;
+        try {
+            $repair->run(true, 500);
+            self::fail('Recovery committed after the maintenance window changed.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame('1', (string) $s->sql->one($table, $scope)['version']);
+            self::assertSame($before, $this->fixture->facts());
+        }
+        $expireOnCommit = false;
+        self::assertSame('applied', $repair->run(true, 500));
+        self::assertSame($expected, $service->view());
+        $s->sql->execute("DELETE FROM $table WHERE id = ?", [$scope['id']]);
+        self::assertSame('needs_reconciliation', $repair->run(false, 500));
+        self::assertSame([], $s->sql->rows($table, $scope));
+        self::assertSame('applied', $repair->run(true, 500));
+        self::assertSame('ready', $repair->run(true, 500));
+        self::assertSame($originalReceipt, $publish($first));
+        self::assertSame($expected, $service->view());
+        self::assertSame($before, $this->fixture->facts());
+
+        $third = $service->review($default, 2, 'Fictional new publication after recovery.');
+        self::assertSame(3, $publish($third)['version']);
+        self::assertSame('ready', $repair->run(false, 500));
+    }
+
     public function testGradeCertificationRecoveryRestoresSummariesWithoutRecertifyingGrades(): void
     {
         $s = $this->fixture->sis;

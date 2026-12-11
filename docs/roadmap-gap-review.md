@@ -1034,3 +1034,7 @@ The [operator procedure](academic-credit-history.md#restore-institutional-grade-
 ## Class grade-certification summary recovery
 
 Certification decisions remain in the protected journal. A minimal, rebuildable summary index now supports the existing archive without containing individual grades, names, reasons, or actor identities. The [operator procedure](academic-credit-history.md#restore-class-grade-certification-summaries) checks one section’s histories and operation receipts before rebuilding summaries together. The authorized archive falls back to journal-derived summaries if the index disagrees. No grades are reposted and no new certification is issued during repair.
+
+## Institutional grade-comparison policy checkpoint recovery
+
+The [operator procedure](academic-credit-history.md#restore-the-institutional-grade-comparison-policy-checkpoint) restores the version counter from the verified institutional publication stream and original operation receipts. It preserves the latest accepted publication, section overrides and recorded grades. It does not cover damaged section calculation settings or any other grading projection.

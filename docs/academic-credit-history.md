@@ -707,3 +707,17 @@ Inspection writes nothing. If it reports `needs_reconciliation`, preserve the da
 The command verifies the section’s protected certification sequence and original operation receipts. It restores all missing or damaged summaries for that section together, preserving earlier certifications and their order even when grades have since changed. A conflicting section route, an unexplained summary, or an unverified receipt stops the repair. It does not recertify the class, recalculate the historical roster, post grades, or send notices. If the protected source does not verify, use the [emergency recovery runbook](emergency-history-recovery.md).
 
 The summary index migration and recovery passed isolated PostgreSQL qualification. The certification and companion grade-change cases passed 2 tests with 35 assertions. The certification case checked read-only inspection, missing receipt and conflicting section refusal, rollback after a failed summary update, original receipt retry, both retained grade snapshots, and a subsequent authorized certification.
+
+## Restore the institutional grade-comparison policy checkpoint
+
+Use this procedure if the institutional comparison policy cannot open because its version checkpoint is stale or missing. The same checkpoint is used when a section inherits institutional rounding and cap rules. The checkpoint is just a counter. The protected journal holds the published rules and their order.
+
+```sh
+php codex sis:projections:grade-comparison-policy --json
+```
+
+Inspection writes nothing. If it reports `needs_reconciliation`, preserve a matched backup, drain ordinary writers, and rerun with `--apply` during stable maintenance. Reinspect for `ready`, then verify that the authorized institutional policy and a section that inherits it show the expected publication before reopening. The default allowance is 500 events. Use `--events` to raise it to at most 2,000 if inspection reports `limited`.
+
+The command verifies the institutional stream, its publication chain, and all original operation receipts before updating or recreating the checkpoint. It does not publish rules, reset them to defaults, change section overrides, recalculate coursework, or change existing grade decisions. `unrecorded` means the zero checkpoint is present but the command found no policy journal. It makes no change and is not independent proof that no publication ever existed. If the stream is misrouted, a receipt does not verify, or an absent or nonzero checkpoint has no journal, follow the [emergency recovery runbook](emergency-history-recovery.md). Do not republish rules as a substitute for recovering the original history.
+
+The policy checkpoint and companion certification recovery passed **2 tests with 40 assertions on isolated PostgreSQL**. Qualification covered inspection under enforced read-only access, stale and missing checkpoints, refusal on a missing receipt or displaced journal, replay limits, rollback when the maintenance window changed, retry of the original publication, and a new authorized publication after recovery.

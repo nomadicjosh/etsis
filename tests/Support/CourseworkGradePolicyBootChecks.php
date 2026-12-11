@@ -162,3 +162,37 @@ if (
 ) {
     throw new RuntimeException("Institutional publication retry changed its original facts.");
 }
+
+$checkpoint = ['id' => \Domain\Gradebook\GradeComparisonPolicy::ID];
+$sis->sql->update('sis_grade_comparison_policy_state', ['version' => 0], $checkpoint);
+$command = 'sis:projections:grade-comparison-policy';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command): void {
+    $out = new \Symfony\Component\Console\Output\BufferedOutput();
+    $code = $kernel->handle(new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => $command,
+        '--json' => true,
+    ]), $out);
+    if ($code !== $exit || json_decode($out->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]) {
+        throw new RuntimeException('Policy checkpoint recovery returned an unexpected result.');
+    }
+};
+try {
+    $recover(['--events' => '2001'], 2, 'invalid_input');
+    $recover([], 3, 'needs_reconciliation');
+    $recover(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--apply' => true], 0, 'applied');
+    $recover([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($readComparison()['publication_id'] !== $receipt['publication_id']
+    || $before !== $sis->sql->rows('sis_history_events')
+) {
+    throw new RuntimeException('Checkpoint recovery changed the accepted policy publication.');
+}
