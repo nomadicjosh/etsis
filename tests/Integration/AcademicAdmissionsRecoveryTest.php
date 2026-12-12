@@ -317,6 +317,28 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
         self::assertSame($before, array_diff_key($r->facts(), ['sis_admission_updates' => true]));
 
+        $secondaryProgram = EntityId::generate();
+        $s->sql->insert('sis_programs', [
+            'id' => $secondaryProgram->value, 'code' => 'TEMP-PRIMARY', 'title' => 'Fictional alternative',
+        ]);
+        $secondary = $s->assignProgram($studentId, $secondaryProgram, $s->term);
+        $primary = $s->primaryProgramService();
+        $select = static function (EntityId $selection) use ($s, $primary, $studentId): array {
+            $current = $s->admissions->student($studentId);
+            $revision = hash('sha256', json_encode([
+                $studentId->value, $current->personId->value, $current->programId->value,
+                $current->entryTermId->value, $current->active,
+            ], JSON_THROW_ON_ERROR));
+            $review = $primary->review($studentId, $selection, $revision, 'Fictional primary designation.');
+            return $primary->commit($studentId, $selection, $review['review_token']);
+        };
+        $select($secondary);
+        $select(new EntityId($pursuit['id']));
+        $primaryMarker = $s->sql->one('sis_primary_program_streams', $student);
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$secondary->value]);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$secondary->value]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$secondary->value]);
+
         $activity = $s->activityService();
         $activityRevision = hash('sha256', json_encode([
             $studentId->value, $person->id->value, $target->value, $term->value, true,
@@ -329,6 +351,16 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit['id']]);
         $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit['id']]);
         $s->sql->execute('DELETE FROM sis_students WHERE id = ?', [$student['id']]);
+        $s->sql->execute('DELETE FROM sis_primary_program_streams WHERE id = ?', [$student['id']]);
+        $primaryReceipt = $s->sql->one('sis_history_operations', ['id' => $primaryMarker['last_decision_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$primaryReceipt['id']]);
+        try {
+            $identities->run($id, true, 500);
+            self::fail('Matriculation recovery accepted a missing primary designation receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_students', $student));
+        }
+        $s->sql->insert('sis_history_operations', $primaryReceipt);
         $marker = $s->sql->one('sis_student_activity', $student);
         $s->sql->execute('DELETE FROM sis_student_activity WHERE id = ?', [$student['id']]);
         $activityReceipt = $s->sql->one('sis_history_operations', ['id' => $marker['last_decision_id']]);
@@ -342,6 +374,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->insert('sis_history_operations', $activityReceipt);
         self::assertSame('applied', $identities->run($id, true, 500));
         self::assertSame('0', (string) $s->sql->one('sis_students', $student)['active']);
+        self::assertSame($primaryMarker, $s->sql->one('sis_primary_program_streams', $student));
         self::assertSame($marker, $s->sql->one('sis_student_activity', $student));
         self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
     }
