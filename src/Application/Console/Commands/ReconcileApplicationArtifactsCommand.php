@@ -33,6 +33,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['checklist-preset', null, 'required', 'Restore routing fields for the selected checklist preset ULID.'],
         ['rebuild-casework-copy', null, 'none', 'Rebuild a missing or unauthenticated casework or checklist copy from the live row.'],
         ['repair-casework-version', null, 'none', 'Restore a damaged revision from verified casework and save audits.'],
+        ['rebuild-withdrawal-copy', null, 'none', 'Rebuild a missing copy of a verified formal withdrawal request.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -53,9 +54,11 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             $value = $selectors[$scope] ?? null;
             $rebuildCopy = $this->getOptions('rebuild-casework-copy') === true;
             $repairVersion = $this->getOptions('repair-casework-version') === true;
+            $rebuildWithdrawal = $this->getOptions('rebuild-withdrawal-copy') === true;
             $limit = $this->getOptions('events') ?? '500';
             if (
                 ($scope === 'checklist-preset' ? $application !== null : !is_string($application)) ||
+                ($rebuildWithdrawal && $scope !== 'withdrawal-request') ||
                 (($rebuildCopy || $repairVersion) && !$casework && $scope !== 'checklist-preset') ||
                 ($casework && $selectors !== []) || !is_string($limit) || count($selectors) > 1 ||
                 ($value !== null && !is_string($value)) ||
@@ -80,6 +83,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
                     $request,
                     $apply,
                     (int) $limit,
+                    $rebuildWithdrawal,
                 ),
                 'follow-up' => $this->codefy->make(SqlAdmissionFollowUpRecovery::class)->run(
                     $id,

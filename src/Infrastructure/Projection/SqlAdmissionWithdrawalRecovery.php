@@ -39,8 +39,13 @@ final readonly class SqlAdmissionWithdrawalRecovery
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $application, EntityId $request, bool $apply, int $limit): string
-    {
+    public function run(
+        EntityId $application,
+        EntityId $request,
+        bool $apply,
+        int $limit,
+        bool $rebuildCopy = false,
+    ): string {
         if ($limit < 1 || $limit > 2000) {
             throw new InvalidArgumentException();
         }
@@ -49,7 +54,7 @@ final readonly class SqlAdmissionWithdrawalRecovery
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($application, $request, $apply, $window, $budget): string {
+        return $this->transactions->run(function () use ($application, $request, $apply, $window, $budget, $rebuildCopy): string {
             $live = SqlAdmissionWithdrawalRepository::LIVE;
             $copies = SqlAdmissionWithdrawalRepository::COPIES;
             $id = $request->value;
@@ -72,14 +77,15 @@ final readonly class SqlAdmissionWithdrawalRecovery
 
             $before = $this->evidence->row($live, $id);
             $copy = $this->evidence->row($copies, $id);
-            if ($copy === null && $before === null) {
+            if ($before === null && ($copy === null || $rebuildCopy)) {
                 return 'not_found';
             }
-            $source = $copy ?? $before;
+            $source = $rebuildCopy ? $before : ($copy ?? $before);
             $record = $this->requests->retained($source);
             $pending = $record['status'] === 'pending';
             $identity = $this->evidence->row('sis_persons', $person->value) ?? throw new CorruptHistoryException();
             if (
+                ($rebuildCopy && !in_array($record['status'], ['approved', 'withdrawn'], true)) ||
                 $record['id'] !== $id || $record['application_id'] !== $app ||
                 ($before !== null && $before['application_id'] !== $app) ||
                 ($copy !== null && ($copy['application_id'] !== $app || $copy['status'] !== $record['status'])) ||
@@ -125,17 +131,36 @@ final readonly class SqlAdmissionWithdrawalRecovery
             ])) + ['sealed_data' => $source['sealed_data']];
             $plan = [$live => ['before' => $before, 'wanted' => $wanted]];
             $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+            if ($rebuildCopy) {
+                if ($repair->changed($plan) || $this->evidence->row($live, $id) !== $before) {
+                    throw new CorruptHistoryException();
+                }
+                $plan = [$copies => [
+                    'before' => $copy,
+                    'wanted' => array_intersect_key($wanted, [
+                        'id' => true, 'application_id' => true, 'status' => true, 'sealed_data' => true,
+                    ]),
+                ]];
+                if ($copy !== null && $repair->changed($plan)) {
+                    throw new CorruptHistoryException();
+                }
+            }
             $changed = $repair->changed($plan);
             if ($apply) {
                 $repair->apply($plan);
-            } elseif ($this->evidence->row($live, $id) !== $before) {
+            }
+            if ((!$apply || $rebuildCopy) && $this->evidence->row($live, $id) !== $before) {
                 throw new ConcurrentModificationException();
             }
             if ($pending) {
                 $this->assertPendingClaim($app, $id);
             }
+            $currentCopy = $this->evidence->row($copies, $id);
+            $copyChanged = $apply && $rebuildCopy
+                ? $repair->changed([['before' => $currentCopy, 'wanted' => $plan[$copies]['wanted']]])
+                : $currentCopy !== $copy;
             if (
-                $this->evidence->row($copies, $id) !== $copy ||
+                $copyChanged ||
                 $this->evidence->row('sis_applications', $app) !== $route ||
                 $this->evidence->row('sis_persons', $person->value) !== $identity ||
                 array_map($this->anchor(...), $streams) !== $anchors ||

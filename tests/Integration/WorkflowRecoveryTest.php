@@ -1238,6 +1238,38 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame('applied', $repair->run($app, $directId, true, 500));
         self::assertSame($directRow, $s->sql->one($table, $directKey));
         self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
+
+        $copyTable = 'sis_withdrawal_request_recovery_copies';
+        $approvedCopy = $s->sql->one($copyTable, $keys[2]);
+        $directCopy = $s->sql->one($copyTable, $directKey);
+        $s->sql->execute('DELETE FROM sis_withdrawal_request_recovery_copies WHERE id = ?', [$pendingId->value]);
+        $s->sql->execute('DELETE FROM sis_withdrawal_request_recovery_copies WHERE id = ?', [$directId->value]);
+        $console = clone \Codefy\Framework\Helpers\app();
+        $console->delegate(\Infrastructure\Projection\SqlAdmissionWithdrawalRecovery::class, fn() => $repair);
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileApplicationArtifactsCommand($console),
+        );
+        $base = ['--application' => $app->value, '--rebuild-withdrawal-copy' => true, '--json' => true];
+        $approvedArgs = $base + ['--withdrawal-request' => $pendingId->value];
+        $directArgs = $base + ['--withdrawal-request' => $directId->value];
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receiptKey['id']]);
+        self::assertSame(1, $tester->execute($approvedArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($copyTable, $keys[2]));
+        $s->sql->insert('sis_history_operations', $receipt);
+        foreach ([$approvedArgs, $directArgs] as $args) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
+        self::assertSame($approvedCopy, $s->sql->one($copyTable, $keys[2]));
+        self::assertSame($directCopy, $s->sql->one($copyTable, $directKey));
+        $s->sql->execute('DELETE FROM sis_admission_withdrawal_requests WHERE id = ?', [$directId->value]);
+        self::assertSame('applied', $repair->run($app, $directId, true, 500));
+        self::assertSame($directRow, $s->sql->one($table, $directKey));
+        self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
     }
 
     public function testAdmissionFollowUpRecoveryPreservesTargetAndAnswerRequests(): void

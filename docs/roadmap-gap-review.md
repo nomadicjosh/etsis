@@ -1012,6 +1012,10 @@ restores a missing application, student, and original pursuit in the same transa
 [Casework and checklist routing](admissions-workbench.md#restore-casework-and-checklist-routing)
 can be restored from a readable matching-version working envelope. Saves after migration also capture encrypted copies that restore missing rows under their original identities after save audits verify the retained revision. Inspection and apply also refuse a surviving row that predates a later audited save, including when the row has no recovery copy. The audit check uses a single database summary and supports recovery beyond the former 999-save limit. A separate rebuild restores missing or unauthenticated casework and preset copies from intact live rows corroborated by their save audits. Authenticated disagreements require reconciliation. A separate revision repair restores damaged version fields when the save audits corroborate the saved version. It can replace an unauthenticated live payload using the same verified copy, or recover a damaged version field without a copy when the live envelope and save audits verify. The combined mode repairs the live revision and routing and rebuilds a missing or unreadable recovery copy atomically.
 
+[Formal withdrawal copy recovery](admissions-decisions.md#rebuild-missing-formal-withdrawal-recovery-copies)
+restores a missing encrypted copy from the surviving approved request or direct withdrawal after
+checking the decision and original receipt.
+
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change
 for a legacy pursuit with a verified opening observation. It can also recreate an independently opened pursuit under its original ULID when the opening assignment and original receipts verify. For surviving graduated pursuits it verifies the linked conferral and closure receipts before applying repair.
