@@ -279,8 +279,27 @@ php codex sis:projections:application-artifacts --application=APPLICATION_ULID -
 The command authenticates the live request and original confirmations, checks that its saved
 audit evidence agrees with the application answer counter, and verifies the retained submission
 and admissions history. A later pending request stays intact. The rebuild requires a readable
-cancelled request with intact routing. Pending requests and submitted revisions have separate
-recovery procedures.
+cancelled request with intact routing. Use the procedure below for a pending request and the submitted-answer procedure for a submitted revision.
 
 Inspect first, preserve a matched backup, repeat with `--apply` in maintenance, and reinspect
 for `ready`. Missing evidence or a conflicting authenticated copy blocks rebuilding.
+
+
+### Rebuild the current pending answer-correction copy
+
+Use this option when the current encrypted pending request survives and its recovery copy is
+missing or fails authentication.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --answer-request=REQUEST_ULID --rebuild-answer-request-copy --json
+~~~
+
+The command verifies the unique pending claim and checks the application answer counter against
+the save audits and the complete saved revision inventory. Submitted revisions must match their
+protected references. A missing earlier revision, a conflicting pending claim, or unverifiable
+evidence blocks rebuilding. The inventory is limited to 999 rows and four MiB of encrypted data
+per check, within the existing recovery time allowance.
+
+Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
+reinspect for `ready`. The original request remains available for the normal resubmission or
+cancellation workflow.

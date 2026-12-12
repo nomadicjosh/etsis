@@ -1691,12 +1691,38 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($cancelReceipt, $answers->commit($id, $cancel['review_token'], false));
         self::assertSame($pendingRow, $s->sql->one($table, $pendingKey));
 
+        $pendingCopy = $s->sql->one($copyTable, $pendingKey);
+        $pendingArguments = array_replace($arguments, ['--answer-request' => $pendingId->value]);
+        $s->sql->execute('DELETE FROM sis_answer_request_recovery_copies WHERE id = ?', [$pendingId->value]);
+        $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$cancelId->value]);
+        self::assertSame(1, $tester->execute($pendingArguments + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($copyTable, $pendingKey));
+        self::assertSame('applied', $repair->run($id, true, 500, $cancelId));
+        self::assertSame(3, $tester->execute($pendingArguments));
+        self::assertSame([], $s->sql->rows($copyTable, $pendingKey));
+        self::assertSame(0, $tester->execute($pendingArguments + ['--apply' => true]));
+        $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $pendingKey);
+        self::assertSame(0, $tester->execute($pendingArguments + ['--apply' => true]));
+        self::assertSame($pendingCopy, $s->sql->one($copyTable, $pendingKey));
+        self::assertSame(0, $tester->execute($pendingArguments));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+
         $revision = $answers->review($id, 'submit', [
             'answers' => ['statement' => 'Fictional corrected answers.'], 'reason' => 'Fictional clarification.',
         ], true);
         $answers->commit($id, $revision['review_token'], true);
         self::assertSame([], $s->sql->rows($copyTable, $pendingKey));
         self::assertSame('submitted', $s->sql->one($table, $pendingKey)['status']);
+        $laterRequest = $answers->review($id, 'request', ['instructions' => 'Fictional later request.'], false);
+        $later = $answers->commit($id, $laterRequest['review_token'], false);
+        $laterKey = ['id' => $later['revision_id']];
+        $laterCopy = $s->sql->one($copyTable, $laterKey);
+        $s->sql->execute('DELETE FROM sis_answer_request_recovery_copies WHERE id = ?', [$laterKey['id']]);
+        $laterArguments = array_replace($arguments, ['--answer-request' => $laterKey['id']]);
+        self::assertSame(0, $tester->execute($laterArguments + ['--apply' => true]));
+        self::assertSame($laterCopy, $s->sql->one($copyTable, $laterKey));
+        self::assertSame($later, $answers->commit($id, $laterRequest['review_token'], false));
         $this->expectException(CorruptHistoryException::class);
         $repair->run($id, true, 500, $pendingId);
     }
