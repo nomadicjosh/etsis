@@ -34,6 +34,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['rebuild-casework-copy', null, 'none', 'Rebuild a missing or unauthenticated casework or checklist copy from the live row.'],
         ['repair-casework-version', null, 'none', 'Restore a damaged revision from verified casework and save audits.'],
         ['rebuild-withdrawal-copy', null, 'none', 'Rebuild a missing or unauthenticated copy of a verified withdrawal request.'],
+        ['rebuild-follow-up-copy', null, 'none', 'Rebuild a missing or unauthenticated copy of a verified admissions follow-up.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -55,9 +56,11 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             $rebuildCopy = $this->getOptions('rebuild-casework-copy') === true;
             $repairVersion = $this->getOptions('repair-casework-version') === true;
             $rebuildWithdrawal = $this->getOptions('rebuild-withdrawal-copy') === true;
+            $rebuildFollowUp = $this->getOptions('rebuild-follow-up-copy') === true;
             $limit = $this->getOptions('events') ?? '500';
             if (
                 ($scope === 'checklist-preset' ? $application !== null : !is_string($application)) ||
+                ($rebuildFollowUp && $scope !== 'follow-up') ||
                 ($rebuildWithdrawal && $scope !== 'withdrawal-request') ||
                 (($rebuildCopy || $repairVersion) && !$casework && $scope !== 'checklist-preset') ||
                 ($casework && $selectors !== []) || !is_string($limit) || count($selectors) > 1 ||
@@ -90,6 +93,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
                     $request,
                     $apply,
                     (int) $limit,
+                    $rebuildFollowUp,
                 ),
                 default => $this->codefy->make(SqlApplicationArtifactsRecovery::class)->run(
                     $id,

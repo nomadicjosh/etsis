@@ -465,6 +465,23 @@ opening a second one in the same area until the first is recovered.
 A follow-up recorded before copy capture still needs its readable original artifact or a matched backup.
 Use isolated reconciliation for conflicting pending records, mismatched identities, or failed evidence checks.
 
+### Rebuild admissions follow-up recovery copies
+
+Use this option when the encrypted follow-up survives and its recovery copy is missing or fails
+authentication. It supports pending, applicant-cancelled, and staff-closed follow-ups.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --follow-up=FOLLOWUP_ULID --rebuild-follow-up-copy --json
+~~~
+
+The command authenticates the request and verifies the application history and the opening and
+resolution audits recorded for that follow-up. A pending row with a later resolution audit
+cannot be revived. The repair restores the live routing and encrypted copy in one transaction.
+An authenticated conflicting copy or missing required audit evidence blocks repair.
+
+Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
+reinspect for `ready`.
+
 ## Restore casework and checklist routing
 
 Use these commands when application casework or a checklist preset is missing or damaged.

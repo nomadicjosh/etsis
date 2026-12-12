@@ -146,6 +146,20 @@ final readonly class SqlAdmissionChangeRequestRepository implements AdmissionCha
         }
     }
 
+    public function copyFailsAuthentication(#[\SensitiveParameter] array $copy): bool
+    {
+        $sealed = $copy['sealed_data'] ?? null;
+        if (!is_string($sealed) || strlen($sealed) > 32768) {
+            throw new CorruptHistoryException();
+        }
+        try {
+            $this->cipher->open($sealed);
+        } catch (\Defuse\Crypto\Exception\WrongKeyOrModifiedCiphertextException) {
+            return true;
+        }
+        return false;
+    }
+
     public static function columns(AdmissionChangeRequest $request): array
     {
         return array_intersect_key($request->facts(), array_flip([

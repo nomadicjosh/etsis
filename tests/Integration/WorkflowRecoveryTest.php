@@ -1396,6 +1396,7 @@ final class WorkflowRecoveryTest extends TestCase
         $programMessage = 'Fictional program follow-up.';
         $requested = $service->request($app, $program, 'program', $programMessage, $revision);
         $service->request($app, $term, 'entry_term', 'Fictional term follow-up.', $revision);
+        $pendingTerm = $s->sql->one('sis_admission_change_requests', ['id' => $term->value]);
         $cancelled = $service->finish($app, $term, true, 0, $revision, 'Fictional cancellation.');
         $service->request($app, $answers, 'answers', 'Fictional answer follow-up.', $revision);
         $staff = $s->user();
@@ -1456,6 +1457,44 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($requested, $service->request($app, $program, 'program', $programMessage, $revision));
         self::assertSame($cancelled, $service->finish($app, $term, true, 0, $revision, 'Fictional cancellation.'));
         $s->access->actor = $staff;
+        self::assertSame($closed, $service->finish($app, $answers, false, 0, $revision, 'Fictional admissions reply.'));
+
+        $retained = array_map(static fn (array $key): array => $s->sql->one($copies, $key), $keys);
+        $s->sql->execute('DELETE FROM sis_admission_follow_up_recovery_copies WHERE id = ?', [$program->value]);
+        $s->sql->execute('DELETE FROM sis_admission_follow_up_recovery_copies WHERE id = ?', [$term->value]);
+        $s->sql->update($copies, ['sealed_data' => 'damaged'], $keys[2]);
+        $s->sql->update($table, $pendingTerm, $keys[1]);
+        $audit = $s->sql->rows('sis_audit', [
+            'subject_id' => $answers->value, 'action' => 'admissions.change_request_close',
+        ], 1)[0];
+        $s->sql->execute('DELETE FROM sis_audit WHERE id = ?', [$audit['id']]);
+        $console = clone \Codefy\Framework\Helpers\app();
+        $console->delegate(\Infrastructure\Projection\SqlAdmissionFollowUpRecovery::class, fn() => $repair);
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileApplicationArtifactsCommand($console),
+        );
+        $arguments = ['--application' => $app->value, '--rebuild-follow-up-copy' => true, '--json' => true];
+        $termArgs = $arguments + ['--follow-up' => $term->value];
+        $answerArgs = $arguments + ['--follow-up' => $answers->value];
+        self::assertSame(1, $tester->execute($termArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($copies, $keys[1]));
+        self::assertSame(1, $tester->execute($answerArgs + ['--apply' => true]));
+        self::assertSame('damaged', $s->sql->one($copies, $keys[2])['sealed_data']);
+        $s->sql->insert('sis_audit', $audit);
+        $s->sql->update($table, $rows[1], $keys[1]);
+        $s->sql->update($table, ['status' => 'requested', 'version' => 0], $keys[2]);
+        foreach ([$program, $term, $answers] as $index => $id) {
+            $args = $arguments + ['--follow-up' => $id->value];
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+            self::assertSame($rows[$index], $s->sql->one($table, $keys[$index]));
+            self::assertSame($retained[$index], $s->sql->one($copies, $keys[$index]));
+        }
+        $s->sql->execute('DELETE FROM sis_admission_change_requests WHERE id = ?', [$answers->value]);
+        self::assertSame('applied', $repair->run($app, $answers, true, 500));
         self::assertSame($closed, $service->finish($app, $answers, false, 0, $revision, 'Fictional admissions reply.'));
     }
 

@@ -1016,6 +1016,10 @@ can be restored from a readable matching-version working envelope. Saves after m
 restores a missing or unauthenticated encrypted copy from the surviving approved request or direct withdrawal after
 checking the decision and original receipt. The same transaction repairs live request routing and the copy status. Pending copy recovery requires the unique current request to match the withdrawal checkpoint. Cancellation and decline copy recovery also checks working audit counts and the original requester and resolver against the authenticated request.
 
+[Admissions follow-up copy recovery](admissions-workbench.md#rebuild-admissions-follow-up-recovery-copies)
+uses the authenticated working request and its per-request audits to rebuild missing or
+unauthenticated copies without reviving resolved follow-ups.
+
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change
 for a legacy pursuit with a verified opening observation. It can also recreate an independently opened pursuit under its original ULID when the opening assignment and original receipts verify. For surviving graduated pursuits it verifies the linked conferral and closure receipts before applying repair.

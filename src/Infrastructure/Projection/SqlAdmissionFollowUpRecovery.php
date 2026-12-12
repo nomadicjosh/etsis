@@ -39,8 +39,13 @@ final readonly class SqlAdmissionFollowUpRecovery
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $application, EntityId $request, bool $apply, int $limit): string
-    {
+    public function run(
+        EntityId $application,
+        EntityId $request,
+        bool $apply,
+        int $limit,
+        bool $rebuildCopy = false,
+    ): string {
         if ($limit < 1 || $limit > 2000) {
             throw new InvalidArgumentException();
         }
@@ -49,7 +54,7 @@ final readonly class SqlAdmissionFollowUpRecovery
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($application, $request, $apply, $window, $budget): string {
+        return $this->transactions->run(function () use ($application, $request, $apply, $window, $budget, $rebuildCopy): string {
             $live = SqlAdmissionChangeRequestRepository::TABLE;
             $copies = SqlAdmissionChangeRequestRepository::COPIES;
             $id = $request->value;
@@ -72,10 +77,10 @@ final readonly class SqlAdmissionFollowUpRecovery
 
             $before = $this->evidence->row($live, $id);
             $copy = $this->evidence->row($copies, $id);
-            if ($copy === null && $before === null) {
+            if ($before === null && ($copy === null || $rebuildCopy)) {
                 return 'not_found';
             }
-            $source = $copy ?? $before;
+            $source = $rebuildCopy ? $before : ($copy ?? $before);
             $item = $this->requests->retained($source);
             $record = $item->facts();
             $pending = $record['status'] === 'requested';
@@ -84,7 +89,7 @@ final readonly class SqlAdmissionFollowUpRecovery
                 $record['id'] !== $id || $record['application_id'] !== $app || $record['person_id'] !== $person->value ||
                 ($before !== null && $before['application_id'] !== $app) ||
                 ($copy !== null && (
-                    $copy['application_id'] !== $app || $copy['status'] !== $record['status'] ||
+                    $copy['application_id'] !== $app || (!$rebuildCopy && $copy['status'] !== $record['status']) ||
                     $copy['area'] !== $record['area']
                 )) ||
                 $record['application_revision'] > (int) $route['version']
@@ -124,21 +129,46 @@ final readonly class SqlAdmissionFollowUpRecovery
             ) {
                 throw new CorruptHistoryException();
             }
+            $audits = $rebuildCopy ? $this->verifyRequestAudit($record) : null;
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $wanted = SqlAdmissionChangeRequestRepository::columns($item) + ['sealed_data' => $source['sealed_data']];
             $plan = [$live => ['before' => $before, 'wanted' => $wanted]];
             $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+            if ($rebuildCopy) {
+                $plan[$copies] = [
+                    'before' => $copy,
+                    'wanted' => array_intersect_key($wanted, [
+                        'id' => true, 'application_id' => true, 'area' => true, 'status' => true, 'sealed_data' => true,
+                    ]),
+                ];
+                if (
+                    $copy !== null && $copy['sealed_data'] !== $wanted['sealed_data'] &&
+                    !$this->requests->copyFailsAuthentication($copy)
+                ) {
+                    throw new CorruptHistoryException();
+                }
+            }
             $changed = $repair->changed($plan);
             if ($apply) {
                 $repair->apply($plan);
-            } elseif ($this->evidence->row($live, $id) !== $before) {
+            }
+            $current = $this->evidence->row($live, $id);
+            if (
+                ($apply && $repair->changed([['before' => $current, 'wanted' => $wanted]])) ||
+                (!$apply && $current !== $before)
+            ) {
                 throw new ConcurrentModificationException();
             }
             if ($pending) {
                 $this->assertPendingClaim($app, $id, $record['area']);
             }
+            $currentCopy = $this->evidence->row($copies, $id);
+            $copyChanged = $apply && $rebuildCopy
+                ? $repair->changed([['before' => $currentCopy, 'wanted' => $plan[$copies]['wanted']]])
+                : $currentCopy !== $copy;
             if (
-                $this->evidence->row($copies, $id) !== $copy ||
+                $copyChanged ||
+                ($rebuildCopy && $this->verifyRequestAudit($record) !== $audits) ||
                 $this->evidence->row('sis_applications', $app) !== $route ||
                 $this->evidence->row('sis_persons', $person->value) !== $identity ||
                 array_map($this->anchor(...), $streams) !== $anchors ||
@@ -150,6 +180,30 @@ final readonly class SqlAdmissionFollowUpRecovery
             $budget->checkTime();
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function verifyRequestAudit(#[\SensitiveParameter] array $record): array
+    {
+        $expected = ['admissions.change_requested' => $record['owner_user_id']];
+        if ($record['status'] !== 'requested') {
+            $action = $record['status'] === 'closed' ? 'close' : 'cancel';
+            $expected['admissions.change_request_' . $action] = $record['receipts'][$action]['actor_id'];
+        }
+
+        $q = $this->sql->quote(...);
+        $audits = $this->sql->fetch(
+            'SELECT ' . $q('id') . ', ' . $q('action') . ', ' . $q('actor_id') . ' FROM ' . $q('sis_audit')
+            . ' WHERE ' . $q('subject_id') . ' = ? AND ' . $q('action') . ' IN (?, ?, ?) ORDER BY ' . $q('id'),
+            [$record['id'], 'admissions.change_requested', 'admissions.change_request_close', 'admissions.change_request_cancel'],
+            3,
+        );
+        $actual = array_column($audits, 'actor_id', 'action');
+        ksort($expected);
+        ksort($actual);
+        if (count($audits) !== count($expected) || $actual !== $expected) {
+            throw new CorruptHistoryException();
+        }
+        return $audits;
     }
 
     private function assertUnreadable(#[\SensitiveParameter] array $row): void
