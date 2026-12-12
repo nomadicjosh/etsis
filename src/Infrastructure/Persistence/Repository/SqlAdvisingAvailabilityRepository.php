@@ -23,7 +23,7 @@ final readonly class SqlAdvisingAvailabilityRepository implements AdvisingAvaila
     {
     }
 
-    private function columns(AdvisingAvailability $item): array
+    public static function columns(AdvisingAvailability $item): array
     {
         $d = $item->facts();
         return array_intersect_key($d, array_flip(['id', 'host_person_id', 'host_user_id', 'status', 'version']))
@@ -31,6 +31,18 @@ final readonly class SqlAdvisingAvailabilityRepository implements AdvisingAvaila
     }
 
     private function open(#[\SensitiveParameter] array $row): AdvisingAvailability
+    {
+        $item = $this->retained($row);
+        foreach (self::columns($item) as $key => $value) {
+            if ((string) $row[$key] !== (string) $value) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $item;
+    }
+
+    /** Read authenticated facts before inspecting redundant routing columns. */
+    public function retained(#[\SensitiveParameter] array $row): AdvisingAvailability
     {
         try {
             if (!is_string($row['sealed_data']) || strlen($row['sealed_data']) > 32768) {
@@ -42,11 +54,6 @@ final readonly class SqlAdvisingAvailabilityRepository implements AdvisingAvaila
                 12,
                 JSON_THROW_ON_ERROR
             ));
-            foreach ($this->columns($item) as $field => $value) {
-                if ((string) $row[$field] !== (string) $value) {
-                    throw new CorruptHistoryException();
-                }
-            }
             return $item;
         } catch (Throwable) {
             throw new CorruptHistoryException();
@@ -102,21 +109,27 @@ final readonly class SqlAdvisingAvailabilityRepository implements AdvisingAvaila
 
     public function conflict(EntityId $host, AppointmentTime $time, ?EntityId $except = null): bool
     {
+        return $this->conflictExcept($host, $time, $except === null ? [] : [$except->value]);
+    }
+
+    /** @param list<string> $excludedIds */
+    public function conflictExcept(EntityId $host, AppointmentTime $time, array $excludedIds): bool
+    {
         $q = $this->sql->quote(...);
         $sql = 'SELECT ' . $q('id') . ' FROM ' . $q('sis_advising_availability')
         . ' WHERE ' . $q('host_person_id') . ' = ? AND ' . $q('status') . ' = ? AND '
         . $q('starts_at') . ' < ? AND ' . $q('ends_at') . ' > ?';
         $parameters = [$host->value, 'open', $time->endsAt, $time->startsAt];
-        if ($except !== null) {
-            $sql .= ' AND ' . $q('id') . ' <> ?';
-            $parameters[] = $except->value;
+        if ($excludedIds !== []) {
+            $sql .= ' AND ' . $q('id') . ' NOT IN (' . implode(', ', array_fill(0, count($excludedIds), '?')) . ')';
+            array_push($parameters, ...$excludedIds);
         }
         return $this->sql->fetch($sql, $parameters, 1) !== [];
     }
 
     public function save(AdvisingAvailability $item, ?int $version): void
     {
-        $row = $this->columns($item) + ['sealed_data' => $this->cipher->seal(json_encode(
+        $row = self::columns($item) + ['sealed_data' => $this->cipher->seal(json_encode(
             $item->facts(),
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
         ))];

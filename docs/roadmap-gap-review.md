@@ -1164,3 +1164,8 @@ The maintenance command verifies recorded offers and their receipts and restores
 ## Advising appointment and check-in recovery
 
 The maintenance command restores appointment and check-in routing from authenticated existing operational records. It preserves closure and receipts, and refuses to restore an overlapping scheduled appointment. [Operator procedure](academic-advising.md#restore-advising-appointments-and-check-in-routing).
+
+
+## Advising availability recovery
+
+The maintenance command restores individual availability windows and recurring series from authenticated operational records. It restores a series and its affected member rows atomically, preserves individual closures and existing bookings, and detects competing availability. [Operator procedure](academic-advising.md#restore-individual-and-recurring-advising-availability).

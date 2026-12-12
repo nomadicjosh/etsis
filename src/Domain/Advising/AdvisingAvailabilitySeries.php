@@ -141,6 +141,31 @@ final class AdvisingAvailabilitySeries implements JsonSerializable
         return $result;
     }
 
+    /** Verify a retained member against its original offer and any recorded series closure. */
+    public function assertMember(AdvisingAvailability $item, array $window): void
+    {
+        $data = $this->facts();
+        $d = $item->facts();
+        if (
+            $d['id'] !== $window['id'] || $d['host_person_id'] !== $data['host_person_id']
+            || $d['host_user_id'] !== $data['host_user_id']
+            || ($d['series_id'] ?? null) !== $data['id'] || $d['time'] !== $window['time']
+            || $d['slot_minutes'] !== $data['slot_minutes'] || $d['message'] !== $data['message']
+            || $d['created_at'] !== $data['created_at']
+            || $d['receipts']['create']['actor_id'] !== $data['receipts']['create']['actor_id']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        if (
+            in_array($d['id'], $data['closed_ids'], true)
+            && ($d['status'] !== 'closed' || $d['closed_at'] !== $data['closed_at']
+                || $d['close_reason'] !== $data['close_reason']
+                || $d['receipts']['close']['actor_id'] !== $data['receipts']['close']['actor_id'])
+        ) {
+            throw new CorruptHistoryException();
+        }
+    }
+
     public function facts(): array
     {
         return $this->data;

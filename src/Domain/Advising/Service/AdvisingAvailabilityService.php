@@ -316,24 +316,7 @@ final readonly class AdvisingAvailabilityService
         $items = [];
         foreach ($data['windows'] as $window) {
             $item = $this->records->find(new EntityId($window['id'])) ?? throw new CorruptHistoryException();
-            $d = $item->facts();
-            if (
-                $d['host_person_id'] !== $data['host_person_id'] || $d['host_user_id'] !== $data['host_user_id']
-                || ($d['series_id'] ?? null) !== $data['id'] || $d['time'] !== $window['time']
-                || $d['slot_minutes'] !== $data['slot_minutes'] || $d['message'] !== $data['message']
-                || $d['created_at'] !== $data['created_at']
-                || $d['receipts']['create']['actor_id'] !== $data['receipts']['create']['actor_id']
-            ) {
-                throw new CorruptHistoryException();
-            }
-            if (
-                in_array($d['id'], $data['closed_ids'], true)
-                && ($d['status'] !== 'closed' || $d['closed_at'] !== $data['closed_at']
-                    || $d['close_reason'] !== $data['close_reason']
-                    || $d['receipts']['close']['actor_id'] !== $data['receipts']['close']['actor_id'])
-            ) {
-                throw new CorruptHistoryException();
-            }
+            $series->assertMember($item, $window);
             $items[] = $item;
         }
         return $items;

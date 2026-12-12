@@ -548,3 +548,19 @@ For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat
 A `schedule_conflict` result means a currently scheduled appointment overlaps the restored time. Review both records through the ordinary advising workflow before retrying. A missing record or unreadable ciphertext requires the [matching backup procedure](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed two related recovery tests with 26 assertions. The advising case restored both views, preserved the original closure receipt, and refused an overlapping booking and unreadable ciphertext.
+
+
+## Restore individual and recurring advising availability
+
+Use the original availability window or series ULID.
+
+~~~sh
+php codex sis:projections:advising-operations --window=WINDOW_ULID --json
+php codex sis:projections:advising-operations --series=SERIES_ULID --json
+~~~
+
+The command authenticates the saved records and restores the fields used by availability lists and booking. Selecting a recurring window also checks its parent series and every original member. The series and affected windows are repaired together. An individually closed window stays closed, and a recorded series closure retains its exact member list. Existing appointments, messages, and receipts are preserved.
+
+For `needs_reconciliation`, preserve a matching backup, drain writers, and rerun with `--apply` during maintenance. Reinspect for `ready` and verify the authorized availability view. For `schedule_conflict`, review the competing offer before retrying. A missing member or unreadable ciphertext requires the [matching backup procedure](emergency-history-recovery.md).
+
+The isolated PostgreSQL suite passed three advising recovery tests with 34 assertions. The availability cases verified coupled restoration, preservation of closure and bookings, refusal of a mismatched member artifact, and refusal of an overlapping offer.

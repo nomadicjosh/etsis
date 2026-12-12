@@ -1049,6 +1049,8 @@ External student-progress AI remains deferred by project direction; catalog-auth
 - [x] [Restore a student cost-of-attendance estimate](cost-of-attendance.md#restore-standard-budgets-and-student-estimates). Preserve the exact selected standard, adjustments, and a recorded withdrawal.
 - [x] [Restore institutional grant fund views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify publications and preserve a later retirement.
 - [x] [Restore institutional award package views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify the original fund selection, disbursement, and return links.
+- [x] [Restore individual advising availability windows](academic-advising.md#restore-individual-and-recurring-advising-availability). Recover the retained offer and refuse conflicting availability.
+- [x] [Restore recurring advising availability and member routing](academic-advising.md#restore-individual-and-recurring-advising-availability). Recover the authenticated series and windows together and preserve individual closures.
 - [x] [Restore advising appointment routing and calendar fields](academic-advising.md#restore-advising-appointments-and-check-in-routing). Recover the authenticated schedule and detect competing bookings.
 - [x] [Restore advising check-in routing and closure](academic-advising.md#restore-advising-appointments-and-check-in-routing). Recover the original status and dates without sending notices again.
 - [x] [Verify admissions offers and their original receipts](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers). Preserve the recorded offer and response.

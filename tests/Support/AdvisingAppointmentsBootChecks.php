@@ -310,10 +310,10 @@ $mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
 $recoveryKey = ['id' => $freeClasses['new_id']];
 $recoveryRow = $sis->sql->one('sis_advising_appointments', $recoveryKey);
 $sis->sql->update('sis_advising_appointments', ['status' => 'cancelled'], $recoveryKey);
-$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command, $recoveryKey): void {
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command): void {
     $output = new \Symfony\Component\Console\Output\BufferedOutput();
     $input = new \Symfony\Component\Console\Input\ArrayInput($flags + [
-        'command' => $command, '--appointment' => $recoveryKey['id'], '--json' => true,
+        'command' => $command, '--json' => true,
     ]);
     if (
         $kernel->handle($input, $output) !== $exit ||
@@ -322,16 +322,27 @@ $recover = static function (array $flags, int $exit, string $status) use ($kerne
         throw new RuntimeException('Advising operations recovery returned an unexpected status.');
     }
 };
+$seriesKey = ['id' => $recurringCreated['id']];
+$seriesRow = $sis->sql->one('sis_advising_availability_series', $seriesKey);
+$sis->sql->update('sis_advising_availability_series', ['status' => 'open'], $seriesKey);
+$appointmentScope = ['--appointment' => $recoveryKey['id']];
+$seriesScope = ['--series' => $seriesKey['id']];
 try {
-    $recover([], 3, 'needs_reconciliation');
-    $recover(['--apply' => true], 1, 'maintenance_required');
+    $recover($appointmentScope, 3, 'needs_reconciliation');
+    $recover($seriesScope, 3, 'needs_reconciliation');
+    $recover($appointmentScope + ['--apply' => true], 1, 'maintenance_required');
     $mode->down();
-    $recover(['--apply' => true], 0, 'applied');
-    $recover([], 0, 'ready');
+    $recover($appointmentScope + ['--apply' => true], 0, 'applied');
+    $recover($seriesScope + ['--apply' => true], 0, 'applied');
+    $recover($appointmentScope, 0, 'ready');
+    $recover(['--window' => $recurringCreated['window_ids'][0]], 0, 'ready');
 } finally {
     $mode->up();
     $console->setAutoExit($autoExit);
 }
-if ($recoveryRow !== $sis->sql->one('sis_advising_appointments', $recoveryKey)) {
+if (
+    $recoveryRow !== $sis->sql->one('sis_advising_appointments', $recoveryKey) ||
+    $seriesRow !== $sis->sql->one('sis_advising_availability_series', $seriesKey)
+) {
     throw new RuntimeException('Advising recovery changed the recorded appointment.');
 }

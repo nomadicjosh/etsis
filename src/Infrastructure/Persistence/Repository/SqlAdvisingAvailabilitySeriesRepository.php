@@ -22,13 +22,25 @@ final readonly class SqlAdvisingAvailabilitySeriesRepository implements Advising
     {
     }
 
-    private function columns(AdvisingAvailabilitySeries $item): array
+    public static function columns(AdvisingAvailabilitySeries $item): array
     {
         return array_intersect_key($item->facts(), array_flip(['id', 'host_person_id', 'host_user_id',
             'status', 'version']));
     }
 
     private function open(#[\SensitiveParameter] array $row): AdvisingAvailabilitySeries
+    {
+        $item = $this->retained($row);
+        foreach (self::columns($item) as $key => $value) {
+            if ((string) $row[$key] !== (string) $value) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $item;
+    }
+
+    /** Read authenticated facts before inspecting redundant routing columns. */
+    public function retained(#[\SensitiveParameter] array $row): AdvisingAvailabilitySeries
     {
         try {
             if (!is_string($row['sealed_data']) || strlen($row['sealed_data']) > 32768) {
@@ -37,11 +49,6 @@ final readonly class SqlAdvisingAvailabilitySeriesRepository implements Advising
             $item = AdvisingAvailabilitySeries::restore(json_decode($this->cipher->open(
                 $row['sealed_data']
             ), true, 12, JSON_THROW_ON_ERROR));
-            foreach ($this->columns($item) as $key => $value) {
-                if ((string) $row[$key] !== (string) $value) {
-                    throw new CorruptHistoryException();
-                }
-            }
             return $item;
         } catch (Throwable) {
             throw new CorruptHistoryException();
@@ -73,7 +80,7 @@ final readonly class SqlAdvisingAvailabilitySeriesRepository implements Advising
 
     public function save(AdvisingAvailabilitySeries $item, ?int $version): void
     {
-        $row = $this->columns($item) + ['sealed_data' => $this->cipher->seal(json_encode(
+        $row = self::columns($item) + ['sealed_data' => $this->cipher->seal(json_encode(
             $item->facts(),
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
         ))];

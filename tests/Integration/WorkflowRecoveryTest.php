@@ -337,6 +337,131 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testAdvisingAvailabilityRecoveryPreservesSeriesClosuresAndBookings(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AdvisingAvailabilityFixture.php';
+        $s = $this->fixture->sis;
+        $fixture = new \Tests\Support\AdvisingAvailabilityFixture($s);
+        $s->clock->time = new \DateTimeImmutable('2026-08-10T10:00:00', new \DateTimeZone('America/Los_Angeles'));
+        $advisor = $fixture->appointments;
+        $service = $fixture->service();
+        $review = $service->reviewSeries($advisor->host, 'staff', new \Domain\Advising\AvailabilityPattern([
+            'from' => '2026-08-11', 'through' => '2026-08-25', 'start_time' => '10:00', 'end_time' => '12:00',
+            'weekdays' => [2], 'interval_weeks' => 1, 'excluded_dates' => [], 'timezone' => 'America/Los_Angeles',
+        ]), 30, 'Fictional recurring instructions.');
+        $series = new EntityId($review['series_id']);
+        $received = $service->createSeries(
+            $advisor->host, 'staff', $series, new \Domain\Advising\AvailabilityPattern($review['pattern']),
+            $review['slot_minutes'], $review['message'], $review['window_ids'], $review['revision'],
+            $review['review_token'],
+        );
+        $first = new EntityId($review['window_ids'][0]);
+        $s->access->actor = $advisor->owner;
+        $advisor->service()->book($advisor->student, $advisor->pursuit, EntityId::generate(), $first, 0, '2026-08-11T10:00');
+        $s->access->actor = $advisor->staff;
+        $service->close($advisor->host, 'staff', $first, 0, 'Fictional individual closure.');
+        $single = new EntityId($fixture->offer(date: '2026-08-12')['id']);
+        $s->clock->time = $s->clock->now()->modify('+9 days');
+        $close = $service->reviewSeriesClose($advisor->host, 'staff', $series, 'Fictional remaining closure.');
+        $closed = $service->closeSeries(
+            $advisor->host, 'staff', $series, $close['version'], $close['window_ids'], $close['reason'],
+            $close['revision'], $close['review_token'],
+        );
+        $seriesKey = ['id' => $series->value];
+        $firstKey = ['id' => $first->value];
+        $singleKey = ['id' => $single->value];
+        $seriesTable = 'sis_advising_availability_series';
+        $windowsTable = 'sis_advising_availability';
+        $seriesRow = $s->sql->one($seriesTable, $seriesKey);
+        $firstRow = $s->sql->one($windowsTable, $firstKey);
+        $singleRow = $s->sql->one($windowsTable, $singleKey);
+        $view = $service->seriesView($advisor->host, 'staff', $series);
+        $baseline = $this->fixture->facts();
+        $s->sql->update($seriesTable, ['status' => 'open', 'version' => 0], $seriesKey);
+        $s->sql->update($windowsTable, ['status' => 'open'], $firstKey);
+        $s->sql->update($windowsTable, ['status' => 'closed'], $singleKey);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlAdvisingAvailabilityRecovery(
+            $s->sql,
+            $fixture->records,
+            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
+            $s->admissions,
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($series, true, true));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($series, true, false));
+            self::assertSame('needs_reconciliation', $repair->run($single, false, false));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $siblingKey = ['id' => $review['window_ids'][2]];
+        $sibling = $s->sql->one($windowsTable, $siblingKey);
+        $s->sql->update($windowsTable, ['sealed_data' => $firstRow['sealed_data']], $siblingKey);
+        try {
+            $repair->run($first, false, true);
+            self::fail('Availability recovery accepted an artifact from a different series member.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('open', $s->sql->one($seriesTable, $seriesKey)['status']);
+            self::assertSame('open', $s->sql->one($windowsTable, $firstKey)['status']);
+        }
+        $s->sql->update($windowsTable, ['sealed_data' => $sibling['sealed_data']], $siblingKey);
+        self::assertSame('applied', $repair->run($first, false, true));
+        self::assertSame('applied', $repair->run($single, false, true));
+        self::assertSame('ready', $repair->run($series, true, true));
+        self::assertSame($seriesRow, $s->sql->one($seriesTable, $seriesKey));
+        self::assertSame($firstRow, $s->sql->one($windowsTable, $firstKey));
+        self::assertSame($singleRow, $s->sql->one($windowsTable, $singleKey));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame($view, $service->seriesView($advisor->host, 'staff', $series));
+        self::assertCount(3, $received['window_ids']);
+        self::assertSame($closed, $service->closeSeries(
+            $advisor->host, 'staff', $series, $close['version'], $close['window_ids'], $close['reason'],
+            $close['revision'], $close['review_token'],
+        ));
+    }
+
+    public function testAdvisingAvailabilityRecoveryRefusesCompetingOpenWindow(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AdvisingAvailabilityFixture.php';
+        $s = $this->fixture->sis;
+        $fixture = new \Tests\Support\AdvisingAvailabilityFixture($s);
+        $id = new EntityId($fixture->offer()['id']);
+        $key = ['id' => $id->value];
+        $table = 'sis_advising_availability';
+        $original = $s->sql->one($table, $key);
+        $s->sql->update($table, ['status' => 'closed'], $key);
+        $other = new EntityId($fixture->offer()['id']);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlAdvisingAvailabilityRecovery(
+            $s->sql,
+            $fixture->records,
+            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
+            $s->admissions,
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('schedule_conflict', $repair->run($id, false, false));
+        self::assertSame('schedule_conflict', $repair->run($id, false, true));
+        self::assertSame('closed', $s->sql->one($table, $key)['status']);
+        $fixture->service()->close($fixture->appointments->host, 'staff', $other, 0, 'Fictional competing closure.');
+        self::assertSame('applied', $repair->run($id, false, true));
+        self::assertSame($original, $s->sql->one($table, $key));
+    }
+
     public function testAdvisingOperationsRecoveryRestoresScheduleAndClosedCheckIn(): void
     {
         require_once dirname(__DIR__) . '/Support/AdvisingAppointmentsFixture.php';
