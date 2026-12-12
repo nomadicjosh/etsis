@@ -1344,6 +1344,29 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($cohortReceipt, $commitCohort());
         self::assertSame($accepted, $snapshot());
 
+        foreach (['sis_student_catalog_changes', 'sis_student_catalogs'] as $table) {
+            $s->sql->execute('DELETE FROM ' . $s->sql->quote($table) . ' WHERE assignment_id = ?', [$pursuit->value]);
+        }
+        $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$pursuit->value]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit->value]);
+        $openingReceipt = $s->sql->one('sis_history_operations', $pursuitKey);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$pursuit->value]);
+        try {
+            $repair->run($pursuit, true, 500);
+            self::fail('Missing pursuit recovery accepted an absent opening receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_student_programs', $pursuitKey));
+            self::assertSame([], $s->sql->rows('sis_student_catalog_changes', $changeKey));
+        }
+        $s->sql->insert('sis_history_operations', $openingReceipt);
+        self::assertSame('needs_reconciliation', $repair->run($pursuit, false, 500));
+        self::assertSame([], $s->sql->rows('sis_student_programs', $pursuitKey));
+        self::assertSame('applied', $repair->run($pursuit, true, 500));
+        self::assertSame($originalPursuit, $s->sql->one('sis_student_programs', $pursuitKey));
+        self::assertSame('ready', $repair->run($pursuit, true, 500));
+        self::assertSame($cohortReceipt, $commitCohort());
+        self::assertSame($closureReceipt, $statuses->commit($student, $pursuit, $closure['review_token']));
+
         $legacyStudent = $s->student()->id;
         $legacyPursuit = EntityId::generate();
         $s->sql->insert('sis_student_programs', [

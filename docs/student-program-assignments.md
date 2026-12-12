@@ -162,6 +162,15 @@ preserves later closure or cohort decisions. This covers the first journaled cha
 pursuit when its opening observation verifies. Changes made before journal capture require a
 matching backup when their action receipt is missing.
 
+If the pursuit row is missing, the command can recreate an independently opened pursuit under its
+original ULID. It needs the protected opening assignment, the surviving student and reference rows,
+and the original operation receipts. It restores an ordinary closure already in the journal, along
+with the verifiable marker, cohort binding, and action receipts. For a pursuit opened through
+matriculation, linked to a recorded program replacement, or associated with graduation, use the
+[matriculation recovery procedure](admissions-workbench.md#restore-missing-matriculation-student-and-pursuit-rows)
+when that route is available, or follow the [emergency runbook](emergency-history-recovery.md).
+A legacy observation alone cannot establish a missing pursuit's original assignment.
+
 The repair preserves the primary program, pursuit ownership, curriculum selections, and academic and financial decisions. It stops if the recorded term is unavailable or another pursuit claims the same student, program, and term. A closure already recorded in the journal stays closed. It refuses to restore an active view over a competing active pursuit or when the selected pursuit has a graduation stream. Unknown historical cohort choices, conflicting current evidence and missing original records are not inferred. If another source or receipt fails verification, preserve it and use the [emergency recovery runbook](emergency-history-recovery.md).
 
 The replay is bounded by 500 events by default, at most 2,000 with `--events`, four MiB of decoded history, and five cooperative seconds. Set database statement and lock timeouts during deployment.

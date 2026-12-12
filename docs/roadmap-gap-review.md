@@ -1001,7 +1001,7 @@ The [same command](admissions-workbench.md#restore-missing-matriculation-student
 
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change
-for a legacy pursuit with a verified opening observation.
+for a legacy pursuit with a verified opening observation. It can also recreate an independently opened pursuit under its original ULID when the opening assignment and original receipts verify.
 
 The [independent pursuit selector](admissions-workbench.md#restore-a-missing-independently-assigned-pursuit) restores up to 16 explicitly named assignments belonging to the matriculated student in one transaction, including later status and its marker.
 

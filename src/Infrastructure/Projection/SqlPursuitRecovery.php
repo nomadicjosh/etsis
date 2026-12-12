@@ -10,6 +10,8 @@ use Domain\Catalog\ValueObject\ProgramPublicationId;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Gradebook\ValueObject\PublishedGradeId;
 use Domain\Student\Event\StudentCohortWasChanged;
+use Domain\Student\Event\StudentProgramWasAssigned;
+use Domain\Student\Event\StudentProgramWasReplaced;
 use Domain\Student\Event\StudentProgramWasObserved;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
@@ -52,17 +54,6 @@ final readonly class SqlPursuitRecovery
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
         return $this->transactions->run(function () use ($pursuit, $apply, $window, $budget): string {
             $route = $this->evidence->row('sis_student_programs', $pursuit->value);
-            if ($route === null) {
-                return 'not_found';
-            }
-            $student = new EntityId($route['student_id']);
-            if ($apply) {
-                $this->students->lock($student);
-            }
-            if ($this->evidence->row('sis_student_programs', $pursuit->value) !== $route) {
-                throw new ConcurrentModificationException('The pursuit route changed.');
-            }
-            $identity = $this->evidence->row('sis_students', $student->value) ?? throw new CorruptHistoryException();
             $before = $this->evidence->row('sis_program_status_streams', $pursuit->value);
             $binding = $this->binding($pursuit);
             $stream = new StreamReference(new StudentProgramStatusId($pursuit->value), 'student_program_status');
@@ -70,7 +61,7 @@ final readonly class SqlPursuitRecovery
                 'stream_type' => $stream->type, 'aggregate_id' => $pursuit->value,
             ], 2);
             if ($heads === [] && $before === null) {
-                return 'unrecorded';
+                return $route === null ? 'not_found' : 'unrecorded';
             }
             $anchor = $this->evidence->anchor($stream);
             $root = StudentProgramStatus::root($stream->aggregateId);
@@ -83,6 +74,19 @@ final readonly class SqlPursuitRecovery
                     throw new ConcurrentModificationException('The pursuit history changed.');
                 }
                 foreach ($page->events as $event) {
+                    if (
+                        $route === null && (
+                            $event->event instanceof StudentProgramWasReplaced ||
+                            ($event->event->playhead() === 1 && (
+                                !$event->event instanceof StudentProgramWasAssigned ||
+                                $event->context->origin !== 'command' ||
+                                $event->operation?->value !== $pursuit->value ||
+                                $event->context->correlation?->value !== $pursuit->value
+                            ))
+                        )
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
                     $root->acceptHistorical($event->event);
                     if ($event->event instanceof StudentProgramWasObserved) {
                         $observation = $event;
@@ -109,6 +113,24 @@ final readonly class SqlPursuitRecovery
             } while ($cursor !== null);
 
             $facts = $root->facts() ?? throw new CorruptHistoryException();
+            $student = new EntityId($facts['student_id']);
+            if ($apply) {
+                $this->students->lock($student);
+            }
+            if ($this->evidence->row('sis_student_programs', $pursuit->value) !== $route) {
+                throw new ConcurrentModificationException('The pursuit route changed.');
+            }
+            $identity = $this->evidence->row('sis_students', $student->value) ?? throw new CorruptHistoryException();
+            if (
+                $route === null && (
+                    $this->evidence->row('sis_programs', $facts['program_id']) === null ||
+                    $this->sql->rows('sis_history_streams', [
+                        'stream_type' => 'graduation', 'aggregate_id' => $pursuit->value,
+                    ], 1) !== []
+                )
+            ) {
+                throw new CorruptHistoryException();
+            }
             if (
                 $root->playhead() !== (int) $anchor['version'] ||
                 ($before !== null && $before['student_id'] !== $student->value)
@@ -116,11 +138,11 @@ final readonly class SqlPursuitRecovery
                 throw new CorruptHistoryException();
             }
             foreach (['id', 'student_id', 'program_id'] as $field) {
-                if ($route[$field] !== $facts[$field]) {
+                if ($route !== null && $route[$field] !== $facts[$field]) {
                     throw new CorruptHistoryException();
                 }
             }
-            $entryTermChanged = $route['entry_term_id'] !== $facts['entry_term_id'];
+            $entryTermChanged = ($route['entry_term_id'] ?? null) !== $facts['entry_term_id'];
             if (
                 $entryTermChanged && (
                     $this->evidence->row('sis_terms', $facts['entry_term_id']) === null ||
@@ -132,9 +154,9 @@ final readonly class SqlPursuitRecovery
                 throw new CorruptHistoryException();
             }
             $target = array_intersect_key($facts, ['entry_term_id' => true, 'status' => true]);
-            $statusChanged = $route['status'] !== $facts['status'];
+            $statusChanged = ($route['status'] ?? null) !== $facts['status'];
             if ($statusChanged && $facts['status'] === 'active') {
-                $this->assertMayRestoreActive($route);
+                $this->assertMayRestoreActive($facts);
             }
             $wanted = ['id' => $pursuit->value, 'student_id' => $student->value,
                 'stream_version' => $root->playhead(), 'last_decision_id' => $root->decision()];
@@ -202,6 +224,10 @@ final readonly class SqlPursuitRecovery
                 throw new ConcurrentModificationException('The pursuit recovery source changed.');
             }
             if ($apply && $changed) {
+                $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+                if ($route === null) {
+                    $repair->apply(['sis_student_programs' => ['before' => null, 'wanted' => $facts]]);
+                }
                 if ($markerChanged) {
                     if ($before === null) {
                         $this->sql->insert('sis_program_status_streams', $wanted);
@@ -225,13 +251,12 @@ final readonly class SqlPursuitRecovery
                         }
                     }
                 }
-                $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
                 foreach ($actionPlans as [$prior, $action]) {
                     if ($action !== null) {
                         $repair->apply(['sis_student_catalog_changes' => ['before' => $prior, 'wanted' => $action]]);
                     }
                 }
-                if ($entryTermChanged || $statusChanged) {
+                if ($route !== null && ($entryTermChanged || $statusChanged)) {
                     $repair->apply(['sis_student_programs' => ['before' => $route, 'wanted' => $target + $route]]);
                 }
             }
@@ -240,7 +265,7 @@ final readonly class SqlPursuitRecovery
                 $this->statuses->verify($this->students->assignment($pursuit), $budget);
             }
             if ($statusChanged && $facts['status'] === 'active') {
-                $this->assertMayRestoreActive($route);
+                $this->assertMayRestoreActive($facts);
             }
             $after = $this->evidence->row('sis_student_programs', $pursuit->value);
             $currentBinding = $this->binding($pursuit);
@@ -248,8 +273,9 @@ final readonly class SqlPursuitRecovery
             $bindingStable = $apply && $bindingChanged
                 ? $this->matches($currentBinding, $targetBinding)
                 : $currentBinding === $binding;
+            $expectedRoute = $route === null ? $facts : array_replace($route, $target);
             if (
-                $after !== ($apply ? array_replace($route, $target) : $route) ||
+                ($apply ? !$this->matches($after, $expectedRoute) : $after !== $route) ||
                 ($apply ? !$this->matches($marker, $wanted) : $marker !== $before) ||
                 !$bindingStable ||
                 $this->evidence->row('sis_students', $student->value) !== $identity ||
