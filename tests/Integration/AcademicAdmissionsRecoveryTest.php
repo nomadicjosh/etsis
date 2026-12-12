@@ -329,13 +329,21 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit['id']]);
         $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit['id']]);
         $s->sql->execute('DELETE FROM sis_students WHERE id = ?', [$student['id']]);
+        $marker = $s->sql->one('sis_student_activity', $student);
+        $s->sql->execute('DELETE FROM sis_student_activity WHERE id = ?', [$student['id']]);
+        $activityReceipt = $s->sql->one('sis_history_operations', ['id' => $marker['last_decision_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$activityReceipt['id']]);
         try {
             $identities->run($id, true, 500);
-            self::fail('Student identity recovery ignored the later activity decision.');
-        } catch (CorruptHistoryException) {
+            self::fail('Matriculation recovery accepted a missing later activity receipt.');
+        } catch (HistoryVerificationFailedException) {
             self::assertSame([], $s->sql->rows('sis_students', $student));
-            self::assertSame([], $s->sql->rows('sis_student_programs', $pursuit));
         }
+        $s->sql->insert('sis_history_operations', $activityReceipt);
+        self::assertSame('applied', $identities->run($id, true, 500));
+        self::assertSame('0', (string) $s->sql->one('sis_students', $student)['active']);
+        self::assertSame($marker, $s->sql->one('sis_student_activity', $student));
+        self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void

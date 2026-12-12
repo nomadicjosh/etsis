@@ -104,14 +104,9 @@ final readonly class SqlMatriculationIdentityRecovery
             $this->assertRecoverable($facts, $beforeStudent, $beforePursuit);
             $receipts = $openingAnchors = [];
             $cohort = null;
+            $activityState = null;
             if ($beforeStudent === null) {
-                $activity = $this->opening(
-                    new StreamReference(new StudentActivityId($student), 'student_activity'),
-                    $stored,
-                    $budget,
-                    $openingAnchors,
-                    $receipts
-                );
+                $activityState = $this->activity($stored, $facts, $budget, $openingAnchors, $receipts);
                 $primary = $this->opening(
                     new StreamReference(new StudentPrimaryProgramId($student), 'student_primary_program'),
                     $stored,
@@ -120,11 +115,7 @@ final readonly class SqlMatriculationIdentityRecovery
                     $receipts
                 );
                 if (
-                    !$activity instanceof \Domain\Student\Event\StudentActivityWasStarted ||
                     !$primary instanceof \Domain\Student\Event\PrimaryProgramWasEstablished ||
-                    ($activity->payload()['application_id'] ?? null) !== $id ||
-                    ($activity->payload()['person_id'] ?? null) !== $person->value ||
-                    ($activity->payload()['active'] ?? null) !== true ||
                     ($primary->payload()['application_id'] ?? null) !== $id ||
                     ($primary->payload()['person_id'] ?? null) !== $person->value ||
                     ($primary->payload()['institutional_entry_term_id'] ?? null) !== $facts['entry_term_id'] ||
@@ -175,8 +166,14 @@ final readonly class SqlMatriculationIdentityRecovery
             if ($beforeStudent === null) {
                 $plan['sis_students'] = ['before' => null, 'wanted' => [
                     'id' => $student, 'person_id' => $person->value, 'entry_term_id' => $facts['entry_term_id'],
-                    'active' => 1, 'primary_program_id' => $facts['program_id'],
+                    'active' => (int) $activityState->active(), 'primary_program_id' => $facts['program_id'],
                 ]];
+            }
+            if ($activityState !== null) {
+                $plan['sis_student_activity'] = [
+                    'before' => $this->evidence->row('sis_student_activity', $student),
+                    'wanted' => ['id' => $student] + $activityState->marker(),
+                ];
             }
             if ($beforePursuit === null) {
                 $plan['sis_student_programs'] = ['before' => null, 'wanted' => [
@@ -241,6 +238,50 @@ final readonly class SqlMatriculationIdentityRecovery
         if ($pursuit === null) {
             $this->assertNoStream('graduation', $facts['assignment_id']);
         }
+    }
+
+    private function activity(
+        StoredEvent $matriculation,
+        array $facts,
+        HistoryReadBudget $budget,
+        array &$anchors,
+        array &$receipts,
+    ): \Domain\Student\StudentActivity {
+        $stream = new StreamReference(new StudentActivityId($facts['student_id']), 'student_activity');
+        $anchor = $this->evidence->anchor($stream);
+        $root = \Domain\Student\StudentActivity::root($stream->aggregateId);
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $stream, $cursor);
+            if ($page->throughVersion !== (int) $anchor['version']) {
+                throw new ConcurrentModificationException();
+            }
+            foreach ($page->events as $stored) {
+                $event = $stored->event;
+                $payload = $event->payload();
+                if (
+                    $stored->operation?->value !== $payload['decision_id'] ||
+                    $stored->context->origin !== 'command' ||
+                    ($event->playhead() === 1 && (
+                        !$event instanceof \Domain\Student\Event\StudentActivityWasStarted ||
+                        $payload['person_id'] !== $facts['person_id'] ||
+                        $payload['application_id'] !== $facts['application_id'] || $payload['active'] !== true ||
+                        $stored->context->correlation?->value !== $matriculation->operation?->value ||
+                        $stored->context->actor?->value !== $matriculation->context->actor?->value
+                    ))
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $root->acceptHistorical($event);
+                SqlProjectionRecoveryEvidence::registerReceipt($receipts, $stored, $anchor['id']);
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        if ($root->playhead() !== (int) $anchor['version'] || $root->active() === null) {
+            throw new CorruptHistoryException();
+        }
+        $anchors[] = [$stream, $anchor];
+        return $root;
     }
 
     private function opening(
