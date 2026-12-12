@@ -447,6 +447,21 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($receiving, $s->sql->one('sis_student_programs', $receivingKey));
         self::assertSame($closed, $assignmentService->changeProgram($studentId, $change['review_token']));
 
+        $receivingMarker = $s->sql->one('sis_program_status_streams', $receivingKey);
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$receivingKey['id']]);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$receivingKey['id']]);
+        $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$receivingKey['id']]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$receivingKey['id']]);
+        self::assertSame('needs_reconciliation', $identities->run($id, false, 500));
+        self::assertSame([], $s->sql->rows('sis_student_programs', $receivingKey));
+        self::assertSame('applied', $identities->run($id, true, 500));
+        self::assertSame('ready', $identities->run($id, true, 500));
+        self::assertSame($closedRow, $s->sql->one('sis_student_programs', $pursuit));
+        self::assertSame($receiving, $s->sql->one('sis_student_programs', $receivingKey));
+        self::assertSame($receivingMarker, $s->sql->one('sis_program_status_streams', $receivingKey));
+        self::assertSame($laterStudent, $s->sql->one('sis_students', $student));
+        self::assertSame($closed, $assignmentService->changeProgram($studentId, $change['review_token']));
+
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void

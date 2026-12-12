@@ -102,16 +102,24 @@ final readonly class SqlMatriculationIdentityRecovery
             $references = $this->references($facts);
             $this->assertClaims($facts);
             $this->assertRecoverable($facts, $beforeStudent, $beforePursuit);
-            $receipts = $openingAnchors = $receivingRows = [];
+            $receipts = $openingAnchors = $receivingRows = $receivingPlans = $receivingCatalogs = [];
             $cohort = null;
             $activityState = $primaryState = null;
             if ($beforeStudent === null) {
                 $activityState = $this->activity($stored, $facts, $budget, $openingAnchors, $receipts);
                 $primaryState = $this->primary($stored, $facts, $budget, $openingAnchors, $receipts);
             }
-            $pursuitState = null;
+            $pursuitState = $this->pursuit(
+                $stored,
+                $facts,
+                $budget,
+                $openingAnchors,
+                $receipts,
+                $receivingRows,
+                $receivingPlans,
+                $receivingCatalogs,
+            );
             if ($beforePursuit === null) {
-                $pursuitState = $this->pursuit($stored, $facts, $budget, $openingAnchors, $receipts, $receivingRows);
                 if ($primaryState !== null && $pursuitState->facts()['status'] !== 'active') {
                     throw new CorruptHistoryException();
                 }
@@ -132,7 +140,7 @@ final readonly class SqlMatriculationIdentityRecovery
                 throw new CorruptHistoryException();
             }
 
-            if ($pursuitState?->cohortVersion() !== null) {
+            if ($cohort !== null && $pursuitState->cohortVersion() !== null) {
                 $this->verifyCatalogPublication($cohort, new EntityId($facts['program_id']), $budget, $openingAnchors, $receipts);
             }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
@@ -158,7 +166,7 @@ final readonly class SqlMatriculationIdentityRecovery
                     ],
                 ];
             }
-            if ($pursuitState !== null) {
+            if ($beforePursuit === null) {
                 $plan['sis_student_programs'] = ['before' => null, 'wanted' => $pursuitState->facts()];
                 $plan['sis_program_status_streams'] = [
                     'before' => $this->evidence->row('sis_program_status_streams', $pursuit),
@@ -182,13 +190,24 @@ final readonly class SqlMatriculationIdentityRecovery
             }
             $this->assertRecoverable($facts, $beforeStudent, $beforePursuit);
             if ($apply) {
-                new SqlProjectionRowRepair($this->sql, $this->evidence)->apply($plan);
+                $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+                $repair->apply($plan);
+                foreach ($receivingPlans as $receivingPlan) {
+                    $repair->apply($receivingPlan);
+                }
             }
             $afterStudent = $this->evidence->row('sis_students', $student);
             $afterPursuit = $this->evidence->row('sis_student_programs', $pursuit);
             $this->assertClaims($facts);
             foreach ($receivingRows as $receiving => $row) {
-                if ($this->evidence->row('sis_student_programs', $receiving) !== $row) {
+                $expected = $apply && isset($receivingPlans[$receiving])
+                    ? $receivingPlans[$receiving]['sis_student_programs']['wanted'] : $row;
+                if ($this->evidence->row('sis_student_programs', $receiving) != $expected) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+            foreach ($receivingCatalogs as [$selection, $program, $snapshot]) {
+                if ($this->catalog($selection, $program) !== $snapshot) {
                     throw new ConcurrentModificationException();
                 }
             }
@@ -210,7 +229,7 @@ final readonly class SqlMatriculationIdentityRecovery
                 throw new ConcurrentModificationException();
             }
             $budget->checkTime();
-            return $plan === [] ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
+            return $plan === [] && $receivingPlans === [] ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
         });
     }
 
@@ -329,6 +348,8 @@ final readonly class SqlMatriculationIdentityRecovery
         array &$anchors,
         array &$receipts,
         array &$receivingRows,
+        array &$receivingPlans,
+        array &$receivingCatalogs,
     ): \Domain\Student\StudentProgramStatus {
         $stream = new StreamReference(new StudentProgramStatusId($facts['assignment_id']), 'student_program_status');
         $anchor = $this->evidence->anchor($stream);
@@ -363,7 +384,16 @@ final readonly class SqlMatriculationIdentityRecovery
                     throw new CorruptHistoryException();
                 }
                 if ($event instanceof \Domain\Student\Event\StudentProgramWasReplaced) {
-                    $this->verifyReplacement($stored, $facts['student_id'], $budget, $anchors, $receipts, $receivingRows);
+                    $this->verifyReplacement(
+                        $stored,
+                        $facts['student_id'],
+                        $budget,
+                        $anchors,
+                        $receipts,
+                        $receivingRows,
+                        $receivingPlans,
+                        $receivingCatalogs
+                    );
                 }
                 if ($event instanceof \Domain\Student\Event\StudentProgramStatusWasChanged && $payload['status'] === 'closed') {
                     $closures[$payload['decision_id']] = $stored;
@@ -391,10 +421,12 @@ final readonly class SqlMatriculationIdentityRecovery
         array &$anchors,
         array &$receipts,
         array &$receivingRows,
+        array &$receivingPlans,
+        array &$receivingCatalogs,
     ): void {
         $receiving = $replacement->event->payload()['replacement_assignment_id'];
-        $row = $this->evidence->row('sis_student_programs', $receiving) ?? throw new CorruptHistoryException();
-        if ($row['student_id'] !== $student || $replacement->operation === null) {
+        $row = $this->evidence->row('sis_student_programs', $receiving);
+        if (($row !== null && $row['student_id'] !== $student) || $replacement->operation === null) {
             throw new CorruptHistoryException();
         }
         $receivingRows[$receiving] = $row;
@@ -414,7 +446,8 @@ final readonly class SqlMatriculationIdentityRecovery
             $anchors,
             $receipts,
         );
-        $route = ['program_id' => $row['program_id'], 'entry_term_id' => $row['entry_term_id']];
+        $assignment = $assigned->payload()['assignment'] ?? [];
+        $route = array_intersect_key($row ?? $assignment, ['program_id' => true, 'entry_term_id' => true]);
         if (
             !$assigned instanceof \Domain\Student\Event\StudentProgramWasAssigned || $assigned->playhead() !== 1 ||
             $assigned->payload()['assignment'] != $route + ['id' => $receiving, 'student_id' => $student, 'status' => 'active'] ||
@@ -423,6 +456,39 @@ final readonly class SqlMatriculationIdentityRecovery
                 != $route + ['assignment_id' => $receiving]
         ) {
             throw new CorruptHistoryException();
+        }
+
+        if ($row === null) {
+            $stream = new StreamReference(new StudentProgramStatusId($receiving), 'student_program_status');
+            $anchor = $this->evidence->anchor($stream);
+            $key = ['assignment_id' => $receiving];
+            if (
+                (int) $anchor['version'] !== 1 || isset($receivingPlans[$receiving]) ||
+                $this->sql->rows('sis_student_programs', ['student_id' => $student] + $route, 1) !== [] ||
+                $this->sql->rows('sis_student_catalogs', $key, 1) !== [] ||
+                $this->sql->rows('sis_student_catalog_changes', $key, 1) !== [] ||
+                $this->anchor(\Domain\Graduation\Service\GraduationReader::stream(new EntityId($receiving))) !== null
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $anchors[] = [$stream, $anchor];
+            $plan = [
+                'sis_student_programs' => ['before' => null, 'wanted' => $assignment],
+                'sis_program_status_streams' => [
+                    'before' => $this->evidence->row('sis_program_status_streams', $receiving),
+                    'wanted' => ['id' => $receiving, 'student_id' => $student, 'stream_version' => 1,
+                        'last_decision_id' => $receiving],
+                ],
+            ];
+            $cohort = $assigned->payload()['source']['cohort'];
+            if ($cohort !== null) {
+                $receivingCatalogs[] = [$cohort, $route['program_id'], $this->catalog($cohort, $route['program_id'])];
+                $plan['sis_student_catalogs'] = ['before' => null, 'wanted' => [
+                    'id' => EntityId::generate()->value, 'assignment_id' => $receiving,
+                    'catalog_id' => $cohort['catalog_id'], 'version' => 0,
+                ]];
+            }
+            $receivingPlans[$receiving] = $plan;
         }
     }
 
