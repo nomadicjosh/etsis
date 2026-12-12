@@ -431,7 +431,5 @@ missing rows. When the original pursuit had a recorded catalog release, recovery
 binding to that exact release. The binding receives a new internal row ID. The repair preserves surviving
 rows and does not recreate disposable notifications or catalog change records.
 
-Recovery replays later activity decisions to restore the current active flag and its matching activity marker. Every original activity receipt must verify. Recovery also replays later primary-program decisions and restores the designation marker when the current selection is the original pursuit. A current designation of another pursuit requires isolated reconciliation. Later pursuit
-status, cohort, or graduation decisions block reconstruction of a missing pursuit using the opening
-decision alone. A competing identity or unverified source also requires the
+Recovery replays later activity decisions to restore the current active flag and its matching activity marker. Every original activity receipt must verify. Recovery also replays later primary-program decisions and restores the designation marker when the current selection is the original pursuit. A current designation of another pursuit requires isolated reconciliation. Recovery also replays later pursuit status decisions, such as closure, and rebuilds the status marker. Later cohort changes, pursuit replacement, or graduation still require isolated reconciliation. A competing identity or unverified source also requires the
 [isolated restore procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).

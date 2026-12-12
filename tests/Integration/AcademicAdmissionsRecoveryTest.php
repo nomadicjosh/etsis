@@ -377,6 +377,36 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($primaryMarker, $s->sql->one('sis_primary_program_streams', $student));
         self::assertSame($marker, $s->sql->one('sis_student_activity', $student));
         self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
+
+        $replacementPursuit = $s->assignProgram($studentId, $secondaryProgram, $s->term);
+        $select($replacementPursuit);
+        $status = $s->programStatusService();
+        $originalPursuit = new EntityId($pursuit['id']);
+        $closure = $status->review($studentId, $originalPursuit, false, hash('sha256', json_encode([
+            $originalPursuit->value, $studentId->value, $target->value, $term->value, 'active',
+        ], JSON_THROW_ON_ERROR)), 'Fictional closure of the original pursuit.');
+        $closed = $status->commit($studentId, $originalPursuit, $closure['review_token']);
+        $closedRow = $s->sql->one('sis_student_programs', $pursuit);
+        $closedMarker = $s->sql->one('sis_program_status_streams', $pursuit);
+        $laterStudent = $s->sql->one('sis_students', $student);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit['id']]);
+        $closureReceipt = $s->sql->one('sis_history_operations', ['id' => $closedMarker['last_decision_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$closureReceipt['id']]);
+        try {
+            $identities->run($id, true, 500);
+            self::fail('Matriculation recovery accepted a missing pursuit closure receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_student_programs', $pursuit));
+        }
+        $s->sql->insert('sis_history_operations', $closureReceipt);
+        self::assertSame('applied', $identities->run($id, true, 500));
+        self::assertSame($closedRow, $s->sql->one('sis_student_programs', $pursuit));
+        self::assertSame($closedMarker, $s->sql->one('sis_program_status_streams', $pursuit));
+        self::assertSame($laterStudent, $s->sql->one('sis_students', $student));
+        self::assertSame($closed, $status->commit($studentId, $originalPursuit, $closure['review_token']));
+
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void

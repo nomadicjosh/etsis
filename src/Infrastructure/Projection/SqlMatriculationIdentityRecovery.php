@@ -109,25 +109,13 @@ final readonly class SqlMatriculationIdentityRecovery
                 $activityState = $this->activity($stored, $facts, $budget, $openingAnchors, $receipts);
                 $primaryState = $this->primary($stored, $facts, $budget, $openingAnchors, $receipts);
             }
+            $pursuitState = null;
             if ($beforePursuit === null) {
-                $assigned = $this->opening(
-                    new StreamReference(new StudentProgramStatusId($pursuit), 'student_program_status'),
-                    $stored,
-                    $budget,
-                    $openingAnchors,
-                    $receipts
-                );
-                $payload = $assigned->payload();
-                if (
-                    !$assigned instanceof \Domain\Student\Event\StudentProgramWasAssigned ||
-                    $payload['assignment'] != [
-                        'id' => $pursuit, 'student_id' => $student, 'program_id' => $facts['program_id'],
-                        'entry_term_id' => $facts['entry_term_id'], 'status' => 'active',
-                    ]
-                ) {
+                $pursuitState = $this->pursuit($stored, $facts, $budget, $openingAnchors, $receipts);
+                if ($primaryState !== null && $pursuitState->facts()['status'] !== 'active') {
                     throw new CorruptHistoryException();
                 }
-                $cohort = $payload['source']['cohort'];
+                $cohort = $pursuitState->assignmentSource()['cohort'];
             }
             $check = $this->ledger->inspect(
                 $this->applications->application($application),
@@ -167,11 +155,15 @@ final readonly class SqlMatriculationIdentityRecovery
                     ],
                 ];
             }
-            if ($beforePursuit === null) {
-                $plan['sis_student_programs'] = ['before' => null, 'wanted' => [
-                    'id' => $pursuit, 'student_id' => $student, 'program_id' => $facts['program_id'],
-                    'entry_term_id' => $facts['entry_term_id'], 'status' => 'active',
-                ]];
+            if ($pursuitState !== null) {
+                $plan['sis_student_programs'] = ['before' => null, 'wanted' => $pursuitState->facts()];
+                $plan['sis_program_status_streams'] = [
+                    'before' => $this->evidence->row('sis_program_status_streams', $pursuit),
+                    'wanted' => [
+                        'id' => $pursuit, 'student_id' => $student,
+                        'stream_version' => $pursuitState->playhead(), 'last_decision_id' => $pursuitState->decision(),
+                    ],
+                ];
             }
             $catalog = $cohort === null ? null : $this->catalog($cohort, $facts['program_id']);
             if ($catalog !== null) {
@@ -325,29 +317,55 @@ final readonly class SqlMatriculationIdentityRecovery
         return $root;
     }
 
-    private function opening(
-        StreamReference $source,
+    private function pursuit(
         StoredEvent $matriculation,
+        array $facts,
         HistoryReadBudget $budget,
         array &$anchors,
         array &$receipts,
-    ): \Codefy\Domain\EventSourcing\DomainEvent {
-        $anchor = $this->evidence->anchor($source);
-        $page = $budget->page($this->history, $source);
-        $event = $page->events[0] ?? throw new CorruptHistoryException();
+    ): \Domain\Student\StudentProgramStatus {
+        $stream = new StreamReference(new StudentProgramStatusId($facts['assignment_id']), 'student_program_status');
+        $anchor = $this->evidence->anchor($stream);
+        $root = \Domain\Student\StudentProgramStatus::root($stream->aggregateId);
+        $identity = [
+            'id' => $facts['assignment_id'], 'student_id' => $facts['student_id'],
+            'program_id' => $facts['program_id'], 'entry_term_id' => $facts['entry_term_id'],
+        ];
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $stream, $cursor);
+            if ($page->throughVersion !== (int) $anchor['version']) {
+                throw new ConcurrentModificationException();
+            }
+            foreach ($page->events as $stored) {
+                $event = $stored->event;
+                $payload = $event->payload();
+                if (
+                    $stored->operation?->value !== $payload['decision_id'] ||
+                    $stored->context->origin !== 'command' ||
+                    ($event->playhead() > 1 && !$event instanceof \Domain\Student\Event\StudentProgramStatusWasChanged) ||
+                    ($event->playhead() === 1 && (
+                        !$event instanceof \Domain\Student\Event\StudentProgramWasAssigned ||
+                        $payload['assignment'] != $identity + ['status' => 'active'] ||
+                        $stored->context->correlation?->value !== $matriculation->operation?->value ||
+                        $stored->context->actor?->value !== $matriculation->context->actor?->value
+                    ))
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $root->acceptHistorical($event);
+                SqlProjectionRecoveryEvidence::registerReceipt($receipts, $stored, $anchor['id']);
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
         if (
-            (int) $anchor['version'] !== 1 || $page->throughVersion !== 1 || $page->nextCursor !== null ||
-            count($page->events) !== 1 || $event->event->playhead() !== 1 ||
-            $event->operation?->value !== ($event->event->payload()['decision_id'] ?? null) ||
-            $event->context->correlation?->value !== $matriculation->operation?->value ||
-            $event->context->actor?->value !== $matriculation->context->actor?->value ||
-            $event->context->origin !== 'command'
+            $root->playhead() !== (int) $anchor['version'] || $root->cohortVersion() !== null ||
+            array_intersect_key($root->facts() ?? [], $identity) != $identity
         ) {
             throw new CorruptHistoryException();
         }
-        $anchors[] = [$source, $anchor];
-        SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchor['id']);
-        return $event->event;
+        $anchors[] = [$stream, $anchor];
+        return $root;
     }
 
     private function catalog(array $cohort, string $program): array
