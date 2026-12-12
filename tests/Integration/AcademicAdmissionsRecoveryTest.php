@@ -1608,9 +1608,6 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertNull($f->current()['credential']);
         self::assertSame($revoked, $facts());
 
-        $student = $s->admissions->student($f->curriculum->student);
-        $application = $s->sql->one('sis_applications', ['person_id' => $student->personId->value]);
-        $app = new EntityId($application['id']);
         $identities = new \Infrastructure\Projection\SqlMatriculationIdentityRecovery(
             $s->sql, $f->curriculum->r->history, $s->admissions, $s->decisionLedger(),
             new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql), $mode, $s->transactions, $s->dropCipher,
@@ -1659,16 +1656,28 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $awardReceipt = $s->sql->one('sis_history_operations', ['id' => $award['operation_id']]);
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$award['operation_id']]);
         try {
-            $identities->run($app, true, 500);
+            $identities->runForOriginalPursuit($pursuit, true, 500);
             self::fail('Pursuit recovery accepted a missing conferral receipt.');
         } catch (HistoryVerificationFailedException) {
             self::assertSame([], $s->sql->rows('sis_student_programs', $where));
         }
         $s->sql->insert('sis_history_operations', $awardReceipt);
-        self::assertSame('needs_reconciliation', $identities->run($app, false, 500));
-        self::assertSame('applied', $identities->run($app, true, 500));
+        $console = new \Codefy\Framework\Application(['basePath' => dirname(__DIR__, 2)]);
+        $console->delegate(\Infrastructure\Projection\SqlMatriculationIdentityRecovery::class, fn() => $identities);
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileApplicationRoutingCommand($console),
+        );
+        $arguments = [
+            '--original-pursuit' => $pursuit->value, '--matriculation-identities' => true, '--json' => true,
+        ];
+        self::assertSame(3, $tester->execute($arguments));
+        self::assertSame(['status' => 'needs_reconciliation'], json_decode($tester->getDisplay(), true));
+        self::assertSame([], $s->sql->rows('sis_student_programs', $where));
+        self::assertSame(0, $tester->execute($arguments + ['--apply' => true]));
+        self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
         self::assertSame($assignment, $s->sql->one('sis_student_programs', $where));
         self::assertSame($marker, $s->sql->one('sis_program_status_streams', $where));
+        self::assertSame('ready', $identities->runForOriginalPursuit($pursuit, true, 500));
         self::assertSame('applied', $repair->run($pursuit, true, 500));
         self::assertSame($credential, $reports->verified($reports->current($pursuit)));
 

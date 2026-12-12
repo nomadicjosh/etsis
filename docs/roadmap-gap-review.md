@@ -999,6 +999,10 @@ The [application routing recovery procedure](admissions-workbench.md#restore-cur
 
 The [same command](admissions-workbench.md#restore-missing-matriculation-student-and-pursuit-rows) also restores the student's live activity flag, primary-program pointer, and original pursuit status with their markers after verifying the original receipts. It restores the original entry terms from the matriculation decision and each related pursuit entry term from its verified assignment. A competing pursuit at the recorded program and term blocks the batch. It also repairs live status and markers for linked replacements and verified independent pursuits included in the batch. The same transaction restores missing or damaged catalog bindings and encrypted action receipts from recorded cohort decisions and verifies the publication receipts for later selections.
 
+The [original-pursuit selector](admissions-workbench.md#recover-matriculation-by-original-pursuit-ulid)
+locates the initiating matriculation through its protected opening assignment and receipt, then
+uses the same coupled repair when the pursuit row is missing.
+
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change
 for a legacy pursuit with a verified opening observation. It can also recreate an independently opened pursuit under its original ULID when the opening assignment and original receipts verify. For surviving graduated pursuits it verifies the linked conferral and closure receipts before applying repair.

@@ -466,6 +466,25 @@ operation row claimed by another pursuit, blocks the batch. Changes that predate
 still need a matching backup if their original receipt is missing.
 
 
+## Recover matriculation by original pursuit ULID
+
+When the original matriculated pursuit ULID is known, use it to locate the originating
+matriculation, even if the pursuit row is missing.
+
+~~~sh
+php codex sis:projections:application-routing --matriculation-identities --original-pursuit=PURSUIT_ULID --json
+~~~
+
+The command follows the recorded opening assignment to the matriculation receipt, then verifies
+that the matriculation names that exact pursuit. It runs the same coupled identity and lifecycle
+repair described above. For `needs_reconciliation`, preserve a matching backup, drain writers,
+repeat with `--apply` during maintenance, and inspect again for `ready`.
+
+This selector requires the original matriculated pursuit. Use the application selector when the
+application ULID is available or when explicitly selecting additional independent pursuits. If the
+application row is missing, restore its routing first using a verified copy or retain the incident
+for reconciliation.
+
 ## Restore a missing independently assigned pursuit
 
 Use the original matriculated application ULID and the original pursuit ULID. To repair several known missing or damaged pursuits together, pass up to 16 comma-separated ULIDs. The command verifies the entire batch before writing and restores it in one transaction.
