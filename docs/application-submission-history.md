@@ -319,3 +319,17 @@ contents or a conflicting application reference blocks the repair.
 
 Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
 reinspect for `ready`. A failed write rolls back both changes.
+
+
+### Rebuild several answer-correction copies together
+
+Pass up to 16 distinct request ULIDs from the same application with the rebuild option.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --answer-request=FIRST_ULID,SECOND_ULID --rebuild-answer-request-copy --json
+~~~
+
+Each selected live encrypted request must verify. A selected pending request also requires
+the earlier revision inventory to verify. The requests share one replay allowance and
+transaction. A failed request rolls back the batch. Inspect first, preserve a matching
+backup, apply during maintenance, and reinspect for `ready`.

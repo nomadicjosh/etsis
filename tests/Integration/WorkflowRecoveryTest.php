@@ -1853,6 +1853,20 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->insert($table, $laterRow);
         $s->sql->insert($copyTable, $laterCopy);
         self::assertSame('ready', $repair->run($id, false, 500, new EntityId($laterKey['id'])));
+        $batch = array_replace($arguments, ['--answer-request' => $cancelId->value . ',' . $laterKey['id']]);
+        $s->sql->execute('DELETE FROM sis_answer_request_recovery_copies WHERE id = ?', [$cancelId->value]);
+        $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $laterKey);
+        $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$laterKey['id']]);
+        self::assertSame(1, $tester->execute($batch + ['--apply' => true]));
+        self::assertSame([], $s->sql->rows($copyTable, $closedKey));
+        $s->sql->insert($table, $laterRow);
+        self::assertSame(3, $tester->execute($batch));
+        self::assertSame([], $s->sql->rows($copyTable, $closedKey));
+        self::assertSame(0, $tester->execute($batch + ['--apply' => true]));
+        self::assertSame($cancelCopy, $s->sql->one($copyTable, $closedKey));
+        self::assertSame($laterCopy, $s->sql->one($copyTable, $laterKey));
+        self::assertSame(0, $tester->execute($batch));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
         $this->expectException(CorruptHistoryException::class);
         $repair->run($id, true, 500, $pendingId);
     }

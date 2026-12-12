@@ -54,6 +54,44 @@ final readonly class SqlApplicationArtifactsRecovery
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+        return $this->recover($id, $apply, $answerRequest, $rebuildCopy, $window, $budget);
+    }
+
+    public function rebuildRequestCopies(EntityId $id, bool $apply, int $limit, EntityId ...$requests): string
+    {
+        if (
+            $limit < 1 || $limit > 2000 || $requests === [] || count($requests) > 16 ||
+            count(array_unique(array_map(static fn (EntityId $request): string => $request->value, $requests)))
+                !== count($requests)
+        ) {
+            throw new InvalidArgumentException();
+        }
+        $window = $apply ? $this->maintenance->status() : null;
+        if ($apply && $window?->status !== 'down') {
+            return 'maintenance_required';
+        }
+        $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+        return $this->transactions->run(function () use ($id, $apply, $requests, $window, $budget): string {
+            $changed = false;
+            foreach ($requests as $request) {
+                $status = $this->recover($id, $apply, $request, true, $window, $budget);
+                if (!in_array($status, ['ready', $apply ? 'applied' : 'needs_reconciliation'], true)) {
+                    throw new CorruptHistoryException();
+                }
+                $changed = $changed || $status !== 'ready';
+            }
+            return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
+        });
+    }
+
+    private function recover(
+        EntityId $id,
+        bool $apply,
+        ?EntityId $answerRequest,
+        bool $rebuildCopy,
+        ?\Domain\Shared\Operations\MaintenanceState $window,
+        HistoryReadBudget $budget,
+    ): string {
         return $this->transactions->run(function () use ($id, $apply, $window, $budget, $answerRequest, $rebuildCopy): string {
             $route = $this->evidence->row('sis_applications', $id->value);
             if ($route === null) {

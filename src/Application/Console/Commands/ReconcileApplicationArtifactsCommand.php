@@ -75,44 +75,56 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             }
             $id = new EntityId($application ?? $value);
             $apply = $this->getOptions('apply') === true;
-            $request = $value === null || in_array($scope, ['follow-up', 'withdrawal-request'], true) ? null : new EntityId($value);
-            $status = match ($casework ? 'casework' : $scope) {
-                'casework', 'checklist-preset' => $this->codefy->make(SqlAdmissionCaseworkRecovery::class)->run(
-                    $id,
-                    $apply,
-                    $scope === 'checklist-preset',
-                    $rebuildCopy,
-                    $repairVersion,
-                ),
-                'withdrawal-request' => $this->codefy->make(SqlAdmissionWithdrawalRecovery::class)->runBatch(
+            if ($rebuildAnswer && str_contains($value, ',')) {
+                $result = ['status' => $this->codefy->make(SqlApplicationArtifactsRecovery::class)->rebuildRequestCopies(
                     $id,
                     $apply,
                     (int) $limit,
-                    $rebuildWithdrawal,
                     ...array_map(
                         static fn (string $reference): EntityId => new EntityId(trim($reference)),
                         explode(',', $value, 17),
                     ),
-                ),
-                'follow-up' => $this->codefy->make(SqlAdmissionFollowUpRecovery::class)->runBatch(
-                    $id,
-                    $apply,
-                    (int) $limit,
-                    $rebuildFollowUp,
-                    ...array_map(
-                        static fn (string $reference): EntityId => new EntityId(trim($reference)),
-                        explode(',', $value, 17),
+                )];
+            } else {
+                $request = $value === null || in_array($scope, ['follow-up', 'withdrawal-request'], true) ? null : new EntityId($value);
+                $status = match ($casework ? 'casework' : $scope) {
+                    'casework', 'checklist-preset' => $this->codefy->make(SqlAdmissionCaseworkRecovery::class)->run(
+                        $id,
+                        $apply,
+                        $scope === 'checklist-preset',
+                        $rebuildCopy,
+                        $repairVersion,
                     ),
-                ),
-                default => $this->codefy->make(SqlApplicationArtifactsRecovery::class)->run(
-                    $id,
-                    $apply,
-                    (int) $limit,
-                    $request,
-                    $rebuildAnswer,
-                ),
-            };
-            $result = ['status' => $status];
+                    'withdrawal-request' => $this->codefy->make(SqlAdmissionWithdrawalRecovery::class)->runBatch(
+                        $id,
+                        $apply,
+                        (int) $limit,
+                        $rebuildWithdrawal,
+                        ...array_map(
+                            static fn (string $reference): EntityId => new EntityId(trim($reference)),
+                            explode(',', $value, 17),
+                        ),
+                    ),
+                    'follow-up' => $this->codefy->make(SqlAdmissionFollowUpRecovery::class)->runBatch(
+                        $id,
+                        $apply,
+                        (int) $limit,
+                        $rebuildFollowUp,
+                        ...array_map(
+                            static fn (string $reference): EntityId => new EntityId(trim($reference)),
+                            explode(',', $value, 17),
+                        ),
+                    ),
+                    default => $this->codefy->make(SqlApplicationArtifactsRecovery::class)->run(
+                        $id,
+                        $apply,
+                        (int) $limit,
+                        $request,
+                        $rebuildAnswer,
+                    ),
+                };
+                $result = ['status' => $status];
+            }
         } catch (InvalidArgumentException) {
             $result = ['status' => 'invalid_input'];
         } catch (HistoryReadLimitException) {
