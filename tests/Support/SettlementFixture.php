@@ -22,11 +22,11 @@ final class SettlementFixture
     public EntityId $payment;
     public array $source;
 
-    public function __construct()
+    public function __construct(?\SisFixture $fixture = null)
     {
         require_once __DIR__ . "/PaymentGatewayFixture.php";
         require_once __DIR__ . "/FictionalSettlementGateway.php";
-        $g = $this->g = new PaymentGatewayFixture();
+        $g = $this->g = new PaymentGatewayFixture(fixture: $fixture);
         $s = $g->sis;
         foreach (
             [

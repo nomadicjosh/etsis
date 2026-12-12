@@ -12,10 +12,10 @@ final class JournalAssociationFixture
     public SettlementFixture $f;
     public EntityId $journal;
 
-    public function __construct(string $kind = 'payment_fee')
+    public function __construct(string $kind = 'payment_fee', ?\SisFixture $fixture = null)
     {
         require_once __DIR__ . '/SettlementFixture.php';
-        $this->f = new SettlementFixture();
+        $this->f = new SettlementFixture($fixture);
         if ($kind !== 'payment_fee') {
             $this->f->source = array_replace($this->f->source, ['kind' => $kind,
                 'gross_minor' => $kind === 'payout' ? -12000 : -345, 'fee_minor' => 0,

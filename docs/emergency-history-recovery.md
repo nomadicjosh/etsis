@@ -219,6 +219,21 @@ The migration adds encrypted recovery copies for new writes. After migration, ea
 
 Isolated PostgreSQL passed four finance recovery tests with 82 assertions. The retained-record case restored a later fee policy, a paid checkout row and an uncertain receipt. It also refused a copy bound to a different record and verified that the mail worker did not retry the restored uncertain delivery.
 
+## Restore settlement and general ledger journal views
+
+Inspect one original settlement or journal ULID. When an associated manual journal and its settlement view both need repair, restore the journal view first.
+
+~~~sh
+php codex sis:projections:settlement-journal --settlement=SETTLEMENT_ULID --json
+php codex sis:projections:settlement-journal --journal=JOURNAL_ULID --json
+~~~
+
+For `needs_reconciliation`, preserve a matched backup, stop finance workers, drain writers, and repeat the same command with `--apply` during maintenance. Reinspect for `ready` and check the settlement detail or rerun the affected general ledger report. Follow the protected evidence procedure above for `not_verified`. If the bounded replay returns `limited`, use a verified isolated restore for the affected scope or rerun within the supported `--events=1..2000` allowance.
+
+Settlement recovery verifies accepted decisions, original receipts, and the linked journals or manual allocations. It restores the latest state, including a later offset or release. Journal recovery restores the report header from the original posting after checking the protected journal, any reversal, original receipts, and the referenced chart accounts. These repairs preserve the recorded postings and do not contact a processor. Statement certification, the general ledger book, period and movement indexes, and actual external settlement each have separate evidence requirements.
+
+Five related finance recovery tests passed on isolated PostgreSQL with 73 assertions. The new cases covered a missing journal header, a corrected settlement, release of a manual journal association, reversal, refusal for a missing original receipt, and restoration of the original general ledger report fingerprint.
+
 ## Payment plan and request recovery
 
 Use [payment plan recovery](payment-plans.md#restore-a-student-payment-plan-and-request-view) for the selected student account. The repair checks the recorded request and plan together, including an accepted request’s original activation.
@@ -233,7 +248,7 @@ A completed row here means the stated repair exists and has selected fictional q
 | Admissions | Selected original intake index, existing current application and matriculation routing, and journal diagnostics | Entire missing application or student rows, offer and answer-revision recovery, and original document custody |
 | Registration and academic records | Selected enrollment and credit routing, transfer award routing, award/credit rows, course-version links and pursuit attribution, institutional coursework attribution, grade-change request views and recorded approval policy, grade-certification summaries, the institutional grade-comparison policy checkpoint, published institutional and program grading scales, recorded institutional grade views, missing posted, ungraded and withdrawn credits, corrected awarded units, posting terms, awarded-course bindings and earned CEU views, billed views, holds, waitlists, graduate policy and approval checkpoints, term and section drop policies, prerequisite permission and revocation views, academic-date reporting | Section-wide ambiguity, pre-journal approval settings, gradebook working data, other transfer companion indexes and teaching projections |
 | Student lifecycle and progress | Activity flag/marker, selected pursuit status and cohort, primary designation, recorded leave cases, retained enrollment-load determinations and policy views, retained degree-progress observations, advisor assignments, degree requirement selections, standing view and proposal policy checkpoint, selected curriculum, graduation cases and credential reporting | Unrecorded leave artifacts and remaining advising operations, other progress projections and original credential artifacts |
-| Student finance and aid | Selected account and billed-enrollment views, student SAP policy, schedule, assessment and outcome views, [payment plan templates, schedule defaults](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment), student payment plans and requests, [service fee and account checkout views](#service-fee-and-account-checkout-recovery), [fee policies, retained payments and receipt delivery](#recover-a-fee-policy-retained-payment-or-receipt-delivery-record), receipt and source diagnostics | Settlement, GL, and non-Pell aid views, plus reconciliation of actual external settlement |
+| Student finance and aid | Selected account and billed-enrollment views, student SAP policy, schedule, assessment and outcome views, [payment plan templates, schedule defaults](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment), student payment plans and requests, [service fee and account checkout views](#service-fee-and-account-checkout-recovery), [fee policies, retained payments and receipt delivery](#recover-a-fee-policy-retained-payment-or-receipt-delivery-record), [settlement decisions and general ledger journal views](#restore-settlement-and-general-ledger-journal-views), receipt and source diagnostics | Settlement statement certification, GL book, period and movement views, non-Pell aid views, and reconciliation of actual external settlement |
 | Deployment | Encrypted isolated restore and two-checkpoint cutover comparison | Institution-led end-to-end cutoff, reconciliation, promotion, rollback and worker resumption |
 
 Keep Pell and optional workforce/peripheral qualification separate from the student release scope. Protected journal or receipt damage in any domain uses the isolated restore and institutional reconciliation path, not an in-place history rewrite.

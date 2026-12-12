@@ -1129,3 +1129,8 @@ The recovery command restores recorded service fee views and owner or payer acco
 ## Retained finance record recovery
 
 Fee policy settings, retained payments and receipt delivery now save encrypted recovery copies atomically with repository writes. The maintenance command can restore a selected authenticated copy, including uncertain receipt delivery. Earlier records without a copy still require the matching backup procedure. [Operator procedure](emergency-history-recovery.md#recover-a-fee-policy-retained-payment-or-receipt-delivery-record).
+
+
+## Settlement and general ledger journal recovery
+
+The maintenance command restores a selected processor settlement view or general ledger journal header. It verifies original operation receipts, preserves later corrections and reversals, and restores report discovery without changing posted amounts. [Operator procedure](emergency-history-recovery.md#restore-settlement-and-general-ledger-journal-views).

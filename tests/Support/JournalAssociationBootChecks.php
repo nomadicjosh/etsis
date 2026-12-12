@@ -96,3 +96,37 @@ if (
 ) {
     throw new RuntimeException('Journal picker or accepted retry ignored actual SQL duty revocation.');
 }
+
+$command = 'sis:projections:settlement-journal';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (array $args, int $exit, string $status) use ($kernel, $command): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($args + ['command' => $command, '--json' => true]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Settlement and journal recovery returned an unexpected status.');
+    }
+};
+$journal = $associationFixture->journal->value;
+$journalKey = ['id' => $journal];
+$journalRow = $sis->sql->one('sis_journals', $journalKey);
+$sis->sql->update('sis_journals', ['reference' => 'DAMAGED'], $journalKey);
+try {
+    $recover(['--journal' => $journal, '--settlement' => $saved['id']], 2, 'invalid_input');
+    $recover(['--journal' => $journal], 3, 'needs_reconciliation');
+    $recover(['--journal' => $journal, '--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--journal' => $journal, '--apply' => true], 0, 'applied');
+    $recover(['--settlement' => $saved['id']], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($journalRow !== $sis->sql->one('sis_journals', $journalKey)) {
+    throw new RuntimeException('Journal recovery changed the retained posting header.');
+}

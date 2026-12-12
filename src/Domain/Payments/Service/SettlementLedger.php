@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\Payments\Service;
 
+use Closure;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Payments\Event\ProcessorSettlementWasRecorded;
 use Domain\Payments\Repository\SettlementRepository;
@@ -83,8 +84,11 @@ final readonly class SettlementLedger
         return new ProcessorJournalLinks($this->records, $this->history);
     }
 
-    public function history(EntityId $id, ?\Domain\Shared\EventSourcing\HistoryReadBudget $budget = null): array
-    {
+    public function history(
+        EntityId $id,
+        ?\Domain\Shared\EventSourcing\HistoryReadBudget $budget = null,
+        ?Closure $verify = null,
+    ): array {
         $budget ??= new \Domain\Shared\EventSourcing\HistoryReadBudget(
             maximumEvents: 64,
             maximumBytes: 1048576,
@@ -105,7 +109,7 @@ final readonly class SettlementLedger
                     !(
                         $stored->event instanceof ProcessorSettlementWasRecorded
                     ) ||
-                    $stored->event->playhead() !== $n ||
+                    $stored->event->playhead() !== $n || $n > 64 ||
                     $d["action"] !== ($n % 2 === 1 ? "reconcile" : "correct") ||
                     LedgerSchema::hash($first) !==
                         LedgerSchema::hash($d["source"]) ||
@@ -144,6 +148,7 @@ final readonly class SettlementLedger
                     ...(isset($d['existing_journal']) ? ['existing_journal' => $d['existing_journal']] : []),
                     "reason" => $stored->context->reason,
                 ];
+                $verify?->__invoke($stored);
                 $prior = $d;
             }
             $cursor = $page->nextCursor;

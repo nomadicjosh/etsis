@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\Payments\Service;
 
+use Closure;
 use Domain\Finance\Event\JournalWasPosted;
 use Domain\Finance\Event\JournalWasReversed;
 use Domain\Finance\ValueObject\JournalId;
@@ -36,7 +37,7 @@ final readonly class ProcessorJournalLinks
         return new StreamReference(new ProcessorJournalLinkId($id->value), 'processor_journal_link');
     }
 
-    public function load(EntityId $journal, ?HistoryReadBudget $budget = null): array
+    public function load(EntityId $journal, ?HistoryReadBudget $budget = null, ?Closure $verify = null): array
     {
         $budget ??= new HistoryReadBudget(maximumEvents: 64, maximumBytes: 262144, maximumMilliseconds: 1500);
         $items = $active = [];
@@ -94,6 +95,7 @@ final readonly class ProcessorJournalLinks
                 } else {
                     unset($active[$id]);
                 }
+                $verify?->__invoke($stored);
                 $prior = $d;
             }
             $cursor = $page->nextCursor;
@@ -298,11 +300,12 @@ final readonly class ProcessorJournalLinks
         ?HistoryReadBudget $budget = null,
         bool $current = false,
         ?EventContext $context = null,
+        ?Closure $verifyLink = null,
     ): array {
         $budget ??= StatementAccountingSources::budget();
         $j = $this->journal(new EntityId($d['journal_id']), $budget, !$current);
         $ref = $d['existing_journal'];
-        $state = $this->load(new EntityId($d['journal_id']), $budget);
+        $state = $this->load(new EntityId($d['journal_id']), $budget, $verifyLink);
         $pub = $state['history'][$ref['link_version'] - 1] ?? throw new CorruptHistoryException();
         $link = $pub['definition'];
         $id = SettlementSchema::id($d['source'])->value;

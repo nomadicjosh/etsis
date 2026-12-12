@@ -337,6 +337,154 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testSettlementJournalRecoveryPreservesCorrectionAndReport(): void
+    {
+        require_once dirname(__DIR__) . '/Support/SettlementFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\SettlementFixture($s);
+        $review = $f->review();
+        $original = $f->service->confirm($review['review_token']);
+        $settlement = new EntityId($original['id']);
+        $correction = $f->service->reviewCorrection($settlement, 1, '2026-08-10', 'Fictional correction.');
+        $corrected = $f->service->confirm($correction['review_token']);
+        $journal = new EntityId($corrected['journal_id']);
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $ledger = new \Domain\Payments\Service\SettlementLedger(
+            new \Infrastructure\Persistence\Repository\SqlSettlementRepository($s->sql),
+            $history,
+        );
+        $source = new \Infrastructure\Persistence\Repository\SqlGeneralLedgerSource($s->sql, $history);
+        $fingerprint = $source->capture()['fingerprint'];
+        $settlementKey = ['id' => $settlement->value];
+        $journalKey = ['id' => $journal->value];
+        $settlementRow = $s->sql->one('sis_processor_settlements', $settlementKey);
+        $journalRow = $s->sql->one('sis_journals', $journalKey);
+        $moves = $s->sql->fetch('SELECT * FROM sis_gl_movements ORDER BY id');
+        $baseline = $this->fixture->facts();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlSettlementJournalRecovery(
+            $s->sql, $history, $ledger, $s->ledgerControl()->records, $mode, $s->transactions,
+        );
+
+        $s->sql->update('sis_processor_settlements', ['state' => 'reconcile'], $settlementKey);
+        $s->sql->update('sis_journals', ['posted_on' => '2026-09-10'], $journalKey);
+        self::assertSame('maintenance_required', $repair->run($journal, false, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($settlement, true, false, 500));
+            self::assertSame('needs_reconciliation', $repair->run($journal, false, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $originalJournal = new \Domain\Finance\ValueObject\JournalId($original['journal_id']);
+        $evidence = $history->latest(new \Domain\Shared\EventSourcing\StreamReference($originalJournal, 'journal'));
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $evidence->operation->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($settlement, true, true, 500);
+            self::fail('Settlement recovery accepted a missing original journal receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame('reconcile', $s->sql->one('sis_processor_settlements', $settlementKey)['state']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run($settlement, true, true, 500));
+        self::assertSame('applied', $repair->run($journal, false, true, 500));
+        self::assertSame('ready', $repair->run($settlement, true, true, 500));
+        self::assertSame('ready', $repair->run($journal, false, false, 500));
+        self::assertSame($settlementRow, $s->sql->one('sis_processor_settlements', $settlementKey));
+        self::assertSame($journalRow, $s->sql->one('sis_journals', $journalKey));
+        self::assertSame($moves, $s->sql->fetch('SELECT * FROM sis_gl_movements ORDER BY id'));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame($fingerprint, $source->capture()['fingerprint']);
+        self::assertSame($original, $f->service->confirm($review['review_token']));
+        self::assertSame($corrected, $f->service->confirm($correction['review_token']));
+    }
+
+    public function testSettlementJournalRecoveryRestoresMissingJournalDiscovery(): void
+    {
+        $s = $this->fixture->sis;
+        $ledger = new \Domain\Finance\Service\LedgerService(
+            $s->journalRepository(), $s->access, $s->transactions, $s->audit,
+            $s->financialCommands(), $s->ledgerControl(),
+        );
+        $id = EntityId::generate();
+        $debit = $ledger->addAccount('DEBIT', 'Fictional debit', 'USD');
+        $credit = $ledger->addAccount('CREDIT', 'Fictional credit', 'USD');
+        $ledger->post($id, 'FICTIONAL.MANUAL', new \DateTimeImmutable('2026-08-10'), [
+            new \Domain\Finance\LedgerLine($debit, new Money(1000, 'USD')),
+            new \Domain\Finance\LedgerLine($credit, new Money(-1000, 'USD')),
+        ], 'Fictional manual journal.');
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlSettlementJournalRecovery(
+            $s->sql,
+            $history,
+            new \Domain\Payments\Service\SettlementLedger(
+                new \Infrastructure\Persistence\Repository\SqlSettlementRepository($s->sql),
+                $history,
+            ),
+            $s->ledgerControl()->records,
+            $mode,
+            $s->transactions,
+        );
+        $source = new \Infrastructure\Persistence\Repository\SqlGeneralLedgerSource($s->sql, $history);
+        $fingerprint = $source->capture()['fingerprint'];
+        $key = ['id' => $id->value];
+        $row = $s->sql->one('sis_journals', $key);
+        $s->sql->execute('DELETE FROM sis_journals WHERE id = ?', [$id->value]);
+        self::assertSame('needs_reconciliation', $repair->run($id, false, false, 500));
+        self::assertSame('applied', $repair->run($id, false, true, 500));
+        self::assertSame($row, $s->sql->one('sis_journals', $key));
+        self::assertSame($fingerprint, $source->capture()['fingerprint']);
+    }
+
+    public function testSettlementJournalRecoveryPreservesReleasedAssociationAndReversal(): void
+    {
+        require_once dirname(__DIR__) . '/Support/JournalAssociationFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\JournalAssociationFixture(fixture: $s);
+        $saved = $f->save();
+        $settlement = new EntityId($saved['id']);
+        $service = $f->f->service;
+        $correction = $service->reviewCorrection($settlement, 1, '2026-08-10', 'Fictional release.');
+        $service->confirm($correction['review_token']);
+        $journal = new \Domain\Finance\ValueObject\JournalId($f->journal->value);
+        $f->f->g->ledger->reverse($journal, 1, 'Fictional reversal after release.');
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $ledger = new \Domain\Payments\Service\SettlementLedger(
+            new \Infrastructure\Persistence\Repository\SqlSettlementRepository($s->sql),
+            $history,
+        );
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlSettlementJournalRecovery(
+            $s->sql, $history, $ledger, $s->ledgerControl()->records, $mode, $s->transactions,
+        );
+        $journalKey = ['id' => $f->journal->value];
+        $settlementKey = ['id' => $settlement->value];
+        $snapshot = $service->show($settlement);
+        $journalRow = $s->sql->one('sis_journals', $journalKey);
+        $baseline = $this->fixture->facts();
+        $s->sql->update('sis_journals', ['reference' => 'DAMAGED'], $journalKey);
+        $s->sql->execute('DELETE FROM sis_processor_settlements WHERE id = ?', [$settlement->value]);
+        self::assertSame('applied', $repair->run($f->journal, false, true, 500));
+        self::assertSame('applied', $repair->run($settlement, true, true, 500));
+        self::assertSame($snapshot, $service->show($settlement));
+        self::assertTrue($s->journalRepository()->get($journal)->isReversed());
+        self::assertSame($journalRow, $s->sql->one('sis_journals', $journalKey));
+        self::assertSame('correct', $s->sql->one('sis_processor_settlements', $settlementKey)['state']);
+        self::assertSame($baseline, $this->fixture->facts());
+    }
+
     public function testFinanceRecordRecoveryPreservesLatestVerifiedState(): void
     {
         require_once dirname(__DIR__) . '/Support/PaymentGatewayFixture.php';
