@@ -509,16 +509,17 @@ Inspect first, preserve a matched backup, and repeat with `--apply` during maint
 
 ### Recover damaged casework and checklist revisions
 
-Use revision repair when the live version field is damaged. The command can also recover an
-unreadable live payload in the same repair when a retained copy and the save audits verify the
-latest recorded revision.
+Use revision repair when the live version field is damaged. A surviving readable envelope can
+supply the revision even when there is no recovery copy, provided the save audits corroborate it.
+The command can also recover an unreadable live payload when a retained copy and the save audits
+verify the latest recorded revision.
 
 ~~~sh
 php codex sis:projections:application-artifacts --application=APPLICATION_ULID --casework --repair-casework-version --json
 php codex sis:projections:application-artifacts --checklist-preset=PRESET_ULID --repair-casework-version --json
 ~~~
 
-The command verifies the original row identity, the retained copy, and the associated save audits
+The command verifies the original row identity, the available authenticated source, and the save audits
 before restoring the saved revision and routing. If the live ciphertext differs, the repair can
 replace it when it fails authentication. An authenticated live payload that disagrees with
 the copy, an older copy, or incomplete save audits blocks the repair. Inspect first, preserve a

@@ -32,7 +32,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['casework', null, 'none', 'Restore routing fields from the selected application casework envelope.'],
         ['checklist-preset', null, 'required', 'Restore routing fields for the selected checklist preset ULID.'],
         ['rebuild-casework-copy', null, 'none', 'Rebuild a missing or unauthenticated casework or checklist copy from the live row.'],
-        ['repair-casework-version', null, 'none', 'Restore a damaged revision and unreadable live payload from the verified copy and save audits.'],
+        ['repair-casework-version', null, 'none', 'Restore a damaged revision from verified casework and save audits.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],

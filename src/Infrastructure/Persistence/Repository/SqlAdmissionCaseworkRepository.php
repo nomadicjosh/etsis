@@ -43,8 +43,11 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
         }
     }
 
-    public function retainedCase(EntityId $application, #[\SensitiveParameter] array $row): array
-    {
+    public function retainedCase(
+        EntityId $application,
+        #[\SensitiveParameter] array $row,
+        bool $requireMatchingVersion = true,
+    ): array {
         $snapshot = $this->open($row['encrypted_payload']);
         if (!is_array($snapshot['facts'] ?? null) || !$this->validHash($snapshot['request_hash'] ?? null)) {
             throw new UnexpectedValueException();
@@ -62,7 +65,10 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
             $facts['assigned_to'] === null ? null : new EntityId($facts['assigned_to']),
             $facts['version']
         );
-        if ($case->facts() !== $facts || $case->version !== (int) $row['version']) {
+        if (
+            $case->facts() !== $facts ||
+            ($requireMatchingVersion && $case->version !== (int) $row['version'])
+        ) {
             throw new UnexpectedValueException();
         }
         return ['case' => $case, 'request_hash' => $snapshot['request_hash']];
@@ -112,8 +118,11 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
         }
     }
 
-    public function retainedPreset(EntityId $id, #[\SensitiveParameter] array $row): array
-    {
+    public function retainedPreset(
+        EntityId $id,
+        #[\SensitiveParameter] array $row,
+        bool $requireMatchingVersion = true,
+    ): array {
         $facts = $this->open($row['encrypted_definition']);
         if (
             !is_array($facts['values'] ?? null) || !is_int($facts['version'] ?? null)
@@ -125,7 +134,7 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
         if (
             $facts !== ['id' => $id->value, 'version' => $preset->version, 'values' => $preset->values(),
             'request_hash' => $facts['request_hash']]
-            || $preset->version !== (int) $row['version']
+            || ($requireMatchingVersion && $preset->version !== (int) $row['version'])
         ) {
             throw new UnexpectedValueException();
         }

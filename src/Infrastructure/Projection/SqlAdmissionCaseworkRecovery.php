@@ -70,24 +70,27 @@ final readonly class SqlAdmissionCaseworkRecovery
             ) {
                 throw new CorruptHistoryException();
             }
-            $this->verifySaveAudit($id, $preset, $source);
-            if ($before !== null && (int) $source['version'] !== (int) $before['version']) {
-                if (!$repairVersion) {
-                    throw new CorruptHistoryException();
-                }
-                $this->assertNoConflictingPayload($id, $preset, $before, $source);
-            }
+            $recoverLiveVersion = $repairVersion && $copy === null;
             if ($preset) {
-                $definition = $this->casework->retainedPreset($id, $source)['preset'];
+                $definition = $this->casework->retainedPreset($id, $source, !$recoverLiveVersion)['preset'];
+                $source['version'] = $definition->version;
                 if ($definition->program !== null) {
                     $this->casework->requireProgram($definition->program);
                 }
                 $routing = ['name' => $definition->name, 'program_id' => $definition->program?->value,
                     'enabled' => (int) $definition->enabled];
             } else {
-                $case = $this->casework->retainedCase($id, $source)['case'];
+                $case = $this->casework->retainedCase($id, $source, !$recoverLiveVersion)['case'];
+                $source['version'] = $case->version;
                 $routing = ['assigned_to' => $case->assignedTo?->value, 'office' => $case->values['office'],
                     'work_status' => $case->values['work_status'], 'next_due_on' => $case->nextDueOn()];
+            }
+            $this->verifySaveAudit($id, $preset, $source);
+            if ($before !== null && (int) $source['version'] !== (int) $before['version']) {
+                if (!$repairVersion) {
+                    throw new CorruptHistoryException();
+                }
+                $this->assertNoConflictingPayload($id, $preset, $before, $source);
             }
             $wanted = array_replace($source, $routing);
             if ($rebuildCopy) {

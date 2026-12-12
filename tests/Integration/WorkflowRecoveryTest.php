@@ -1902,11 +1902,28 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame([], $s->sql->rows($copies, $copyKey));
         self::assertSame([], $s->sql->rows($presetCopies, $presetKey));
 
+        $s->sql->update($caseTable, ['version' => 70], $caseKey);
+        $s->sql->update($presetTable, ['version' => 80], $presetKey);
+        foreach ([$caseVersionArgs, $presetVersionArgs] as $args) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+        self::assertSame([], $s->sql->rows($copies, $copyKey));
+        self::assertSame([], $s->sql->rows($presetCopies, $presetKey));
+
         $s->sql->update($caseTable, $original, $caseKey);
         self::assertSame(1, $tester->execute($caseArgs));
         self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
         self::assertSame(1, $tester->execute($caseArgs + ['--apply' => true]));
         self::assertSame($original, $s->sql->one($caseTable, $caseKey));
+        $s->sql->update($caseTable, ['version' => $laterCase['version']], $caseKey);
+        self::assertSame(1, $tester->execute($caseVersionArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame($original['encrypted_payload'], $s->sql->one($caseTable, $caseKey)['encrypted_payload']);
     }
 
     public function testLongAdmissionCaseworkRecoveryVerifiesAllSaveAudits(): void
