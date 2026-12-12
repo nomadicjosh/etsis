@@ -144,6 +144,7 @@ final readonly class ApplicationContext
         AdmissionApplication $a,
         #[\SensitiveParameter] array $birth,
         EntityId $actor,
+        #[\SensitiveParameter] ?array $restoredSubmission = null,
     ): void {
         foreach (
             ['id' => $a->id->value, 'person_id' => $a->personId->value,
@@ -154,7 +155,7 @@ final readonly class ApplicationContext
             }
         }
         $ref = $birth["source"]["submission"];
-        $r = $this->submission($a->id);
+        $r = $restoredSubmission ?? $this->submission($a->id);
         if ($ref === null) {
             if ($r !== null) {
                 throw new CorruptHistoryException();

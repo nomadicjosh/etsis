@@ -208,7 +208,7 @@ The [connected answer-correction bundle](student-browser-qualification.md#applic
 
 `sis_application_revisions` combines ordinary operational correction requests with the protected answer artifact produced when a request is fulfilled. A submission permitted without a request creates its own completed row. Unfulfilled requests/cancellations are audited CRUD and append no domain events. Submitted artifacts are immutable through the repository. The single journal binds each submitted artifact's identity and canonical digest, original submission/form, form-definition digest, account/channel, retained revision policy and actual submission time. Events contain references, not duplicated answers.
 
-The original opening event and every earlier event remain intact. The application aggregate verifies the version sequence and original form lineage; selected reads, decisions and matriculation verify retained artifact content against journal proofs. Re-encryption and JSON object key order do not change the canonical digest. Changed answers, reasons, request evidence or missing artifacts stop verification rather than silently replacing earlier facts. Artifacts and original forms require the institution's protected backup/key/retention controls; a digest cannot reconstruct lost answer text. This stage provides no automatic artifact purge or separate recovery workflow.
+The original opening event and every earlier event remain intact. The application aggregate verifies the version sequence and original form lineage; selected reads, decisions and matriculation verify retained artifact content against journal proofs. Re-encryption and JSON object key order do not change the canonical digest. Changed answers, reasons, request evidence or missing artifacts stop verification rather than silently replacing earlier facts. Artifacts and original forms require the institution's protected backup/key/retention controls; a digest cannot reconstruct lost answer text. The [artifact recovery procedure](#verify-offers-and-restore-submitted-answer-revision-headers) covers submitted records with readable evidence.
 
 A request belongs to the person account addressed at creation. A replacement account does not inherit its private instructions or permission to fulfill it; staff must close that request and issue fresh instructions. Retained revision views also enforce their account scope. If the current revised answer set belongs to the former account, staff privately review it and assist the first submission for the replacement account; the replacement account cannot open that earlier private revision. Earlier applications without a genuine recorded submission keep read-only access to their verified existing artifact, with unknown original intake/history left explicit; this workflow does not invent a birth event to make them editable.
 
@@ -229,8 +229,18 @@ Use the original application ULID.
 php codex sis:projections:application-artifacts --application=APPLICATION_ULID --json
 ~~~
 
-The inspection replays the admission and matriculation histories and verifies their original receipts. Offers are read directly from the protected history, including the terms issued and any later response. A submitted answer revision must match the protected reference, original form and authenticated encrypted artifact before its routing fields can be restored.
+The inspection replays the admission and matriculation histories and verifies their original receipts. The
+command checks the original and revised answers against the recorded form, owner, and protected fingerprints.
+Offers are verified from the protected history, including issued terms and any later response.
 
-For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat with `--apply` during maintenance. Reinspect for `ready` and check the authorized answer and offer views. Repair preserves the original encrypted artifact and restores its submitted status and routing fields. Working requests, cancelled requests, and application counters use their existing records. If ciphertext or a receipt is missing or unreadable, follow the [matched backup and protected evidence procedure](emergency-history-recovery.md).
+For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat with `--apply` during
+maintenance. Reinspect for `ready` and check both answer versions and the authorized offer view. Repair
+restores missing rows, unreadable live ciphertext, and damaged routing fields when the matching encrypted
+artifact authenticates.
 
-Isolated PostgreSQL passed two related recovery tests with 29 assertions. The admissions case verified a retained accepted offer, refusal for a missing original response receipt or unreadable answers, and exact restoration of the submitted revision's routing fields.
+Migration `20261211000003_CreateSisAdmissionsAnswerCopies` adds copy tables for original form submissions
+and submitted answer revisions. New submissions and resubmissions retain their encrypted copies in the same
+transaction as the accepted action. Earlier submissions depend on their readable original artifacts or a
+matched backup. Working or cancelled correction requests require their own recovery evidence. If neither
+artifact source is readable or a required receipt fails verification, follow the
+[matched backup and protected evidence procedure](emergency-history-recovery.md).

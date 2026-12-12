@@ -259,14 +259,19 @@ final readonly class SqlApplicationFormRepository implements ApplicationFormRepo
         string $fingerprint,
     ): void {
         try {
-            $this->sql->insert("sis_form_submissions", [
-                "id" => $id->value,
-                "form_id" => $form->value,
-                "application_id" => $application->value,
-                "owner_user_id" => $owner->value,
-                "encrypted_answers" => $encrypted,
-                "fingerprint" => $fingerprint,
-            ]);
+            $this->sql->transaction(function () use ($id, $form, $application, $owner, $encrypted, $fingerprint): void {
+                $this->sql->insert("sis_form_submissions", [
+                    "id" => $id->value,
+                    "form_id" => $form->value,
+                    "application_id" => $application->value,
+                    "owner_user_id" => $owner->value,
+                    "encrypted_answers" => $encrypted,
+                    "fingerprint" => $fingerprint,
+                ]);
+                $this->sql->insert('sis_form_submission_copies', [
+                    'id' => $id->value, 'sealed_data' => $encrypted,
+                ]);
+            });
         } catch (\PDOException $error) {
             if (in_array((string) $error->getCode(), ["23000", "23505"], true)) {
                 throw new \Domain\Shared\Exception\ConcurrentModificationException(

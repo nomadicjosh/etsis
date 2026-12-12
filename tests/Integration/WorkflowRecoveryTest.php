@@ -1176,6 +1176,10 @@ final class WorkflowRecoveryTest extends TestCase
         $revisionKey = ['id' => $submitted['revision_id']];
         $table = 'sis_application_revisions';
         $row = $s->sql->one($table, $revisionKey);
+        $originalTable = 'sis_form_submissions';
+        $original = $s->sql->one($originalTable, ['application_id' => $id->value]);
+        $originalKey = ['id' => $original['id']];
+        $revisionCopies = 'sis_application_revision_copies';
         $baseline = $this->fixture->facts();
         $s->sql->update($table, ['status' => 'requested', 'version' => 0], $revisionKey);
         $history = \EventStoreFixture::history($s->connection->queryBuilder());
@@ -1220,16 +1224,26 @@ final class WorkflowRecoveryTest extends TestCase
         }
         $s->sql->insert('sis_history_operations', $receipt);
         $s->sql->update($table, ['sealed_data' => 'unreadable'], $revisionKey);
+        $s->sql->update($revisionCopies, ['sealed_data' => 'unreadable'], $revisionKey);
+        $s->sql->execute('DELETE FROM sis_form_submissions WHERE id = ?', [$original['id']]);
         try {
             $repair->run($id, true, 500);
             self::fail('Recovery accepted unreadable answers.');
         } catch (CorruptHistoryException) {
             self::assertSame('requested', $s->sql->one($table, $revisionKey)['status']);
+            self::assertSame([], $s->sql->rows($originalTable, $originalKey));
         }
-        $s->sql->update($table, ['sealed_data' => $row['sealed_data']], $revisionKey);
+        $s->sql->update($revisionCopies, ['sealed_data' => $row['sealed_data']], $revisionKey);
+        self::assertSame('needs_reconciliation', $repair->run($id, false, 500));
         self::assertSame('applied', $repair->run($id, true, 500));
         self::assertSame('ready', $repair->run($id, false, 500));
         self::assertSame($row, $s->sql->one($table, $revisionKey));
+        self::assertSame($original, $s->sql->one($originalTable, $originalKey));
+        $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$revisionKey['id']]);
+        $s->sql->update($originalTable, ['encrypted_answers' => 'unreadable'], $originalKey);
+        self::assertSame('applied', $repair->run($id, true, 500));
+        self::assertSame($row, $s->sql->one($table, $revisionKey));
+        self::assertSame($original, $s->sql->one($originalTable, $originalKey));
         self::assertSame($baseline, $this->fixture->facts());
         self::assertSame('Fictional revision.', $answers->current($id, true)['answers']['statement']);
         self::assertSame('Fictional original.', $answers->current($id, true, original: true)['answers']['statement']);

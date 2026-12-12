@@ -20,11 +20,11 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
     public const string NAME = 'sis:projections:application-artifacts';
 
     protected string $name = self::NAME;
-    protected string $description = 'Verify admissions offers and restore submitted answer revision headers.';
+    protected string $description = 'Verify admissions offers and restore original and revised answers.';
     protected array $options = [
         ['application', null, 'required', 'Internal application ULID.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
-        ['apply', null, 'none', 'Restore verified submitted answer revision headers during maintenance.'],
+        ['apply', null, 'none', 'Restore verified answer artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
     ];
 

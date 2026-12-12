@@ -1160,6 +1160,8 @@ The maintenance command restores a selected general eligibility case or an ISIR 
 
 The maintenance command verifies recorded offers and their receipts and restores submitted answer revision routing fields. Answer recovery requires the original authenticated encrypted artifact and its matching journal reference. [Operator procedure](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers).
 
+[Answer artifact recovery](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers) now restores missing or unreadable original and revised answers from encrypted copies captured on submission. The repair verifies the recorded form, fingerprints, and operation receipts. Artifacts recorded before copy capture still depend on the live encrypted record or matched backup.
+
 
 ## Advising appointment and check-in recovery
 

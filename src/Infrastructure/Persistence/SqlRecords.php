@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Infrastructure\Persistence;
 
+use Closure;
 use Domain\Shared\Exception\RecordNotFoundException;
 use InvalidArgumentException;
 use PDO;
@@ -14,6 +15,11 @@ final readonly class SqlRecords
 {
     public function __construct(private Database $db)
     {
+    }
+
+    public function transaction(Closure $operation): mixed
+    {
+        return PortableTransactions::run($this->db, $operation);
     }
 
     public function tableExists(string $table): bool

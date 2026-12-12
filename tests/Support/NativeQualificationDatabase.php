@@ -309,6 +309,8 @@ final class NativeQualificationDatabase
         'sis_finance_recovery_copies' => '20261211000000_CreateSisFinanceRecoveryCopies',
         'sis_advising_recovery_copies' => '20261211000001_CreateSisAdvisingRecoveryCopies',
         'sis_booking_policy_recovery_copies' => '20261211000002_CreateSisBookingPolicyRecoveryCopies',
+        'sis_form_submission_copies' => '20261211000003_CreateSisAdmissionsAnswerCopies',
+        'sis_application_revision_copies' => '20261211000003_CreateSisAdmissionsAnswerCopies',
     ];
 
     private function installQualificationTable(string $table): void

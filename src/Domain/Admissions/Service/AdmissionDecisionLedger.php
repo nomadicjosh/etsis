@@ -47,8 +47,15 @@ final readonly class AdmissionDecisionLedger
         HistoryReadBudget $budget,
         ?\Closure $observe = null,
         ?\Closure $revisionArtifact = null,
+        ?\Closure $submissionArtifact = null,
     ): array {
-        $loaded = $this->load($a, budget: $budget, observe: $observe, revisionArtifact: $revisionArtifact);
+        $loaded = $this->load(
+            $a,
+            budget: $budget,
+            observe: $observe,
+            revisionArtifact: $revisionArtifact,
+            submissionArtifact: $submissionArtifact,
+        );
         $matriculation = $loaded['matriculation_position'];
         if ($a->status === ApplicationStatus::Matriculated && $loaded['root']->application() === null) {
             $matriculation = $this->verifyMatriculation($a, $a->version - 1, $budget, true, $observe);
@@ -654,6 +661,7 @@ final readonly class AdmissionDecisionLedger
         ?HistoryReadBudget $budget = null,
         ?\Closure $observe = null,
         ?\Closure $revisionArtifact = null,
+        ?\Closure $submissionArtifact = null,
     ): array {
         $root = AdmissionDecision::root(new AdmissionDecisionId($a->id->value));
         $budget ??= new HistoryReadBudget(25, 500);
@@ -776,7 +784,13 @@ final readonly class AdmissionDecisionLedger
                     $a->status,
                     $a->version
                 );
-                $this->context->verify($original, $birth, new EntityId($birthActor));
+                $originalActor = new EntityId($birthActor);
+                $this->context->verify(
+                    $original,
+                    $birth,
+                    $originalActor,
+                    $submissionArtifact?->__invoke($birth, $originalActor),
+                );
             }
             if (
                 ($root->source() === null &&

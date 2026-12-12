@@ -25,6 +25,9 @@ use InvalidArgumentException;
 final readonly class SqlApplicationArtifactsRecovery
 {
     private const string REVISIONS = 'sis_application_revisions';
+    private const string SUBMISSIONS = 'sis_form_submissions';
+    private const string REVISION_COPIES = 'sis_application_revision_copies';
+    private const string SUBMISSION_COPIES = 'sis_form_submission_copies';
     private SqlProjectionRecoveryEvidence $evidence;
 
     public function __construct(
@@ -91,17 +94,47 @@ final readonly class SqlApplicationArtifactsRecovery
                     SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $stream);
                 },
                 function (EntityId $revision) use (&$plan): array {
-                    if (isset($plan[$revision->value])) {
+                    $id = $revision->value;
+                    if (isset($plan[self::REVISIONS][$id])) {
                         throw new CorruptHistoryException();
                     }
-                    $before = $this->evidence->row(self::REVISIONS, $revision->value)
-                        ?? throw new CorruptHistoryException();
-                    $record = $this->revisions->retainedSubmission($before);
+                    $before = $this->evidence->row(self::REVISIONS, $id);
+                    $copy = $this->evidence->row(self::REVISION_COPIES, $id);
+                    $source = $copy ?? $before ?? throw new CorruptHistoryException();
+                    $record = $this->revisions->retainedSubmission($source);
                     $wanted = array_intersect_key($record, array_flip([
                         'id', 'application_id', 'owner_user_id', 'status', 'version',
-                    ])) + ['sealed_data' => $before['sealed_data']];
-                    $plan[$revision->value] = ['before' => $before, 'wanted' => $wanted];
+                    ])) + ['sealed_data' => $source['sealed_data']];
+                    if ($before !== null && $before['application_id'] !== $wanted['application_id']) {
+                        throw new CorruptHistoryException();
+                    }
+                    $plan[self::REVISIONS][$id] = ['before' => $before, 'wanted' => $wanted, 'copy' => $copy];
                     return $record;
+                },
+                function (array $birth, EntityId $actor) use (&$plan): ?array {
+                    $reference = $birth['source']['submission'];
+                    if ($reference === null) {
+                        return null;
+                    }
+                    $id = $reference['id'];
+                    $application = $birth['application']['id'];
+                    $before = $this->evidence->row(self::SUBMISSIONS, $id);
+                    $copy = $this->evidence->row(self::SUBMISSION_COPIES, $id);
+                    $this->assertSubmissionClaim($application, $id);
+                    if ($before !== null && $before['application_id'] !== $application) {
+                        throw new CorruptHistoryException();
+                    }
+                    $sealed = $copy['sealed_data'] ?? $before['encrypted_answers'] ?? throw new CorruptHistoryException();
+                    $wanted = [
+                        'id' => $id,
+                        'form_id' => $reference['form_id'],
+                        'application_id' => $application,
+                        'owner_user_id' => $actor->value,
+                        'encrypted_answers' => $sealed,
+                        'fingerprint' => $reference['fingerprint'],
+                    ];
+                    $plan[self::SUBMISSIONS][$id] = ['before' => $before, 'wanted' => $wanted, 'copy' => $copy];
+                    return $wanted;
                 },
             );
             if (
@@ -113,13 +146,23 @@ final readonly class SqlApplicationArtifactsRecovery
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
             $changed = false;
-            foreach ($plan as $revision => $item) {
-                $scope = [self::REVISIONS => $item];
-                $changed = $repair->changed($scope) || $changed;
-                if ($apply) {
-                    $repair->apply($scope);
-                } elseif ($this->evidence->row(self::REVISIONS, $revision) !== $item['before']) {
-                    throw new ConcurrentModificationException();
+            foreach ($plan as $table => $items) {
+                $copyTable = $table === self::SUBMISSIONS ? self::SUBMISSION_COPIES : self::REVISION_COPIES;
+                foreach ($items as $artifact => $item) {
+                    $budget->checkTime();
+                    $scope = [$table => $item];
+                    $changed = $repair->changed($scope) || $changed;
+                    if ($apply) {
+                        $repair->apply($scope);
+                    } elseif ($this->evidence->row($table, $artifact) !== $item['before']) {
+                        throw new ConcurrentModificationException();
+                    }
+                    if ($this->evidence->row($copyTable, $artifact) !== $item['copy']) {
+                        throw new ConcurrentModificationException();
+                    }
+                    if ($table === self::SUBMISSIONS) {
+                        $this->assertSubmissionClaim($id->value, $artifact);
+                    }
                 }
             }
             if (
@@ -137,6 +180,14 @@ final readonly class SqlApplicationArtifactsRecovery
             }
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function assertSubmissionClaim(string $application, string $submission): void
+    {
+        $claims = $this->sql->rows(self::SUBMISSIONS, ['application_id' => $application], 2);
+        if ($claims !== [] && array_column($claims, 'id') !== [$submission]) {
+            throw new CorruptHistoryException();
+        }
     }
 
     private function anchor(StreamReference $stream): ?array

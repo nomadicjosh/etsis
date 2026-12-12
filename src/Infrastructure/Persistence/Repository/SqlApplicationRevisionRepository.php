@@ -110,6 +110,13 @@ final readonly class SqlApplicationRevisionRepository implements ApplicationRevi
         int $expected,
         bool $new,
     ): void {
+        $this->sql->transaction(function () use ($record, $expected, $new): void {
+            $this->persist($record, $expected, $new);
+        });
+    }
+
+    private function persist(#[\SensitiveParameter] array $record, int $expected, bool $new): void
+    {
         $app = new EntityId($record["application_id"]);
         if ($this->revision($app) !== $expected) {
             throw new ConcurrentModificationException(
@@ -151,6 +158,11 @@ final readonly class SqlApplicationRevisionRepository implements ApplicationRevi
             throw new ConcurrentModificationException(
                 "The correction request changed. Reload it.",
             );
+        }
+        if ($record['status'] === 'submitted') {
+            $this->sql->insert('sis_application_revision_copies', [
+                'id' => $row['id'], 'sealed_data' => $row['sealed_data'],
+            ]);
         }
         if (
             $this->sql->update(
