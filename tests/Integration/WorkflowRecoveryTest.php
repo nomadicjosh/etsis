@@ -337,6 +337,124 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testProgramPublicationRecoveryPreservesCohortsAndPinnedStudentCatalog(): void
+    {
+        require_once dirname(__DIR__) . '/Support/ProgramPublicationFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \ProgramPublicationFixture($s);
+        $firstYear = new EntityId($f->calendar->year(2024)['id']);
+        $secondYear = new EntityId($f->calendar->year(2025)['id']);
+        $kind = \Domain\Catalog\Enum\ClassificationKind::Campus;
+        $site = $f->classifications->save($kind, null, 'WEST', 'Original west campus', true, null);
+        $campus = new EntityId($site['id']);
+        $save = static function (string $title) use ($f, $s, $campus): void {
+            $f->service->save(
+                $s->program,
+                'FICT',
+                $title,
+                'Fictional description',
+                null,
+                null,
+                null,
+                $f->service->draft($s->program)['revision'],
+                additionalCampuses: [$campus],
+            );
+        };
+        $publish = static function (EntityId $year) use ($f, $s): string {
+            return $f->service->publish($s->program, $f->service->review(
+                $s->program,
+                $year,
+                'Fictional cohort approval.'
+            )['review_token'])['operation_id'];
+        };
+        $save('Original program');
+        $first = $publish($firstYear);
+        $student = $s->student();
+        $assignment = $s->sql->one('sis_student_programs', ['student_id' => $student->id->value]);
+        $binding = [
+            'id' => EntityId::generate()->value, 'assignment_id' => $assignment['id'],
+            'catalog_id' => $first, 'version' => 1,
+        ];
+        $s->sql->insert('sis_student_catalogs', $binding);
+        $f->classifications->save($kind, $campus, 'WEST', 'Renamed west campus', true, $site['revision']);
+        $save('Revised program');
+        $latest = $publish($firstYear);
+        $other = $publish($secondYear);
+        $save('Private program draft');
+        $draft = $f->service->draft($s->program);
+        $oldRead = $f->service->published($s->program, new EntityId($first));
+        $otherRead = $f->service->published($s->program, new EntityId($other));
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlProgramPublicationRecovery(
+            $s->sql, $history, new \Infrastructure\Persistence\Repository\SqlProgramDefinitionRepository($s->sql),
+            $mode, $s->transactions,
+        );
+
+        $baseline = $this->fixture->facts();
+        $otherCatalog = $s->sql->one('sis_program_catalogs', ['id' => $other]);
+        foreach (['sis_program_catalog_sites' => 'catalog_id', 'sis_program_catalog_ownership' => 'id',
+            'sis_program_specialization_contexts' => 'id', 'sis_program_catalog_details' => 'id',
+            'sis_program_catalogs' => 'id'] as $table => $column) {
+            $s->sql->execute("DELETE FROM $table WHERE $column = ?", [$other]);
+        }
+        $s->sql->update('sis_program_catalogs', ['is_current' => 1], ['id' => $first]);
+        $s->sql->update('sis_program_catalogs', ['is_current' => 0], ['id' => $latest]);
+        $s->sql->update('sis_program_catalog_sites', ['campus_title' => 'Damaged site'], ['catalog_id' => $first]);
+        $s->sql->update('sis_program_catalog_ownership', ['snapshot_json' => '{}'], ['id' => $first]);
+        $s->sql->update('sis_program_specialization_contexts', ['snapshot_json' => '{}'], ['id' => $latest]);
+        $s->sql->update('sis_program_catalog_details', ['description' => 'Damaged details'], ['id' => $latest]);
+        self::assertSame('maintenance_required', $repair->run($s->program, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($s->program, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $first]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$first]);
+        try {
+            $repair->run($s->program, true, 500);
+            self::fail('Program recovery accepted a missing receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows('sis_program_catalogs', ['id' => $other]));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $conflict = EntityId::generate()->value;
+        $s->sql->insert('sis_program_catalogs', array_replace($otherCatalog, [
+            'id' => $conflict, 'published' => 0, 'is_current' => 0,
+        ]));
+        try {
+            $repair->run($s->program, true, 500);
+            self::fail('Program recovery accepted a conflicting cohort revision.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_program_catalogs', ['id' => $other]));
+            self::assertSame('Damaged details', $s->sql->one('sis_program_catalog_details', ['id' => $latest])[
+                'description'
+            ]);
+        }
+        $s->sql->execute('DELETE FROM sis_program_catalogs WHERE id = ?', [$conflict]);
+        self::assertSame('applied', $repair->run($s->program, true, 500));
+        self::assertSame('ready', $repair->run($s->program, true, 500));
+        $result = (new \Infrastructure\Projection\SqlCurriculumProjectionVerifier($s->sql, $history))
+            ->verify('program', $s->program);
+        self::assertSame('verified', $result->status);
+        self::assertSame(3, $result->publications);
+        self::assertSame($oldRead, $f->service->published($s->program, new EntityId($first)));
+        self::assertSame($otherRead, $f->service->published($s->program, new EntityId($other)));
+        self::assertSame($draft, $f->service->draft($s->program));
+        self::assertSame($binding, $s->sql->one('sis_student_catalogs', ['id' => $binding['id']]));
+        self::assertSame($baseline, $this->fixture->facts());
+    }
+
     public function testRequirementsPublicationRecoveryRestoresAllThreePointerTypes(): void
     {
         require_once dirname(__DIR__) . '/Support/StudentSpecializationRequirementsFixture.php';

@@ -281,25 +281,7 @@ final readonly class SqlProgramDefinitionRepository implements ProgramDefinition
         ProgramDefinition $definition,
         ProgramSpecializationSnapshot $specializations,
     ): void {
-        $row = [
-            "id" => $version->value,
-            "program_id" => $program->value,
-            "academic_year_code" => $yearCode,
-            "stream_version" => $position,
-            "description" => $definition->description,
-            "school_field_recorded" => (int) $definition->classifications->schoolAndFieldRecorded,
-            "campus_recorded" => (int) $definition->classifications->campusRecorded,
-            "additional_campuses_recorded" => (int) $definition->classifications->additionalCampusesRecorded,
-            'department_ownership_recorded' => (int) $definition->classifications->departmentOwnershipRecorded,
-        ];
-        $values = $definition->classifications->describe();
-        foreach (ClassificationKind::programKinds() as $category) {
-            $kind = $category->value;
-            $value = $values[$kind] ?? null;
-            $row[$kind . "_id"] = $value["id"] ?? null;
-            $row[$kind . "_code"] = $value["code"] ?? null;
-            $row[$kind . "_title"] = $value["title"] ?? null;
-        }
+        $row = self::detailRow($program, $version, $yearCode, $position, $definition);
         $catalog = $this->sql->one("sis_program_catalogs", ["id" => $version->value]);
         if (
             $catalog["program_id"] !== $program->value ||
@@ -340,12 +322,7 @@ final readonly class SqlProgramDefinitionRepository implements ProgramDefinition
         }
         $ownership = $this->sql->rows('sis_program_catalog_ownership', ['id' => $version->value], 1)[0] ?? null;
         if ($definition->classifications->departmentOwnershipRecorded) {
-            $json = ProtectedEventCodec::canonical(array_intersect_key(
-                $values,
-                array_flip(['department', 'department_school', 'additional_departments'])
-            ));
-            $expected = ['id' => $version->value, 'program_id' => $program->value, 'stream_version' => $position,
-                'snapshot_json' => $json, 'snapshot_hash' => hash('sha256', $json)];
+            $expected = self::ownershipRow($program, $version, $position, $definition);
             if ($ownership === null && $old === null) {
                 $this->sql->insert('sis_program_catalog_ownership', $expected);
             } else {
@@ -359,13 +336,7 @@ final readonly class SqlProgramDefinitionRepository implements ProgramDefinition
         } elseif ($ownership !== null) {
             throw new CorruptHistoryException();
         }
-        $context = [
-            "id" => $version->value,
-            "program_id" => $program->value,
-            "stream_version" => $position,
-            "snapshot_json" => ProtectedEventCodec::canonical($specializations->data),
-            "snapshot_hash" => hash("sha256", ProtectedEventCodec::canonical($specializations->data)),
-        ];
+        $context = self::specializationRow($program, $version, $position, $specializations);
         $previous =
         $this->sql->rows("sis_program_specialization_contexts", ["id" => $version->value], 1)[0] ?? null;
         if ($previous === null) {
@@ -377,6 +348,72 @@ final readonly class SqlProgramDefinitionRepository implements ProgramDefinition
             }
         }
     }
+    public static function detailRow(
+        EntityId $program,
+        EntityId $version,
+        string $yearCode,
+        int $position,
+        ProgramDefinition $definition,
+    ): array {
+        $row = [
+            "id" => $version->value,
+            "program_id" => $program->value,
+            "academic_year_code" => $yearCode,
+            "stream_version" => $position,
+            "description" => $definition->description,
+            "school_field_recorded" => (int) $definition->classifications->schoolAndFieldRecorded,
+            "campus_recorded" => (int) $definition->classifications->campusRecorded,
+            "additional_campuses_recorded" => (int) $definition->classifications->additionalCampusesRecorded,
+            'department_ownership_recorded' => (int) $definition->classifications->departmentOwnershipRecorded,
+        ];
+        $values = $definition->classifications->describe();
+        foreach (ClassificationKind::programKinds() as $category) {
+            $kind = $category->value;
+            $value = $values[$kind] ?? null;
+            $row[$kind . "_id"] = $value["id"] ?? null;
+            $row[$kind . "_code"] = $value["code"] ?? null;
+            $row[$kind . "_title"] = $value["title"] ?? null;
+        }
+        return $row;
+    }
+
+    public static function ownershipRow(
+        EntityId $program,
+        EntityId $version,
+        int $position,
+        ProgramDefinition $definition,
+    ): ?array {
+        if (!$definition->classifications->departmentOwnershipRecorded) {
+            return null;
+        }
+        $json = ProtectedEventCodec::canonical(array_intersect_key(
+            $definition->classifications->describe(),
+            array_flip(['department', 'department_school', 'additional_departments']),
+        ));
+        return [
+            'id' => $version->value,
+            'program_id' => $program->value,
+            'stream_version' => $position,
+            'snapshot_json' => $json,
+            'snapshot_hash' => hash('sha256', $json),
+        ];
+    }
+
+    public static function specializationRow(
+        EntityId $program,
+        EntityId $version,
+        int $position,
+        ProgramSpecializationSnapshot $specializations,
+    ): array {
+        return [
+            "id" => $version->value,
+            "program_id" => $program->value,
+            "stream_version" => $position,
+            "snapshot_json" => ProtectedEventCodec::canonical($specializations->data),
+            "snapshot_hash" => hash("sha256", ProtectedEventCodec::canonical($specializations->data)),
+        ];
+    }
+
     /** @return list<array{id:string,code:string,title:string}> */
     private function retainedSites(EntityId $version): array
     {

@@ -311,3 +311,26 @@ Apply **`20261123000013_AddSisComponentExclusions`** through the normal migratio
 ## Program offering sites and section registration
 
 Publishing a program campus or additional offering site does not automatically restrict registration. A section can explicitly enable [the program cohort campus rule](section-publication.md#require-the-assigned-program-cohort-to-include-the-section-campus), then publish and select that offering. When enabled, its campus must appear in the student's actual assigned published program cohort. A newer program publication or current draft does not replace that assignment. A known primary or additional-campus match qualifies; incomplete earlier location evidence without a positive match requires registrar review. The rule describes program offering eligibility and does not determine the student's personal attendance campus.
+
+## Restore retained program releases and cohort views
+
+Use the original program ULID to inspect its retained releases and the current selection for each academic year.
+
+```sh
+php codex sis:projections:program-publication --program=PROGRAM_ULID --json
+```
+
+For `needs_reconciliation`, [preserve a matched backup and drain writers](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+Repeat with `--apply` while maintenance is down. After `applied`, inspect again for `ready`, then check the
+current release for each affected cohort and open a previously pinned student catalog.
+
+The command verifies the program publication chain and every original receipt. It restores the original release
+IDs and revisions, current-release selections, published descriptions and classifications, and retained campus,
+department ownership, and specialization snapshots. Existing student catalog bindings and working drafts
+retain their values. A recreated campus projection row receives a new internal row ID while retaining the
+original campus and release ULIDs.
+
+Use isolated restore and reconciliation if program or year identities are missing, a cohort revision belongs
+to another release, extra campus rows cannot be verified, or protected history or receipts fail verification.
+The command checks up to 200 releases for one program and stops with `limited` when it reaches a read bound.
+`--events` can adjust the event allowance within that limit.
