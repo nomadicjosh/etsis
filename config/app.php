@@ -191,6 +191,7 @@ return [
         \Application\Console\Commands\ReconcileApplicationArtifactsCommand::class,
         \Application\Console\Commands\ReconcileAdvisingOperationsCommand::class,
         \Application\Console\Commands\ReconcileBookingInputsCommand::class,
+        \Application\Console\Commands\ReconcileSectionOfferingCommand::class,
         \Application\Console\Commands\ReconcileStudentActivityCommand::class,
         \Application\Console\Commands\ReconcilePursuitCommand::class,
         \Application\Console\Commands\ReconcilePrimaryProgramCommand::class,

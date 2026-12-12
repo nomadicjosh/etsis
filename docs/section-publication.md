@@ -463,3 +463,18 @@ A verified positive match in either retained location field qualifies. If no mat
 Staff and owner registration reviews display the same concise readiness result. Individual, group, schedule, section-change and waitlist registration use the shared gate. A changed cohort, even another publication with the same campus, invalidates a pending confirmation. Accepted decisions retain exact program-cohort, section-publication and campus references in protected enrollment evidence. Later drafts, cohort assignments and reference edits do not reinterpret an accepted enrollment or its original retry. Supported late-withdrawal reinstatement is a fresh eligibility decision: it retains the freshly reviewed cohort while preserving the original attempt, offering and billing lineage.
 
 The drawer preserves an unsaved checkbox in page memory through searches and failed saves; saving requires its current revision and catalog authority. No private draft or evidence is stored in browser storage. This workflow adds no report or automatic institution-wide location policy.
+
+
+## Restore retained section publications and offering selection
+
+Inspect by the original section ULID.
+
+~~~sh
+php codex sis:projections:section-offering --section=SECTION_ULID --json
+~~~
+
+The command verifies the section's protected course binding, publication and offering-selection streams, their operation receipts, and the bound course publication. It restores the course-version route, retained section versions and their classifications, and the recorded offering-selection pointer together. A later publication does not replace an earlier selection. Existing enrollment bindings, academic credit, bookings and charges retain their original facts.
+
+For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat with `--apply` during maintenance. Reinspect for `ready` and verify both the latest publication and the selected offering in the authorized catalog view. A competing section or publication position requires source investigation. If a course source or operation receipt fails verification, use the [emergency recovery procedure](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed three related recovery tests with 35 assertions. The section case restored both retained publications, their classification rows and the earlier offering selection. It also confirmed refusal when an original publication receipt was missing and verified that enrollment records were unchanged by repair.

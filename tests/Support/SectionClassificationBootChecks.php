@@ -309,3 +309,37 @@ $sis->access->grants = ['sis:registration:manage'];
 if ($readHierarchy()->getStatusCode() !== 403 || $teachingPost($hierarchyPath, $command)->getStatusCode() !== 403) {
     throw new RuntimeException('Registration duty acquired reporting hierarchy setup.');
 }
+
+$command = 'sis:projections:section-offering';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$scope = ['id' => $classificationSection->id->value];
+$courseBinding = $sis->sql->one('sis_section_course_versions', $scope);
+$sis->sql->execute('DELETE FROM sis_section_course_versions WHERE id = ?', [$scope['id']]);
+$recover = static function (array $args, int $exit, string $status) use ($kernel, $command, $scope): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($args + [
+        'command' => $command, '--section' => $scope['id'], '--json' => true,
+    ]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Section offering recovery returned an unexpected status.');
+    }
+};
+try {
+    $recover([], 3, 'needs_reconciliation');
+    $recover(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--apply' => true], 0, 'applied');
+    $recover([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($courseBinding !== $sis->sql->one('sis_section_course_versions', $scope)) {
+    throw new RuntimeException('Offering recovery changed the recorded course binding.');
+}

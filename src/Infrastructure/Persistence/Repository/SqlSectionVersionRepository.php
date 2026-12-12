@@ -309,18 +309,23 @@ final readonly class SqlSectionVersionRepository implements SectionVersionReposi
             }
             return;
         }
-        $this->sql->insert(
-            "sis_section_versions",
-            [
+        foreach (self::publicationRows($definition) as $table => $row) {
+            $this->sql->insert($table, $row);
+        }
+    }
+
+    public static function publicationRows(PublishedSectionDefinition $definition): array
+    {
+        $rows = ["sis_section_versions" => [
                 "id" => $definition->publication->value,
                 "section_id" => $definition->section->value,
                 "stream_version" => $definition->position,
                 "schema_version" =>
                     $definition->classifications === null ? 1 : 2,
-            ] + array_diff_key($definition->definition->data, [
+        ] + array_diff_key($definition->definition->data, [
                 'auditing' => true, 'web_registration' => true, 'contact_hours' => true,
                 'student_selectable_credits' => true,
-            'continuing_education' => true, 'eligible_program_ids' => true, 'require_program_campus' => true,
+                'continuing_education' => true, 'eligible_program_ids' => true, 'require_program_campus' => true,
             ]) +
                 ['auditing' => isset($definition->definition->data['auditing'])
                     ? json_encode($definition->definition->data['auditing'], JSON_THROW_ON_ERROR) : null,
@@ -338,8 +343,11 @@ final readonly class SqlSectionVersionRepository implements SectionVersionReposi
                 'web_registration' => array_key_exists('web_registration', $definition->definition->data) ?
                     (int) $definition->definition->data['web_registration'] : null,
                 'contact_hours' => array_key_exists('contact_hours', $definition->definition->data)
-                    ? json_encode($definition->definition->data['contact_hours'], JSON_THROW_ON_ERROR) : null],
-        );
+                    ? json_encode($definition->definition->data['contact_hours'], JSON_THROW_ON_ERROR) : null,
+                    'minimum_enrollment' => $definition->definition->data['minimum_enrollment'] ?? null,
+                    'credits_milli' => $definition->definition->data['credits_milli'] ?? null,
+                ],
+        ];
         if ($definition->classifications !== null) {
             $row = ["id" => $definition->publication->value,
                 "reporting_group_recorded" => (int) $definition->classifications->reportingGroupRecorded];
@@ -358,8 +366,11 @@ final readonly class SqlSectionVersionRepository implements SectionVersionReposi
                     $row[$kind . "_" . $field] = $value[$field] ?? null;
                 }
             }
-            $this->sql->insert("sis_section_version_classes", $row);
+            $rows["sis_section_version_classes"] = $row + [
+                'reporting_group_id' => null, 'reporting_group_code' => null, 'reporting_group_title' => null,
+            ];
         }
+        return $rows;
     }
 
     private function classifications(

@@ -1174,3 +1174,8 @@ The maintenance command restores individual availability windows and recurring s
 ## Booking policy and published meeting plan recovery
 
 The maintenance command restores advising booking policy routing and selected published meeting-plan pointers. It preserves policy confirmations and original meeting publications, with checks for missing policy predecessors and offering receipts. [Operator procedure](academic-advising.md#restore-booking-policy-and-published-class-meeting-views).
+
+
+## Section publication and offering selection recovery
+
+The section recovery command restores its recorded course binding, retained publications and classification rows, and selected offering pointer. It preserves original enrollment and academic records when a newer publication exists. [Operator procedure](section-publication.md#restore-retained-section-publications-and-offering-selection).

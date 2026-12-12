@@ -337,6 +337,85 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testSectionOfferingRecoveryPreservesSelectedVersionAndHistoricalEnrollments(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AcademicTimetableFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\AcademicTimetableFixture($s);
+        $section = $f->section->id;
+        $service = $f->catalog->sectionPublications();
+        $key = ['id' => $section->value];
+        $selection = $s->sql->one('sis_section_offering_versions', $key);
+        $binding = $s->sql->one('sis_section_course_versions', $key);
+        $selected = ['id' => $selection['publication_id']];
+        $first = $s->sql->one('sis_section_versions', $selected);
+        $firstClasses = $s->sql->one('sis_section_version_classes', $selected);
+        $s->sql->update('sis_sections', ['capacity' => 40], $key);
+        $review = $service->review($section, '2026-08-24', '2026-12-18', 'Fictional later publication.');
+        $service->publish($section, $review['review_token']);
+        $offeringStream = new \Domain\Shared\EventSourcing\StreamReference(
+            new \Domain\Registration\ValueObject\SectionPublicationId($section->value),
+            'section_publication',
+        );
+        $offering = $f->history->latest($offeringStream);
+        $lateKey = ['id' => $offering->event->payload()['version_id']];
+        $late = $s->sql->one('sis_section_versions', $lateKey);
+        $lateClasses = $s->sql->one('sis_section_version_classes', $lateKey);
+        $baseline = $this->fixture->facts();
+        $s->sql->update('sis_section_versions', ['capacity' => 4], $selected);
+        $s->sql->execute('DELETE FROM sis_section_version_classes WHERE id = ?', [$selected['id']]);
+        $s->sql->execute('DELETE FROM sis_section_version_classes WHERE id = ?', [$lateKey['id']]);
+        $s->sql->execute('DELETE FROM sis_section_versions WHERE id = ?', [$lateKey['id']]);
+        $s->sql->execute('DELETE FROM sis_section_course_versions WHERE id = ?', [$section->value]);
+        $s->sql->execute('DELETE FROM sis_section_offering_versions WHERE id = ?', [$section->value]);
+        $versions = new \Infrastructure\Persistence\Repository\SqlSectionVersionRepository($s->sql);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $recovery = new \Infrastructure\Projection\SqlSectionOfferingRecovery(
+            $s->sql,
+            $f->history,
+            $versions,
+            new \Infrastructure\Persistence\Repository\SqlCourseVersionProjection($s->sql),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $recovery->run($section, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $recovery->run($section, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $operation = $offering->operation->value;
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $operation]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation]);
+        try {
+            $recovery->run($section, true, 500);
+            self::fail('Section recovery accepted a missing publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows('sis_section_offering_versions', $key));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $recovery->run($section, true, 500));
+        self::assertSame('ready', $recovery->run($section, true, 500));
+        self::assertSame($selection, $s->sql->one('sis_section_offering_versions', $key));
+        self::assertSame($binding, $s->sql->one('sis_section_course_versions', $key));
+        self::assertSame($first, $s->sql->one('sis_section_versions', $selected));
+        self::assertSame($firstClasses, $s->sql->one('sis_section_version_classes', $selected));
+        self::assertSame($late, $s->sql->one('sis_section_versions', $lateKey));
+        self::assertSame($lateClasses, $s->sql->one('sis_section_version_classes', $lateKey));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame($selected['id'], $versions->selected($section)->publication->value);
+        self::assertSame($lateKey['id'], $versions->latest($section)['latest']->publication->value);
+    }
+
     public function testBookingInputsRecoveryRepairsSwappedPolicyRevisionsAndPreservesReceipts(): void
     {
         require_once dirname(__DIR__) . '/Support/AdvisingAppointmentsFixture.php';
