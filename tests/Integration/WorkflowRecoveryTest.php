@@ -1656,6 +1656,41 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($cancelReceipt, $answers->commit($id, $cancel['review_token'], false));
         self::assertSame($pendingId->value, $s->applicationRevisions()->pending($id)['id']);
 
+        $cancelCopy = $s->sql->one($copyTable, $closedKey);
+        $s->sql->execute('DELETE FROM sis_answer_request_recovery_copies WHERE id = ?', [$cancelId->value]);
+        $audit = $s->sql->rows('sis_audit', [
+            'subject_id' => $id->value, 'action' => 'admissions.answers_cancel',
+        ], 1)[0];
+        $s->sql->execute('DELETE FROM sis_audit WHERE id = ?', [$audit['id']]);
+        $console = clone \Codefy\Framework\Helpers\app();
+        $console->delegate(\Infrastructure\Projection\SqlApplicationArtifactsRecovery::class, fn() => $repair);
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileApplicationArtifactsCommand($console),
+        );
+        $arguments = [
+            '--application' => $id->value, '--answer-request' => $cancelId->value,
+            '--rebuild-answer-request-copy' => true, '--json' => true,
+        ];
+        self::assertSame(1, $tester->execute($arguments + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($copyTable, $closedKey));
+        $s->sql->insert('sis_audit', $audit);
+        self::assertSame(3, $tester->execute($arguments));
+        self::assertSame([], $s->sql->rows($copyTable, $closedKey));
+        self::assertSame(0, $tester->execute($arguments + ['--apply' => true]));
+        self::assertSame($cancelCopy, $s->sql->one($copyTable, $closedKey));
+        $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $closedKey);
+        self::assertSame(0, $tester->execute($arguments + ['--apply' => true]));
+        self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+        self::assertSame(0, $tester->execute($arguments));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        self::assertSame($cancelCopy, $s->sql->one($copyTable, $closedKey));
+        $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$cancelId->value]);
+        self::assertSame('applied', $repair->run($id, true, 500, $cancelId));
+        self::assertSame($closedRow, $s->sql->one($table, $closedKey));
+        self::assertSame($cancelReceipt, $answers->commit($id, $cancel['review_token'], false));
+        self::assertSame($pendingRow, $s->sql->one($table, $pendingKey));
+
         $revision = $answers->review($id, 'submit', [
             'answers' => ['statement' => 'Fictional corrected answers.'], 'reason' => 'Fictional clarification.',
         ], true);

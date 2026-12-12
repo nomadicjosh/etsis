@@ -1020,6 +1020,10 @@ checking the decision and original receipt. The same transaction repairs live re
 uses the authenticated working request and its per-request audits to rebuild missing or
 unauthenticated copies without reviving resolved follow-ups.
 
+[Cancelled answer request copy recovery](application-submission-history.md#rebuild-cancelled-answer-correction-request-copies)
+verifies a surviving request and its cancellation receipt against the retained application,
+ordering counter, and save audits before rebuilding the encrypted copy.
+
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change
 for a legacy pursuit with a verified opening observation. It can also recreate an independently opened pursuit under its original ULID when the opening assignment and original receipts verify. For surviving graduated pursuits it verifies the linked conferral and closure receipts before applying repair.

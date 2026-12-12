@@ -265,3 +265,22 @@ updated requests. A submitted revision uses the submitted answer artifact recove
 is removed as part of the accepted resubmission. Earlier requests without a copy depend on their readable
 encrypted state or a matched backup. Conflicting pending requests, mismatched ownership, or unverified artifacts
 require isolated reconciliation.
+
+
+### Rebuild cancelled answer-correction request copies
+
+Use this option when a cancelled request survives and its encrypted recovery copy is missing
+or fails authentication.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --answer-request=REQUEST_ULID --rebuild-answer-request-copy --json
+~~~
+
+The command authenticates the live request and original confirmations, checks that its saved
+audit evidence agrees with the application answer counter, and verifies the retained submission
+and admissions history. A later pending request stays intact. The rebuild requires a readable
+cancelled request with intact routing. Pending requests and submitted revisions have separate
+recovery procedures.
+
+Inspect first, preserve a matched backup, repeat with `--apply` in maintenance, and reinspect
+for `ready`. Missing evidence or a conflicting authenticated copy blocks rebuilding.

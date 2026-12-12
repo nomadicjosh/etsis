@@ -146,6 +146,20 @@ final readonly class SqlApplicationRevisionRepository implements ApplicationRevi
         }
     }
 
+    public function copyFailsAuthentication(#[\SensitiveParameter] array $copy): bool
+    {
+        $sealed = $copy['sealed_data'] ?? null;
+        if (!is_string($sealed) || strlen($sealed) > 1000000) {
+            throw new CorruptHistoryException();
+        }
+        try {
+            $this->cipher->open($sealed);
+        } catch (\Defuse\Crypto\Exception\WrongKeyOrModifiedCiphertextException) {
+            return true;
+        }
+        return false;
+    }
+
     private function decode(#[\SensitiveParameter] array $row): array
     {
         try {

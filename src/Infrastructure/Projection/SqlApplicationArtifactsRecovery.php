@@ -38,9 +38,14 @@ final readonly class SqlApplicationArtifactsRecovery
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $id, bool $apply, int $limit, ?EntityId $answerRequest = null): string
-    {
-        if ($limit < 1 || $limit > 2000) {
+    public function run(
+        EntityId $id,
+        bool $apply,
+        int $limit,
+        ?EntityId $answerRequest = null,
+        bool $rebuildCopy = false,
+    ): string {
+        if ($limit < 1 || $limit > 2000 || ($rebuildCopy && $answerRequest === null)) {
             throw new InvalidArgumentException();
         }
         $window = $apply ? $this->maintenance->status() : null;
@@ -48,7 +53,7 @@ final readonly class SqlApplicationArtifactsRecovery
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($id, $apply, $window, $budget, $answerRequest): string {
+        return $this->transactions->run(function () use ($id, $apply, $window, $budget, $answerRequest, $rebuildCopy): string {
             $route = $this->evidence->row('sis_applications', $id->value);
             if ($route === null) {
                 return 'not_found';
@@ -111,7 +116,7 @@ final readonly class SqlApplicationArtifactsRecovery
                 if (isset($plan[SqlApplicationAnswerEvidence::REVISIONS][$requestId]) || ($plan[SqlApplicationAnswerEvidence::SUBMISSIONS] ?? []) === []) {
                     throw new CorruptHistoryException();
                 }
-                $request = $this->requestPlan($requestId, $route, $identity);
+                $request = $this->requestPlan($requestId, $route, $identity, $rebuildCopy);
                 if ($request === null) {
                     return 'not_found';
                 }
@@ -124,7 +129,12 @@ final readonly class SqlApplicationArtifactsRecovery
             }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
-            $changed = false;
+            if ($rebuildCopy) {
+                $changed = $this->rebuildRequestCopy($id, $request, $repair, $apply);
+                $plan = [];
+            } else {
+                $changed = false;
+            }
             foreach ($plan as $table => $items) {
                 $copyTable = $copyTables[$table];
                 foreach ($items as $artifact => $item) {
@@ -164,16 +174,17 @@ final readonly class SqlApplicationArtifactsRecovery
         });
     }
 
-    private function requestPlan(string $id, array $application, array $person): ?array
+    private function requestPlan(string $id, array $application, array $person, bool $rebuildCopy): ?array
     {
         $before = $this->evidence->row(SqlApplicationAnswerEvidence::REVISIONS, $id);
         $copy = $this->evidence->row(SqlApplicationRevisionRepository::REQUEST_COPIES, $id);
-        if ($before === null && $copy === null) {
+        if ($before === null && ($copy === null || $rebuildCopy)) {
             return null;
         }
-        $source = $copy ?? $before;
+        $source = $rebuildCopy ? $before : ($copy ?? $before);
         $record = $this->revisions->retainedRequest($source);
         if (
+            ($rebuildCopy && $record['status'] !== 'cancelled') ||
             $record['application_id'] !== $application['id'] ||
             $record['owner_user_id'] === null || $record['owner_user_id'] !== $person['owner_user_id'] ||
             ($record['status'] === 'requested' && $application['status'] !== 'submitted') ||
@@ -191,7 +202,68 @@ final readonly class SqlApplicationArtifactsRecovery
         $wanted = array_intersect_key($record, array_flip([
             'id', 'application_id', 'owner_user_id', 'status', 'version',
         ])) + ['sealed_data' => $source['sealed_data']];
-        return ['before' => $before, 'wanted' => $wanted, 'copy' => $copy];
+        return ['before' => $before, 'wanted' => $wanted, 'copy' => $copy, 'record' => $record];
+    }
+
+    private function rebuildRequestCopy(
+        EntityId $application,
+        #[\SensitiveParameter] array $request,
+        SqlProjectionRowRepair $repair,
+        bool $apply,
+    ): bool {
+        $record = $request['record'];
+        $id = $record['id'];
+        $revision = $this->revisions->revision($application);
+        $audits = $this->verifyCancellationAudits($record, $revision);
+        if ($repair->changed([$request]) || $this->evidence->row(SqlApplicationAnswerEvidence::REVISIONS, $id) !== $request['before']) {
+            throw new CorruptHistoryException();
+        }
+        $table = SqlApplicationRevisionRepository::REQUEST_COPIES;
+        $copy = $request['copy'];
+        $wanted = array_intersect_key($request['wanted'], [
+            'id' => true, 'application_id' => true, 'status' => true, 'sealed_data' => true,
+        ]);
+        $plan = [$table => ['before' => $copy, 'wanted' => $wanted]];
+        $changed = $repair->changed($plan);
+        if ($changed && $copy !== null && !$this->revisions->copyFailsAuthentication($copy)) {
+            throw new CorruptHistoryException();
+        }
+        if ($apply) {
+            $repair->apply($plan);
+        } elseif ($this->evidence->row($table, $id) !== $copy) {
+            throw new ConcurrentModificationException();
+        }
+        if (
+            $this->evidence->row(SqlApplicationAnswerEvidence::REVISIONS, $id) !== $request['before'] ||
+            $this->revisions->revision($application) !== $revision ||
+            $this->verifyCancellationAudits($record, $revision) !== $audits
+        ) {
+            throw new ConcurrentModificationException();
+        }
+        return $changed;
+    }
+
+    private function verifyCancellationAudits(#[\SensitiveParameter] array $record, int $revision): array
+    {
+        $q = $this->sql->quote(...);
+        $action = $q('action');
+        $actor = $q('actor_id');
+        $audit = $this->sql->fetch(
+            'SELECT COUNT(*) AS ' . $q('save_count')
+            . ", SUM(CASE WHEN $action = ? AND $actor = ? THEN 1 ELSE 0 END) AS " . $q('opening_count')
+            . ", SUM(CASE WHEN $action = ? AND $actor = ? THEN 1 ELSE 0 END) AS " . $q('closing_count')
+            . ' FROM ' . $q('sis_audit') . ' WHERE ' . $q('subject_id') . " = ? AND $action IN (?, ?, ?)",
+            [
+                'admissions.answers_request', $record['requested_by'],
+                'admissions.answers_cancel', $record['cancellation']['actor'],
+                $record['application_id'], 'admissions.answers_request', 'admissions.answers_cancel', 'admissions.answers_submit',
+            ],
+            1,
+        )[0];
+        if ((int) $audit['save_count'] !== $revision || !$audit['opening_count'] || !$audit['closing_count']) {
+            throw new CorruptHistoryException();
+        }
+        return $audit;
     }
 
     private function assertPendingClaim(string $application, string $request): void

@@ -35,6 +35,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['repair-casework-version', null, 'none', 'Restore a damaged revision from verified casework and save audits.'],
         ['rebuild-withdrawal-copy', null, 'none', 'Rebuild a missing or unauthenticated copy of a verified withdrawal request.'],
         ['rebuild-follow-up-copy', null, 'none', 'Rebuild a missing or unauthenticated copy of a verified admissions follow-up.'],
+        ['rebuild-answer-request-copy', null, 'none', 'Rebuild the recovery copy of a verified cancelled answer request.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -57,9 +58,11 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             $repairVersion = $this->getOptions('repair-casework-version') === true;
             $rebuildWithdrawal = $this->getOptions('rebuild-withdrawal-copy') === true;
             $rebuildFollowUp = $this->getOptions('rebuild-follow-up-copy') === true;
+            $rebuildAnswer = $this->getOptions('rebuild-answer-request-copy') === true;
             $limit = $this->getOptions('events') ?? '500';
             if (
                 ($scope === 'checklist-preset' ? $application !== null : !is_string($application)) ||
+                ($rebuildAnswer && $scope !== 'answer-request') ||
                 ($rebuildFollowUp && $scope !== 'follow-up') ||
                 ($rebuildWithdrawal && $scope !== 'withdrawal-request') ||
                 (($rebuildCopy || $repairVersion) && !$casework && $scope !== 'checklist-preset') ||
@@ -100,6 +103,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
                     $apply,
                     (int) $limit,
                     $request,
+                    $rebuildAnswer,
                 ),
             };
             $result = ['status' => $status];
