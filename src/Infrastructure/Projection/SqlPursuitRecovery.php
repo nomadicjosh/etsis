@@ -115,11 +115,23 @@ final readonly class SqlPursuitRecovery
             ) {
                 throw new CorruptHistoryException();
             }
-            foreach (['id', 'student_id', 'program_id', 'entry_term_id'] as $field) {
+            foreach (['id', 'student_id', 'program_id'] as $field) {
                 if ($route[$field] !== $facts[$field]) {
                     throw new CorruptHistoryException();
                 }
             }
+            $entryTermChanged = $route['entry_term_id'] !== $facts['entry_term_id'];
+            if (
+                $entryTermChanged && (
+                    $this->evidence->row('sis_terms', $facts['entry_term_id']) === null ||
+                    $this->sql->rows('sis_student_programs', array_intersect_key($facts, [
+                        'student_id' => true, 'program_id' => true, 'entry_term_id' => true,
+                    ]), 1) !== []
+                )
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $target = array_intersect_key($facts, ['entry_term_id' => true, 'status' => true]);
             $statusChanged = $route['status'] !== $facts['status'];
             if ($statusChanged && $facts['status'] === 'active') {
                 $this->assertMayRestoreActive($route);
@@ -180,7 +192,7 @@ final readonly class SqlPursuitRecovery
             }
             $receiptStamp = $this->evidence->verifyReceipts($receipts, $budget);
             $bindingChanged = $targetBinding !== null && !$this->matches($binding, $targetBinding);
-            $changed = $statusChanged || $markerChanged || $bindingChanged || $actionChanged;
+            $changed = $entryTermChanged || $statusChanged || $markerChanged || $bindingChanged || $actionChanged;
             if (
                 $this->binding($pursuit) !== $binding ||
                 $this->evidence->row('sis_program_status_streams', $pursuit->value) !== $before ||
@@ -219,15 +231,8 @@ final readonly class SqlPursuitRecovery
                         $repair->apply(['sis_student_catalog_changes' => ['before' => $prior, 'wanted' => $action]]);
                     }
                 }
-                if ($statusChanged) {
-                    $updated = $this->sql->update(
-                        'sis_student_programs',
-                        ['status' => $facts['status']],
-                        ['id' => $pursuit->value, 'status' => $route['status']],
-                    );
-                    if ($updated !== 1) {
-                        throw new ConcurrentModificationException('The pursuit status changed.');
-                    }
+                if ($entryTermChanged || $statusChanged) {
+                    $repair->apply(['sis_student_programs' => ['before' => $route, 'wanted' => $target + $route]]);
                 }
             }
 
@@ -244,7 +249,7 @@ final readonly class SqlPursuitRecovery
                 ? $this->matches($currentBinding, $targetBinding)
                 : $currentBinding === $binding;
             if (
-                $after !== ($apply ? array_replace($route, ['status' => $facts['status']]) : $route) ||
+                $after !== ($apply ? array_replace($route, $target) : $route) ||
                 ($apply ? !$this->matches($marker, $wanted) : $marker !== $before) ||
                 !$bindingStable ||
                 $this->evidence->row('sis_students', $student->value) !== $identity ||

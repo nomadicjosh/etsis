@@ -1260,11 +1260,27 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
                 $actions];
         };
         $accepted = $snapshot();
-        $s->sql->update('sis_student_programs', ['status' => 'active'], ['id' => $pursuit->value]);
+        $pursuitKey = ['id' => $pursuit->value];
+        $originalPursuit = $s->sql->one('sis_student_programs', $pursuitKey);
+        self::assertNotSame($term->value, $s->term->value);
+        $s->sql->update('sis_student_programs', ['status' => 'active', 'entry_term_id' => $s->term->value], $pursuitKey);
         $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$pursuit->value]);
         $s->sql->update('sis_student_catalogs', ['version' => 0], ['id' => $restored['id']]);
         $s->sql->update('sis_student_catalog_changes', ['encrypted_note' => 'damaged'], $changeKey);
         $damaged = $snapshot();
+        $damagedPursuit = $s->sql->one('sis_student_programs', $pursuitKey);
+
+        $competitor = EntityId::generate();
+        $s->sql->insert('sis_student_programs', ['id' => $competitor->value] + $originalPursuit);
+        try {
+            $repair->run($pursuit, true, 500);
+            self::fail('Standalone pursuit recovery accepted an occupied entry term.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($damagedPursuit, $s->sql->one('sis_student_programs', $pursuitKey));
+        }
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$competitor->value]);
+        self::assertSame('needs_reconciliation', $repair->run($pursuit, false, 500));
+        self::assertSame($damagedPursuit, $s->sql->one('sis_student_programs', $pursuitKey));
 
         $releaseKey = ['id' => $nextId->value];
         $release = $s->sql->one('sis_program_catalogs', $releaseKey);
@@ -1322,6 +1338,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $accepted[3][$changeKey['id']]['encrypted_note'] = $repairedAction['encrypted_note'];
         self::assertSame($accepted, $snapshot());
         self::assertSame('ready', $repair->run($pursuit, true, 500));
+        self::assertSame($originalPursuit, $s->sql->one('sis_student_programs', $pursuitKey));
         self::assertSame('closed', $records->assignment($pursuit)->status);
         self::assertSame($closureReceipt, $statuses->commit($student, $pursuit, $closure['review_token']));
         self::assertSame($cohortReceipt, $commitCohort());
