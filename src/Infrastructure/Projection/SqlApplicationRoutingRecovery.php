@@ -47,15 +47,39 @@ final readonly class SqlApplicationRoutingRecovery
 
     public function run(EntityId $application, bool $apply, int $limit): string
     {
+        return $this->repair($application, $apply, $this->budget($limit));
+    }
+
+    public function runForOriginalPursuit(EntityId $pursuit, bool $apply, int $limit): string
+    {
+        $budget = $this->budget($limit);
+        if ($apply && $this->maintenance->status()->status !== 'down') {
+            return 'maintenance_required';
+        }
+        $route = new SqlOriginalPursuitMatriculationRoute($this->sql, $this->history, $this->evidence);
+        $application = $route->application($pursuit, $budget);
+        return $application === null ? 'not_found' : $this->repair($application, $apply, $budget, $pursuit);
+    }
+
+    private function budget(int $limit): HistoryReadBudget
+    {
         if ($limit < 1 || $limit > 2000) {
             throw new InvalidArgumentException();
         }
+        return new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+    }
+
+    private function repair(
+        EntityId $application,
+        bool $apply,
+        HistoryReadBudget $budget,
+        ?EntityId $original = null,
+    ): string {
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
         }
-        $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($application, $apply, $window, $budget): string {
+        return $this->transactions->run(function () use ($application, $apply, $window, $budget, $original): string {
             $id = $application->value;
             $before = $this->evidence->row(self::TABLE, $id);
             $copy = $this->evidence->row(SqlApplicationRevisionCheckpoint::TABLE, $id);
@@ -104,6 +128,9 @@ final readonly class SqlApplicationRoutingRecovery
                 }
             }
             $mat = $matriculated->facts();
+            if ($original !== null && ($mat['assignment_id'] ?? null) !== $original->value) {
+                throw new CorruptHistoryException();
+            }
             $facts = $this->currentFacts($id, $person, $decision->application(), $mat, $before);
             $expected = new AdmissionApplication(
                 $application,

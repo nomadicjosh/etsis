@@ -57,26 +57,9 @@ final readonly class SqlMatriculationIdentityRecovery
         if ($apply && $this->maintenance->status()->status !== 'down') {
             return 'maintenance_required';
         }
-        $stream = new StreamReference(new StudentProgramStatusId($pursuit->value), 'student_program_status');
-        if ($this->anchor($stream) === null) {
-            return 'not_found';
-        }
-        $opening = $budget->page($this->history, $stream, limit: 1)->events[0] ?? throw new CorruptHistoryException();
-        $correlation = $opening->context->correlation;
-        if (
-            !$opening->event instanceof \Domain\Student\Event\StudentProgramWasAssigned ||
-            $opening->event->playhead() !== 1 || $opening->operation?->value !== $pursuit->value ||
-            $correlation === null || $correlation->value === $pursuit->value
-        ) {
-            throw new CorruptHistoryException();
-        }
-        $receipt = $this->evidence->row('sis_history_operations', $correlation->value);
-        $head = $receipt === null ? null : $this->evidence->row('sis_history_streams', $receipt['stream_id']);
-        if ($head === null || $head['stream_type'] !== 'matriculation') {
-            throw new CorruptHistoryException();
-        }
-
-        return $this->repair(new EntityId($head['aggregate_id']), $apply, $budget, [], $pursuit);
+        $route = new SqlOriginalPursuitMatriculationRoute($this->sql, $this->history, $this->evidence);
+        $application = $route->application($pursuit, $budget);
+        return $application === null ? 'not_found' : $this->repair($application, $apply, $budget, [], $pursuit);
     }
 
     private function budget(int $limit): HistoryReadBudget

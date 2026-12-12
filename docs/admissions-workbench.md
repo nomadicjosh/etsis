@@ -481,9 +481,19 @@ repair described above. For `needs_reconciliation`, preserve a matching backup, 
 repeat with `--apply` during maintenance, and inspect again for `ready`.
 
 This selector requires the original matriculated pursuit. Use the application selector when the
-application ULID is available or when explicitly selecting additional independent pursuits. If the
-application row is missing, restore its routing first using a verified copy or retain the incident
-for reconciliation.
+application ULID is available or when explicitly selecting additional independent pursuits.
+
+When the application row is missing and the original student and pursuit survive, use the same
+original pursuit ULID with the application routing command.
+
+~~~sh
+php codex sis:projections:application-routing --original-pursuit=PURSUIT_ULID --json
+~~~
+
+That command verifies the retained application checkpoint, linked history, original receipts, and
+surviving identity rows before restoring the application and its supported request counters.
+Inspect, apply during maintenance if needed, and reinspect for `ready`. When the application and
+its original pursuit are both missing, use the [isolated restore procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
 
 ## Restore a missing independently assigned pursuit
 

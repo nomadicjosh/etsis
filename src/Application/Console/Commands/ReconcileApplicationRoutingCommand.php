@@ -43,7 +43,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
             if (
                 !is_string($limit) ||
                 ($original === null && !is_string($application)) ||
-                ($original !== null && (!is_string($original) || $application !== null || !$identities)) ||
+                ($original !== null && (!is_string($original) || $application !== null)) ||
                 ($original !== null && $independent !== null) ||
                 ($independent !== null && (!$identities || !is_string($independent))) ||
                 preg_match('/^[1-9][0-9]{0,3}$/D', $limit) !== 1 ||
@@ -57,7 +57,9 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
                 explode(',', $independent, 17),
             );
             if ($original !== null) {
-                $status = $this->codefy->make(SqlMatriculationIdentityRecovery::class)->runForOriginalPursuit(
+                $class = $identities ? SqlMatriculationIdentityRecovery::class : SqlApplicationRoutingRecovery::class;
+                $repair = $this->codefy->make($class);
+                $status = $repair->runForOriginalPursuit(
                     new EntityId($original),
                     $apply,
                     (int) $limit,

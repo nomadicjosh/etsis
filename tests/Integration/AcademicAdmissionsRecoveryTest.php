@@ -268,7 +268,25 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             $s->sql->execute('DELETE FROM ' . $s->sql->quote($dependent)
                 . ' WHERE ' . $s->sql->quote($column) . ' = ?', [$id->value]);
         }
-        self::assertSame('applied', $repair->run($id, true, 500));
+        $console = clone \Codefy\Framework\Helpers\app();
+        $console->delegate(\Infrastructure\Projection\SqlApplicationRoutingRecovery::class, fn() => $repair);
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileApplicationRoutingCommand($console),
+        );
+        $originalArguments = ['--original-pursuit' => $pursuit['id'], '--json' => true];
+        $openingReceipt = $s->sql->one('sis_history_operations', $pursuit);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$pursuit['id']]);
+        self::assertSame(1, $tester->execute($originalArguments + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($table, $where));
+        $s->sql->insert('sis_history_operations', $openingReceipt);
+        self::assertSame(3, $tester->execute($originalArguments));
+        self::assertSame(['status' => 'needs_reconciliation'], json_decode($tester->getDisplay(), true));
+        self::assertSame([], $s->sql->rows($table, $where));
+        self::assertSame(0, $tester->execute($originalArguments + ['--apply' => true]));
+        self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+        self::assertSame(0, $tester->execute($originalArguments));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
         self::assertSame('matriculated', $s->sql->one($table, $where)['status']);
         unset($before['sis_admission_updates']);
         self::assertSame($corrected, $programs->commit($id, $correction['review_token']));
@@ -1662,7 +1680,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             self::assertSame([], $s->sql->rows('sis_student_programs', $where));
         }
         $s->sql->insert('sis_history_operations', $awardReceipt);
-        $console = new \Codefy\Framework\Application(['basePath' => dirname(__DIR__, 2)]);
+        $console = clone \Codefy\Framework\Helpers\app();
         $console->delegate(\Infrastructure\Projection\SqlMatriculationIdentityRecovery::class, fn() => $identities);
         $tester = new \Symfony\Component\Console\Tester\CommandTester(
             new \Application\Console\Commands\ReconcileApplicationRoutingCommand($console),
