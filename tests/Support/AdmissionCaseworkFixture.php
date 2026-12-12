@@ -81,9 +81,10 @@ final class AdmissionCaseworkFixture
     public function __construct(
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
         ?\Domain\Admissions\Repository\AdmissionsRepository $admissions = null,
-        ?\Domain\Access\Repository\AccessRepository $permissions = null
+        ?\Domain\Access\Repository\AccessRepository $permissions = null,
+        ?\SisFixture $sis = null,
     ) {
-        $c = $this->campus = new CampusFixture();
+        $c = $this->campus = new CampusFixture($sis);
         $f = $c->sis;
         $person = $f->legacyPerson($f->access->actor, 'Fictional', 'Case applicant');
         $this->application = $f->legacyApplication($person->id, $f->program, $f->term)->id;

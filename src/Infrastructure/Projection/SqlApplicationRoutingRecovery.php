@@ -61,6 +61,30 @@ final readonly class SqlApplicationRoutingRecovery
         return $application === null ? 'not_found' : $this->repair($application, $apply, $budget, $withAnswers, $repairCopies, $pursuit);
     }
 
+    public function runCoupled(
+        EntityId $reference,
+        bool $apply,
+        int $limit,
+        SqlMatriculationIdentityRecovery $identities,
+        bool $byPursuit = false,
+    ): string {
+        $budget = $this->budget($limit);
+        if ($apply && $this->maintenance->status()->status !== 'down') {
+            return 'maintenance_required';
+        }
+        $route = new SqlOriginalPursuitMatriculationRoute($this->sql, $this->history, $this->evidence);
+        $application = $byPursuit ? $route->application($reference, $budget) : $reference;
+        return $application === null ? 'not_found' : $this->repair(
+            $application,
+            $apply,
+            $budget,
+            true,
+            true,
+            $byPursuit ? $reference : null,
+            $identities,
+        );
+    }
+
     private function budget(int $limit): HistoryReadBudget
     {
         if ($limit < 1 || $limit > 2000) {
@@ -76,12 +100,13 @@ final readonly class SqlApplicationRoutingRecovery
         bool $withAnswers,
         bool $repairCopies,
         ?EntityId $original = null,
+        ?SqlMatriculationIdentityRecovery $identities = null,
     ): string {
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
         }
-        return $this->transactions->run(function () use ($application, $apply, $window, $budget, $original, $withAnswers, $repairCopies): string {
+        return $this->transactions->run(function () use ($application, $apply, $window, $budget, $original, $withAnswers, $repairCopies, $identities): string {
             $id = $application->value;
             $before = $this->evidence->row(self::TABLE, $id);
             $copy = $this->evidence->row(SqlApplicationRevisionCheckpoint::TABLE, $id);
@@ -94,6 +119,7 @@ final readonly class SqlApplicationRoutingRecovery
                 throw new CorruptHistoryException();
             }
             if ($apply) {
+                $identities?->lock();
                 $this->applications->lockPerson($person);
                 if ($before !== null) {
                     $this->applications->lockApplication($application);
@@ -130,7 +156,7 @@ final readonly class SqlApplicationRoutingRecovery
                 }
             }
             $mat = $matriculated->facts();
-            if ($original !== null && ($mat['assignment_id'] ?? null) !== $original->value) {
+            if (($identities !== null && $mat === null) || ($original !== null && ($mat['assignment_id'] ?? null) !== $original->value)) {
                 throw new CorruptHistoryException();
             }
             $facts = $this->currentFacts($id, $person, $decision->application(), $mat, $before);
@@ -143,10 +169,10 @@ final readonly class SqlApplicationRoutingRecovery
                 $facts['version'],
             );
 
-            if ($apply && $mat !== null) {
+            if ($apply && $mat !== null && $identities === null) {
                 $this->sql->lock('sis_students', $mat['student_id'], 'id');
             }
-            $binding = $this->binding($facts, $mat);
+            $binding = $this->binding($facts, $identities === null ? $mat : null);
             $receipts = $artifacts = [];
             $recoverAnswers = $withAnswers || $repairCopies || $before === null;
             $answers = new SqlApplicationAnswerEvidence($this->sql, $this->evidence, $this->revisions);
@@ -241,7 +267,7 @@ final readonly class SqlApplicationRoutingRecovery
 
             if (
                 $this->evidence->row(self::TABLE, $id) !== $before ||
-                $this->binding($facts, $mat) !== $binding ||
+                $this->binding($facts, $identities === null ? $mat : null) !== $binding ||
                 array_map($this->anchor(...), $streams) !== $anchors
             ) {
                 throw new ConcurrentModificationException();
@@ -253,6 +279,16 @@ final readonly class SqlApplicationRoutingRecovery
             if ($apply) {
                 $repair->apply($intakePlan);
             }
+            if ($identities !== null) {
+                $status = $identities->repairVerifiedApplication($expected, $apply, $budget);
+                if (!in_array($status, $apply ? ['ready', 'applied'] : ['ready', 'needs_reconciliation'], true)) {
+                    throw new CorruptHistoryException();
+                }
+                if ($apply) {
+                    $this->binding($facts, $mat);
+                }
+                $changed = $status !== 'ready' || $changed;
+            }
             if (
                 !$apply && $intakePlan !== [] &&
                 $this->evidence->row('sis_application_intake', $id) !== $intakePlan['sis_application_intake']['before']
@@ -263,7 +299,7 @@ final readonly class SqlApplicationRoutingRecovery
             if (
                 (!$apply && $this->evidence->row(self::TABLE, $id) !== $before) ||
                 $this->evidence->row(SqlApplicationRevisionCheckpoint::TABLE, $id) !== $copy ||
-                $this->binding($facts, $mat) !== $binding ||
+                $this->binding($facts, $identities === null ? $mat : null) !== $binding ||
                 array_map($this->anchor(...), $streams) !== $anchors ||
                 $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
                 ($window !== null && $window->revision() !== $this->maintenance->status()->revision())

@@ -465,10 +465,40 @@ opening a second one in the same area until the first is recovered.
 A follow-up recorded before copy capture still needs its readable original artifact or a matched backup.
 Use isolated reconciliation for conflicting pending records, mismatched identities, or failed evidence checks.
 
+## Restore casework and checklist routing
+
+Use these commands when a casework row or checklist preset survives with a readable encrypted
+definition at the recorded row version, but its working queue or list fields are damaged.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --casework --json
+php codex sis:projections:application-artifacts --checklist-preset=PRESET_ULID --json
+~~~
+
+The casework repair restores the assignee, office, working status, and next due date. The preset
+repair restores the name, program scope, and enabled flag. Both preserve the encrypted row and
+its original update metadata. Inspect first, preserve a backup, apply in maintenance, and
+reinspect for `ready`. For a missing row, mismatched version, or unreadable encrypted definition,
+use the matching backup procedure.
+
+## Restore application and matriculation together
+
+If damage affects the application and its student or original pursuit, use the coupled repair.
+
+~~~sh
+php codex sis:projections:application-routing --application=APPLICATION_ULID --coupled --json
+~~~
+
+You can supply `--original-pursuit=PURSUIT_ULID` in place of the application ULID. The command
+verifies the application checkpoint when the application is missing, checks the admission and
+matriculation receipts, and restores the application route, verified answers and intake, and
+recoverable student and pursuit records in one transaction. The protected history supplies the original identities and recorded decisions. One failed component rolls back the
+entire apply. Inspect first, preserve a matching backup and drain writers, repeat with `--apply`
+during maintenance, and reinspect for `ready`.
+
 ## Restore missing matriculation student and pursuit rows
 
-Use the original matriculated application ULID. If the application row is missing, recover its route first
-or qualify the matching backup when both the application and its original student are missing.
+Use the original matriculated application ULID. If the application row is also missing, use the [coupled repair](#restore-application-and-matriculation-together).
 
 ~~~sh
 php codex sis:projections:application-routing --application=APPLICATION_ULID --matriculation-identities --json
@@ -544,8 +574,7 @@ php codex sis:projections:application-routing --original-pursuit=PURSUIT_ULID --
 
 That command verifies the retained application checkpoint, linked history, original receipts, and
 surviving identity rows before restoring the application and its supported request counters.
-Inspect, apply during maintenance if needed, and reinspect for `ready`. When the application and
-its original pursuit are both missing, use the [isolated restore procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+Inspect, apply during maintenance if needed, and reinspect for `ready`. When the application and its original pursuit are both missing, use the [coupled repair](#restore-application-and-matriculation-together).
 
 ## Restore a missing independently assigned pursuit
 

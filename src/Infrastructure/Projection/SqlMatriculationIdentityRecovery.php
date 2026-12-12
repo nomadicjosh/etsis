@@ -62,6 +62,20 @@ final readonly class SqlMatriculationIdentityRecovery
         return $application === null ? 'not_found' : $this->repair($application, $apply, $budget, [], $pursuit);
     }
 
+    /** Called inside application routing recovery after its admission evidence has verified. */
+    public function repairVerifiedApplication(
+        \Domain\Admissions\AdmissionApplication $application,
+        bool $apply,
+        HistoryReadBudget $budget,
+    ): string {
+        return $this->repair($application->id, $apply, $budget, [], verified: $application);
+    }
+
+    public function lock(): void
+    {
+        $this->roles->lock();
+    }
+
     private function budget(int $limit): HistoryReadBudget
     {
         if ($limit < 1 || $limit > 2000) {
@@ -76,6 +90,7 @@ final readonly class SqlMatriculationIdentityRecovery
         HistoryReadBudget $budget,
         array $independent,
         ?EntityId $original = null,
+        ?\Domain\Admissions\AdmissionApplication $verified = null,
     ): string {
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
@@ -88,16 +103,17 @@ final readonly class SqlMatriculationIdentityRecovery
             $budget,
             $independent,
             $original,
+            $verified,
         ): string {
             $id = $application->value;
-            if ($apply) {
-                $this->roles->lock();
+            if ($apply && $verified === null) {
+                $this->lock();
             }
             $route = $this->evidence->row('sis_applications', $id);
-            if ($route === null) {
+            if ($route === null && $verified === null) {
                 return 'not_found';
             }
-            $person = new EntityId($route['person_id']);
+            $person = $verified?->personId ?? new EntityId($route['person_id']);
             if ($apply) {
                 $this->applications->lockPerson($person);
                 $this->applications->lockApplication($application);
@@ -120,7 +136,7 @@ final readonly class SqlMatriculationIdentityRecovery
             $root->acceptHistorical($stored->event);
             $facts = $root->facts() ?? throw new CorruptHistoryException();
             if (
-                $route['status'] !== 'matriculated' || $facts['person_id'] !== $person->value ||
+                ($verified?->status->value ?? $route['status']) !== 'matriculated' || $facts['person_id'] !== $person->value ||
                 ($original !== null && $facts['assignment_id'] !== $original->value) ||
                 $stored->operation?->value !== $facts['decision_id'] ||
                 $stored->context->correlation?->value !== $facts['decision_id'] ||
@@ -208,21 +224,23 @@ final readonly class SqlMatriculationIdentityRecovery
                 }
                 $routes[$routeKey] = true;
             }
-            $check = $this->ledger->inspect(
-                $this->applications->application($application),
-                $budget,
-                static function (StoredEvent $event, string $type) use (&$receipts, $anchors): void {
-                    $anchor = $anchors[$type] ?? throw new CorruptHistoryException();
-                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchor['id']);
-                },
-            );
-            if (
-                $check['matriculation_position'] !== 1 ||
-                $check['decision_position'] !== (int) ($anchors['admission_decision']['version'] ?? 0)
-            ) {
-                throw new CorruptHistoryException();
-            }
+            if ($verified === null) {
+                $check = $this->ledger->inspect(
+                    $this->applications->application($application),
+                    $budget,
+                    static function (StoredEvent $event, string $type) use (&$receipts, $anchors): void {
+                        $anchor = $anchors[$type] ?? throw new CorruptHistoryException();
+                        SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchor['id']);
+                    },
+                );
+                if (
+                    $check['matriculation_position'] !== 1 ||
+                    $check['decision_position'] !== (int) ($anchors['admission_decision']['version'] ?? 0)
+                ) {
+                    throw new CorruptHistoryException();
+                }
 
+            }
             $binding = $this->planCohort($pursuitState, $budget, $openingAnchors, $receipts, $receivingCatalogs);
             $changePlans = [];
             $actions = new SqlCohortChangeReceiptRecovery($this->evidence, $this->cipher);

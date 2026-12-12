@@ -13,6 +13,7 @@ use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Projection\SqlAdmissionFollowUpRecovery;
 use Infrastructure\Projection\SqlAdmissionWithdrawalRecovery;
 use Infrastructure\Projection\SqlApplicationArtifactsRecovery;
+use Infrastructure\Projection\SqlAdmissionCaseworkRecovery;
 use InvalidArgumentException;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
@@ -28,6 +29,8 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['answer-request', null, 'required', 'Restore only the selected working or cancelled answer request.'],
         ['withdrawal-request', null, 'required', 'Restore only the selected application withdrawal request.'],
         ['follow-up', null, 'required', 'Restore only the selected admissions correction follow-up.'],
+        ['casework', null, 'none', 'Restore routing fields from the selected application casework envelope.'],
+        ['checklist-preset', null, 'required', 'Restore routing fields for the selected checklist preset ULID.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -37,7 +40,9 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
     {
         try {
             $application = $this->getOptions('application');
+            $casework = $this->getOptions('casework') === true;
             $selectors = array_filter([
+                'checklist-preset' => $this->getOptions('checklist-preset'),
                 'answer-request' => $this->getOptions('answer-request'),
                 'withdrawal-request' => $this->getOptions('withdrawal-request'),
                 'follow-up' => $this->getOptions('follow-up'),
@@ -46,17 +51,23 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             $value = $selectors[$scope] ?? null;
             $limit = $this->getOptions('events') ?? '500';
             if (
-                !is_string($application) || !is_string($limit) || count($selectors) > 1 ||
+                ($scope === 'checklist-preset' ? $application !== null : !is_string($application)) ||
+                ($casework && $selectors !== []) || !is_string($limit) || count($selectors) > 1 ||
                 ($value !== null && !is_string($value)) ||
                 preg_match('/^[1-9][0-9]{0,3}$/D', $limit) !== 1 ||
                 (int) $limit > 2000
             ) {
                 throw new InvalidArgumentException();
             }
-            $id = new EntityId($application);
+            $id = new EntityId($application ?? $value);
             $apply = $this->getOptions('apply') === true;
             $request = $value === null ? null : new EntityId($value);
-            $status = match ($scope) {
+            $status = match ($casework ? 'casework' : $scope) {
+                'casework', 'checklist-preset' => $this->codefy->make(SqlAdmissionCaseworkRecovery::class)->run(
+                    $id,
+                    $apply,
+                    $scope === 'checklist-preset',
+                ),
                 'withdrawal-request' => $this->codefy->make(SqlAdmissionWithdrawalRecovery::class)->run(
                     $id,
                     $request,

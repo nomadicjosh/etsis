@@ -336,6 +336,37 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
         self::assertSame($before, array_diff_key($r->facts(), ['sis_admission_updates' => true]));
 
+        foreach (['sis_student_catalog_changes', 'sis_student_catalogs'] as $dependent) {
+            $s->sql->execute('DELETE FROM ' . $s->sql->quote($dependent) . ' WHERE assignment_id = ?', [$pursuit['id']]);
+        }
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_students WHERE id = ?', [$student['id']]);
+        $s->sql->execute('DELETE FROM sis_application_intake WHERE id = ?', [$id->value]);
+        $s->sql->execute('DELETE FROM sis_applications WHERE id = ?', [$id->value]);
+        $studentActivity = $s->sql->one('sis_student_activity', $student);
+        $openingActivity = $s->sql->one('sis_history_operations', ['id' => $studentActivity['last_decision_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$openingActivity['id']]);
+        try {
+            $repair->runCoupled($id, true, 500, $identities);
+            self::fail('Coupled recovery committed an application with a missing lifecycle receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_applications', $where));
+            self::assertSame([], $s->sql->rows('sis_application_intake', $where));
+            self::assertSame([], $s->sql->rows('sis_students', $student));
+        }
+        $s->sql->insert('sis_history_operations', $openingActivity);
+        $console->delegate(\Infrastructure\Projection\SqlMatriculationIdentityRecovery::class, fn() => $identities);
+        $coupled = $originalArguments + ['--coupled' => true];
+        self::assertSame(3, $tester->execute($coupled));
+        self::assertSame([], $s->sql->rows('sis_applications', $where));
+        self::assertSame(0, $tester->execute($coupled + ['--apply' => true]));
+        self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+        self::assertSame($studentRow, $s->sql->one('sis_students', $student));
+        self::assertSame($pursuitRow, $s->sql->one('sis_student_programs', $pursuit));
+        self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
+        self::assertSame(0, $tester->execute($coupled));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+
         $secondaryProgram = EntityId::generate();
         $s->sql->insert('sis_programs', [
             'id' => $secondaryProgram->value, 'code' => 'TEMP-PRIMARY', 'title' => 'Fictional alternative',

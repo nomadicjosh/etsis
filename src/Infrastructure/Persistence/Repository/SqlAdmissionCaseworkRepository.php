@@ -27,34 +27,42 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
             return null;
         }
         try {
-            $snapshot = $this->open($row['encrypted_payload']);
-            if (!is_array($snapshot['facts'] ?? null) || !$this->validHash($snapshot['request_hash'] ?? null)) {
-                throw new UnexpectedValueException();
-            }
-            $facts = $snapshot['facts'];
+            ['case' => $case, 'request_hash' => $hash] = $this->retainedCase($application, $row);
             if (
-                !array_key_exists('assigned_to', $facts) || !is_int($facts['version'] ?? null)
-                || $facts['version'] < 1 || (!is_string($facts['assigned_to']) && $facts['assigned_to'] !== null)
-            ) {
-                throw new UnexpectedValueException();
-            }
-            $case = AdmissionCasework::fromInput(
-                $application,
-                array_diff_key($facts, array_flip(['application_id', 'assigned_to', 'version'])),
-                $facts['assigned_to'] === null ? null : new EntityId($facts['assigned_to']),
-                $facts['version']
-            );
-            if (
-                $case->facts() !== $facts || $case->version !== (int) $row['version']
-                || $case->assignedTo?->value !== $row['assigned_to'] || $case->values['office'] !== $row['office']
+                $case->assignedTo?->value !== $row['assigned_to'] || $case->values['office'] !== $row['office']
                 || $case->values['work_status'] !== $row['work_status'] || $case->nextDueOn() !== $row['next_due_on']
             ) {
                 throw new UnexpectedValueException();
             }
-            return ['case' => $case, 'request_hash' => $snapshot['request_hash']];
+            return ['case' => $case, 'request_hash' => $hash];
         } catch (Throwable) {
             throw new UnexpectedValueException('Application casework is unavailable.');
         }
+    }
+
+    public function retainedCase(EntityId $application, #[\SensitiveParameter] array $row): array
+    {
+        $snapshot = $this->open($row['encrypted_payload']);
+        if (!is_array($snapshot['facts'] ?? null) || !$this->validHash($snapshot['request_hash'] ?? null)) {
+            throw new UnexpectedValueException();
+        }
+        $facts = $snapshot['facts'];
+        if (
+            !array_key_exists('assigned_to', $facts) || !is_int($facts['version'] ?? null)
+            || $facts['version'] < 1 || (!is_string($facts['assigned_to']) && $facts['assigned_to'] !== null)
+        ) {
+            throw new UnexpectedValueException();
+        }
+        $case = AdmissionCasework::fromInput(
+            $application,
+            array_diff_key($facts, array_flip(['application_id', 'assigned_to', 'version'])),
+            $facts['assigned_to'] === null ? null : new EntityId($facts['assigned_to']),
+            $facts['version']
+        );
+        if ($case->facts() !== $facts || $case->version !== (int) $row['version']) {
+            throw new UnexpectedValueException();
+        }
+        return ['case' => $case, 'request_hash' => $snapshot['request_hash']];
     }
 
     public function save(AdmissionCasework $case, int $expected, EntityId $actor, string $at, string $requestHash): void
@@ -85,26 +93,37 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
             return null;
         }
         try {
-            $facts = $this->open($row['encrypted_definition']);
+            ['preset' => $preset, 'request_hash' => $hash] = $this->retainedPreset($id, $row);
             if (
-                !is_array($facts['values'] ?? null) || !is_int($facts['version'] ?? null)
-                || !$this->validHash($facts['request_hash'] ?? null)
+                $preset->name !== $row['name'] || $preset->program?->value !== $row['program_id'] ||
+                $preset->enabled !== (bool) $row['enabled']
             ) {
                 throw new UnexpectedValueException();
             }
-            $preset = AdmissionChecklistPreset::fromInput($id, $facts['values'], $facts['version']);
-            if (
-                $facts !== ['id' => $id->value, 'version' => $preset->version, 'values' => $preset->values(),
-                'request_hash' => $facts['request_hash']]
-                || $preset->version !== (int) $row['version'] || $preset->name !== $row['name']
-                || $preset->program?->value !== $row['program_id'] || $preset->enabled !== (bool) $row['enabled']
-            ) {
-                throw new UnexpectedValueException();
-            }
-            return ['preset' => $preset, 'request_hash' => $facts['request_hash']];
+            return ['preset' => $preset, 'request_hash' => $hash];
         } catch (Throwable) {
             throw new UnexpectedValueException('Checklist preset is unavailable.');
         }
+    }
+
+    public function retainedPreset(EntityId $id, #[\SensitiveParameter] array $row): array
+    {
+        $facts = $this->open($row['encrypted_definition']);
+        if (
+            !is_array($facts['values'] ?? null) || !is_int($facts['version'] ?? null)
+            || !$this->validHash($facts['request_hash'] ?? null)
+        ) {
+            throw new UnexpectedValueException();
+        }
+        $preset = AdmissionChecklistPreset::fromInput($id, $facts['values'], $facts['version']);
+        if (
+            $facts !== ['id' => $id->value, 'version' => $preset->version, 'values' => $preset->values(),
+            'request_hash' => $facts['request_hash']]
+            || $preset->version !== (int) $row['version']
+        ) {
+            throw new UnexpectedValueException();
+        }
+        return ['preset' => $preset, 'request_hash' => $facts['request_hash']];
     }
 
     public function savePreset(

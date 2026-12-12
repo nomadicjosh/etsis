@@ -1681,6 +1681,60 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($accepted, $offers->commit($id, $response['review_token'], true));
     }
 
+    public function testAdmissionCaseworkRoutingRecoveryPreservesAuthenticatedWorkingState(): void
+    {
+        require_once dirname(__DIR__) . '/Support/CampusFixture.php';
+        require_once dirname(__DIR__) . '/Support/AdmissionCaseworkFixture.php';
+        $s = $this->fixture->sis;
+        $fixture = new \Tests\Support\AdmissionCaseworkFixture(sis: $s);
+        $fixture->service->save($fixture->application, ['office' => 'Admissions'], 0, 'me');
+        $preset = EntityId::generate();
+        $fixture->service->savePreset($preset, [
+            'name' => 'Fictional checklist',
+            'enabled' => false,
+            'items' => [[
+                'key' => 'transcript', 'label' => 'Fictional transcript', 'instructions' => 'Send to admissions.',
+                'needed' => true, 'visible' => true,
+            ]],
+        ], 0);
+        $caseTable = 'sis_admission_cases';
+        $presetTable = 'sis_admission_checklists';
+        $caseKey = ['application_id' => $fixture->application->value];
+        $presetKey = ['id' => $preset->value];
+        $original = $s->sql->one($caseTable, $caseKey);
+        $definition = $s->sql->one($presetTable, $presetKey);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlAdmissionCaseworkRecovery(
+            $s->sql,
+            new \Infrastructure\Persistence\Repository\SqlAdmissionCaseworkRepository($s->sql, $fixture->campus->cipher),
+            $mode,
+            $s->transactions,
+        );
+        $console = clone \Codefy\Framework\Helpers\app();
+        $console->delegate(\Infrastructure\Projection\SqlAdmissionCaseworkRecovery::class, fn() => $repair);
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileApplicationArtifactsCommand($console),
+        );
+        $s->sql->update($caseTable, ['office' => 'Damaged', 'assigned_to' => null], $caseKey);
+        $s->sql->update($presetTable, ['enabled' => 1, 'version' => 2], $presetKey);
+        $caseArgs = ['--application' => $fixture->application->value, '--casework' => true, '--json' => true];
+        $presetArgs = ['--checklist-preset' => $preset->value, '--json' => true];
+        self::assertSame(1, $tester->execute($presetArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame(1, (int) $s->sql->one($presetTable, $presetKey)['enabled']);
+        $s->sql->update($presetTable, ['version' => $definition['version']], $presetKey);
+        foreach ([$caseArgs, $presetArgs] as $args) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
+        self::assertSame($original, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+    }
+
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void
     {
         require_once dirname(__DIR__) . '/Support/EligibilityFixture.php';
