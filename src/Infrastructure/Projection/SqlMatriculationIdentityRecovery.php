@@ -350,6 +350,7 @@ final readonly class SqlMatriculationIdentityRecovery
         array &$receivingRows,
         array &$receivingPlans,
         array &$receivingCatalogs,
+        bool $allowReplacement = true,
     ): \Domain\Student\StudentProgramStatus {
         $stream = new StreamReference(new StudentProgramStatusId($facts['assignment_id']), 'student_program_status');
         $anchor = $this->evidence->anchor($stream);
@@ -384,9 +385,13 @@ final readonly class SqlMatriculationIdentityRecovery
                     throw new CorruptHistoryException();
                 }
                 if ($event instanceof \Domain\Student\Event\StudentProgramWasReplaced) {
+                    if (!$allowReplacement) {
+                        throw new CorruptHistoryException();
+                    }
                     $this->verifyReplacement(
                         $stored,
                         $facts['student_id'],
+                        $facts['person_id'],
                         $budget,
                         $anchors,
                         $receipts,
@@ -417,6 +422,7 @@ final readonly class SqlMatriculationIdentityRecovery
     private function verifyReplacement(
         StoredEvent $replacement,
         string $student,
+        string $person,
         HistoryReadBudget $budget,
         array &$anchors,
         array &$receipts,
@@ -459,33 +465,45 @@ final readonly class SqlMatriculationIdentityRecovery
         }
 
         if ($row === null) {
-            $stream = new StreamReference(new StudentProgramStatusId($receiving), 'student_program_status');
-            $anchor = $this->evidence->anchor($stream);
             $key = ['assignment_id' => $receiving];
             if (
-                (int) $anchor['version'] !== 1 || isset($receivingPlans[$receiving]) ||
+                isset($receivingPlans[$receiving]) ||
                 $this->sql->rows('sis_student_programs', ['student_id' => $student] + $route, 1) !== [] ||
                 $this->sql->rows('sis_student_catalogs', $key, 1) !== [] ||
-                $this->sql->rows('sis_student_catalog_changes', $key, 1) !== [] ||
-                $this->anchor(\Domain\Graduation\Service\GraduationReader::stream(new EntityId($receiving))) !== null
+                $this->sql->rows('sis_student_catalog_changes', $key, 1) !== []
             ) {
                 throw new CorruptHistoryException();
             }
-            $anchors[] = [$stream, $anchor];
+            // The full receiving-stream replay registers the opening receipt again.
+            unset($receipts[$receiving]);
+            $state = $this->pursuit(
+                $replacement,
+                ['assignment_id' => $receiving, 'student_id' => $student, 'person_id' => $person] + $route,
+                $budget,
+                $anchors,
+                $receipts,
+                $receivingRows,
+                $receivingPlans,
+                $receivingCatalogs,
+                allowReplacement: false,
+            );
             $plan = [
-                'sis_student_programs' => ['before' => null, 'wanted' => $assignment],
+                'sis_student_programs' => ['before' => null, 'wanted' => $state->facts()],
                 'sis_program_status_streams' => [
                     'before' => $this->evidence->row('sis_program_status_streams', $receiving),
-                    'wanted' => ['id' => $receiving, 'student_id' => $student, 'stream_version' => 1,
-                        'last_decision_id' => $receiving],
+                    'wanted' => ['id' => $receiving, 'student_id' => $student, 'stream_version' => $state->playhead(),
+                        'last_decision_id' => $state->decision()],
                 ],
             ];
-            $cohort = $assigned->payload()['source']['cohort'];
+            $cohort = $state->cohort() ?? $state->assignmentSource()['cohort'];
             if ($cohort !== null) {
+                if ($state->cohortVersion() !== null) {
+                    $this->verifyCatalogPublication($cohort, new EntityId($route['program_id']), $budget, $anchors, $receipts);
+                }
                 $receivingCatalogs[] = [$cohort, $route['program_id'], $this->catalog($cohort, $route['program_id'])];
                 $plan['sis_student_catalogs'] = ['before' => null, 'wanted' => [
                     'id' => EntityId::generate()->value, 'assignment_id' => $receiving,
-                    'catalog_id' => $cohort['catalog_id'], 'version' => 0,
+                    'catalog_id' => $cohort['catalog_id'], 'version' => $state->cohortVersion() ?? 0,
                 ]];
             }
             $receivingPlans[$receiving] = $plan;

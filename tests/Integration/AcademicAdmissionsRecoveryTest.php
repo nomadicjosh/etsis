@@ -462,6 +462,56 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($laterStudent, $s->sql->one('sis_students', $student));
         self::assertSame($closed, $assignmentService->changeProgram($studentId, $change['review_token']));
 
+
+        $laterProgram = EntityId::generate();
+        $s->sql->insert('sis_programs', [
+            'id' => $laterProgram->value, 'code' => 'LATER-PRIMARY', 'title' => 'Fictional later program',
+        ]);
+        $select($s->assignProgram($studentId, $laterProgram, $s->term));
+        $receivingId = new EntityId($receivingKey['id']);
+        $receivingReview = $publisher->service->review($secondaryProgram, $year, 'Fictional receiving cohort.');
+        $receivingCatalog = new EntityId($publisher->service->publish(
+            $secondaryProgram, $receivingReview['review_token'],
+        )['operation_id']);
+        $receivingCohort = $catalogs->review(
+            $studentId, $receivingId, $receivingCatalog, $catalogs->view($studentId, $receivingId)['version'],
+            'Fictional receiving cohort change.',
+        );
+        $catalogs->commit(
+            $studentId, $receivingId, $receivingCatalog, new EntityId($receivingCohort['operation_id']),
+            $receivingCohort['version'], 'Fictional receiving cohort change.', $receivingCohort['review_token'],
+        );
+        $receivingBinding = $s->sql->one('sis_student_catalogs', ['assignment_id' => $receivingId->value]);
+        $status = $s->programStatusService();
+        $laterClosure = $status->review($studentId, $receivingId, false, hash('sha256', json_encode([
+            $receivingId->value, $studentId->value, $secondaryProgram->value, $s->term->value, 'active',
+        ], JSON_THROW_ON_ERROR)), 'Fictional closure of the receiving pursuit.');
+        $acceptedClosure = $status->commit($studentId, $receivingId, $laterClosure['review_token']);
+        $closedReceiving = $s->sql->one('sis_student_programs', $receivingKey);
+        $laterMarker = $s->sql->one('sis_program_status_streams', $receivingKey);
+        $finalStudent = $s->sql->one('sis_students', $student);
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$receivingId->value]);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$receivingId->value]);
+        $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$receivingId->value]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$receivingId->value]);
+        $laterReceipt = $s->sql->one('sis_history_operations', ['id' => $laterMarker['last_decision_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$laterReceipt['id']]);
+        try {
+            $identities->run($id, true, 500);
+            self::fail('Receiving-pursuit recovery accepted a missing later closure receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_student_programs', $receivingKey));
+        }
+        $s->sql->insert('sis_history_operations', $laterReceipt);
+        self::assertSame('applied', $identities->run($id, true, 500));
+        self::assertSame($closedReceiving, $s->sql->one('sis_student_programs', $receivingKey));
+        $restoredReceivingBinding = $s->sql->one('sis_student_catalogs', ['assignment_id' => $receivingId->value]);
+        self::assertSame($receivingCatalog->value, $restoredReceivingBinding['catalog_id']);
+        self::assertSame($receivingBinding['version'], $restoredReceivingBinding['version']);
+        self::assertSame($laterMarker, $s->sql->one('sis_program_status_streams', $receivingKey));
+        self::assertSame($finalStudent, $s->sql->one('sis_students', $student));
+        self::assertSame($acceptedClosure, $status->commit($studentId, $receivingId, $laterClosure['review_token']));
+
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void
