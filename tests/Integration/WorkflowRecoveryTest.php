@@ -1348,6 +1348,34 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($directRow, $s->sql->one($table, $directKey));
         self::assertSame($directCopy, $s->sql->one($copyTable, $directKey));
         self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
+
+        $declineCopy = $s->sql->one($copyTable, $keys[1]);
+        $s->sql->execute('DELETE FROM sis_withdrawal_request_recovery_copies WHERE id = ?', [$cancelId->value]);
+        $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $keys[1]);
+        $workingAudit = $s->sql->rows('sis_audit', [
+            'subject_id' => $app->value, 'action' => 'admissions.withdrawal_cancel',
+        ], 1)[0];
+        $s->sql->execute('DELETE FROM sis_audit WHERE id = ?', [$workingAudit['id']]);
+        $cancelArgs = $base + ['--withdrawal-request' => $cancelId->value];
+        $declineArgs = $base + ['--withdrawal-request' => $declineId->value];
+        self::assertSame(1, $tester->execute($cancelArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($copyTable, $keys[0]));
+        $s->sql->insert('sis_audit', $workingAudit);
+        foreach ([$cancelArgs, $declineArgs] as $args) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
+        self::assertSame($cancelCopy, $s->sql->one($copyTable, $keys[0]));
+        self::assertSame($declineCopy, $s->sql->one($copyTable, $keys[1]));
+        $s->sql->execute('DELETE FROM sis_admission_withdrawal_requests WHERE id = ?', [$cancelId->value]);
+        self::assertSame('applied', $repair->run($app, $cancelId, true, 500));
+        self::assertSame($rows[0], $s->sql->one($table, $keys[0]));
+        self::assertSame($cancelled, $service->commit($app, $cancel['review_token'], true));
+        $s->access->actor = $staff;
+        self::assertSame($declined, $service->commit($app, $decline['review_token'], false));
     }
 
     public function testAdmissionFollowUpRecoveryPreservesTargetAndAnswerRequests(): void

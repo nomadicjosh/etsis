@@ -87,7 +87,6 @@ final readonly class SqlAdmissionWithdrawalRecovery
             $recordRevision = $record['request_revision'] + $record['version'] - 1;
             $identity = $this->evidence->row('sis_persons', $person->value) ?? throw new CorruptHistoryException();
             if (
-                ($rebuildCopy && !in_array($record['status'], ['pending', 'approved', 'withdrawn'], true)) ||
                 $record['id'] !== $id || $record['application_id'] !== $app ||
                 ($before !== null && $before['application_id'] !== $app) ||
                 ($copy !== null && (
@@ -129,6 +128,8 @@ final readonly class SqlAdmissionWithdrawalRecovery
                 throw new CorruptHistoryException();
             }
             $this->assertDecision($record, $evidence);
+            $workingResolution = $rebuildCopy && in_array($record['status'], ['cancelled', 'declined'], true);
+            $audits = $workingResolution ? $this->verifyWorkingResolutionAudits($record, $revision) : null;
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $wanted = array_intersect_key($record, array_flip([
                 'id', 'application_id', 'owner_user_id', 'status', 'version',
@@ -169,6 +170,7 @@ final readonly class SqlAdmissionWithdrawalRecovery
                 : $currentCopy !== $copy;
             if (
                 $copyChanged || $this->requests->revision($application) !== $revision ||
+                ($workingResolution && $this->verifyWorkingResolutionAudits($record, $revision) !== $audits) ||
                 $this->evidence->row('sis_applications', $app) !== $route ||
                 $this->evidence->row('sis_persons', $person->value) !== $identity ||
                 array_map($this->anchor(...), $streams) !== $anchors ||
@@ -180,6 +182,39 @@ final readonly class SqlAdmissionWithdrawalRecovery
             $budget->checkTime();
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function verifyWorkingResolutionAudits(#[\SensitiveParameter] array $record, int $revision): array
+    {
+        $q = $this->sql->quote(...);
+        $count = $q('withdrawal_count');
+        $opening = $q('opening_count');
+        $closing = $q('closing_count');
+        $action = $q('action');
+        $actor = $q('actor_id');
+        $audit = $this->sql->fetch(
+            "SELECT COUNT(*) AS $count, "
+            . "SUM(CASE WHEN $action = ? AND $actor = ? THEN 1 ELSE 0 END) AS $opening, "
+            . "SUM(CASE WHEN $action = ? AND $actor = ? THEN 1 ELSE 0 END) AS $closing FROM "
+            . $q('sis_audit') . ' WHERE ' . $q('subject_id') . " = ? AND $action IN (?, ?, ?, ?, ?)",
+            [
+                'admissions.withdrawal_request',
+                $record['owner_user_id'],
+                'admissions.withdrawal_' . $record['resolution']['action'],
+                $record['resolution']['actor'],
+                $record['application_id'],
+                'admissions.withdrawal_request',
+                'admissions.withdrawal_cancel',
+                'admissions.withdrawal_decline',
+                'admissions.withdrawal_approve',
+                'admissions.withdrawal_direct',
+            ],
+            1,
+        )[0];
+        if ((int) $audit['withdrawal_count'] !== $revision || !$audit['opening_count'] || !$audit['closing_count']) {
+            throw new CorruptHistoryException();
+        }
+        return $audit;
     }
 
     private function assertDecision(#[\SensitiveParameter] array $record, array $events): void

@@ -302,3 +302,22 @@ formal withdrawal decision.
 
 Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
 reinspect for `ready`.
+
+
+### Rebuild cancelled and declined withdrawal copies
+
+Use this option when the encrypted cancelled or declined request survives and its recovery copy
+is missing or fails authentication.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --withdrawal-request=REQUEST_ULID --rebuild-withdrawal-copy --json
+~~~
+
+The command authenticates the request and its original confirmations. It verifies that the
+application withdrawal audit count matches the current ordering checkpoint and corroborates
+the recorded requester and resolver. It also checks the protected history for a conflicting
+formal decision. Later requests and application decisions retain their recorded effects.
+
+Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
+reinspect for `ready`. Incomplete audit evidence or an authenticated conflicting copy blocks
+the repair.

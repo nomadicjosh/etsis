@@ -33,7 +33,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['checklist-preset', null, 'required', 'Restore routing fields for the selected checklist preset ULID.'],
         ['rebuild-casework-copy', null, 'none', 'Rebuild a missing or unauthenticated casework or checklist copy from the live row.'],
         ['repair-casework-version', null, 'none', 'Restore a damaged revision from verified casework and save audits.'],
-        ['rebuild-withdrawal-copy', null, 'none', 'Rebuild a missing or unauthenticated copy of a verified pending or formal withdrawal request.'],
+        ['rebuild-withdrawal-copy', null, 'none', 'Rebuild a missing or unauthenticated copy of a verified withdrawal request.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
