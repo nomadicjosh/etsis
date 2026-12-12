@@ -127,6 +127,20 @@ final readonly class SqlAdmissionWithdrawalRepository implements AdmissionWithdr
         }
     }
 
+    public function copyFailsAuthentication(#[\SensitiveParameter] array $copy): bool
+    {
+        $sealed = $copy['sealed_data'] ?? null;
+        if (!is_string($sealed) || strlen($sealed) > 200000) {
+            throw new CorruptHistoryException();
+        }
+        try {
+            $this->cipher->open($sealed);
+        } catch (\Defuse\Crypto\Exception\WrongKeyOrModifiedCiphertextException) {
+            return true;
+        }
+        return false;
+    }
+
     public function save(#[\SensitiveParameter] array $request, int $expectedRevision, bool $new): void
     {
         $this->sql->transaction(function () use ($request, $expectedRevision, $new): void {

@@ -1242,7 +1242,7 @@ final class WorkflowRecoveryTest extends TestCase
         $copyTable = 'sis_withdrawal_request_recovery_copies';
         $approvedCopy = $s->sql->one($copyTable, $keys[2]);
         $directCopy = $s->sql->one($copyTable, $directKey);
-        $s->sql->execute('DELETE FROM sis_withdrawal_request_recovery_copies WHERE id = ?', [$pendingId->value]);
+        $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $keys[2]);
         $s->sql->execute('DELETE FROM sis_withdrawal_request_recovery_copies WHERE id = ?', [$directId->value]);
         $console = clone \Codefy\Framework\Helpers\app();
         $console->delegate(\Infrastructure\Projection\SqlAdmissionWithdrawalRecovery::class, fn() => $repair);
@@ -1255,7 +1255,7 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receiptKey['id']]);
         self::assertSame(1, $tester->execute($approvedArgs + ['--apply' => true]));
         self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
-        self::assertSame([], $s->sql->rows($copyTable, $keys[2]));
+        self::assertSame('damaged', $s->sql->one($copyTable, $keys[2])['sealed_data']);
         $s->sql->insert('sis_history_operations', $receipt);
         foreach ([$approvedArgs, $directArgs] as $args) {
             self::assertSame(3, $tester->execute($args));
@@ -1268,6 +1268,18 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($directCopy, $s->sql->one($copyTable, $directKey));
         $s->sql->execute('DELETE FROM sis_admission_withdrawal_requests WHERE id = ?', [$directId->value]);
         self::assertSame('applied', $repair->run($app, $directId, true, 500));
+        self::assertSame($directRow, $s->sql->one($table, $directKey));
+        self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
+
+        $s->sql->update($copyTable, ['sealed_data' => $approvedCopy['sealed_data']], $directKey);
+        self::assertSame(1, $tester->execute($directArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame($approvedCopy['sealed_data'], $s->sql->one($copyTable, $directKey)['sealed_data']);
+        $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $directKey);
+        self::assertSame(3, $tester->execute($directArgs));
+        self::assertSame('damaged', $s->sql->one($copyTable, $directKey)['sealed_data']);
+        self::assertSame(0, $tester->execute($directArgs + ['--apply' => true]));
+        self::assertSame($directCopy, $s->sql->one($copyTable, $directKey));
         self::assertSame($directRow, $s->sql->one($table, $directKey));
         self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
     }

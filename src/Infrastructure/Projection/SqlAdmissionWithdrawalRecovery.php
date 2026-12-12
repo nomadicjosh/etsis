@@ -141,7 +141,7 @@ final readonly class SqlAdmissionWithdrawalRecovery
                         'id' => true, 'application_id' => true, 'status' => true, 'sealed_data' => true,
                     ]),
                 ]];
-                if ($copy !== null && $repair->changed($plan)) {
+                if ($copy !== null && $repair->changed($plan) && !$this->requests->copyFailsAuthentication($copy)) {
                     throw new CorruptHistoryException();
                 }
             }
