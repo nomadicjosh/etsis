@@ -321,3 +321,17 @@ formal decision. Later requests and application decisions retain their recorded 
 Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
 reinspect for `ready`. Incomplete audit evidence or an authenticated conflicting copy blocks
 the repair.
+
+
+### Recover several withdrawal requests together
+
+Pass up to 16 distinct request ULIDs belonging to one application.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --withdrawal-request=FIRST_ULID,SECOND_ULID --json
+~~~
+
+Add `--rebuild-withdrawal-copy` to rebuild the selected copies from authenticated live
+requests. All requests share one replay allowance and one transaction. Missing evidence,
+an exhausted allowance, or a failed write blocks the batch. Inspect first, preserve a
+matching backup, apply during maintenance, and reinspect for `ready`.

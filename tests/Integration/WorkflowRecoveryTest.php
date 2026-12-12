@@ -1376,6 +1376,30 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($cancelled, $service->commit($app, $cancel['review_token'], true));
         $s->access->actor = $staff;
         self::assertSame($declined, $service->commit($app, $decline['review_token'], false));
+
+        $batch = ['--application' => $app->value, '--json' => true,
+            '--withdrawal-request' => $pendingId->value . ',' . $cancelId->value];
+        foreach ([$pendingId, $cancelId] as $missing) {
+            $s->sql->execute('DELETE FROM sis_admission_withdrawal_requests WHERE id = ?', [$missing->value]);
+        }
+        $s->sql->execute('DELETE FROM sis_audit WHERE id = ?', [$workingAudit['id']]);
+        self::assertSame(1, $tester->execute($batch + ['--apply' => true]));
+        self::assertSame([], $s->sql->rows($table, $keys[2]));
+        self::assertSame([], $s->sql->rows($table, $keys[0]));
+        $s->sql->insert('sis_audit', $workingAudit);
+        self::assertSame(3, $tester->execute($batch));
+        self::assertSame([], $s->sql->rows($table, $keys[2]));
+        self::assertSame(0, $tester->execute($batch + ['--apply' => true]));
+        self::assertSame($approvedRow, $s->sql->one($table, $keys[2]));
+        self::assertSame($rows[0], $s->sql->one($table, $keys[0]));
+        $s->sql->execute('DELETE FROM sis_withdrawal_request_recovery_copies WHERE id = ?', [$pendingId->value]);
+        $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $keys[0]);
+        $rebuildBatch = $batch + ['--rebuild-withdrawal-copy' => true];
+        self::assertSame(0, $tester->execute($rebuildBatch + ['--apply' => true]));
+        self::assertSame($approvedCopy, $s->sql->one($copyTable, $keys[2]));
+        self::assertSame($cancelCopy, $s->sql->one($copyTable, $keys[0]));
+        self::assertSame(0, $tester->execute($rebuildBatch));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
     }
 
     public function testAdmissionFollowUpRecoveryPreservesTargetAndAnswerRequests(): void
