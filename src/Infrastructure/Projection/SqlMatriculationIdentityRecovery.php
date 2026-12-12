@@ -120,10 +120,21 @@ final readonly class SqlMatriculationIdentityRecovery
                 $receivingCatalogs,
             );
             if ($beforePursuit === null) {
-                if ($primaryState !== null && $pursuitState->facts()['status'] !== 'active') {
+                $cohort = $pursuitState->cohort() ?? $pursuitState->assignmentSource()['cohort'];
+            }
+            $selection = $primaryState?->selection();
+            if ($selection !== null) {
+                $selectedId = $selection['assignment_id'];
+                $selected = $selectedId === $pursuit
+                    ? $pursuitState->facts()
+                    : ($receivingPlans[$selectedId]['sis_student_programs']['wanted'] ?? null);
+                if (
+                    $selected === null || $selected['status'] !== 'active' ||
+                    $selected['student_id'] !== $student || $selected['program_id'] !== $selection['program_id'] ||
+                    $selected['entry_term_id'] !== $selection['entry_term_id']
+                ) {
                     throw new CorruptHistoryException();
                 }
-                $cohort = $pursuitState->cohort() ?? $pursuitState->assignmentSource()['cohort'];
             }
             $check = $this->ledger->inspect(
                 $this->applications->application($application),
@@ -148,7 +159,7 @@ final readonly class SqlMatriculationIdentityRecovery
             if ($beforeStudent === null) {
                 $plan['sis_students'] = ['before' => null, 'wanted' => [
                     'id' => $student, 'person_id' => $person->value, 'entry_term_id' => $facts['entry_term_id'],
-                    'active' => (int) $activityState->active(), 'primary_program_id' => $facts['program_id'],
+                    'active' => (int) $activityState->active(), 'primary_program_id' => $selection['program_id'],
                 ]];
             }
             if ($activityState !== null) {
@@ -161,7 +172,7 @@ final readonly class SqlMatriculationIdentityRecovery
                 $plan['sis_primary_program_streams'] = [
                     'before' => $this->evidence->row('sis_primary_program_streams', $student),
                     'wanted' => [
-                        'id' => $student, 'assignment_id' => $pursuit,
+                        'id' => $student, 'assignment_id' => $selection['assignment_id'],
                         'stream_version' => $primaryState->playhead(), 'last_decision_id' => $primaryState->decision(),
                     ],
                 ];
@@ -289,7 +300,7 @@ final readonly class SqlMatriculationIdentityRecovery
         if (
             $root->playhead() !== (int) $anchor['version'] || $root->person() !== $facts['person_id'] ||
             $root->entryTerm() !== $facts['entry_term_id'] ||
-            array_intersect_key($root->selection() ?? [], $selection) != $selection
+            $root->selection() === null
         ) {
             throw new CorruptHistoryException();
         }

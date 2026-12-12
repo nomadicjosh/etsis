@@ -518,6 +518,33 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($latestRow, $s->sql->one('sis_student_programs', $latestKey));
         self::assertSame($acceptedClosure, $assignmentService->changeProgram($studentId, $laterChange['review_token']));
 
+        $latestPrimary = $s->sql->one('sis_primary_program_streams', $student);
+        foreach ([$pursuit, $receivingKey, $latestKey] as $missing) {
+            $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$missing['id']]);
+            $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$missing['id']]);
+            $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$missing['id']]);
+        }
+        $s->sql->execute('DELETE FROM sis_primary_program_streams WHERE id = ?', [$student['id']]);
+        $s->sql->execute('DELETE FROM sis_students WHERE id = ?', [$student['id']]);
+        $primaryReceipt = $s->sql->one('sis_history_operations', ['id' => $latestPrimary['last_decision_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$primaryReceipt['id']]);
+        try {
+            $identities->run($id, true, 500);
+            self::fail('Student recovery accepted a missing replacement designation receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_students', $student));
+            self::assertSame([], $s->sql->rows('sis_student_programs', $latestKey));
+        }
+        $s->sql->insert('sis_history_operations', $primaryReceipt);
+        self::assertSame('needs_reconciliation', $identities->run($id, false, 500));
+        self::assertSame('applied', $identities->run($id, true, 500));
+        self::assertSame($finalStudent, $s->sql->one('sis_students', $student));
+        self::assertSame($latestPrimary, $s->sql->one('sis_primary_program_streams', $student));
+        self::assertSame($latestRow, $s->sql->one('sis_student_programs', $latestKey));
+        self::assertSame($closedReceiving, $s->sql->one('sis_student_programs', $receivingKey));
+        self::assertSame($closedRow, $s->sql->one('sis_student_programs', $pursuit));
+        self::assertSame($acceptedClosure, $assignmentService->changeProgram($studentId, $laterChange['review_token']));
+
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void
