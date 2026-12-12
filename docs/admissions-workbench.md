@@ -408,6 +408,25 @@ result is `needs_reconciliation`. Reinspect for `ready` and confirm the recorded
 and answers in the authorized view. If a required encrypted artifact or receipt cannot be verified,
 the whole repair stops. Working requests and original document files use their own recovery procedures.
 
+### Rebuild submitted-answer recovery copies
+
+If the live original and revised submissions are readable but their encrypted recovery copies
+are missing or damaged, inspect the application with this option.
+
+~~~sh
+php codex sis:projections:application-routing --application=APPLICATION_ULID --repair-answer-copies --json
+~~~
+
+The command authenticates the live submissions and checks their recorded identities and content
+against the admission history and original receipts. For `needs_reconciliation`, preserve a
+matched backup, drain writers, repeat with `--apply` during maintenance, and reinspect for `ready`.
+The repair restores the copies and can reconcile the application route from its own evidence.
+It leaves the live answer rows and intake index intact.
+
+Use `--with-answers` in a separate run when verified recovery copies are available and the live
+answer rows are damaged. If neither source can verify, use the
+[matching backup procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+
 ## Restore applicant correction follow-ups and receipts
 
 Use the original application and follow-up ULIDs. For an answer follow-up, verify the submitted answer

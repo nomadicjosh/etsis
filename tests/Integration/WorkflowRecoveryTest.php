@@ -1631,6 +1631,34 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($original, $s->sql->one($originalTable, $originalKey));
         self::assertSame('ready', $routing->run($id, false, 500, withAnswers: true));
         self::assertSame($accepted, $offers->commit($id, $response['review_token'], true));
+
+        $submissionCopies = 'sis_form_submission_copies';
+        $expectedOriginalCopy = $s->sql->one($submissionCopies, $originalKey);
+        $expectedRevisionCopy = $s->sql->one($revisionCopies, $revisionKey);
+        $s->sql->execute('DELETE FROM sis_form_submission_copies WHERE id = ?', [$original['id']]);
+        $s->sql->update($revisionCopies, ['sealed_data' => 'damaged'], $revisionKey);
+        $damagedCopy = $s->sql->one($revisionCopies, $revisionKey);
+        $s->sql->update($table, ['sealed_data' => 'unreadable'], $revisionKey);
+        $copyArguments = ['--application' => $id->value, '--repair-answer-copies' => true, '--json' => true];
+        self::assertSame(1, $tester->execute($copyArguments + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($submissionCopies, $originalKey));
+        self::assertSame($damagedCopy, $s->sql->one($revisionCopies, $revisionKey));
+        $s->sql->update($table, ['sealed_data' => $row['sealed_data']], $revisionKey);
+        self::assertSame(3, $tester->execute($copyArguments));
+        self::assertSame([], $s->sql->rows($submissionCopies, $originalKey));
+        self::assertSame(0, $tester->execute($copyArguments + ['--apply' => true]));
+        self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+        self::assertSame($expectedOriginalCopy, $s->sql->one($submissionCopies, $originalKey));
+        self::assertSame($expectedRevisionCopy, $s->sql->one($revisionCopies, $revisionKey));
+        self::assertSame(0, $tester->execute($copyArguments));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$revisionKey['id']]);
+        $s->sql->execute('DELETE FROM sis_form_submissions WHERE id = ?', [$original['id']]);
+        self::assertSame('applied', $routing->run($id, true, 500, withAnswers: true));
+        self::assertSame($row, $s->sql->one($table, $revisionKey));
+        self::assertSame($original, $s->sql->one($originalTable, $originalKey));
+        self::assertSame($accepted, $offers->commit($id, $response['review_token'], true));
     }
 
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void

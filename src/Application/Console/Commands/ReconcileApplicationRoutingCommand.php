@@ -28,6 +28,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
         ['matriculation-identities', null, 'none', 'Repair the original student and verified pursuit rows and lifecycle markers.'],
         ['independent-pursuit', null, 'required', 'Up to 16 comma-separated pursuit ULIDs, with --matriculation-identities.'],
         ['with-answers', null, 'none', 'Restore verified original and revised answers and the intake view with application routing.'],
+        ['repair-answer-copies', null, 'none', 'Restore submitted-answer recovery copies from verified live records.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified application data during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -41,9 +42,11 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
             $independent = $this->getOptions('independent-pursuit');
             $identities = $this->getOptions('matriculation-identities') === true;
             $withAnswers = $this->getOptions('with-answers') === true;
+            $repairCopies = $this->getOptions('repair-answer-copies') === true;
             $limit = $this->getOptions('events') ?? '500';
             if (
                 !is_string($limit) || ($withAnswers && $identities) ||
+                ($repairCopies && ($withAnswers || $identities)) ||
                 ($original === null && !is_string($application)) ||
                 ($original !== null && (!is_string($original) || $application !== null)) ||
                 ($original !== null && $independent !== null) ||
@@ -70,6 +73,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
                     $apply,
                     (int) $limit,
                     $withAnswers,
+                    $repairCopies,
                 );
             } elseif ($identities) {
                 $status = $this->codefy->make(SqlMatriculationIdentityRecovery::class)->run(
@@ -84,6 +88,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
                     $apply,
                     (int) $limit,
                     $withAnswers,
+                    $repairCopies,
                 );
             }
             $result = ['status' => $status];

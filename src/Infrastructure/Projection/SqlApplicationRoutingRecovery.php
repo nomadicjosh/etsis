@@ -45,12 +45,12 @@ final readonly class SqlApplicationRoutingRecovery
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $application, bool $apply, int $limit, bool $withAnswers = false): string
+    public function run(EntityId $application, bool $apply, int $limit, bool $withAnswers = false, bool $repairCopies = false): string
     {
-        return $this->repair($application, $apply, $this->budget($limit), $withAnswers);
+        return $this->repair($application, $apply, $this->budget($limit), $withAnswers, $repairCopies);
     }
 
-    public function runForOriginalPursuit(EntityId $pursuit, bool $apply, int $limit, bool $withAnswers = false): string
+    public function runForOriginalPursuit(EntityId $pursuit, bool $apply, int $limit, bool $withAnswers = false, bool $repairCopies = false): string
     {
         $budget = $this->budget($limit);
         if ($apply && $this->maintenance->status()->status !== 'down') {
@@ -58,7 +58,7 @@ final readonly class SqlApplicationRoutingRecovery
         }
         $route = new SqlOriginalPursuitMatriculationRoute($this->sql, $this->history, $this->evidence);
         $application = $route->application($pursuit, $budget);
-        return $application === null ? 'not_found' : $this->repair($application, $apply, $budget, $withAnswers, $pursuit);
+        return $application === null ? 'not_found' : $this->repair($application, $apply, $budget, $withAnswers, $repairCopies, $pursuit);
     }
 
     private function budget(int $limit): HistoryReadBudget
@@ -74,17 +74,18 @@ final readonly class SqlApplicationRoutingRecovery
         bool $apply,
         HistoryReadBudget $budget,
         bool $withAnswers,
+        bool $repairCopies,
         ?EntityId $original = null,
     ): string {
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
         }
-        return $this->transactions->run(function () use ($application, $apply, $window, $budget, $original, $withAnswers): string {
+        return $this->transactions->run(function () use ($application, $apply, $window, $budget, $original, $withAnswers, $repairCopies): string {
             $id = $application->value;
             $before = $this->evidence->row(self::TABLE, $id);
             $copy = $this->evidence->row(SqlApplicationRevisionCheckpoint::TABLE, $id);
-            if ($before === null && $copy === null) {
+            if ($before === null && ($copy === null || $repairCopies)) {
                 return 'not_found';
             }
             $checkpoint = $copy === null ? [] : $this->checkpoint->open($copy);
@@ -147,7 +148,7 @@ final readonly class SqlApplicationRoutingRecovery
             }
             $binding = $this->binding($facts, $mat);
             $receipts = $artifacts = [];
-            $recoverAnswers = $withAnswers || $before === null;
+            $recoverAnswers = $withAnswers || $repairCopies || $before === null;
             $answers = new SqlApplicationAnswerEvidence($this->sql, $this->evidence, $this->revisions);
             $check = $this->ledger->inspect(
                 $expected,
@@ -171,8 +172,9 @@ final readonly class SqlApplicationRoutingRecovery
                 revisionArtifact: !$recoverAnswers ? null : static function (EntityId $revision) use (
                     $answers,
                     &$artifacts,
+                    $repairCopies,
                 ): array {
-                    return $answers->revision($revision, $artifacts);
+                    return $answers->revision($revision, $artifacts, $repairCopies);
                 },
                 submissionArtifact: !$recoverAnswers ? null : static function (
                     array $birth,
@@ -180,8 +182,9 @@ final readonly class SqlApplicationRoutingRecovery
                 ) use (
                     $answers,
                     &$artifacts,
+                    $repairCopies,
                 ): ?array {
-                    return $answers->submission($birth, $actor, $artifacts);
+                    return $answers->submission($birth, $actor, $artifacts, $repairCopies);
                 },
             );
             if (
@@ -199,7 +202,7 @@ final readonly class SqlApplicationRoutingRecovery
             $plan = [self::TABLE => ['before' => $before, 'wanted' => $wanted]];
             $intakePlan = [];
             $fact = $check['submission_fact'];
-            if ($recoverAnswers && $fact !== null) {
+            if (!$repairCopies && $recoverAnswers && $fact !== null) {
                 $claims = $this->sql->rows('sis_application_intake', ['source_event_id' => $fact->event->value], 2);
                 if ($claims !== [] && array_column($claims, 'id') !== [$id]) {
                     throw new CorruptHistoryException();
@@ -210,9 +213,7 @@ final readonly class SqlApplicationRoutingRecovery
                 ];
             }
             $changed = $repair->changed($plan + $intakePlan);
-            foreach ($artifacts as $items) {
-                $changed = $repair->changed($items) || $changed;
-            }
+
             if (
                 $this->evidence->row(self::TABLE, $id) !== $before ||
                 $this->binding($facts, $mat) !== $binding ||
@@ -223,7 +224,7 @@ final readonly class SqlApplicationRoutingRecovery
             if ($apply) {
                 $repair->apply($plan);
             }
-            $this->restoreAnswerEvidence($artifacts, $apply, $repair, $budget);
+            $changed = $this->restoreAnswerEvidence($artifacts, $apply, $repair, $budget, $repairCopies) || $changed;
             if ($apply) {
                 $repair->apply($intakePlan);
             }
@@ -302,7 +303,9 @@ final readonly class SqlApplicationRoutingRecovery
         bool $apply,
         SqlProjectionRowRepair $repair,
         HistoryReadBudget $budget,
-    ): void {
+        bool $repairCopies,
+    ): bool {
+        $changed = false;
         foreach ($plans as $table => $items) {
             $copies = $table === SqlApplicationAnswerEvidence::SUBMISSIONS
             ? SqlApplicationAnswerEvidence::SUBMISSION_COPIES
@@ -315,11 +318,20 @@ final readonly class SqlApplicationRoutingRecovery
                 ) {
                     throw new ConcurrentModificationException();
                 }
+                $plan = [$table => $item];
+                if ($repairCopies) {
+                    $sealed = $table === SqlApplicationAnswerEvidence::SUBMISSIONS ? 'encrypted_answers' : 'sealed_data';
+                    $plan = [$copies => ['before' => $item['copy'], 'wanted' => [
+                        'id' => $id, 'sealed_data' => $item['wanted'][$sealed],
+                    ]]];
+                }
+                $changed = $repair->changed($plan) || $changed;
                 if ($apply) {
-                    $repair->apply([$table => $item]);
+                    $repair->apply($plan);
                 }
             }
         }
+        return $changed;
     }
 
     private function anchor(StreamReference $stream): ?array

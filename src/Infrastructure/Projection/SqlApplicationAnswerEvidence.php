@@ -23,7 +23,7 @@ final readonly class SqlApplicationAnswerEvidence
     ) {
     }
 
-    public function revision(EntityId $revision, array &$plan): array
+    public function revision(EntityId $revision, array &$plan, bool $fromLive = false): array
     {
         $id = $revision->value;
         if (isset($plan[self::REVISIONS][$id])) {
@@ -31,7 +31,7 @@ final readonly class SqlApplicationAnswerEvidence
         }
         $before = $this->evidence->row(self::REVISIONS, $id);
         $copy = $this->evidence->row(self::REVISION_COPIES, $id);
-        $source = $copy ?? $before ?? throw new CorruptHistoryException();
+        $source = ($fromLive ? $before : ($copy ?? $before)) ?? throw new CorruptHistoryException();
         $record = $this->revisions->retainedSubmission($source);
         $wanted = array_intersect_key($record, array_flip([
             'id', 'application_id', 'owner_user_id', 'status', 'version',
@@ -39,12 +39,19 @@ final readonly class SqlApplicationAnswerEvidence
         if ($before !== null && $before['application_id'] !== $wanted['application_id']) {
             throw new CorruptHistoryException();
         }
+        if ($fromLive && array_diff_assoc($wanted, $before ?? []) !== []) {
+            throw new CorruptHistoryException();
+        }
         $plan[self::REVISIONS][$id] = ['before' => $before, 'wanted' => $wanted, 'copy' => $copy];
         return $record;
     }
 
-    public function submission(#[\SensitiveParameter] array $birth, EntityId $actor, array &$plan): ?array
-    {
+    public function submission(
+        #[\SensitiveParameter] array $birth,
+        EntityId $actor,
+        array &$plan,
+        bool $fromLive = false,
+    ): ?array {
         $reference = $birth['source']['submission'];
         if ($reference === null) {
             return null;
@@ -57,7 +64,8 @@ final readonly class SqlApplicationAnswerEvidence
         if ($before !== null && $before['application_id'] !== $application) {
             throw new CorruptHistoryException();
         }
-        $sealed = $copy['sealed_data'] ?? $before['encrypted_answers'] ?? throw new CorruptHistoryException();
+        $live = $before['encrypted_answers'] ?? null;
+        $sealed = ($fromLive ? $live : ($copy['sealed_data'] ?? $live)) ?? throw new CorruptHistoryException();
         $wanted = [
             'id' => $id,
             'form_id' => $reference['form_id'],
@@ -66,6 +74,9 @@ final readonly class SqlApplicationAnswerEvidence
             'encrypted_answers' => $sealed,
             'fingerprint' => $reference['fingerprint'],
         ];
+        if ($fromLive && array_diff_assoc($wanted, $before ?? []) !== []) {
+            throw new CorruptHistoryException();
+        }
         $plan[self::SUBMISSIONS][$id] = ['before' => $before, 'wanted' => $wanted, 'copy' => $copy];
         return $wanted;
     }
