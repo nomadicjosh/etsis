@@ -392,6 +392,22 @@ a checkpoint, mismatched identities, and unverified receipts require the [matche
 The `--events` allowance covers both source replay and independent verification.
 
 
+### Restore application routing and submitted answers together
+
+Use this option when the application row survives and intake or submitted-answer rows also need
+repair. It verifies protected admission decisions and original receipts before restoring the
+application route, intake index, and backed original and revised answer artifacts in one transaction.
+
+~~~sh
+php codex sis:projections:application-routing --application=APPLICATION_ULID --with-answers --json
+~~~
+
+You can also supply `--original-pursuit=PURSUIT_ULID` for an eligible matriculated application.
+Inspect first, preserve a matched backup, and repeat with `--apply` during maintenance when the
+result is `needs_reconciliation`. Reinspect for `ready` and confirm the recorded offer outcome
+and answers in the authorized view. If a required encrypted artifact or receipt cannot be verified,
+the whole repair stops. Working requests and original document files use their own recovery procedures.
+
 ## Restore applicant correction follow-ups and receipts
 
 Use the original application and follow-up ULIDs. For an answer follow-up, verify the submitted answer

@@ -1585,6 +1585,52 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame('Fictional revision.', $answers->current($id, true)['answers']['statement']);
         self::assertSame('Fictional original.', $answers->current($id, true, original: true)['answers']['statement']);
         self::assertSame($accepted, $offers->commit($id, $response['review_token'], true));
+
+        $applicationKey = ['id' => $id->value];
+        $applicationRow = $s->sql->one('sis_applications', $applicationKey);
+        $intake = $s->sql->one('sis_application_intake', $applicationKey);
+        $routing = new \Infrastructure\Projection\SqlApplicationRoutingRecovery(
+            $s->sql,
+            $history,
+            $s->admissions,
+            $s->decisionLedger(),
+            $mode,
+            $s->transactions,
+            new \Infrastructure\Persistence\SqlApplicationRevisionCheckpoint($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlApplicationRevisionRepository($s->sql, $s->dropCipher),
+        );
+        $s->sql->update('sis_applications', ['version' => 0], $applicationKey);
+        $s->sql->execute('DELETE FROM sis_application_intake WHERE id = ?', [$id->value]);
+        $s->sql->execute('DELETE FROM sis_form_submissions WHERE id = ?', [$original['id']]);
+        $s->sql->update($table, ['sealed_data' => 'unreadable'], $revisionKey);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation]);
+        try {
+            $routing->run($id, true, 500, withAnswers: true);
+            self::fail('Coupled routing and answer recovery accepted a missing decision receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame(0, (int) $s->sql->one('sis_applications', $applicationKey)['version']);
+            self::assertSame([], $s->sql->rows('sis_application_intake', $applicationKey));
+            self::assertSame([], $s->sql->rows($originalTable, $originalKey));
+            self::assertSame('unreadable', $s->sql->one($table, $revisionKey)['sealed_data']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $console = clone \Codefy\Framework\Helpers\app();
+        $console->delegate(\Infrastructure\Projection\SqlApplicationRoutingRecovery::class, fn() => $routing);
+        $tester = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcileApplicationRoutingCommand($console),
+        );
+        $arguments = ['--application' => $id->value, '--with-answers' => true, '--json' => true];
+        self::assertSame(3, $tester->execute($arguments));
+        self::assertSame(['status' => 'needs_reconciliation'], json_decode($tester->getDisplay(), true));
+        self::assertSame([], $s->sql->rows($originalTable, $originalKey));
+        self::assertSame(0, $tester->execute($arguments + ['--apply' => true]));
+        self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+        self::assertSame($applicationRow, $s->sql->one('sis_applications', $applicationKey));
+        self::assertSame($intake, $s->sql->one('sis_application_intake', $applicationKey));
+        self::assertSame($row, $s->sql->one($table, $revisionKey));
+        self::assertSame($original, $s->sql->one($originalTable, $originalKey));
+        self::assertSame('ready', $routing->run($id, false, 500, withAnswers: true));
+        self::assertSame($accepted, $offers->commit($id, $response['review_token'], true));
     }
 
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void

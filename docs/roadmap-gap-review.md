@@ -1003,6 +1003,10 @@ The [original-pursuit selector](admissions-workbench.md#recover-matriculation-by
 locates the initiating matriculation through its protected opening assignment and receipt, then
 uses the same coupled repair when the pursuit row is missing. With the original student and pursuit intact, it can also restore the missing application from its verified checkpoint.
 
+The [routing and submitted-answer repair](admissions-workbench.md#restore-application-routing-and-submitted-answers-together)
+can also restore the intake index and verified original and revised answer artifacts when the
+application row survives, in the same transaction as the application route.
+
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change
 for a legacy pursuit with a verified opening observation. It can also recreate an independently opened pursuit under its original ULID when the opening assignment and original receipts verify. For surviving graduated pursuits it verifies the linked conferral and closure receipts before applying repair.

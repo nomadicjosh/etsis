@@ -27,6 +27,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
         ['original-pursuit', null, 'required', 'Original matriculated pursuit ULID, used in place of --application.'],
         ['matriculation-identities', null, 'none', 'Repair the original student and verified pursuit rows and lifecycle markers.'],
         ['independent-pursuit', null, 'required', 'Up to 16 comma-separated pursuit ULIDs, with --matriculation-identities.'],
+        ['with-answers', null, 'none', 'Restore verified original and revised answers and the intake view with application routing.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified application data during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -39,9 +40,10 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
             $original = $this->getOptions('original-pursuit');
             $independent = $this->getOptions('independent-pursuit');
             $identities = $this->getOptions('matriculation-identities') === true;
+            $withAnswers = $this->getOptions('with-answers') === true;
             $limit = $this->getOptions('events') ?? '500';
             if (
-                !is_string($limit) ||
+                !is_string($limit) || ($withAnswers && $identities) ||
                 ($original === null && !is_string($application)) ||
                 ($original !== null && (!is_string($original) || $application !== null)) ||
                 ($original !== null && $independent !== null) ||
@@ -56,13 +58,18 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
                 static fn (string $value): EntityId => new EntityId(trim($value)),
                 explode(',', $independent, 17),
             );
-            if ($original !== null) {
-                $class = $identities ? SqlMatriculationIdentityRecovery::class : SqlApplicationRoutingRecovery::class;
-                $repair = $this->codefy->make($class);
-                $status = $repair->runForOriginalPursuit(
+            if ($original !== null && $identities) {
+                $status = $this->codefy->make(SqlMatriculationIdentityRecovery::class)->runForOriginalPursuit(
                     new EntityId($original),
                     $apply,
                     (int) $limit,
+                );
+            } elseif ($original !== null) {
+                $status = $this->codefy->make(SqlApplicationRoutingRecovery::class)->runForOriginalPursuit(
+                    new EntityId($original),
+                    $apply,
+                    (int) $limit,
+                    $withAnswers,
                 );
             } elseif ($identities) {
                 $status = $this->codefy->make(SqlMatriculationIdentityRecovery::class)->run(
@@ -76,6 +83,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
                     new EntityId($application),
                     $apply,
                     (int) $limit,
+                    $withAnswers,
                 );
             }
             $result = ['status' => $status];
