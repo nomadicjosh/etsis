@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Infrastructure\Projection;
 
+use Defuse\Crypto\Exception\WrongKeyOrModifiedCiphertextException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
@@ -83,13 +84,21 @@ final readonly class SqlAdmissionCaseworkRecovery
                 if (!$this->same($before, $wanted)) {
                     throw new CorruptHistoryException();
                 }
-                if ($copy !== null && !$this->same($this->casework->openRecoveryCopy($scope, $id, $copy), $wanted)) {
+                $readable = null;
+                if ($copy !== null) {
+                    try {
+                        $readable = $this->casework->openRecoveryCopy($scope, $id, $copy);
+                    } catch (WrongKeyOrModifiedCiphertextException) {
+                        // The intact live row still needs save-audit verification below.
+                    }
+                }
+                if ($readable !== null && !$this->same($readable, $wanted)) {
                     throw new CorruptHistoryException();
                 }
-                if ($copy === null) {
+                if ($readable === null) {
                     $this->verifySaveAudit($id, $preset, $source);
                     if ($apply) {
-                        $this->casework->recreateRecoveryCopy($scope, $id, $source);
+                        $this->casework->rebuildRecoveryCopy($scope, $id, $source, $copy);
                         $copy = $this->sql->rows($scope, $copyKey, 1)[0] ?? throw new ConcurrentModificationException();
                         if (!$this->same($this->casework->openRecoveryCopy($scope, $id, $copy), $wanted)) {
                             throw new ConcurrentModificationException();

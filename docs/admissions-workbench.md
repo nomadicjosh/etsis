@@ -489,7 +489,7 @@ verified copy exists, or when a required version or identity cannot be verified.
 
 ### Rebuild missing casework and checklist copies
 
-Use the rebuild option when the live row is intact and its recovery copy is missing.
+Use the rebuild option when the live row is intact and its recovery copy is missing or fails authentication.
 
 ~~~sh
 php codex sis:projections:application-artifacts --application=APPLICATION_ULID --casework --rebuild-casework-copy --json
@@ -499,11 +499,10 @@ php codex sis:projections:application-artifacts --checklist-preset=PRESET_ULID -
 The command authenticates the live envelope and checks the routing fields and revision. It
 also checks that the number of saved update audits matches the revision and that the latest
 audit actor can be verified against the row. Rebuild supports up to 999 saved updates per record.
-Incomplete audit evidence, ambiguous latest actors, damage to the live row, or a conflicting
-existing copy stop this procedure.
+Incomplete audit evidence, ambiguous latest actors, or damage to the live row stop this procedure. An authenticated copy that disagrees with the live row remains in place for reconciliation.
 
 Inspect first, preserve a matched backup, and repeat with `--apply` during maintenance for
-`needs_reconciliation`. Reinspect for `ready`. The rebuild writes only the missing encrypted copy.
+`needs_reconciliation`. Reinspect for `ready`. The rebuild writes only the encrypted recovery copy.
 
 ## Restore application and matriculation together
 

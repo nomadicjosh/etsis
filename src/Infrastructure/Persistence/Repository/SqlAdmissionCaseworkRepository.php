@@ -173,10 +173,19 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
         return $data['row'];
     }
 
-    public function recreateRecoveryCopy(string $scope, EntityId $id, #[\SensitiveParameter] array $row): void
-    {
-        $this->assertNoCopy($scope, $id);
-        $this->capture($scope, $id, $row);
+    public function rebuildRecoveryCopy(
+        string $scope,
+        EntityId $id,
+        #[\SensitiveParameter] array $row,
+        #[\SensitiveParameter] ?array $before,
+    ): void {
+        $key = ['id' => $id->value];
+        $values = $this->sealCopy($scope, $id, $row);
+        if ($before === null) {
+            $this->sql->insert($scope, $key + $values);
+        } elseif ($this->sql->update($scope, $values, $key + ['sealed_data' => $before['sealed_data']]) !== 1) {
+            throw new ConcurrentModificationException('Admissions recovery copy changed.');
+        }
     }
 
     private function assertNoCopy(string $scope, EntityId $id): void
@@ -189,14 +198,19 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
     private function capture(string $scope, EntityId $id, #[\SensitiveParameter] array $row): void
     {
         $key = ['id' => $id->value];
-        $values = ['sealed_data' => $this->cipher->seal(json_encode([
-            'scope' => $scope, 'id' => $id->value, 'row' => $row,
-        ], JSON_THROW_ON_ERROR))];
+        $values = $this->sealCopy($scope, $id, $row);
         if ($this->sql->rows($scope, $key, 1) === []) {
             $this->sql->insert($scope, $key + $values);
         } elseif ($this->sql->update($scope, $values, $key) !== 1) {
             throw new ConcurrentModificationException('Admissions recovery copy changed.');
         }
+    }
+
+    private function sealCopy(string $scope, EntityId $id, #[\SensitiveParameter] array $row): array
+    {
+        return ['sealed_data' => $this->cipher->seal(json_encode([
+            'scope' => $scope, 'id' => $id->value, 'row' => $row,
+        ], JSON_THROW_ON_ERROR))];
     }
 
     public function lockPreset(EntityId $id): void

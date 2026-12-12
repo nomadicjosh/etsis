@@ -1010,7 +1010,7 @@ application row survives, in the same transaction as the application route. A se
 The [coupled repair](admissions-workbench.md#restore-application-and-matriculation-together)
 restores a missing application, student, and original pursuit in the same transaction. It can include up to 16 explicitly selected independent pursuits with verified assignments.
 [Casework and checklist routing](admissions-workbench.md#restore-casework-and-checklist-routing)
-can be restored from a readable matching-version working envelope. Saves after migration also capture encrypted copies that restore missing rows under their original identities. A separate rebuild restores missing casework and preset copies from intact live rows corroborated by their save audits.
+can be restored from a readable matching-version working envelope. Saves after migration also capture encrypted copies that restore missing rows under their original identities. A separate rebuild restores missing or unauthenticated casework and preset copies from intact live rows corroborated by their save audits. Authenticated disagreements require reconciliation.
 
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change

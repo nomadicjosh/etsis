@@ -31,7 +31,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['follow-up', null, 'required', 'Restore only the selected admissions correction follow-up.'],
         ['casework', null, 'none', 'Restore routing fields from the selected application casework envelope.'],
         ['checklist-preset', null, 'required', 'Restore routing fields for the selected checklist preset ULID.'],
-        ['rebuild-casework-copy', null, 'none', 'Recreate a missing casework or checklist recovery copy from the live row.'],
+        ['rebuild-casework-copy', null, 'none', 'Rebuild a missing or unauthenticated casework or checklist copy from the live row.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],

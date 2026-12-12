@@ -1734,6 +1734,7 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($original, $s->sql->one($caseTable, $caseKey));
         self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
 
+        $originalCopy = $s->sql->one('sis_admission_case_recovery_copies', ['id' => $fixture->application->value]);
         $fixture->service->save($fixture->application, ['office' => 'Registrar'], 1, 'keep');
         $laterCase = $s->sql->one($caseTable, $caseKey);
         $s->sql->execute('DELETE FROM sis_admission_cases WHERE id = ?', [$laterCase['id']]);
@@ -1785,6 +1786,27 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
         self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
         self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+        $s->sql->execute('DELETE FROM sis_admission_cases WHERE id = ?', [$laterCase['id']]);
+        $s->sql->execute('DELETE FROM sis_admission_checklists WHERE id = ?', [$preset->value]);
+        self::assertSame(0, $tester->execute($caseArgs + ['--apply' => true]));
+        self::assertSame(0, $tester->execute($presetArgs + ['--apply' => true]));
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+
+        $s->sql->update($copies, ['sealed_data' => $originalCopy['sealed_data']], $copyKey);
+        self::assertSame(1, $tester->execute($caseCopyArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame($originalCopy, $s->sql->one($copies, $copyKey));
+        $s->sql->update($copies, ['sealed_data' => 'damaged'], $copyKey);
+        $s->sql->update($presetCopies, ['sealed_data' => 'damaged'], $presetKey);
+        foreach ([[$caseCopyArgs, $copies, $copyKey], [$presetCopyArgs, $presetCopies, $presetKey]] as [$args, $table, $key]) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame('damaged', $s->sql->one($table, $key)['sealed_data']);
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
         $s->sql->execute('DELETE FROM sis_admission_cases WHERE id = ?', [$laterCase['id']]);
         $s->sql->execute('DELETE FROM sis_admission_checklists WHERE id = ?', [$preset->value]);
         self::assertSame(0, $tester->execute($caseArgs + ['--apply' => true]));
