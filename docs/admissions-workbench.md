@@ -484,6 +484,20 @@ An authenticated conflicting copy or missing required audit evidence blocks repa
 Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
 reinspect for `ready`.
 
+### Recover several admissions follow-ups together
+
+Pass up to 16 distinct follow-up ULIDs for the same application. The command verifies each
+selected request and its save audits. All requests share one replay allowance and one transaction.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --follow-up=FIRST_ULID,SECOND_ULID --json
+~~~
+
+Add `--rebuild-follow-up-copy` to rebuild the selected copies from authenticated live requests.
+Any missing evidence, failed write, or exhausted replay allowance stops the full repair.
+Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
+reinspect for `ready`.
+
 ## Restore casework and checklist routing
 
 Use these commands when application casework or a checklist preset is missing or damaged.

@@ -1521,6 +1521,33 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame('applied', $repair->run($app, $program, true, 500));
         self::assertSame('ready', $repair->run($app, $program, false, 500));
         self::assertSame($rows[0], $s->sql->one($table, $keys[0]));
+
+        $batch = ['--application' => $app->value, '--follow-up' => $program->value . ',' . $answers->value, '--json' => true];
+        foreach ([$program, $answers] as $missing) {
+            $s->sql->execute('DELETE FROM sis_admission_change_requests WHERE id = ?', [$missing->value]);
+        }
+        $s->sql->execute('DELETE FROM sis_audit WHERE id = ?', [$audit['id']]);
+        self::assertSame(1, $tester->execute($batch + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($table, $keys[0]));
+        self::assertSame([], $s->sql->rows($table, $keys[2]));
+        $s->sql->insert('sis_audit', $audit);
+        self::assertSame(3, $tester->execute($batch + ['--events' => '1']));
+        self::assertSame(['status' => 'limited'], json_decode($tester->getDisplay(), true));
+        self::assertSame(3, $tester->execute($batch));
+        self::assertSame([], $s->sql->rows($table, $keys[0]));
+        self::assertSame(0, $tester->execute($batch + ['--apply' => true]));
+        self::assertSame($rows[0], $s->sql->one($table, $keys[0]));
+        self::assertSame($rows[2], $s->sql->one($table, $keys[2]));
+        $s->sql->execute('DELETE FROM sis_admission_follow_up_recovery_copies WHERE id = ?', [$program->value]);
+        $s->sql->update($copies, ['sealed_data' => 'damaged'], $keys[2]);
+        $rebuildBatch = $batch + ['--rebuild-follow-up-copy' => true];
+        self::assertSame(0, $tester->execute($rebuildBatch + ['--apply' => true]));
+        self::assertSame($retained[0], $s->sql->one($copies, $keys[0]));
+        self::assertSame($retained[2], $s->sql->one($copies, $keys[2]));
+        self::assertSame(0, $tester->execute($rebuildBatch));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        self::assertSame(2, $tester->execute(array_replace($batch, ['--follow-up' => $program->value . ',' . $program->value])));
     }
 
     public function testApplicationRoutingRecoveryRestoresMissingFormApplicationWithOriginalCounters(): void

@@ -28,7 +28,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['application', null, 'required', 'Internal application ULID.'],
         ['answer-request', null, 'required', 'Restore only the selected working or cancelled answer request.'],
         ['withdrawal-request', null, 'required', 'Restore only the selected application withdrawal request.'],
-        ['follow-up', null, 'required', 'Restore only the selected admissions correction follow-up.'],
+        ['follow-up', null, 'required', 'Restore up to 16 comma-separated admissions follow-up ULIDs.'],
         ['casework', null, 'none', 'Restore routing fields from the selected application casework envelope.'],
         ['checklist-preset', null, 'required', 'Restore routing fields for the selected checklist preset ULID.'],
         ['rebuild-casework-copy', null, 'none', 'Rebuild a missing or unauthenticated casework or checklist copy from the live row.'],
@@ -75,7 +75,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             }
             $id = new EntityId($application ?? $value);
             $apply = $this->getOptions('apply') === true;
-            $request = $value === null ? null : new EntityId($value);
+            $request = $value === null || $scope === 'follow-up' ? null : new EntityId($value);
             $status = match ($casework ? 'casework' : $scope) {
                 'casework', 'checklist-preset' => $this->codefy->make(SqlAdmissionCaseworkRecovery::class)->run(
                     $id,
@@ -91,12 +91,15 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
                     (int) $limit,
                     $rebuildWithdrawal,
                 ),
-                'follow-up' => $this->codefy->make(SqlAdmissionFollowUpRecovery::class)->run(
+                'follow-up' => $this->codefy->make(SqlAdmissionFollowUpRecovery::class)->runBatch(
                     $id,
-                    $request,
                     $apply,
                     (int) $limit,
                     $rebuildFollowUp,
+                    ...array_map(
+                        static fn (string $reference): EntityId => new EntityId(trim($reference)),
+                        explode(',', $value, 17),
+                    ),
                 ),
                 default => $this->codefy->make(SqlApplicationArtifactsRecovery::class)->run(
                     $id,
