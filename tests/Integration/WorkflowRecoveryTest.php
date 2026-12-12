@@ -1240,6 +1240,87 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
     }
 
+    public function testAdmissionFollowUpRecoveryPreservesTargetAndAnswerRequests(): void
+    {
+        $s = $this->fixture->sis;
+        $owner = $s->access->actor;
+        $app = $this->fictionalFormApplication($s);
+        $records = new \Infrastructure\Persistence\Repository\SqlAdmissionChangeRequestRepository($s->sql, $s->dropCipher);
+        $roles = new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql);
+        $service = new \Domain\Admissions\Service\AdmissionChangeRequestService(
+            $records, $s->admissions, $s->decisionLedger(), $s->access, $roles, $s->transactions, $s->audit,
+            $s->clock, new \Infrastructure\Persistence\Repository\SqlAdmissionUpdatesRepository($s->sql),
+        );
+        $revision = $s->admissions->application($app)->version;
+        $program = EntityId::generate();
+        $term = EntityId::generate();
+        $answers = EntityId::generate();
+        $programMessage = 'Fictional program follow-up.';
+        $requested = $service->request($app, $program, 'program', $programMessage, $revision);
+        $service->request($app, $term, 'entry_term', 'Fictional term follow-up.', $revision);
+        $cancelled = $service->finish($app, $term, true, 0, $revision, 'Fictional cancellation.');
+        $service->request($app, $answers, 'answers', 'Fictional answer follow-up.', $revision);
+        $staff = $s->user();
+        $s->access->actor = $staff;
+        $closed = $service->finish($app, $answers, false, 0, $revision, 'Fictional admissions reply.');
+        $s->access->actor = $owner;
+        $table = \Infrastructure\Persistence\Repository\SqlAdmissionChangeRequestRepository::TABLE;
+        $copies = \Infrastructure\Persistence\Repository\SqlAdmissionChangeRequestRepository::COPIES;
+        $keys = array_map(static fn (EntityId $id): array => ['id' => $id->value], [$program, $term, $answers]);
+        $rows = array_map(static fn (array $key): array => $s->sql->one($table, $key), $keys);
+        $baseline = $this->fixture->facts();
+        $s->sql->execute('DELETE FROM sis_admission_change_requests WHERE id = ?', [$program->value]);
+        $s->sql->update($table, ['sealed_data' => 'Unreadable cancellation'], $keys[1]);
+        $s->sql->update($table, ['status' => 'requested', 'version' => 0], $keys[2]);
+        try {
+            $service->request($app, EntityId::generate(), 'program', $programMessage, $revision);
+            self::fail('A missing captured request allowed a second request for the same area.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $keys[0]));
+        }
+
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlAdmissionFollowUpRecovery(
+            $s->sql, \EventStoreFixture::history($s->connection->queryBuilder()), $s->admissions, $s->decisionLedger(),
+            $records, $roles, $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($app, $program, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            foreach ([$program, $term, $answers] as $id) {
+                self::assertSame('needs_reconciliation', $repair->run($app, $id, false, 500));
+            }
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->update($copies, ['sealed_data' => $rows[1]['sealed_data']], $keys[0]);
+        try {
+            $repair->run($app, $program, true, 500);
+            self::fail('Recovery accepted a copy from a different follow-up.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $keys[0]));
+        }
+        $s->sql->update($copies, ['sealed_data' => $rows[0]['sealed_data']], $keys[0]);
+        foreach ([$program, $term, $answers] as $index => $id) {
+            self::assertSame('applied', $repair->run($app, $id, true, 500));
+            self::assertSame('ready', $repair->run($app, $id, false, 500));
+            self::assertSame($rows[$index], $s->sql->one($table, $keys[$index]));
+        }
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame($requested, $service->request($app, $program, 'program', $programMessage, $revision));
+        self::assertSame($cancelled, $service->finish($app, $term, true, 0, $revision, 'Fictional cancellation.'));
+        $s->access->actor = $staff;
+        self::assertSame($closed, $service->finish($app, $answers, false, 0, $revision, 'Fictional admissions reply.'));
+    }
+
     private function fictionalFormApplication(\SisFixture $s): EntityId
     {
         $person = $s->legacyPerson($s->access->actor, 'Fictional', 'Applicant');

@@ -18,7 +18,8 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class SqlAdmissionChangeRequestRepository implements AdmissionChangeRequestRepository
 {
-    private const string TABLE = "sis_admission_change_requests";
+    public const string TABLE = "sis_admission_change_requests";
+    public const string COPIES = "sis_admission_follow_up_recovery_copies";
 
     public function __construct(
         private SqlRecords $sql,
@@ -30,49 +31,52 @@ final readonly class SqlAdmissionChangeRequestRepository implements AdmissionCha
         EntityId $application,
         EntityId $id,
     ): ?AdmissionChangeRequest {
-        $rows = $this->sql->rows(
-            self::TABLE,
-            ["application_id" => $application->value, "id" => $id->value],
-            1,
-        );
-        $row = $rows[0] ?? null;
+        $criteria = ['application_id' => $application->value, 'id' => $id->value];
+        $row = $this->sql->rows(self::TABLE, $criteria, 1)[0] ?? null;
+        $copy = $this->sql->rows(self::COPIES, $criteria, 1)[0] ?? null;
+        $this->assertCopy($row, $copy);
         return $row === null ? null : $this->open($row);
     }
 
     public function count(EntityId $application): int
     {
         $q = $this->sql->quote(...);
+        $queries = [];
+        foreach ([self::TABLE, self::COPIES] as $table) {
+            $queries[] = 'SELECT ' . $q('id') . ' FROM ' . $q($table) . ' WHERE ' . $q('application_id') . ' = ?';
+        }
         return (int) $this->sql->fetch(
-            "SELECT COUNT(*) AS " .
-                $q("n") .
-                " FROM " .
-                $q(self::TABLE) .
-                " WHERE " .
-                $q("application_id") .
-                " = ?",
-            [$application->value],
+            'SELECT COUNT(*) AS ' . $q('n') . ' FROM (' . implode(' UNION ', $queries) . ') ' . $q('requests'),
+            [$application->value, $application->value],
             1,
-        )[0]["n"];
+        )[0]['n'];
     }
 
     public function pending(EntityId $application, string $area): bool
     {
-        $rows = $this->sql->rows(
-            self::TABLE,
-            [
-                "application_id" => $application->value,
-                "area" => $area,
-                "status" => "requested",
-            ],
-            2,
-        );
-        if (count($rows) > 1) {
+        $criteria = ['application_id' => $application->value, 'area' => $area, 'status' => 'requested'];
+        $rows = $this->sql->rows(self::TABLE, $criteria, 2);
+        $copies = $this->sql->rows(self::COPIES, $criteria, 2);
+        if (count($rows) > 1 || count($copies) > 1) {
             throw new CorruptHistoryException();
         }
-        foreach ($rows as $row) {
-            $this->open($row);
+        $row = $rows[0] ?? null;
+        $this->assertCopy($row, $copies[0] ?? null);
+        if ($row === null) {
+            return false;
         }
-        return $rows !== [];
+        $record = $this->find($application, new EntityId($row['id']));
+        if (($record?->facts()['status'] ?? null) !== 'requested' || $record->facts()['area'] !== $area) {
+            throw new ConcurrentModificationException(trans('Refresh this follow-up before responding.'));
+        }
+        return true;
+    }
+
+    private function assertCopy(?array $row, ?array $copy): void
+    {
+        if ($copy !== null && ($row === null || array_replace($copy, array_intersect_key($row, $copy)) !== $copy)) {
+            throw new CorruptHistoryException();
+        }
     }
 
     public function page(
@@ -114,68 +118,68 @@ final readonly class SqlAdmissionChangeRequestRepository implements AdmissionCha
         );
     }
 
-    private function open(
-        #[\SensitiveParameter] array $row,
-    ): AdmissionChangeRequest {
-        try {
-            if (
-                !is_string($row["sealed_data"]) ||
-                strlen($row["sealed_data"]) > 32768
-            ) {
+    private function open(#[\SensitiveParameter] array $row): AdmissionChangeRequest
+    {
+        $record = $this->retained($row);
+        foreach (self::columns($record) as $key => $value) {
+            if ((string) $row[$key] !== (string) $value) {
                 throw new CorruptHistoryException();
             }
-            $record = AdmissionChangeRequest::restore(
-                json_decode(
-                    $this->cipher->open($row["sealed_data"]),
-                    true,
-                    12,
-                    JSON_THROW_ON_ERROR,
-                ),
-            );
-            $facts = $record->facts();
-            $fields = [
-                    "id",
-                    "application_id",
-                    "person_id",
-                    "owner_user_id",
-                    "area",
-                    "status",
-                    "version",
-            ];
-            foreach ($fields as $key) {
-                if ((string) $row[$key] !== (string) $facts[$key]) {
-                    throw new CorruptHistoryException();
-                }
+        }
+        return $record;
+    }
+
+    public function retained(#[\SensitiveParameter] array $row): AdmissionChangeRequest
+    {
+        try {
+            if (!is_string($row['sealed_data']) || strlen($row['sealed_data']) > 32768) {
+                throw new CorruptHistoryException();
             }
-            return $record;
+            return AdmissionChangeRequest::restore(json_decode(
+                $this->cipher->open($row['sealed_data']),
+                true,
+                12,
+                JSON_THROW_ON_ERROR,
+            ));
         } catch (Throwable) {
             throw new CorruptHistoryException();
         }
+    }
+
+    public static function columns(AdmissionChangeRequest $request): array
+    {
+        return array_intersect_key($request->facts(), array_flip([
+            'id', 'application_id', 'person_id', 'owner_user_id', 'area', 'status', 'version',
+        ]));
     }
 
     public function save(
         AdmissionChangeRequest $request,
         ?int $expectedVersion,
     ): void {
-        $facts = $request->facts();
-        $row = array_intersect_key(
-            $facts,
-            array_flip([
-                "id",
-                "application_id",
-                "person_id",
-                "owner_user_id",
-                "area",
-                "status",
-                "version",
-            ]),
-        );
-        $row["sealed_data"] = $this->cipher->seal(
-            json_encode($facts, JSON_THROW_ON_ERROR),
-        );
-        if (strlen($row["sealed_data"]) > 32768) {
+        $row = self::columns($request) + ['sealed_data' => $this->cipher->seal(
+            json_encode($request->facts(), JSON_THROW_ON_ERROR),
+        )];
+        if (strlen($row['sealed_data']) > 32768) {
             throw new CorruptHistoryException();
         }
+        $this->sql->transaction(function () use ($row, $expectedVersion): void {
+            $key = ['id' => $row['id']];
+            $live = $this->sql->rows(self::TABLE, $key, 1)[0] ?? null;
+            $copy = $this->sql->rows(self::COPIES, $key, 1)[0] ?? null;
+            $this->assertCopy($live, $copy);
+            $this->persist($row, $expectedVersion);
+            $fields = array_intersect_key($row, array_flip(['id', 'application_id', 'area', 'status', 'sealed_data']));
+            if ($copy === null) {
+                $this->sql->insert(self::COPIES, $fields);
+            } elseif ($this->sql->update(self::COPIES, $fields, $key) !== 1) {
+                throw new ConcurrentModificationException(trans('Refresh this follow-up before responding.'));
+            }
+        });
+    }
+
+    private function persist(#[\SensitiveParameter] array $row, ?int $expectedVersion): void
+    {
         if ($expectedVersion === null) {
             try {
                 $this->sql->insert(self::TABLE, $row);
@@ -195,8 +199,8 @@ final readonly class SqlAdmissionChangeRequestRepository implements AdmissionCha
             }
         } elseif (
             $this->sql->update(self::TABLE, $row, [
-                "id" => $facts["id"],
-                "application_id" => $facts["application_id"],
+                "id" => $row["id"],
+                "application_id" => $row["application_id"],
                 "version" => $expectedVersion,
             ]) !== 1
         ) {

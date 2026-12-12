@@ -10,6 +10,7 @@ use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Projection\SqlAdmissionFollowUpRecovery;
 use Infrastructure\Projection\SqlAdmissionWithdrawalRecovery;
 use Infrastructure\Projection\SqlApplicationArtifactsRecovery;
 use InvalidArgumentException;
@@ -26,8 +27,9 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['application', null, 'required', 'Internal application ULID.'],
         ['answer-request', null, 'required', 'Restore only the selected working or cancelled answer request.'],
         ['withdrawal-request', null, 'required', 'Restore only the selected application withdrawal request.'],
+        ['follow-up', null, 'required', 'Restore only the selected admissions correction follow-up.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
-        ['apply', null, 'none', 'Restore verified answer artifacts during maintenance.'],
+        ['apply', null, 'none', 'Restore verified artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
     ];
 
@@ -35,12 +37,17 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
     {
         try {
             $application = $this->getOptions('application');
-            $request = $this->getOptions('answer-request');
-            $withdrawal = $this->getOptions('withdrawal-request');
+            $selectors = array_filter([
+                'answer-request' => $this->getOptions('answer-request'),
+                'withdrawal-request' => $this->getOptions('withdrawal-request'),
+                'follow-up' => $this->getOptions('follow-up'),
+            ], static fn ($value): bool => $value !== null);
+            $scope = array_key_first($selectors);
+            $value = $selectors[$scope] ?? null;
             $limit = $this->getOptions('events') ?? '500';
             if (
-                !is_string($application) || !is_string($limit) || ($request !== null && !is_string($request)) ||
-                ($withdrawal !== null && (!is_string($withdrawal) || $request !== null)) ||
+                !is_string($application) || !is_string($limit) || count($selectors) > 1 ||
+                ($value !== null && !is_string($value)) ||
                 preg_match('/^[1-9][0-9]{0,3}$/D', $limit) !== 1 ||
                 (int) $limit > 2000
             ) {
@@ -48,19 +55,27 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             }
             $id = new EntityId($application);
             $apply = $this->getOptions('apply') === true;
-            $status = $withdrawal === null
-            ? $this->codefy->make(SqlApplicationArtifactsRecovery::class)->run(
-                $id,
-                $apply,
-                (int) $limit,
-                $request === null ? null : new EntityId($request),
-            )
-            : $this->codefy->make(SqlAdmissionWithdrawalRecovery::class)->run(
-                $id,
-                new EntityId($withdrawal),
-                $apply,
-                (int) $limit,
-            );
+            $request = $value === null ? null : new EntityId($value);
+            $status = match ($scope) {
+                'withdrawal-request' => $this->codefy->make(SqlAdmissionWithdrawalRecovery::class)->run(
+                    $id,
+                    $request,
+                    $apply,
+                    (int) $limit,
+                ),
+                'follow-up' => $this->codefy->make(SqlAdmissionFollowUpRecovery::class)->run(
+                    $id,
+                    $request,
+                    $apply,
+                    (int) $limit,
+                ),
+                default => $this->codefy->make(SqlApplicationArtifactsRecovery::class)->run(
+                    $id,
+                    $apply,
+                    (int) $limit,
+                    $request,
+                ),
+            };
             $result = ['status' => $status];
         } catch (InvalidArgumentException) {
             $result = ['status' => 'invalid_input'];

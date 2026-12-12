@@ -1166,6 +1166,8 @@ The maintenance command verifies recorded offers and their receipts and restores
 
 [Withdrawal request recovery](admissions-decisions.md#restore-application-withdrawal-requests-and-receipts) restores captured pending, cancelled, declined, approved, and direct withdrawal states. It verifies the original withdrawal decision and receipt when required and preserves any later return to review.
 
+[Applicant correction follow-up recovery](admissions-workbench.md#restore-applicant-correction-follow-ups-and-receipts) restores encrypted pending, staff-closed, and applicant-cancelled program, entry-term, and answer follow-ups. It preserves original receipts and verifies the parent application and retained form evidence where required.
+
 
 ## Advising appointment and check-in recovery
 

@@ -382,3 +382,24 @@ This repair restores the status, version, program, and entry term on an **existi
 If the application row is missing, no decisions were recorded, the Person route conflicts, or evidence does not verify, this command does not reconstruct the record. Do not resubmit or repeat a decision as a repair. See the [emergency recovery runbook](emergency-history-recovery.md), and use [application intake recovery](#recover-an-application-intake-view) separately if only the intake view is damaged. The `--events` allowance covers both the source replay and the independent application verification pass.
 
 Isolated PostgreSQL passed 2 tests with 38 assertions for application routing and intake recovery. The routing case covered server-enforced read-only inspection, refusal for a missing matriculation receipt or conflicting original pursuit, rollback after an injected write failure, exact restoration, and retries of the original correction, acceptance, and matriculation.
+
+## Restore applicant correction follow-ups and receipts
+
+Use the original application and follow-up ULIDs. For an answer follow-up, verify the submitted answer
+artifacts before restoring the follow-up.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --follow-up=FOLLOWUP_ULID --json
+~~~
+
+For `needs_reconciliation`, [preserve a matched backup and drain writers](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+Repeat with `--apply` in maintenance. Reinspect for `ready` and check the authorized applicant or staff view.
+
+Migration `20261211000006_CreateSisAdmissionFollowUpRecoveryCopies` adds encrypted copies for new and updated
+program, entry-term, and submitted-answer follow-ups. The repair restores pending, staff-closed, and
+applicant-cancelled follow-ups and their original confirmation receipts. It preserves the recorded
+application target, submitted answers, and notification state. A missing captured pending follow-up blocks
+opening a second one in the same area until the first is recovered.
+
+A follow-up recorded before copy capture still needs its readable original artifact or a matched backup.
+Use isolated reconciliation for conflicting pending records, mismatched identities, or failed evidence checks.
