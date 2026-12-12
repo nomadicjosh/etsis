@@ -1137,6 +1137,109 @@ final class WorkflowRecoveryTest extends TestCase
         ));
     }
 
+    public function testApplicationWithdrawalRecoveryPreservesWorkingAndFormalOutcomes(): void
+    {
+        $s = $this->fixture->sis;
+        $owner = $s->access->actor;
+        $person = $s->legacyPerson($owner, 'Fictional', 'Applicant');
+        $app = $s->legacyApplication($person->id, $s->program, $s->term)->id;
+        $service = $s->withdrawalService();
+        $open = static function () use ($service, $app): array {
+            $review = $service->review($app, 'request', null, 'Fictional withdrawal request.', true);
+            return $service->commit($app, $review['review_token'], true);
+        };
+        $cancelId = new EntityId($open()['request_id']);
+        $cancel = $service->review($app, 'cancel', $cancelId, 'Fictional cancellation.', true);
+        $cancelled = $service->commit($app, $cancel['review_token'], true);
+        $declineId = new EntityId($open()['request_id']);
+        $staff = $s->user();
+        $s->access->actor = $staff;
+        $decline = $service->review($app, 'decline', $declineId, 'Fictional refusal.', false);
+        $declined = $service->commit($app, $decline['review_token'], false);
+        $s->access->actor = $owner;
+        $pendingId = new EntityId($open()['request_id']);
+
+        $table = 'sis_admission_withdrawal_requests';
+        $keys = array_map(static fn (EntityId $id): array => ['id' => $id->value], [$cancelId, $declineId, $pendingId]);
+        $rows = array_map(static fn (array $key): array => $s->sql->one($table, $key), $keys);
+        $baseline = $this->fixture->facts();
+        $s->sql->update($table, ['sealed_data' => 'Unreadable request'], $keys[0]);
+        $s->sql->update($table, ['version' => 1], $keys[1]);
+        $s->sql->execute('DELETE FROM sis_admission_withdrawal_requests WHERE id = ?', [$pendingId->value]);
+        try {
+            $s->reviewStateService()->review($app, true, 'Fictional manual withdrawal.');
+            self::fail('Manual withdrawal ignored a missing captured withdrawal request.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $keys[2]));
+        }
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlAdmissionWithdrawalRecovery(
+            $s->sql, \EventStoreFixture::history($s->connection->queryBuilder()), $s->admissions, $s->decisionLedger(),
+            new \Infrastructure\Persistence\Repository\SqlAdmissionWithdrawalRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($app, $pendingId, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($app, $pendingId, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        foreach ([$cancelId, $declineId, $pendingId] as $index => $id) {
+            self::assertSame('applied', $repair->run($app, $id, true, 500));
+            self::assertSame($rows[$index], $s->sql->one($table, $keys[$index]));
+        }
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame($cancelled, $service->commit($app, $cancel['review_token'], true));
+        $s->access->actor = $staff;
+        self::assertSame($declined, $service->commit($app, $decline['review_token'], false));
+        $approval = $service->review($app, 'approve', $pendingId, 'Fictional approval.', false);
+        $approved = $service->commit($app, $approval['review_token'], false);
+        $reopen = $s->reviewStateService();
+        $reopen->commit($app, $reopen->review($app, false, 'Fictional reconsideration.')['review_token']);
+        $approvedRow = $s->sql->one($table, $keys[2]);
+        $outcome = $this->fixture->facts();
+        $s->sql->execute('DELETE FROM sis_admission_withdrawal_requests WHERE id = ?', [$pendingId->value]);
+        $receiptKey = ['id' => $approved['decision_id']];
+        $receipt = $s->sql->one('sis_history_operations', $receiptKey);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receiptKey['id']]);
+        try {
+            $repair->run($app, $pendingId, true, 500);
+            self::fail('Withdrawal recovery accepted a missing protected approval receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, $keys[2]));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run($app, $pendingId, true, 500));
+        self::assertSame('ready', $repair->run($app, $pendingId, true, 500));
+        self::assertSame($approvedRow, $s->sql->one($table, $keys[2]));
+        self::assertSame($outcome, $this->fixture->facts());
+        self::assertSame('submitted', $s->admissions->application($app)->status->value);
+        self::assertSame($approved, $service->commit($app, $approval['review_token'], false));
+
+        $s->admissionPolicyService()->save('withdrawals', 'direct', 0);
+        $s->access->actor = $owner;
+        $direct = $service->review($app, 'direct', null, 'Fictional direct withdrawal.', true);
+        $withdrawn = $service->commit($app, $direct['review_token'], true);
+        $directId = new EntityId($withdrawn['request_id']);
+        $directKey = ['id' => $directId->value];
+        $directRow = $s->sql->one($table, $directKey);
+        $s->sql->update($table, ['sealed_data' => 'Unreadable withdrawal'], $directKey);
+        self::assertSame('applied', $repair->run($app, $directId, true, 500));
+        self::assertSame($directRow, $s->sql->one($table, $directKey));
+        self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
+    }
+
     private function fictionalFormApplication(\SisFixture $s): EntityId
     {
         $person = $s->legacyPerson($s->access->actor, 'Fictional', 'Applicant');

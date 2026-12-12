@@ -242,3 +242,24 @@ Apply migration **`20261117000010_AddSisAdmissionChecklistPolicy`**. It adds onl
 Fictional checks cover required/advisory behavior, received-versus-complete states, explicit empty-case review, optional/not-needed items, first and corrected acceptance, immutable summaries, stale policy/case cycles, exact earlier receipts, independent setting authority, atomic rollback, owner privacy and the real Codefy CSRF/private HTTP pipeline. Browser visual/accessibility acceptance remains outstanding.
 
 For a focused low-memory HTTP check, run the configured interpreter against `tests/Support/ConsoleStatusSmoke.php check-admission-readiness`. It uses a fresh fictional database and the shared admissions HTTP fixture, with no browser, scanner, mailbox or institutional connection. The shared request-body reader now reads bounded 8 KiB chunks instead of preallocating its full 2/6 MiB allowance on small requests. Exact JSON/form size limits and form stream positions are unchanged; boundary tests cover acceptance and rejection at those limits.
+
+## Restore application withdrawal requests and receipts
+
+Use the original application and withdrawal request ULIDs. If the application has damaged submitted answers,
+restore those artifacts before inspecting the withdrawal request.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --withdrawal-request=REQUEST_ULID --json
+~~~
+
+For `needs_reconciliation`, [preserve a matched backup and drain writers](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+Repeat with `--apply` in maintenance, inspect again for `ready`, and check the authorized withdrawal request view.
+Repair preserves the original confirmation receipts and application ordering counter. A missing captured pending
+request blocks workflows that must resolve it, including manual withdrawal.
+
+Migration `20261211000005_CreateSisWithdrawalRequestRecoveryCopies` adds encrypted copies for new and updated
+withdrawal requests. Recovery restores missing or unreadable pending, cancelled, declined, approved, and direct
+withdrawal records. For an approval or direct withdrawal, it also verifies the protected decision and original
+operation receipt. A later return to review keeps its recorded effect. Earlier requests with no copy need a
+readable original record or a matching backup. Conflicting pending records or failed evidence verification
+require isolated reconciliation.

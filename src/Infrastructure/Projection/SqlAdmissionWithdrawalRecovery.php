@@ -1,0 +1,211 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Infrastructure\Projection;
+
+use Domain\Access\Repository\AccessRepository;
+use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Admissions\Service\AdmissionDecisionLedger;
+use Domain\Admissions\ValueObject\AdmissionDecisionId;
+use Domain\Admissions\ValueObject\MatriculationId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoricalEventStore;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
+use Domain\Shared\EventSourcing\StreamReference;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Operations\MaintenanceMode;
+use Domain\Shared\Persistence\UnitOfWork;
+use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\Repository\SqlAdmissionWithdrawalRepository;
+use Infrastructure\Persistence\SqlRecords;
+use InvalidArgumentException;
+
+final readonly class SqlAdmissionWithdrawalRecovery
+{
+    private SqlProjectionRecoveryEvidence $evidence;
+
+    public function __construct(
+        private SqlRecords $sql,
+        HistoricalEventStore $history,
+        private AdmissionsRepository $applications,
+        private AdmissionDecisionLedger $ledger,
+        private SqlAdmissionWithdrawalRepository $requests,
+        private AccessRepository $roles,
+        private MaintenanceMode $maintenance,
+        private UnitOfWork $transactions,
+    ) {
+        $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
+    }
+
+    public function run(EntityId $application, EntityId $request, bool $apply, int $limit): string
+    {
+        if ($limit < 1 || $limit > 2000) {
+            throw new InvalidArgumentException();
+        }
+        $window = $apply ? $this->maintenance->status() : null;
+        if ($apply && $window?->status !== 'down') {
+            return 'maintenance_required';
+        }
+        $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+        return $this->transactions->run(function () use ($application, $request, $apply, $window, $budget): string {
+            $live = SqlAdmissionWithdrawalRepository::LIVE;
+            $copies = SqlAdmissionWithdrawalRepository::COPIES;
+            $id = $request->value;
+            $app = $application->value;
+            if ($apply) {
+                $this->roles->lock();
+            }
+            $route = $this->evidence->row('sis_applications', $app);
+            if ($route === null) {
+                return 'not_found';
+            }
+            $person = new EntityId($route['person_id']);
+            if ($apply) {
+                $this->applications->lockPerson($person);
+                $this->applications->lockApplication($application);
+            }
+            if ($this->evidence->row('sis_applications', $app) !== $route) {
+                throw new ConcurrentModificationException();
+            }
+
+            $before = $this->evidence->row($live, $id);
+            $copy = $this->evidence->row($copies, $id);
+            if ($copy === null && $before === null) {
+                return 'not_found';
+            }
+            $source = $copy ?? $before;
+            $record = $this->requests->retained($source);
+            $pending = $record['status'] === 'pending';
+            $identity = $this->evidence->row('sis_persons', $person->value) ?? throw new CorruptHistoryException();
+            if (
+                $record['id'] !== $id || $record['application_id'] !== $app ||
+                ($before !== null && $before['application_id'] !== $app) ||
+                ($copy !== null && ($copy['application_id'] !== $app || $copy['status'] !== $record['status'])) ||
+                $record['request_revision'] + $record['version'] - 1 > $this->requests->revision($application) ||
+                ($pending && !in_array($route['status'], ['submitted', 'accepted'], true))
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if ($before !== null && $before['sealed_data'] !== $source['sealed_data']) {
+                $this->assertUnreadable($before);
+            }
+            if ($pending) {
+                $this->assertPendingClaim($app, $id);
+            }
+
+            $streams = [
+                'admission_decision' => new StreamReference(new AdmissionDecisionId($app), 'admission_decision'),
+                'matriculation' => new StreamReference(new MatriculationId($app), 'matriculation'),
+            ];
+            $anchors = array_map($this->anchor(...), $streams);
+            $evidence = $receipts = [];
+            $inspection = $this->ledger->inspect(
+                $this->applications->application($application),
+                $budget,
+                static function (StoredEvent $event, string $type) use (&$receipts, &$evidence, $anchors, $id): void {
+                    $stream = $anchors[$type]['id'] ?? throw new CorruptHistoryException();
+                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $stream);
+                    if (($event->event->metaParam('admission_withdrawal')['request_id'] ?? null) === $id) {
+                        $evidence[] = $event;
+                    }
+                },
+            );
+            if (
+                (int) ($anchors['admission_decision']['version'] ?? 0) !== $inspection['decision_position'] ||
+                (int) ($anchors['matriculation']['version'] ?? 0) !== $inspection['matriculation_position']
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->assertDecision($record, $evidence);
+            $stamp = $this->evidence->verifyReceipts($receipts, $budget);
+            $wanted = array_intersect_key($record, array_flip([
+                'id', 'application_id', 'owner_user_id', 'status', 'version',
+            ])) + ['sealed_data' => $source['sealed_data']];
+            $plan = [$live => ['before' => $before, 'wanted' => $wanted]];
+            $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+            $changed = $repair->changed($plan);
+            if ($apply) {
+                $repair->apply($plan);
+            } elseif ($this->evidence->row($live, $id) !== $before) {
+                throw new ConcurrentModificationException();
+            }
+            if ($pending) {
+                $this->assertPendingClaim($app, $id);
+            }
+            if (
+                $this->evidence->row($copies, $id) !== $copy ||
+                $this->evidence->row('sis_applications', $app) !== $route ||
+                $this->evidence->row('sis_persons', $person->value) !== $identity ||
+                array_map($this->anchor(...), $streams) !== $anchors ||
+                $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
+                ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            $budget->checkTime();
+            return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
+        });
+    }
+
+    private function assertDecision(#[\SensitiveParameter] array $record, array $events): void
+    {
+        $decision = $record['resolution']['decision_id'] ?? null;
+        $formal = in_array($record['status'], ['approved', 'withdrawn'], true);
+        if (!$formal) {
+            if ($events !== [] || $decision !== null) {
+                throw new CorruptHistoryException();
+            }
+            return;
+        }
+        if (count($events) !== 1 || $decision === null) {
+            throw new CorruptHistoryException();
+        }
+
+        $direct = $record['status'] === 'withdrawn';
+        $event = $events[0];
+        $fact = $event->event->metaParam('admission_withdrawal');
+        $response = $record['resolution']['response'];
+        $reason = $direct ? $response : 'Applicant request: ' . $record['reason'] . "\nStaff response: " . $response;
+        if (
+            $event->operation?->value !== $decision || $event->context->correlation?->value !== $decision ||
+            $event->event->payload()['decision_id'] !== $decision ||
+            $event->context->actor?->value !== $record['resolution']['actor'] ||
+            $event->context->reason !== $reason || $fact['channel'] !== ($direct ? 'applicant' : 'staff') ||
+            $fact['requested_by'] !== $record['owner_user_id'] ||
+            $fact['requested_at'] !== $record['requested_at'] || $fact['policy_mode'] !== $record['policy_mode'] ||
+            $fact['policy_revision'] !== $record['policy_revision']
+        ) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    private function assertUnreadable(#[\SensitiveParameter] array $row): void
+    {
+        try {
+            $this->requests->retained($row);
+        } catch (CorruptHistoryException) {
+            return;
+        }
+        throw new CorruptHistoryException();
+    }
+
+    private function assertPendingClaim(string $application, string $request): void
+    {
+        foreach ([SqlAdmissionWithdrawalRepository::LIVE, SqlAdmissionWithdrawalRepository::COPIES] as $table) {
+            $rows = $this->sql->rows($table, ['application_id' => $application, 'status' => 'pending'], 2);
+            if ($rows !== [] && array_column($rows, 'id') !== [$request]) {
+                throw new CorruptHistoryException();
+            }
+        }
+    }
+
+    private function anchor(StreamReference $stream): ?array
+    {
+        $rows = $this->sql->rows('sis_history_streams', [
+            'stream_type' => $stream->type, 'aggregate_id' => (string) $stream->aggregateId,
+        ], 2);
+        return $rows === [] ? null : $this->evidence->anchor($stream);
+    }
+}

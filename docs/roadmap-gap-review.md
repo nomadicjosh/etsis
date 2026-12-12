@@ -1164,6 +1164,8 @@ The maintenance command verifies recorded offers and their receipts and restores
 
 [Answer correction request recovery](application-submission-history.md#restore-pending-and-cancelled-answer-correction-requests) restores captured pending and cancelled requests and their receipts. The supported repair preserves any newer request and rejects a request already fulfilled by a recorded resubmission.
 
+[Withdrawal request recovery](admissions-decisions.md#restore-application-withdrawal-requests-and-receipts) restores captured pending, cancelled, declined, approved, and direct withdrawal states. It verifies the original withdrawal decision and receipt when required and preserves any later return to review.
+
 
 ## Advising appointment and check-in recovery
 

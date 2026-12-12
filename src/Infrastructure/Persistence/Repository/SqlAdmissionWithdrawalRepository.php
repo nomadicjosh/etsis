@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Infrastructure\Persistence\Repository;
 
 use Domain\Admissions\Repository\AdmissionWithdrawalRepository;
+use Domain\Admissions\ValueObject\AdmissionWithdrawalRequestSchema;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -13,6 +14,9 @@ use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlAdmissionWithdrawalRepository implements AdmissionWithdrawalRepository
 {
+    public const string LIVE = 'sis_admission_withdrawal_requests';
+    public const string COPIES = 'sis_withdrawal_request_recovery_copies';
+
     public function __construct(private SqlRecords $sql, private MessageCipher $cipher)
     {
     }
@@ -31,21 +35,40 @@ final readonly class SqlAdmissionWithdrawalRepository implements AdmissionWithdr
     }
     public function find(EntityId $id): ?array
     {
-        $r = $this->sql->rows('sis_admission_withdrawal_requests', ['id' => $id->value], 1)[0] ?? null;
+        $key = ['id' => $id->value];
+        $r = $this->sql->rows(self::LIVE, $key, 1)[0] ?? null;
+        $copy = $this->sql->rows(self::COPIES, $key, 1)[0] ?? null;
+        $this->assertCopy($r, $copy);
         return $r === null ? null : $this->open($r);
     }
+
     public function pending(EntityId $application): ?array
     {
-        $rows = $this->sql->rows(
-            'sis_admission_withdrawal_requests',
-            ['application_id' => $application->value, 'status' => 'pending'],
-            2
-        );
-        if (count($rows) > 1) {
+        $key = ['application_id' => $application->value, 'status' => 'pending'];
+        $rows = $this->sql->rows(self::LIVE, $key, 2);
+        $copies = $this->sql->rows(self::COPIES, $key, 2);
+        if (count($rows) > 1 || count($copies) > 1) {
             throw new CorruptHistoryException();
         }
-        return isset($rows[0]) ? $this->open($rows[0]) : null;
+        $row = $rows[0] ?? null;
+        $this->assertCopy($row, $copies[0] ?? null);
+        if ($row === null) {
+            return null;
+        }
+        $record = $this->find(new EntityId($row['id']));
+        if (($record['status'] ?? null) !== 'pending' || $record['application_id'] !== $application->value) {
+            throw new ConcurrentModificationException('This application request changed. Review it again.');
+        }
+        return $record;
     }
+
+    private function assertCopy(?array $live, ?array $copy): void
+    {
+        if ($copy !== null && ($live === null || array_replace($copy, array_intersect_key($live, $copy)) !== $copy)) {
+            throw new CorruptHistoryException();
+        }
+    }
+
     public function page(EntityId $application, ?EntityId $after = null): array
     {
         $q = $this->sql->quote(...);
@@ -81,27 +104,41 @@ final readonly class SqlAdmissionWithdrawalRepository implements AdmissionWithdr
     }
     private function open(#[\SensitiveParameter] array $row): array
     {
+        $record = $this->retained($row);
+        foreach (['id', 'application_id', 'owner_user_id', 'status', 'version'] as $key) {
+            if ((string) $row[$key] !== (string) $record[$key]) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $record;
+    }
+
+    /** Verify the private state independently of the redundant routing columns. */
+    public function retained(#[\SensitiveParameter] array $row): array
+    {
         try {
             if (!is_string($row['sealed_data'] ?? null) || strlen($row['sealed_data']) > 200000) {
                 throw new CorruptHistoryException();
             }
-            $p = json_decode($this->cipher->open($row['sealed_data']), true, 16, JSON_THROW_ON_ERROR);
-            if (!is_array($p)) {
+            $record = json_decode($this->cipher->open($row['sealed_data']), true, 16, JSON_THROW_ON_ERROR);
+            if (!is_array($record)) {
                 throw new CorruptHistoryException();
             }
-            \Domain\Admissions\ValueObject\AdmissionWithdrawalRequestSchema::validate($p);
-            foreach (['id', 'application_id', 'owner_user_id', 'status', 'version'] as $key) {
-                if ((string) $row[$key] !== (string) $p[$key]) {
-                    throw new CorruptHistoryException();
-                }
-            }
-            $this->integer($p['version']);
-            return $p;
+            AdmissionWithdrawalRequestSchema::validate($record);
+            return $record;
         } catch (\Throwable) {
             throw new CorruptHistoryException();
         }
     }
+
     public function save(#[\SensitiveParameter] array $request, int $expectedRevision, bool $new): void
+    {
+        $this->sql->transaction(function () use ($request, $expectedRevision, $new): void {
+            $this->persist($request, $expectedRevision, $new);
+        });
+    }
+
+    private function persist(#[\SensitiveParameter] array $request, int $expectedRevision, bool $new): void
     {
         $id = new EntityId($request['application_id']);
         if ($this->revision($id) !== $expectedRevision) {
@@ -113,20 +150,30 @@ final readonly class SqlAdmissionWithdrawalRepository implements AdmissionWithdr
         );
         $row['sealed_data'] = $this->cipher->seal(json_encode($request, JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE));
         $this->open($row);
+        $key = ['id' => $request['id']];
+        $before = $this->sql->rows(self::LIVE, $key, 1)[0] ?? null;
+        $copy = $this->sql->rows(self::COPIES, $key, 1)[0] ?? null;
+        $this->assertCopy($before, $copy);
         if ($new) {
-            $this->sql->insert('sis_admission_withdrawal_requests', $row);
-        } else {
-            $this->sql->update(
-                'sis_admission_withdrawal_requests',
-                $row,
-                ['id' => $request['id'], 'version' => $request['version'] - 1]
-            );
+            $this->sql->insert(self::LIVE, $row);
+        } elseif ($this->sql->update(self::LIVE, $row, $key + ['version' => $request['version'] - 1]) !== 1) {
+            throw new ConcurrentModificationException('This application request changed. Review it again.');
         }
-        $this->sql->update(
-            'sis_applications',
-            ['withdrawal_revision' => $expectedRevision + 1],
-            ['id' => $id->value, 'withdrawal_revision' => $expectedRevision]
-        );
+        $fields = array_intersect_key($row, array_flip(['id', 'application_id', 'status', 'sealed_data']));
+        if ($copy === null) {
+            $this->sql->insert(self::COPIES, $fields);
+        } elseif ($this->sql->update(self::COPIES, $fields, $key) !== 1) {
+            throw new ConcurrentModificationException('This application request changed. Review it again.');
+        }
+        if (
+            $this->sql->update(
+                'sis_applications',
+                ['withdrawal_revision' => $expectedRevision + 1],
+                ['id' => $id->value, 'withdrawal_revision' => $expectedRevision],
+            ) !== 1
+        ) {
+            throw new ConcurrentModificationException('This application request changed. Review it again.');
+        }
         if (
             $this->revision($id) !== $expectedRevision + 1
             || $this->find(new EntityId($request['id'])) !== $request

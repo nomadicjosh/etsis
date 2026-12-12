@@ -312,6 +312,7 @@ final class NativeQualificationDatabase
         'sis_form_submission_copies' => '20261211000003_CreateSisAdmissionsAnswerCopies',
         'sis_application_revision_copies' => '20261211000003_CreateSisAdmissionsAnswerCopies',
         'sis_answer_request_recovery_copies' => '20261211000004_CreateSisAnswerRequestRecoveryCopies',
+        'sis_withdrawal_request_recovery_copies' => '20261211000005_CreateSisWithdrawalRequestRecoveryCopies',
     ];
 
     private function installQualificationTable(string $table): void
