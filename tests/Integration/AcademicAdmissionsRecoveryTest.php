@@ -606,6 +606,36 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($independentPrimary, $s->sql->one('sis_primary_program_streams', $student));
         self::assertSame($accepted, $status->commit($studentId, $nonprimary, $reviewClosure['review_token']));
 
+
+        $additionalProgram = EntityId::generate();
+        $s->sql->insert('sis_programs', [
+            'id' => $additionalProgram->value, 'code' => 'ADDITIONAL', 'title' => 'Fictional additional program',
+        ]);
+        $additional = $s->assignProgram($studentId, $additionalProgram, $s->term);
+        $additionalKey = ['id' => $additional->value];
+        $additionalRow = $s->sql->one('sis_student_programs', $additionalKey);
+        foreach ([$nonprimary, $additional] as $missing) {
+            $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$missing->value]);
+            $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$missing->value]);
+            $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$missing->value]);
+        }
+        $otherReceipt = $s->sql->one('sis_history_operations', $additionalKey);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$additional->value]);
+        try {
+            $identities->run($id, true, 500, $nonprimary, $additional);
+            self::fail('Batch pursuit recovery accepted a missing receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_student_programs', $nonprimaryKey));
+            self::assertSame([], $s->sql->rows('sis_student_programs', $additionalKey));
+        }
+        $s->sql->insert('sis_history_operations', $otherReceipt);
+        self::assertSame('needs_reconciliation', $identities->run($id, false, 500, $nonprimary, $additional));
+        self::assertSame('applied', $identities->run($id, true, 500, $nonprimary, $additional));
+        self::assertSame('ready', $identities->run($id, true, 500, $nonprimary, $additional));
+        self::assertSame($expectedPursuit, $s->sql->one('sis_student_programs', $nonprimaryKey));
+        self::assertSame($additionalRow, $s->sql->one('sis_student_programs', $additionalKey));
+        self::assertSame($independentPrimary, $s->sql->one('sis_primary_program_streams', $student));
+
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void

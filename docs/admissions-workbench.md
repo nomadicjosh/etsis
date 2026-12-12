@@ -437,7 +437,7 @@ Recovery replays later activity decisions to restore the current active flag and
 
 ## Restore a missing independently assigned pursuit
 
-Use the original matriculated application ULID and the original pursuit ULID.
+Use the original matriculated application ULID and the original pursuit ULID. To restore several known missing pursuits together, pass up to 16 comma-separated ULIDs. The command verifies the entire batch before writing and restores it in one transaction.
 
 ~~~sh
 php codex sis:projections:application-routing --application=APPLICATION_ULID --matriculation-identities --independent-pursuit=PURSUIT_ULID --json

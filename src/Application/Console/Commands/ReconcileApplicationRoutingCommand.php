@@ -25,7 +25,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
     protected array $options = [
         ['application', null, 'required', 'Internal application ULID.'],
         ['matriculation-identities', null, 'none', 'Restore the original student and pursuit rows when eligible.'],
-        ['independent-pursuit', null, 'required', 'Original independent pursuit ULID, with --matriculation-identities.'],
+        ['independent-pursuit', null, 'required', 'Up to 16 comma-separated pursuit ULIDs, with --matriculation-identities.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified application data during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -48,12 +48,16 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
             }
             $id = new EntityId($application);
             $apply = $this->getOptions('apply') === true;
+            $pursuits = $independent === null ? [] : array_map(
+                static fn (string $value): EntityId => new EntityId(trim($value)),
+                explode(',', $independent, 17),
+            );
             $status = $identities
             ? $this->codefy->make(SqlMatriculationIdentityRecovery::class)->run(
                 $id,
                 $apply,
                 (int) $limit,
-                $independent === null ? null : new EntityId($independent),
+                ...$pursuits,
             )
             : $this->codefy->make(SqlApplicationRoutingRecovery::class)->run($id, $apply, (int) $limit);
             $result = ['status' => $status];

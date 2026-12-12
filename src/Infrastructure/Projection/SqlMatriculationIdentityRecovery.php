@@ -41,9 +41,9 @@ final readonly class SqlMatriculationIdentityRecovery
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $application, bool $apply, int $limit, ?EntityId $independent = null): string
+    public function run(EntityId $application, bool $apply, int $limit, EntityId ...$independent): string
     {
-        if ($limit < 1 || $limit > 2000) {
+        if ($limit < 1 || $limit > 2000 || count($independent) > 16) {
             throw new InvalidArgumentException();
         }
         $window = $apply ? $this->maintenance->status() : null;
@@ -148,12 +148,12 @@ final readonly class SqlMatriculationIdentityRecovery
                     throw new CorruptHistoryException();
                 }
             }
-            if (
-                $independent !== null && $independent->value !== $pursuit &&
-                !array_key_exists($independent->value, $receivingRows)
-            ) {
+            foreach ($independent as $candidate) {
+                if ($candidate->value === $pursuit || array_key_exists($candidate->value, $receivingRows)) {
+                    continue;
+                }
                 $this->independentPursuit(
-                    $independent->value,
+                    $candidate->value,
                     $facts,
                     $budget,
                     $openingAnchors,
@@ -162,6 +162,19 @@ final readonly class SqlMatriculationIdentityRecovery
                     $receivingPlans,
                     $receivingCatalogs,
                 );
+            }
+            $routes = [];
+            foreach (
+                [$pursuitState->facts(), ...array_map(
+                    static fn (array $plan): array => $plan['sis_student_programs']['wanted'],
+                    $receivingPlans,
+                )] as $assignment
+            ) {
+                $routeKey = $assignment['program_id'] . ':' . $assignment['entry_term_id'];
+                if (isset($routes[$routeKey])) {
+                    throw new CorruptHistoryException();
+                }
+                $routes[$routeKey] = true;
             }
             $check = $this->ledger->inspect(
                 $this->applications->application($application),
