@@ -350,7 +350,7 @@ final readonly class SqlMatriculationIdentityRecovery
         array &$receivingRows,
         array &$receivingPlans,
         array &$receivingCatalogs,
-        bool $allowReplacement = true,
+        int $replacementDepth = 0,
     ): \Domain\Student\StudentProgramStatus {
         $stream = new StreamReference(new StudentProgramStatusId($facts['assignment_id']), 'student_program_status');
         $anchor = $this->evidence->anchor($stream);
@@ -385,8 +385,8 @@ final readonly class SqlMatriculationIdentityRecovery
                     throw new CorruptHistoryException();
                 }
                 if ($event instanceof \Domain\Student\Event\StudentProgramWasReplaced) {
-                    if (!$allowReplacement) {
-                        throw new CorruptHistoryException();
+                    if ($replacementDepth >= 16) {
+                        throw new \Domain\Shared\EventSourcing\HistoryReadLimitException();
                     }
                     $this->verifyReplacement(
                         $stored,
@@ -397,7 +397,8 @@ final readonly class SqlMatriculationIdentityRecovery
                         $receipts,
                         $receivingRows,
                         $receivingPlans,
-                        $receivingCatalogs
+                        $receivingCatalogs,
+                        $replacementDepth + 1,
                     );
                 }
                 if ($event instanceof \Domain\Student\Event\StudentProgramStatusWasChanged && $payload['status'] === 'closed') {
@@ -429,10 +430,14 @@ final readonly class SqlMatriculationIdentityRecovery
         array &$receivingRows,
         array &$receivingPlans,
         array &$receivingCatalogs,
+        int $replacementDepth,
     ): void {
         $receiving = $replacement->event->payload()['replacement_assignment_id'];
         $row = $this->evidence->row('sis_student_programs', $receiving);
-        if (($row !== null && $row['student_id'] !== $student) || $replacement->operation === null) {
+        if (
+            array_key_exists($receiving, $receivingRows) ||
+            ($row !== null && $row['student_id'] !== $student) || $replacement->operation === null
+        ) {
             throw new CorruptHistoryException();
         }
         $receivingRows[$receiving] = $row;
@@ -464,6 +469,22 @@ final readonly class SqlMatriculationIdentityRecovery
             throw new CorruptHistoryException();
         }
 
+        // The full receiving-stream replay registers the opening receipt again.
+        unset($receipts[$receiving]);
+        $state = $this->pursuit(
+            $replacement,
+            ['assignment_id' => $receiving, 'student_id' => $student, 'person_id' => $person] + $route,
+            $budget,
+            $anchors,
+            $receipts,
+            $receivingRows,
+            $receivingPlans,
+            $receivingCatalogs,
+            $replacementDepth,
+        );
+        if ($row !== null && $row['status'] !== $state->facts()['status']) {
+            throw new CorruptHistoryException();
+        }
         if ($row === null) {
             $key = ['assignment_id' => $receiving];
             if (
@@ -474,19 +495,6 @@ final readonly class SqlMatriculationIdentityRecovery
             ) {
                 throw new CorruptHistoryException();
             }
-            // The full receiving-stream replay registers the opening receipt again.
-            unset($receipts[$receiving]);
-            $state = $this->pursuit(
-                $replacement,
-                ['assignment_id' => $receiving, 'student_id' => $student, 'person_id' => $person] + $route,
-                $budget,
-                $anchors,
-                $receipts,
-                $receivingRows,
-                $receivingPlans,
-                $receivingCatalogs,
-                allowReplacement: false,
-            );
             $plan = [
                 'sis_student_programs' => ['before' => null, 'wanted' => $state->facts()],
                 'sis_program_status_streams' => [
@@ -574,7 +582,7 @@ final readonly class SqlMatriculationIdentityRecovery
             $publication['definition']['code'] !== $cohort['program_code'] ||
             $publication['definition']['title'] !== $cohort['program_title'] ||
             $release['program_code'] !== $cohort['program_code'] || $release['program_title'] !== $cohort['program_title'] ||
-            isset($receipts[$catalog->value])
+            (isset($receipts[$catalog->value]) && $receipts[$catalog->value] !== ['stream' => $anchor['id'], 'count' => 1])
         ) {
             throw new CorruptHistoryException();
         }
