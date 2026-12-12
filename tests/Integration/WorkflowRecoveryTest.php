@@ -337,6 +337,98 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testAdvisingOperationsRecoveryRestoresScheduleAndClosedCheckIn(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AdvisingAppointmentsFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\AdvisingAppointmentsFixture($s);
+        $roles = new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql);
+        $checkIns = new \Domain\Advising\Service\AdvisingCheckInService(
+            new \Infrastructure\Persistence\Repository\SqlAdvisingCheckInRepository($s->sql, $s->dropCipher),
+            $s->admissions,
+            new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($s->sql),
+            $s->programStatusLedger(),
+            $s->primaryProgramLedger(),
+            $s->advisors(),
+            $s->access,
+            $roles,
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+            new \Domain\Advising\Service\AdvisingCheckInNotifications(
+                new \Infrastructure\Persistence\Repository\SqlAdvisingUpdatesRepository($s->sql),
+                $s->admissions,
+            ),
+        );
+        $appointment = EntityId::generate();
+        $checkIn = EntityId::generate();
+        $f->schedule($appointment);
+        $checkIns->record(
+            $f->student, $f->pursuit, 'staff', $checkIn, '2026-08-10', '2026-08-20',
+            'Review the fictional course plan.', 'Fictional private note.',
+        );
+        $s->access->actor = $f->owner;
+        $s->access->staff = false;
+        $checkIns->act($f->student, $f->pursuit, 'owner', $checkIn, 'respond', 0, 'I reviewed my plan.');
+        $s->access->actor = $f->staff;
+        $s->access->staff = true;
+        $closed = $checkIns->act($f->student, $f->pursuit, 'staff', $checkIn, 'close', 1, 'Fictional completion.');
+        $appointmentKey = ['id' => $appointment->value];
+        $checkInKey = ['id' => $checkIn->value];
+        $appointmentRow = $s->sql->one('sis_advising_appointments', $appointmentKey);
+        $checkInRow = $s->sql->one('sis_advising_checkins', $checkInKey);
+        $s->sql->update('sis_advising_appointments', [
+            'starts_at' => '2026-09-11T10:00:00Z', 'ends_at' => '2026-09-11T10:30:00Z',
+        ], $appointmentKey);
+        $s->sql->update('sis_advising_checkins', ['status' => 'open', 'version' => 0, 'resolved_on' => null], $checkInKey);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlAdvisingOperationalRecovery(
+            $s->sql, $s->dropCipher, $f->records, $roles, $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($appointment, true, true));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($appointment, true, false));
+            self::assertSame('needs_reconciliation', $repair->run($checkIn, false, false));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $replacement = EntityId::generate();
+        $f->schedule($replacement);
+        $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('schedule_conflict', $repair->run($appointment, true, true));
+        self::assertSame('2026-09-11T10:00:00Z', $s->sql->one('sis_advising_appointments', $appointmentKey)['starts_at']);
+        $f->act($replacement, 'cancel');
+        $scopes = ['sis_advising_appointments' => true, 'sis_advising_checkins' => true];
+        $baseline = array_diff_key($this->fixture->facts(), $scopes);
+        $s->sql->update('sis_advising_checkins', ['sealed_data' => 'unreadable'], $checkInKey);
+        try {
+            $repair->run($checkIn, false, true);
+            self::fail('Recovery accepted unreadable check-in evidence.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('open', $s->sql->one('sis_advising_checkins', $checkInKey)['status']);
+        }
+        $s->sql->update('sis_advising_checkins', ['sealed_data' => $checkInRow['sealed_data']], $checkInKey);
+        self::assertSame('applied', $repair->run($appointment, true, true));
+        self::assertSame('applied', $repair->run($checkIn, false, true));
+        self::assertSame('ready', $repair->run($appointment, true, true));
+        self::assertSame('ready', $repair->run($checkIn, false, false));
+        self::assertSame($appointmentRow, $s->sql->one('sis_advising_appointments', $appointmentKey));
+        self::assertSame($checkInRow, $s->sql->one('sis_advising_checkins', $checkInKey));
+        self::assertSame($baseline, array_diff_key($this->fixture->facts(), $scopes));
+        self::assertSame($closed, $checkIns->act(
+            $f->student, $f->pursuit, 'staff', $checkIn, 'close', 1, 'Fictional completion.',
+        ));
+    }
+
     public function testApplicationArtifactsRecoveryPreservesSubmittedAnswersAndAcceptedOffer(): void
     {
         $s = $this->fixture->sis;

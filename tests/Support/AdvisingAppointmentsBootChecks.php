@@ -301,3 +301,37 @@ if ($classHistory !== $sis->sql->rows('sis_history_events')) {
     throw new RuntimeException('A class-aware advising booking rewrote academic history.');
 }
 $sis->access->actor = $advisingActor;
+
+$command = 'sis:projections:advising-operations';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recoveryKey = ['id' => $freeClasses['new_id']];
+$recoveryRow = $sis->sql->one('sis_advising_appointments', $recoveryKey);
+$sis->sql->update('sis_advising_appointments', ['status' => 'cancelled'], $recoveryKey);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command, $recoveryKey): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => $command, '--appointment' => $recoveryKey['id'], '--json' => true,
+    ]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Advising operations recovery returned an unexpected status.');
+    }
+};
+try {
+    $recover([], 3, 'needs_reconciliation');
+    $recover(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--apply' => true], 0, 'applied');
+    $recover([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($recoveryRow !== $sis->sql->one('sis_advising_appointments', $recoveryKey)) {
+    throw new RuntimeException('Advising recovery changed the recorded appointment.');
+}

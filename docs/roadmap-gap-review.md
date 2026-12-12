@@ -1159,3 +1159,8 @@ The maintenance command restores a selected general eligibility case or an ISIR 
 ## Admission offer and submitted answer recovery
 
 The maintenance command verifies recorded offers and their receipts and restores submitted answer revision routing fields. Answer recovery requires the original authenticated encrypted artifact and its matching journal reference. [Operator procedure](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers).
+
+
+## Advising appointment and check-in recovery
+
+The maintenance command restores appointment and check-in routing from authenticated existing operational records. It preserves closure and receipts, and refuses to restore an overlapping scheduled appointment. [Operator procedure](academic-advising.md#restore-advising-appointments-and-check-in-routing).

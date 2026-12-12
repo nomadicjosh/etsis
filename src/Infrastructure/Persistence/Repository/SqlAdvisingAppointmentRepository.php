@@ -27,6 +27,18 @@ final readonly class SqlAdvisingAppointmentRepository implements AdvisingAppoint
 
     private function open(#[\SensitiveParameter] array $row): AdvisingAppointment
     {
+        $item = $this->retained($row);
+        foreach (self::columns($item) as $key => $value) {
+            if ((string) $row[$key] !== (string) $value) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $item;
+    }
+
+    /** Read authenticated facts before checking the redundant routing columns. */
+    public function retained(#[\SensitiveParameter] array $row): AdvisingAppointment
+    {
         try {
             if (!is_string($row['sealed_data']) || strlen($row['sealed_data']) > 65536) {
                 throw new CorruptHistoryException();
@@ -37,18 +49,13 @@ final readonly class SqlAdvisingAppointmentRepository implements AdvisingAppoint
                 16,
                 JSON_THROW_ON_ERROR
             ));
-            foreach ($this->columns($item) as $key => $value) {
-                if ((string) $row[$key] !== (string) $value) {
-                    throw new CorruptHistoryException();
-                }
-            }
             return $item;
         } catch (Throwable) {
             throw new CorruptHistoryException();
         }
     }
 
-    private function columns(AdvisingAppointment $item): array
+    public static function columns(AdvisingAppointment $item): array
     {
         $data = $item->facts();
         return array_intersect_key($data, array_flip([
@@ -160,7 +167,7 @@ final readonly class SqlAdvisingAppointmentRepository implements AdvisingAppoint
 
     public function save(AdvisingAppointment $item, ?int $expectedVersion): void
     {
-        $row = $this->columns($item) + ['sealed_data' => $this->cipher->seal(json_encode(
+        $row = self::columns($item) + ['sealed_data' => $this->cipher->seal(json_encode(
             $item->facts(),
             JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES
         ))];

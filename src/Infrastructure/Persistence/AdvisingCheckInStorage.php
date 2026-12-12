@@ -16,23 +16,38 @@ final class AdvisingCheckInStorage
         #[\SensitiveParameter] array $row,
         MessageCipher $cipher,
     ): AdvisingCheckIn {
+        $request = self::retained($row, $cipher);
+        $data = $request->facts();
+        foreach (['id', 'student_id', 'pursuit_id', 'owner_user_id', 'status', 'version'] as $key) {
+            if ((string) $row[$key] !== (string) $data[$key]) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $request;
+    }
+
+    /** Read authenticated facts before checking the redundant routing columns. */
+    public static function retained(
+        #[\SensitiveParameter] array $row,
+        MessageCipher $cipher,
+    ): AdvisingCheckIn {
         try {
             if (!is_string($row["sealed_data"]) || strlen($row["sealed_data"]) > 65536) {
                 throw new CorruptHistoryException();
             }
             $data = json_decode($cipher->open($row["sealed_data"]), true, 12, JSON_THROW_ON_ERROR);
             $request = AdvisingCheckIn::restore($data);
-            foreach (
-                ["id", "student_id", "pursuit_id", "owner_user_id", "status", "version"] as $key
-            ) {
-                if ((string) $row[$key] !== (string) $data[$key]) {
-                    throw new CorruptHistoryException();
-                }
-            }
             return $request;
         } catch (Throwable) {
             throw new CorruptHistoryException();
         }
+    }
+
+    public static function columns(AdvisingCheckIn $checkIn): array
+    {
+        return array_intersect_key($checkIn->facts(), array_flip([
+            'id', 'student_id', 'pursuit_id', 'owner_user_id', 'status', 'version',
+        ])) + self::dates($checkIn);
     }
 
     public static function dates(AdvisingCheckIn $checkIn): array

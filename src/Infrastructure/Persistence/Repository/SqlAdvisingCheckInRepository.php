@@ -113,11 +113,7 @@ final readonly class SqlAdvisingCheckInRepository implements AdvisingCheckInRepo
     public function save(AdvisingCheckIn $request, ?int $expectedVersion): void
     {
         $data = $request->facts();
-        $row = array_intersect_key(
-            $data,
-            array_flip(["id", "student_id", "pursuit_id", "owner_user_id", "status", "version"]),
-        );
-        $row += \Infrastructure\Persistence\AdvisingCheckInStorage::dates($request);
+        $row = \Infrastructure\Persistence\AdvisingCheckInStorage::columns($request);
         $row["sealed_data"] = $this->cipher->seal(
             json_encode(
                 $data,

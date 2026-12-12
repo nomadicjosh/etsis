@@ -532,3 +532,19 @@ The repair verifies the selected pursuit's protected assignment decisions and or
 Recovery does not change employment, sign-in status, role grants, pursuit status, appointments, or private notes. Normal advisor access still requires current eligibility and a current assignment.
 
 Isolated PostgreSQL passed 2 tests with 24 assertions for advisor assignment and appointment recovery. The assignment test covered read-only inspection, refusal for an unknown row and a missing receipt, rollback after an injected insert failure, restoration of the later list, unchanged appointment evidence, denial for an inactive advisor, and an ordinary removal after repair.
+
+
+## Restore advising appointments and check-in routing
+
+Use the original appointment or check-in ULID. The command authenticates the existing encrypted operational record and restores the routing, status, version, and date fields used by advising lists and calendars.
+
+~~~sh
+php codex sis:projections:advising-operations --appointment=APPOINTMENT_ULID --json
+php codex sis:projections:advising-operations --check-in=CHECKIN_ULID --json
+~~~
+
+For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat the command with `--apply` during maintenance. Reinspect for `ready` and verify the authorized calendar or check-in list. A closed or cancelled record retains that status, along with its original replies and operation receipts. The repair preserves encrypted notes and messages and does not send notices.
+
+A `schedule_conflict` result means a currently scheduled appointment overlaps the restored time. Review both records through the ordinary advising workflow before retrying. A missing record or unreadable ciphertext requires the [matching backup procedure](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed two related recovery tests with 26 assertions. The advising case restored both views, preserved the original closure receipt, and refused an overlapping booking and unreadable ciphertext.
