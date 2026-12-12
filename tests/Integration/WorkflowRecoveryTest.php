@@ -1839,6 +1839,24 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($currentCopy, $s->sql->one($copies, $copyKey));
         self::assertSame(0, $tester->execute($caseArgs));
         self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+
+        $s->sql->update($caseTable, ['version' => 70, 'encrypted_payload' => 'unreadable'], $caseKey);
+        $s->sql->update($presetTable, ['version' => 80, 'encrypted_definition' => 'unreadable'], $presetKey);
+        $s->sql->update($copies, ['sealed_data' => $originalCopy['sealed_data']], $copyKey);
+        self::assertSame(1, $tester->execute($caseVersionArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame('unreadable', $s->sql->one($caseTable, $caseKey)['encrypted_payload']);
+        $s->sql->update($copies, ['sealed_data' => $currentCopy['sealed_data']], $copyKey);
+        foreach ([$caseVersionArgs, $presetVersionArgs] as $args) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+        self::assertSame($currentCopy, $s->sql->one($copies, $copyKey));
     }
 
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void

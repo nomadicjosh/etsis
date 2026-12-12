@@ -506,18 +506,20 @@ Inspect first, preserve a matched backup, and repeat with `--apply` during maint
 
 ### Recover damaged casework and checklist revisions
 
-Use revision repair when the live version field is damaged but the encrypted working state
-survives unchanged in both the live row and the retained copy.
+Use revision repair when the live version field is damaged. The command can also recover an
+unreadable live payload in the same repair when a retained copy and the save audits verify the
+latest recorded revision.
 
 ~~~sh
 php codex sis:projections:application-artifacts --application=APPLICATION_ULID --casework --repair-casework-version --json
 php codex sis:projections:application-artifacts --checklist-preset=PRESET_ULID --repair-casework-version --json
 ~~~
 
-The command verifies the original row identity, matching ciphertext, and save audits before
-restoring the saved revision and routing. An older or conflicting copy, damaged live ciphertext,
-or incomplete save audits blocks the repair. Inspect first, preserve a matched backup, repeat with
-`--apply` during maintenance, and reinspect for `ready`.
+The command verifies the original row identity, the retained copy, and the associated save audits
+before restoring the saved revision and routing. If the live ciphertext differs, the repair can
+replace it when it fails authentication. An authenticated live payload that disagrees with
+the copy, an older copy, or incomplete save audits blocks the repair. Inspect first, preserve a
+matched backup, repeat with `--apply` during maintenance, and reinspect for `ready`.
 
 ## Restore application and matriculation together
 

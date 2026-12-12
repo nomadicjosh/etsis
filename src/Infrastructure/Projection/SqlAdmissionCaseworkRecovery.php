@@ -65,19 +65,17 @@ final readonly class SqlAdmissionCaseworkRecovery
             $source = $copy === null || $rebuildCopy ? $before : $this->casework->openRecoveryCopy($scope, $id, $copy);
             if (
                 ($source[$preset ? 'id' : 'application_id'] ?? null) !== $id->value ||
-                ($before !== null && (
-                    $source['id'] !== $before['id']
-                )) ||
+                ($before !== null && $source['id'] !== $before['id']) ||
                 ($before === null && $this->sql->rows($table, ['id' => $source['id']], 1) !== [])
             ) {
                 throw new CorruptHistoryException();
             }
             if ($before !== null && (int) $source['version'] !== (int) $before['version']) {
-                $encrypted = $preset ? 'encrypted_definition' : 'encrypted_payload';
-                if (!$repairVersion || $source[$encrypted] !== $before[$encrypted]) {
+                if (!$repairVersion) {
                     throw new CorruptHistoryException();
                 }
                 $this->verifySaveAudit($id, $preset, $source);
+                $this->assertNoConflictingPayload($id, $preset, $before, $source);
             }
             if ($preset) {
                 $definition = $this->casework->retainedPreset($id, $source)['preset'];
@@ -137,6 +135,25 @@ final readonly class SqlAdmissionCaseworkRecovery
             }
             return $status ?? ($changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready');
         });
+    }
+
+    private function assertNoConflictingPayload(EntityId $id, bool $preset, array $live, array $source): void
+    {
+        $column = $preset ? 'encrypted_definition' : 'encrypted_payload';
+        if ($live[$column] === $source[$column]) {
+            return;
+        }
+        $live['version'] = $source['version'];
+        try {
+            if ($preset) {
+                $this->casework->retainedPreset($id, $live);
+            } else {
+                $this->casework->retainedCase($id, $live);
+            }
+        } catch (WrongKeyOrModifiedCiphertextException) {
+            return;
+        }
+        throw new CorruptHistoryException();
     }
 
     private function verifySaveAudit(EntityId $id, bool $preset, array $row): void
