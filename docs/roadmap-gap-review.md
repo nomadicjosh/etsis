@@ -1139,3 +1139,8 @@ The maintenance command restores a selected processor settlement view or general
 ## Ledger period and statement certification recovery
 
 The maintenance command restores a currency book and a selected period's movement indexes from authenticated decisions, journal links, and receipts. Retained statement certifications can be independently verified after working inventory removal. [Operator procedure](emergency-history-recovery.md#restore-ledger-books-and-accounting-period-indexes).
+
+
+## Cost-of-attendance budget recovery
+
+The recovery command restores standard cost budgets and student estimates from authenticated decisions and receipts. Earlier estimates retain their selected publication after changes to the standard, and a prior withdrawal remains in effect. [Operator procedure](cost-of-attendance.md#restore-standard-budgets-and-student-estimates).

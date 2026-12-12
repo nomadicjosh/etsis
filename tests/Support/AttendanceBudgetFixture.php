@@ -20,10 +20,10 @@ final class AttendanceBudgetFixture
     public AttendanceBudgetService $service;
     public array $input;
     public EntityId $preset;
-    public function __construct()
+    public function __construct(?\SisFixture $fixture = null)
     {
         require_once __DIR__ . '/AidFixture.php';
-        $this->aid = new AidFixture();
+        $this->aid = new AidFixture($fixture);
         $s = $this->aid->g->sis;
         foreach (
             [AttendanceBudgetService::READ, AttendanceBudgetService::MANAGE,
@@ -58,21 +58,28 @@ final class AttendanceBudgetFixture
             $audit ?? $s->audit,
             $s->clock,
             new ReviewProof($s->dropCipher, $s->clock),
-            new \Domain\Aid\Service\TermNeedSources(
-                new \Domain\Aid\Service\IsirLedger(
-                    new \Infrastructure\Persistence\Repository\SqlIsirRepository($s->sql),
-                    \EventStoreFixture::history($s->connection->queryBuilder())
-                ),
-                new \Domain\Aid\Service\IsirCoordination(new \Domain\Aid\Service\IsirLedger(
-                    new \Infrastructure\Persistence\Repository\SqlIsirRepository($s->sql),
-                    \EventStoreFixture::history($s->connection->queryBuilder())
-                )),
-                new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
-                $s->programStatusLedger(),
-                $s->clock
-            )
+            $this->needSources(),
         );
     }
+
+    public function needSources(): \Domain\Aid\Service\TermNeedSources
+    {
+        $s = $this->aid->g->sis;
+        return new \Domain\Aid\Service\TermNeedSources(
+            new \Domain\Aid\Service\IsirLedger(
+                new \Infrastructure\Persistence\Repository\SqlIsirRepository($s->sql),
+                \EventStoreFixture::history($s->connection->queryBuilder())
+            ),
+            new \Domain\Aid\Service\IsirCoordination(new \Domain\Aid\Service\IsirLedger(
+                new \Infrastructure\Persistence\Repository\SqlIsirRepository($s->sql),
+                \EventStoreFixture::history($s->connection->queryBuilder())
+            )),
+            new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
+            $s->programStatusLedger(),
+            $s->clock
+        );
+    }
+
     public function save(
         ?EntityId $id,
         int $v,

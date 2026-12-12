@@ -57,3 +57,36 @@ $costFixture->aid->g->roles->assign(
 if ($costRead($base)->getStatusCode() !== 403) {
     throw new RuntimeException('Cost reads ignored current SQL authority.');
 }
+
+$command = 'sis:projections:attendance-budget';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$key = ['id' => $saved['id']];
+$original = $sis->sql->one('sis_attendance_budgets', $key);
+$sis->sql->execute('DELETE FROM sis_attendance_budgets WHERE id = ?', [$saved['id']]);
+$recover = static function (array $args, int $exit, string $status) use ($kernel, $command): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($args + ['command' => $command, '--json' => true]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Attendance budget recovery returned an unexpected status.');
+    }
+};
+try {
+    $recover(['--preset' => $costFixture->preset->value], 0, 'ready');
+    $recover(['--estimate' => $saved['id']], 3, 'needs_reconciliation');
+    $recover(['--estimate' => $saved['id'], '--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--estimate' => $saved['id'], '--apply' => true], 0, 'applied');
+    $recover(['--estimate' => $saved['id']], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($original !== $sis->sql->one('sis_attendance_budgets', $key)) {
+    throw new RuntimeException('Attendance budget recovery changed the recorded estimate.');
+}

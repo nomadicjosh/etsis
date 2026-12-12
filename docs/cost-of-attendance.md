@@ -66,3 +66,19 @@ The Department's [2026–27 cost-of-attendance guidance](https://fsapartners.ed.
 Pell uses an annual full-time cost basis and program-specific enrollment rules, discussed in the [Pell enrollment and COA guidance](https://fsapartners.ed.gov/knowledge-center/fsa-handbook/2026-2027/vol7/ch3-pell-grant-enrollment-intensity-and-cost-attendance). A term estimate is not a Scheduled Pell Award or a qualified annual Pell budget. Do not simply sum term estimates, apply an SAI or prorate them to infer an award. Terms crossing award-year boundaries require deliberate allocation in the eventual packaging process; separate planning estimates must not be double-counted.
 
 General federal eligibility, qualified annual/program-specific COA, federal packaging, COD/NSLDS/SAIG exchange, loans/work-study and federal funding/recovery are outside this term-planning feature. [Cross-year conflict coordination](isir-cross-year-conflicts.md), [verification exclusions](isir-verification-exclusions.md), [SAP](satisfactory-academic-progress.md) and [reviewed term financial need](term-financial-need.md) have separate implemented review workflows; they do not authorize an award automatically. [Institutional grants](institutional-financial-aid.md), [ISIR verification](isir-verification.md) and [conflict/source review](isir-conflicts.md) keep their own controls.
+
+
+## Restore standard budgets and student estimates
+
+Use the original internal standard budget or student estimate ULID.
+
+~~~sh
+php codex sis:projections:attendance-budget --preset=PRESET_ULID --json
+php codex sis:projections:attendance-budget --estimate=ESTIMATE_ULID --json
+~~~
+
+For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat the same command with `--apply` during maintenance. Reinspect for `ready` and check the authorized budget view. When both rows need repair, restore both before reopening. A `not_verified` result requires the [protected evidence procedure](emergency-history-recovery.md).
+
+The repair checks original decisions and receipts. A student estimate must match its recorded account, student, and term, and the exact standard publication selected by each estimate decision. The repair verifies retained need-review evidence when present. Later standard revisions leave earlier estimates intact, and previously withdrawn estimates remain withdrawn. The command restores only the selected view, preserving recorded costs, adjustments, and account activity.
+
+Isolated PostgreSQL passed the budget recovery case and two related ledger cases with 38 assertions. The budget case checked read-only inspection, refusal for a missing original publication receipt, and restoration of a withdrawn estimate after the standard was revised and retired.

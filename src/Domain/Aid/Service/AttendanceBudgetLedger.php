@@ -22,7 +22,7 @@ final readonly class AttendanceBudgetLedger
     public function __construct(public AttendanceBudgetRepository $records, private HistoricalEventStore $history)
     {
     }
-    private function stream(EntityId $id): StreamReference
+    public function stream(EntityId $id): StreamReference
     {
         return new StreamReference(new AttendanceBudgetId($id->value), 'attendance_budget');
     }
@@ -33,6 +33,26 @@ final readonly class AttendanceBudgetLedger
     public function load(EntityId $id, ?HistoryReadBudget $budget = null): ?array
     {
         $row = $this->records->find($id);
+        $recorded = $this->recorded($id, $budget);
+        if ($row === null && $recorded === null) {
+            return null;
+        }
+        if ($row === null || $recorded === null) {
+            throw new CorruptHistoryException();
+        }
+        $last = $recorded['history'][array_key_last($recorded['history'])];
+        $expected = self::header($recorded['definition'], $recorded['version'], $last['event_id']);
+        foreach ($expected as $key => $value) {
+            $actual = in_array($key, ['version', 'year', 'active'], true) ? (int) $row[$key] : $row[$key];
+            if ($actual !== $value) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $recorded;
+    }
+
+    public function recorded(EntityId $id, ?HistoryReadBudget $budget = null): ?array
+    {
         $budget ??= new HistoryReadBudget(maximumEvents: 64, maximumBytes: 1048576, maximumMilliseconds: 2000);
         $cursor = null;
         $items = [];
@@ -48,6 +68,7 @@ final readonly class AttendanceBudgetLedger
                     (string) $event->aggregateId() !== $id->value || $event->playhead() !== count($items) + 1 ||
                     $context->actor === null || $context->reason === null || $context->origin !== 'command' ||
                     $context->correlation?->value !== $p['operation_id'] ||
+                    $stored->operation?->value !== $p['operation_id'] ||
                     $p['intent'] !== LedgerSchema::hash([
                         $p['definition'], $context->reason, $p['basis_hash'], $p['input_hash'],
                     ])
@@ -72,23 +93,12 @@ final readonly class AttendanceBudgetLedger
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        if ($row === null && $items === []) {
-            return null;
-        }
-        if ($row === null || $items === []) {
-            throw new CorruptHistoryException();
-        }
-        $last = $items[count($items) - 1];
-        $expected = self::header($old, $last['version'], $last['event_id']);
-        foreach ($expected as $key => $value) {
-            $actual = in_array($key, ['version', 'year', 'active'], true) ? (int) $row[$key] : $row[$key];
-            if ($actual !== $value) {
-                throw new CorruptHistoryException();
-            }
-        }
-        return ['id' => $id->value, 'version' => $last['version'], 'definition' => $old, 'history' => $items];
+        return $items === [] ? null : [
+            'id' => $id->value, 'version' => count($items), 'definition' => $old, 'history' => $items,
+        ];
     }
-    private static function header(array $d, int $version, string $event): array
+
+    public static function header(array $d, int $version, string $event): array
     {
         return ['version' => $version, 'event_id' => $event, 'source_hash' => LedgerSchema::hash($d),
             'kind' => $d['kind'], 'name' => $d['name'], 'year' => $d['year'], 'term_id' => $d['term']['id'],

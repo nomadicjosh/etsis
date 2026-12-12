@@ -337,6 +337,84 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testAttendanceBudgetRecoveryPreservesPublicationAndWithdrawnEstimate(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AttendanceBudgetFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\AttendanceBudgetFixture($s);
+        $assignment = $f->assignment();
+        $saved = $f->save(null, 0, $f->aid->account, $assignment);
+        $estimate = new EntityId($saved['id']);
+        $assignment['costs']['books'] += 1000;
+        $assignment['adjustment_reference'] = 'FICTIONAL.ADJUSTMENT';
+        $f->save($estimate, 1, $f->aid->account, $assignment);
+        $assignment['active'] = false;
+        $f->save($estimate, 2, $f->aid->account, $assignment);
+        $revision = $f->input;
+        $revision['costs']['tuition'] += 1000;
+        $revision['active'] = false;
+        $f->save($f->preset, 1, null, $revision);
+        $table = 'sis_attendance_budgets';
+        $presetKey = ['id' => $f->preset->value];
+        $estimateKey = ['id' => $estimate->value];
+        $presetRow = $s->sql->one($table, $presetKey);
+        $estimateRow = $s->sql->one($table, $estimateKey);
+        $estimateView = $f->service->show($estimate);
+        $baseline = $this->fixture->facts();
+        $s->sql->execute('DELETE FROM sis_attendance_budgets WHERE id = ?', [$f->preset->value]);
+        $s->sql->update($table, ['active' => 1, 'name' => 'Damaged view'], $estimateKey);
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $publication = $f->ledger->recorded($f->preset)['history'][0];
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $publication['operation_id']]);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlAttendanceBudgetRecovery(
+            $s->sql,
+            $history,
+            $f->ledger,
+            $f->needSources(),
+            $f->aid->g->roles,
+            $s->admissions,
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($estimate, true, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($estimate, true, false, 500));
+            self::assertSame('needs_reconciliation', $repair->run($f->preset, false, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($estimate, true, true, 500);
+            self::fail('Estimate recovery accepted a missing receipt for the originally selected standard.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame('Damaged view', $s->sql->one($table, $estimateKey)['name']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run($estimate, true, true, 500));
+        self::assertSame('applied', $repair->run($f->preset, false, true, 500));
+        self::assertSame('ready', $repair->run($estimate, true, false, 500));
+        self::assertSame('ready', $repair->run($f->preset, false, true, 500));
+        self::assertSame($presetRow, $s->sql->one($table, $presetKey));
+        self::assertSame($estimateRow, $s->sql->one($table, $estimateKey));
+        self::assertSame($baseline, $this->fixture->facts());
+        $restored = $f->service->show($estimate);
+        self::assertSame($estimateView, $restored);
+        self::assertFalse($restored['definition']['active']);
+        self::assertSame(76000, $restored['total_minor']);
+        self::assertSame(1, $restored['definition']['preset']['version']);
+    }
+
     public function testLedgerIndexRecoveryRestoresClosedPeriodAndMissingMovement(): void
     {
         require_once dirname(__DIR__) . '/Support/SettlementFixture.php';
