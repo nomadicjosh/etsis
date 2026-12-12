@@ -336,6 +336,8 @@ backup, apply during maintenance, and reinspect for `ready`.
 
 ### Restore several live answer-correction requests together
 
+Ordinary recovery checks the application answer revision counter and verifies the recorded cancellation before restoring a cancelled request, including when you select a single request.
+
 Pass up to 16 distinct request ULIDs for the same application in any order. The command reads
 the authenticated request status and accounts for cancelled requests before checking the current
 pending request.

@@ -72,8 +72,12 @@ final readonly class SqlAdmissionFollowUpRecovery
         $batch = count($requests) > 1;
         return $this->transactions->run(function () use ($application, $apply, $window, $budget, $rebuildCopy, $requests, $batch): string {
             $changed = false;
+            $planned = [];
+            if ($batch) {
+                $requests = $this->orderRequests($application, $requests, $rebuildCopy, $budget);
+            }
             foreach ($requests as $request) {
-                $status = $this->repair($application, $request, $apply, $window, $budget, $rebuildCopy, $batch);
+                $status = $this->repair($application, $request, $apply, $window, $budget, $rebuildCopy, $planned);
                 if ($status === 'not_found') {
                     if ($batch) {
                         throw new CorruptHistoryException();
@@ -86,6 +90,30 @@ final readonly class SqlAdmissionFollowUpRecovery
         });
     }
 
+    private function orderRequests(EntityId $application, array $requests, bool $rebuildCopy, HistoryReadBudget $budget): array
+    {
+        $resolved = $pending = [];
+        foreach ($requests as $request) {
+            $budget->checkTime();
+            $live = $this->evidence->row(SqlAdmissionChangeRequestRepository::TABLE, $request->value);
+            $copy = $this->evidence->row(SqlAdmissionChangeRequestRepository::COPIES, $request->value);
+            $source = $rebuildCopy ? $live : ($copy ?? $live);
+            $record = $this->requests->retained($source ?? throw new CorruptHistoryException())->facts();
+            if ($record['id'] !== $request->value || $record['application_id'] !== $application->value) {
+                throw new CorruptHistoryException();
+            }
+            if ($record['status'] === 'requested') {
+                if (isset($pending[$record['area']])) {
+                    throw new CorruptHistoryException();
+                }
+                $pending[$record['area']] = $request;
+            } else {
+                $resolved[] = $request;
+            }
+        }
+        return [...$resolved, ...array_values($pending)];
+    }
+
     private function repair(
         EntityId $application,
         EntityId $request,
@@ -93,7 +121,7 @@ final readonly class SqlAdmissionFollowUpRecovery
         ?MaintenanceState $window,
         HistoryReadBudget $budget,
         bool $rebuildCopy,
-        bool $batch,
+        array &$planned,
     ): string {
         $live = SqlAdmissionChangeRequestRepository::TABLE;
         $copies = SqlAdmissionChangeRequestRepository::COPIES;
@@ -145,7 +173,7 @@ final readonly class SqlAdmissionFollowUpRecovery
             $this->assertUnreadable($before);
         }
         if ($pending) {
-            $this->assertPendingClaim($app, $id, $record['area']);
+            $this->assertPendingClaim($app, $id, $record['area'], $planned);
         }
 
         $streams = [
@@ -169,7 +197,7 @@ final readonly class SqlAdmissionFollowUpRecovery
         ) {
             throw new CorruptHistoryException();
         }
-        $audits = $rebuildCopy || $pending || $batch ? $this->verifyRequestAudit($record) : null;
+        $audits = $this->verifyRequestAudit($record);
         $stamp = $this->evidence->verifyReceipts($receipts, $budget);
         $wanted = SqlAdmissionChangeRequestRepository::columns($item) + ['sealed_data' => $source['sealed_data']];
         $plan = [$live => ['before' => $before, 'wanted' => $wanted]];
@@ -200,7 +228,7 @@ final readonly class SqlAdmissionFollowUpRecovery
             throw new ConcurrentModificationException();
         }
         if ($pending) {
-            $this->assertPendingClaim($app, $id, $record['area']);
+            $this->assertPendingClaim($app, $id, $record['area'], $planned);
         }
         $currentCopy = $this->evidence->row($copies, $id);
         $copyChanged = $apply && $rebuildCopy
@@ -208,7 +236,7 @@ final readonly class SqlAdmissionFollowUpRecovery
         : $currentCopy !== $copy;
         if (
             $copyChanged ||
-            ($audits !== null && $this->verifyRequestAudit($record) !== $audits) ||
+            $this->verifyRequestAudit($record) !== $audits ||
             $this->evidence->row('sis_applications', $app) !== $route ||
             $this->evidence->row('sis_persons', $person->value) !== $identity ||
             array_map($this->anchor(...), $streams) !== $anchors ||
@@ -218,6 +246,9 @@ final readonly class SqlAdmissionFollowUpRecovery
             throw new ConcurrentModificationException();
         }
         $budget->checkTime();
+        if (!$apply && !$pending && $rebuildCopy) {
+            $planned[$id] = [$live => $before, $copies => $copy];
+        }
         return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
     }
 
@@ -255,12 +286,16 @@ final readonly class SqlAdmissionFollowUpRecovery
         throw new CorruptHistoryException();
     }
 
-    private function assertPendingClaim(string $application, string $request, string $area): void
+    private function assertPendingClaim(string $application, string $request, string $area, array $planned): void
     {
         foreach ([SqlAdmissionChangeRequestRepository::TABLE, SqlAdmissionChangeRequestRepository::COPIES] as $table) {
-            $key = ['application_id' => $application, 'status' => 'requested', 'area' => $area];
-            $rows = $this->sql->rows($table, $key, 2);
-            if ($rows !== [] && array_column($rows, 'id') !== [$request]) {
+            foreach ($planned as $id => $snapshots) {
+                if ($this->evidence->row($table, $id) !== $snapshots[$table]) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+            $rows = $this->sql->rows($table, ['application_id' => $application, 'status' => 'requested', 'area' => $area], count($planned) + 2);
+            if (array_diff(array_column($rows, 'id'), [$request, ...array_keys($planned)]) !== []) {
                 throw new CorruptHistoryException();
             }
         }

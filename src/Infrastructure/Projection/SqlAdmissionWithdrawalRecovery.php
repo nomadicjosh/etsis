@@ -77,7 +77,7 @@ final readonly class SqlAdmissionWithdrawalRecovery
                 $requests = $this->orderRequests($application, $requests, $rebuildCopy, $budget);
             }
             foreach ($requests as $request) {
-                $status = $this->repair($application, $request, $apply, $window, $budget, $rebuildCopy, $batch, $planned);
+                $status = $this->repair($application, $request, $apply, $window, $budget, $rebuildCopy, $planned);
                 if ($status === 'not_found') {
                     if ($batch) {
                         throw new CorruptHistoryException();
@@ -121,7 +121,6 @@ final readonly class SqlAdmissionWithdrawalRecovery
         ?MaintenanceState $window,
         HistoryReadBudget $budget,
         bool $rebuildCopy,
-        bool $batch,
         array &$planned,
     ): string {
         $live = SqlAdmissionWithdrawalRepository::LIVE;
@@ -197,7 +196,7 @@ final readonly class SqlAdmissionWithdrawalRecovery
             throw new CorruptHistoryException();
         }
         $this->assertDecision($record, $evidence);
-        $workingResolution = ($rebuildCopy || $batch) && in_array($record['status'], ['cancelled', 'declined'], true);
+        $workingResolution = in_array($record['status'], ['cancelled', 'declined'], true);
         $audits = $workingResolution ? $this->verifyWorkingResolutionAudits($record, $revision) : null;
         $stamp = $this->evidence->verifyReceipts($receipts, $budget);
         $wanted = array_intersect_key($record, array_flip([

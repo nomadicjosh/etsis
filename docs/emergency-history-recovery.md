@@ -275,6 +275,14 @@ A completed row here means the stated repair exists and has selected fictional q
 | Deployment | Encrypted isolated restore and two-checkpoint cutover comparison | Institution-led end-to-end cutoff, reconciliation, promotion, rollback and worker resumption |
 
 
+For admissions request repairs, include the original request saves and resolution evidence
+when checking a matched backup. Ordinary follow-up, withdrawal and answer-correction
+recovery verifies the relevant resolution before restoring a cancelled, declined or closed
+working request. Follow-up batches check verified resolved requests before pending claims
+in the same area. See [follow-up recovery](admissions-workbench.md#recover-several-admissions-follow-ups-together),
+[withdrawal recovery](admissions-decisions.md#recover-several-withdrawal-requests-together)
+and [answer-correction recovery](application-submission-history.md#restore-several-live-answer-correction-requests-together).
+
 For admissions, use a matched backup when the original document bytes, a required application
 counter checkpoint, or the original encrypted working record is unavailable. Use institutional
 reconciliation for competing identities, unverified journal evidence, and pursuit chains beyond

@@ -198,13 +198,8 @@ final readonly class SqlApplicationArtifactsRecovery
                     return 'not_found';
                 }
                 $verifyPending = $request['wanted']['status'] === 'requested';
-                if ($batch && !$verifyPending) {
-                    if (!$rebuildCopy) {
-                        $this->verifyRequestAudits($request['record'], $this->revisions->revision($id));
-                    }
-                    if (!$apply) {
-                        $planned[$requestId] = $request;
-                    }
+                if ($batch && !$verifyPending && !$apply) {
+                    $planned[$requestId] = $request;
                 }
                 if ($verifyPending) {
                     $this->assertPendingClaim($id->value, $requestId, $planned);
@@ -214,6 +209,11 @@ final readonly class SqlApplicationArtifactsRecovery
             }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+            $cancelledRevision = $cancelledAudits = null;
+            if ($answerRequest !== null && !$verifyPending && !$rebuildCopy) {
+                $cancelledRevision = $this->revisions->revision($id);
+                $cancelledAudits = $this->verifyRequestAudits($request['record'], $cancelledRevision);
+            }
             $pendingRevision = $pendingAudits = $pendingInventory = null;
             if ($verifyPending) {
                 $pendingRevision = $this->revisions->revision($id);
@@ -270,6 +270,10 @@ final readonly class SqlApplicationArtifactsRecovery
                 }
             }
             if (
+                ($cancelledAudits !== null && (
+                    $this->revisions->revision($id) !== $cancelledRevision ||
+                    $this->verifyRequestAudits($request['record'], $cancelledRevision) !== $cancelledAudits
+                )) ||
                 $this->evidence->row('sis_applications', $id->value) !== $route ||
                 $this->evidence->row('sis_persons', $person->value) !== $identity ||
                 array_map($this->anchor(...), $streams) !== $anchors ||

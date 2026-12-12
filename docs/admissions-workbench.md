@@ -486,7 +486,9 @@ reinspect for `ready`.
 
 ### Recover several admissions follow-ups together
 
-Pass up to 16 distinct follow-up ULIDs for the same application. The command verifies each
+Ordinary recovery verifies the request-specific opening and resolution audits for cancelled and staff-closed follow-ups, including single-request recovery. If a required audit is unavailable, recovery stops before changing the live row.
+
+Pass up to 16 distinct follow-up ULIDs for the same application in any order. Recovery checks resolved requests before pending claims. When rebuilding copies, inspection accounts for planned fixes to resolved requests incorrectly marked pending. The command verifies each
 selected request and its save audits. All requests share one replay allowance and one transaction.
 
 ~~~sh

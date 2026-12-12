@@ -325,6 +325,8 @@ the repair.
 
 ### Recover several withdrawal requests together
 
+Ordinary recovery verifies the resolution audit for a cancelled or declined withdrawal before restoring its live row, including when you select a single request.
+
 Pass up to 16 distinct request ULIDs belonging to one application in any order. The command uses authenticated status to process resolved requests before the current pending request. When rebuilding copies, inspection accounts for planned fixes to incorrect pending routing on resolved requests without writing them.
 
 ~~~sh

@@ -1371,6 +1371,12 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1, $tester->execute($cancelArgs + ['--apply' => true]));
         self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
         self::assertSame([], $s->sql->rows($copyTable, $keys[0]));
+        try {
+            $repair->run($app, $cancelId, true, 500);
+            self::fail('Ordinary withdrawal restore accepted incomplete save audits.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($rows[0], $s->sql->one($table, $keys[0]));
+        }
         $s->sql->insert('sis_audit', $workingAudit);
         foreach ([$cancelArgs, $declineArgs] as $args) {
             self::assertSame(3, $tester->execute($args));
@@ -1517,6 +1523,16 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame([], $s->sql->rows($copies, $keys[1]));
         self::assertSame(1, $tester->execute($answerArgs + ['--apply' => true]));
         self::assertSame('damaged', $s->sql->one($copies, $keys[2])['sealed_data']);
+        $s->sql->execute('DELETE FROM sis_admission_change_requests WHERE id = ?', [$answers->value]);
+        $s->sql->update($copies, $retained[2], $keys[2]);
+        try {
+            $repair->run($app, $answers, true, 500);
+            self::fail('Ordinary restore accepted a closed request with a missing closure audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $keys[2]));
+        }
+        $s->sql->insert($table, $rows[2]);
+        $s->sql->update($copies, ['sealed_data' => 'damaged'], $keys[2]);
         $s->sql->insert('sis_audit', $audit);
         $s->sql->update($table, $rows[1], $keys[1]);
         $s->sql->update($table, ['status' => 'requested', 'version' => 0], $keys[2]);
@@ -1582,6 +1598,23 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(0, $tester->execute($rebuildBatch));
         self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
         self::assertSame(2, $tester->execute(array_replace($batch, ['--follow-up' => $program->value . ',' . $program->value])));
+        $s->access->actor = $owner;
+        $nextTerm = EntityId::generate();
+        $service->request($app, $nextTerm, 'entry_term', 'Fictional later term follow-up.', $revision);
+        $nextKey = ['id' => $nextTerm->value];
+        $nextCopy = $s->sql->one($copies, $nextKey);
+        $s->sql->update($table, ['status' => 'requested'], $keys[1]);
+        $s->sql->update($copies, ['status' => 'requested'], $keys[1]);
+        $s->sql->execute('DELETE FROM sis_admission_follow_up_recovery_copies WHERE id = ?', [$nextTerm->value]);
+        $sameArea = array_replace($rebuildBatch, ['--follow-up' => $nextTerm->value . ',' . $term->value]);
+        self::assertSame(3, $tester->execute($sameArea));
+        self::assertSame('requested', $s->sql->one($table, $keys[1])['status']);
+        self::assertSame([], $s->sql->rows($copies, $nextKey));
+        self::assertSame(0, $tester->execute($sameArea + ['--apply' => true]));
+        self::assertSame($rows[1], $s->sql->one($table, $keys[1]));
+        self::assertSame($retained[1], $s->sql->one($copies, $keys[1]));
+        self::assertSame($nextCopy, $s->sql->one($copies, $nextKey));
+        self::assertSame(0, $tester->execute($sameArea));
     }
 
     public function testApplicationRoutingRecoveryRestoresMissingFormApplicationWithOriginalCounters(): void
@@ -1761,6 +1794,14 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1, $tester->execute($arguments + ['--apply' => true]));
         self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
         self::assertSame([], $s->sql->rows($copyTable, $closedKey));
+        $s->sql->insert($copyTable, $cancelCopy);
+        try {
+            $repair->run($id, true, 500, $cancelId);
+            self::fail('Ordinary cancelled answer recovery accepted a missing cancellation audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($closedRow, $s->sql->one($table, $closedKey));
+        }
+        $s->sql->execute('DELETE FROM sis_answer_request_recovery_copies WHERE id = ?', [$cancelId->value]);
         $s->sql->insert('sis_audit', $audit);
         self::assertSame(3, $tester->execute($arguments));
         self::assertSame([], $s->sql->rows($copyTable, $closedKey));
