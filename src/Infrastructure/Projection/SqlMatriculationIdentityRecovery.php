@@ -67,8 +67,9 @@ final readonly class SqlMatriculationIdentityRecovery
         \Domain\Admissions\AdmissionApplication $application,
         bool $apply,
         HistoryReadBudget $budget,
+        EntityId ...$independent,
     ): string {
-        return $this->repair($application->id, $apply, $budget, [], verified: $application);
+        return $this->repair($application->id, $apply, $budget, $independent, verified: $application);
     }
 
     public function lock(): void

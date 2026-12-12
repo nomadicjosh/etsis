@@ -26,7 +26,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
         ['application', null, 'required', 'Internal application ULID.'],
         ['original-pursuit', null, 'required', 'Original matriculated pursuit ULID, used in place of --application.'],
         ['matriculation-identities', null, 'none', 'Repair the original student and verified pursuit rows and lifecycle markers.'],
-        ['independent-pursuit', null, 'required', 'Up to 16 comma-separated pursuit ULIDs, with --matriculation-identities.'],
+        ['independent-pursuit', null, 'required', 'Up to 16 comma-separated pursuit ULIDs, with --matriculation-identities or --coupled.'],
         ['with-answers', null, 'none', 'Restore verified original and revised answers and the intake view with application routing.'],
         ['repair-answer-copies', null, 'none', 'Restore submitted-answer recovery copies from verified live records.'],
         ['coupled', null, 'none', 'Restore the application, submitted answers and matriculation identities together.'],
@@ -47,13 +47,13 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
             $coupled = $this->getOptions('coupled') === true;
             $limit = $this->getOptions('events') ?? '500';
             if (
-                ($coupled && ($identities || $independent !== null || $withAnswers || $repairCopies)) ||
+                ($coupled && ($identities || $withAnswers || $repairCopies)) ||
                 !is_string($limit) || ($withAnswers && $identities) ||
                 ($repairCopies && $identities) ||
                 ($original === null && !is_string($application)) ||
                 ($original !== null && (!is_string($original) || $application !== null)) ||
-                ($original !== null && $independent !== null) ||
-                ($independent !== null && (!$identities || !is_string($independent))) ||
+                ($original !== null && $independent !== null && !$coupled) ||
+                ($independent !== null && ((!$identities && !$coupled) || !is_string($independent))) ||
                 preg_match('/^[1-9][0-9]{0,3}$/D', $limit) !== 1 ||
                 (int) $limit > 2000
             ) {
@@ -71,6 +71,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
                     (int) $limit,
                     $this->codefy->make(SqlMatriculationIdentityRecovery::class),
                     $original !== null,
+                    ...$pursuits,
                 );
             } elseif ($original !== null && $identities) {
                 $status = $this->codefy->make(SqlMatriculationIdentityRecovery::class)->runForOriginalPursuit(

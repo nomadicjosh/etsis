@@ -496,6 +496,11 @@ recoverable student and pursuit records in one transaction. The protected histor
 entire apply. Inspect first, preserve a matching backup and drain writers, repeat with `--apply`
 during maintenance, and reinspect for `ready`.
 
+Add `--independent-pursuit=FIRST_ULID,SECOND_ULID` to restore up to 16 known, independently
+assigned pursuits in the same transaction. This works with either application or original-pursuit
+selection. The repair checks every selected opening assignment against the matriculated student
+and preserves the verified primary designation. An unavailable receipt blocks the entire batch.
+
 ## Restore missing matriculation student and pursuit rows
 
 Use the original matriculated application ULID. If the application row is also missing, use the [coupled repair](#restore-application-and-matriculation-together).
@@ -563,7 +568,7 @@ repair described above. For `needs_reconciliation`, preserve a matching backup, 
 repeat with `--apply` during maintenance, and inspect again for `ready`.
 
 This selector requires the original matriculated pursuit. Use the application selector when the
-application ULID is available or when explicitly selecting additional independent pursuits.
+application ULID is available. For additional independent pursuits, use the application selector or the coupled repair.
 
 When the application row is missing and the original student and pursuit survive, use the same
 original pursuit ULID with the application routing command.

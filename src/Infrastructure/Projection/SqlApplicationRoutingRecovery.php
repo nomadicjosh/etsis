@@ -67,7 +67,11 @@ final readonly class SqlApplicationRoutingRecovery
         int $limit,
         SqlMatriculationIdentityRecovery $identities,
         bool $byPursuit = false,
+        EntityId ...$independent,
     ): string {
+        if (count($independent) > 16) {
+            throw new InvalidArgumentException();
+        }
         $budget = $this->budget($limit);
         if ($apply && $this->maintenance->status()->status !== 'down') {
             return 'maintenance_required';
@@ -82,6 +86,7 @@ final readonly class SqlApplicationRoutingRecovery
             true,
             $byPursuit ? $reference : null,
             $identities,
+            $independent,
         );
     }
 
@@ -101,12 +106,13 @@ final readonly class SqlApplicationRoutingRecovery
         bool $repairCopies,
         ?EntityId $original = null,
         ?SqlMatriculationIdentityRecovery $identities = null,
+        array $independent = [],
     ): string {
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
         }
-        return $this->transactions->run(function () use ($application, $apply, $window, $budget, $original, $withAnswers, $repairCopies, $identities): string {
+        return $this->transactions->run(function () use ($application, $apply, $window, $budget, $original, $withAnswers, $repairCopies, $identities, $independent): string {
             $id = $application->value;
             $before = $this->evidence->row(self::TABLE, $id);
             $copy = $this->evidence->row(SqlApplicationRevisionCheckpoint::TABLE, $id);
@@ -280,7 +286,7 @@ final readonly class SqlApplicationRoutingRecovery
                 $repair->apply($intakePlan);
             }
             if ($identities !== null) {
-                $status = $identities->repairVerifiedApplication($expected, $apply, $budget);
+                $status = $identities->repairVerifiedApplication($expected, $apply, $budget, ...$independent);
                 if (!in_array($status, $apply ? ['ready', 'applied'] : ['ready', 'needs_reconciliation'], true)) {
                     throw new CorruptHistoryException();
                 }

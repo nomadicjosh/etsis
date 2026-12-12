@@ -1008,7 +1008,7 @@ can also restore the intake index and verified original and revised answer artif
 application row survives, in the same transaction as the application route. A separate [copy repair mode](admissions-workbench.md#rebuild-submitted-answer-recovery-copies) restores missing or damaged encrypted copies from authenticated live submissions that match recorded history. [Mixed-damage recovery](admissions-workbench.md#recover-submitted-answers-with-mixed-damage) verifies either source per submission and repairs both sets of rows together.
 
 The [coupled repair](admissions-workbench.md#restore-application-and-matriculation-together)
-restores a missing application, student, and original pursuit in the same transaction.
+restores a missing application, student, and original pursuit in the same transaction. It can include up to 16 explicitly selected independent pursuits with verified assignments.
 [Casework and checklist routing](admissions-workbench.md#restore-casework-and-checklist-routing)
 can also be restored from a readable matching-version working envelope.
 

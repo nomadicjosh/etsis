@@ -870,6 +870,35 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($closedRow, $s->sql->one('sis_student_programs', $pursuit));
         self::assertSame($independentRow, $s->sql->one('sis_student_programs', $independentKey));
         self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
+
+        foreach ([$nonprimary, $additional] as $missing) {
+            foreach (['sis_student_catalog_changes', 'sis_student_catalogs'] as $dependent) {
+                $s->sql->execute(
+                    'DELETE FROM ' . $s->sql->quote($dependent) . ' WHERE assignment_id = ?',
+                    [$missing->value],
+                );
+            }
+            $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$missing->value]);
+        }
+        $s->sql->execute('DELETE FROM sis_application_intake WHERE id = ?', [$id->value]);
+        $s->sql->execute('DELETE FROM sis_applications WHERE id = ?', [$id->value]);
+        $args = $coupled + ['--independent-pursuit' => $nonprimary->value . ',' . $additional->value];
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$additional->value]);
+        self::assertSame(1, $tester->execute($args + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows('sis_applications', $where));
+        self::assertSame([], $s->sql->rows('sis_student_programs', $nonprimaryKey));
+        $s->sql->insert('sis_history_operations', $otherReceipt);
+        self::assertSame(3, $tester->execute($args));
+        self::assertSame([], $s->sql->rows('sis_applications', $where));
+        self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+        self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+        self::assertSame($expectedPursuit, $s->sql->one('sis_student_programs', $nonprimaryKey));
+        self::assertSame($additionalRow, $s->sql->one('sis_student_programs', $additionalKey));
+        self::assertSame($independentPrimary, $s->sql->one('sis_primary_program_streams', $student));
+        self::assertSame($accepted, $status->commit($studentId, $nonprimary, $reviewClosure['review_token']));
+        self::assertSame(0, $tester->execute($args));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void
