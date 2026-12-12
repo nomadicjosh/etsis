@@ -171,6 +171,12 @@ matriculation, linked to a recorded program replacement, or associated with grad
 when that route is available, or follow the [emergency runbook](emergency-history-recovery.md).
 A legacy observation alone cannot establish a missing pursuit's original assignment.
 
+For a surviving graduated pursuit, the command verifies the graduation history, including the link
+between the conferral and pursuit closure, and checks the original receipts before restoring the
+closure. It preserves subsequent credential corrections and revocations. An existing legacy cohort
+binding with earlier unjournaled changes is preserved during this closure repair. If that binding
+is missing, use the matching backup procedure.
+
 The repair preserves the primary program, pursuit ownership, curriculum selections, and academic and financial decisions. It stops if the recorded term is unavailable or another pursuit claims the same student, program, and term. A closure already recorded in the journal stays closed. It refuses to restore an active view over a competing active pursuit or when the selected pursuit has a graduation stream. Unknown historical cohort choices, conflicting current evidence and missing original records are not inferred. If another source or receipt fails verification, preserve it and use the [emergency recovery runbook](emergency-history-recovery.md).
 
 The replay is bounded by 500 events by default, at most 2,000 with `--events`, four MiB of decoded history, and five cooperative seconds. Set database statement and lock timeouts during deployment.

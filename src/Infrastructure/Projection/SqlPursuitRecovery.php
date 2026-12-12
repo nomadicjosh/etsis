@@ -12,6 +12,7 @@ use Domain\Gradebook\ValueObject\PublishedGradeId;
 use Domain\Student\Event\StudentCohortWasChanged;
 use Domain\Student\Event\StudentProgramWasAssigned;
 use Domain\Student\Event\StudentProgramWasReplaced;
+use Domain\Student\Event\StudentProgramStatusWasChanged;
 use Domain\Student\Event\StudentProgramWasObserved;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
@@ -66,7 +67,7 @@ final readonly class SqlPursuitRecovery
             $anchor = $this->evidence->anchor($stream);
             $root = StudentProgramStatus::root($stream->aggregateId);
             $cursor = null;
-            $receipts = $changes = [];
+            $receipts = $changes = $closures = [];
             $observation = null;
             do {
                 $page = $budget->page($this->history, $stream, $cursor);
@@ -106,6 +107,12 @@ final readonly class SqlPursuitRecovery
                             $reviewedPosition = 0;
                         }
                         $changes[] = [$event, $reviewedPosition];
+                    }
+                    if (
+                        $event->event instanceof StudentProgramStatusWasChanged &&
+                        $event->event->payload()['status'] === 'closed'
+                    ) {
+                        $closures[$event->event->payload()['decision_id']] = $event;
                     }
                     SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchor['id']);
                 }
@@ -162,6 +169,16 @@ final readonly class SqlPursuitRecovery
                 'stream_version' => $root->playhead(), 'last_decision_id' => $root->decision()];
             $markerChanged = !$this->matches($before, $wanted);
 
+            $graduation = new SqlPursuitGraduationEvidence($this->sql, $this->history, $this->evidence);
+            $graduationAnchors = [];
+            $graduation->verify(
+                ['assignment_id' => $pursuit->value, 'person_id' => $identity['person_id']] + $facts,
+                $facts['status'],
+                $closures,
+                $budget,
+                $graduationAnchors,
+                $receipts,
+            );
             $catalog = $root->cohort() ?? ($root->assignmentSource()['cohort'] ?? null);
             $version = $root->cohortVersion();
             $targetBinding = null;
@@ -169,13 +186,14 @@ final readonly class SqlPursuitRecovery
             $program = new EntityId($facts['program_id']);
             $publicationStream = new StreamReference(new ProgramPublicationId($program->value), 'program_publication');
             $publicationAnchor = null;
-            if ($catalog !== null) {
-                if ($version === null) {
-                    $changes = $this->sql->rows('sis_student_catalog_changes', ['assignment_id' => $pursuit->value], 1);
-                    if ((int) ($binding['version'] ?? 0) > 0 || $changes !== []) {
-                        throw new CorruptHistoryException();
-                    }
-                }
+            $legacyCohortChanges = $catalog !== null && $version === null && (
+                (int) ($binding['version'] ?? 0) > 0 ||
+                $this->sql->rows('sis_student_catalog_changes', ['assignment_id' => $pursuit->value], 1) !== []
+            );
+            if ($legacyCohortChanges && ($graduationAnchors === [] || $binding === null)) {
+                throw new CorruptHistoryException();
+            }
+            if ($catalog !== null && !$legacyCohortChanges) {
                 $catalogId = new EntityId($catalog['catalog_id']);
                 $publicationAnchor = $this->evidence->anchor($publicationStream);
                 $release = $this->catalogs->release($catalogId);
@@ -296,6 +314,11 @@ final readonly class SqlPursuitRecovery
             foreach ($publicationChecks as $catalogId => [, $release]) {
                 if ($release !== $this->catalogs->release(new EntityId($catalogId))) {
                     throw new ConcurrentModificationException('The retained catalog changed.');
+                }
+            }
+            foreach ($graduationAnchors as [$graduationStream, $graduationAnchor]) {
+                if ($graduation->anchor($graduationStream) !== $graduationAnchor) {
+                    throw new ConcurrentModificationException('The graduation history changed.');
                 }
             }
             if ($window !== null && $window->revision() !== $this->maintenance->status()->revision()) {

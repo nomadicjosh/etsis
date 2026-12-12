@@ -1618,6 +1618,36 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $assignment = $s->sql->one('sis_student_programs', $where);
         $marker = $s->sql->one('sis_program_status_streams', $where);
         $credential = $reports->verified($reports->current($pursuit));
+        $historyStore = $f->curriculum->r->history;
+        $pursuitRepair = new SqlPursuitRecovery(
+            $s->sql,
+            $historyStore,
+            new SqlStudentRecordRepository($s->sql),
+            new SqlCatalogYearRepository($s->sql),
+            new PublishedProgramReader($historyStore, new SqlProgramDefinitionRepository($s->sql)),
+            $s->programStatusLedger(),
+            $mode,
+            $s->transactions,
+            $s->dropCipher,
+        );
+        $s->sql->update('sis_student_programs', ['status' => 'active'], $where);
+        $awardKey = ['id' => $award['operation_id']];
+        $savedAwardReceipt = $s->sql->one('sis_history_operations', $awardKey);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$awardKey['id']]);
+        try {
+            $pursuitRepair->run($pursuit, true, 500);
+            self::fail('Standalone graduated pursuit recovery accepted a missing conferral receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame('active', $s->sql->one('sis_student_programs', $where)['status']);
+        }
+        $s->sql->insert('sis_history_operations', $savedAwardReceipt);
+        self::assertSame('needs_reconciliation', $pursuitRepair->run($pursuit, false, 500));
+        self::assertSame('active', $s->sql->one('sis_student_programs', $where)['status']);
+        self::assertSame('applied', $pursuitRepair->run($pursuit, true, 500));
+        self::assertSame($assignment, $s->sql->one('sis_student_programs', $where));
+        self::assertSame('ready', $pursuitRepair->run($pursuit, true, 500));
+        self::assertSame($credential, $reports->verified($reports->current($pursuit)));
+        self::assertSame($revoked, $facts());
         foreach (['sis_student_catalog_changes', 'sis_student_catalogs', 'sis_student_specialization_requirements', 'sis_student_curriculum_components'] as $table) {
             $s->sql->execute('DELETE FROM ' . $s->sql->quote($table) . ' WHERE assignment_id = ?', [$pursuit->value]);
         }
