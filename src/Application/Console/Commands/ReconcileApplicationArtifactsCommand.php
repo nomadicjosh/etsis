@@ -75,11 +75,12 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             }
             $id = new EntityId($application ?? $value);
             $apply = $this->getOptions('apply') === true;
-            if ($rebuildAnswer && str_contains($value, ',')) {
-                $result = ['status' => $this->codefy->make(SqlApplicationArtifactsRecovery::class)->rebuildRequestCopies(
+            if ($scope === 'answer-request' && str_contains($value, ',')) {
+                $result = ['status' => $this->codefy->make(SqlApplicationArtifactsRecovery::class)->runRequestBatch(
                     $id,
                     $apply,
                     (int) $limit,
+                    $rebuildAnswer,
                     ...array_map(
                         static fn (string $reference): EntityId => new EntityId(trim($reference)),
                         explode(',', $value, 17),

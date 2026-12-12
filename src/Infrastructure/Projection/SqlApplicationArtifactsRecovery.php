@@ -57,7 +57,7 @@ final readonly class SqlApplicationArtifactsRecovery
         return $this->recover($id, $apply, $answerRequest, $rebuildCopy, $window, $budget);
     }
 
-    public function rebuildRequestCopies(EntityId $id, bool $apply, int $limit, EntityId ...$requests): string
+    public function runRequestBatch(EntityId $id, bool $apply, int $limit, bool $rebuildCopy, EntityId ...$requests): string
     {
         if (
             $limit < 1 || $limit > 2000 || $requests === [] || count($requests) > 16 ||
@@ -71,10 +71,11 @@ final readonly class SqlApplicationArtifactsRecovery
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($id, $apply, $requests, $window, $budget): string {
+        return $this->transactions->run(function () use ($id, $apply, $requests, $window, $budget, $rebuildCopy): string {
             $changed = false;
+            $planned = [];
             foreach ($requests as $request) {
-                $status = $this->recover($id, $apply, $request, true, $window, $budget);
+                $status = $this->recover($id, $apply, $request, $rebuildCopy, $window, $budget, $planned, true);
                 if (!in_array($status, ['ready', $apply ? 'applied' : 'needs_reconciliation'], true)) {
                     throw new CorruptHistoryException();
                 }
@@ -91,8 +92,10 @@ final readonly class SqlApplicationArtifactsRecovery
         bool $rebuildCopy,
         ?\Domain\Shared\Operations\MaintenanceState $window,
         HistoryReadBudget $budget,
+        array &$planned = [],
+        bool $batch = false,
     ): string {
-        return $this->transactions->run(function () use ($id, $apply, $window, $budget, $answerRequest, $rebuildCopy): string {
+        return $this->transactions->run(function () use ($id, $apply, $window, $budget, $answerRequest, $rebuildCopy, &$planned, $batch): string {
             $route = $this->evidence->row('sis_applications', $id->value);
             if ($route === null) {
                 return 'not_found';
@@ -161,6 +164,12 @@ final readonly class SqlApplicationArtifactsRecovery
                     return 'not_found';
                 }
                 $verifyPending = $request['wanted']['status'] === 'requested';
+                if ($batch && !$verifyPending && !$rebuildCopy) {
+                    $this->verifyRequestAudits($request['record'], $this->revisions->revision($id));
+                    if (!$apply) {
+                        $planned[$requestId] = $request;
+                    }
+                }
                 if ($verifyPending) {
                     $this->assertPendingClaim($id->value, $requestId);
                 }
@@ -180,6 +189,7 @@ final readonly class SqlApplicationArtifactsRecovery
                     $request['wanted'],
                     $repair,
                     $budget,
+                    $planned,
                 );
             }
             if ($rebuildCopy) {
@@ -217,7 +227,7 @@ final readonly class SqlApplicationArtifactsRecovery
                     ]])) ||
                     $this->revisions->revision($id) !== $pendingRevision ||
                     $this->verifyRequestAudits($request['record'], $pendingRevision) !== $pendingAudits ||
-                    $this->verifyRevisionInventory($id, $pendingRevision, $verifiedRevisions, $wanted, $repair, $budget)
+                    $this->verifyRevisionInventory($id, $pendingRevision, $verifiedRevisions, $wanted, $repair, $budget, $planned)
                         !== $pendingInventory
                 ) {
                     throw new ConcurrentModificationException();
@@ -349,6 +359,7 @@ final readonly class SqlApplicationArtifactsRecovery
         array $pending,
         SqlProjectionRowRepair $repair,
         HistoryReadBudget $budget,
+        array $planned,
     ): array {
         $table = SqlApplicationAnswerEvidence::REVISIONS;
         $q = $this->sql->quote(...);
@@ -357,6 +368,11 @@ final readonly class SqlApplicationArtifactsRecovery
             [$application->value],
             1000,
         );
+        $rows = array_column($rows, null, 'id');
+        foreach ($planned as $id => $item) {
+            $rows[$id] = ['id' => $id];
+        }
+        ksort($rows);
         if (count($rows) >= 1000) {
             throw new HistoryReadLimitException();
         }
@@ -371,7 +387,18 @@ final readonly class SqlApplicationArtifactsRecovery
             if ($id === $pending['id']) {
                 continue;
             }
-            $row = $this->evidence->row($table, $id) ?? throw new ConcurrentModificationException();
+            $row = $this->evidence->row($table, $id);
+            if (isset($planned[$id])) {
+                $item = $planned[$id];
+                if (
+                    $row !== $item['before'] ||
+                    $this->evidence->row(SqlApplicationRevisionRepository::REQUEST_COPIES, $id) !== $item['copy']
+                ) {
+                    throw new ConcurrentModificationException();
+                }
+                $row = $item['wanted'];
+            }
+            $row ??= throw new ConcurrentModificationException();
             $bytes += strlen($row['sealed_data']);
             if ($bytes > 4_194_304) {
                 throw new HistoryReadLimitException();

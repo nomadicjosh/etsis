@@ -1867,6 +1867,22 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($laterCopy, $s->sql->one($copyTable, $laterKey));
         self::assertSame(0, $tester->execute($batch));
         self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        unset($batch['--rebuild-answer-request-copy']);
+        foreach ([$cancelId->value, $laterKey['id']] as $missing) {
+            $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$missing]);
+        }
+        $s->sql->execute('DELETE FROM sis_answer_request_recovery_copies WHERE id = ?', [$laterKey['id']]);
+        self::assertSame(1, $tester->execute($batch + ['--apply' => true]));
+        self::assertSame([], $s->sql->rows($table, $closedKey));
+        $s->sql->insert($copyTable, $laterCopy);
+        self::assertSame(3, $tester->execute($batch));
+        self::assertSame([], $s->sql->rows($table, $closedKey));
+        self::assertSame([], $s->sql->rows($table, $laterKey));
+        self::assertSame(0, $tester->execute($batch + ['--apply' => true]));
+        self::assertSame($closedRow, $s->sql->one($table, $closedKey));
+        self::assertSame($laterRow, $s->sql->one($table, $laterKey));
+        self::assertSame(0, $tester->execute($batch));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
         $this->expectException(CorruptHistoryException::class);
         $repair->run($id, true, 500, $pendingId);
     }

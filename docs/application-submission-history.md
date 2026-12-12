@@ -333,3 +333,17 @@ Each selected live encrypted request must verify. A selected pending request als
 the earlier revision inventory to verify. The requests share one replay allowance and
 transaction. A failed request rolls back the batch. Inspect first, preserve a matching
 backup, apply during maintenance, and reinspect for `ready`.
+
+
+### Restore several live answer-correction requests together
+
+Pass up to 16 distinct request ULIDs for the same application. List cancelled requests before
+the current pending request so its inventory check can account for the earlier repairs.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --answer-request=CANCELLED_ULID,PENDING_ULID --json
+~~~
+
+Inspection accounts for the planned restorations without writing them. A missing or unverifiable
+source blocks the batch. Preserve a matching backup, repeat with `--apply` during maintenance,
+and reinspect for `ready`. The batch shares one replay allowance and one transaction.
