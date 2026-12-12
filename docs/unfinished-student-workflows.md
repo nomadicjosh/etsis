@@ -164,6 +164,8 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [x] [Restore a student cost-of-attendance estimate](cost-of-attendance.md#restore-standard-budgets-and-student-estimates). Preserve the exact selected standard, adjustments, and a recorded withdrawal.
 - [x] [Restore institutional grant fund views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify publications and preserve a later retirement.
 - [x] [Restore institutional award package views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify the original fund selection, disbursement, and return links.
+- [x] [Restore retained course versions, subjects, and classifications](course-publication.md#restore-retained-course-versions-and-published-reporting-text). Verify original publications and restore their historical snapshots.
+- [x] [Restore published course reporting text](course-publication.md#restore-retained-course-versions-and-published-reporting-text). Restore the latest published text while preserving the draft.
 - [x] [Restore retained section publications and classifications](section-publication.md#restore-retained-section-publications-and-offering-selection). Recover verified versions and their recorded classifications.
 - [x] [Restore section course-version and offering-selection bindings](section-publication.md#restore-retained-section-publications-and-offering-selection). Preserve the selected offering and original enrollment bindings.
 - [x] [Restore advising booking policy revision routing](academic-advising.md#restore-booking-policy-and-published-class-meeting-views). Restore the authenticated revision order and preserve original confirmations.

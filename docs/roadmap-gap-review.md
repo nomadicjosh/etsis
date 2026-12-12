@@ -1179,3 +1179,8 @@ The maintenance command restores advising booking policy routing and selected pu
 ## Section publication and offering selection recovery
 
 The section recovery command restores its recorded course binding, retained publications and classification rows, and selected offering pointer. It preserves original enrollment and academic records when a newer publication exists. [Operator procedure](section-publication.md#restore-retained-section-publications-and-offering-selection).
+
+
+## Course publication and reporting text recovery
+
+The maintenance command restores retained course publications, historical subject and classification snapshots, and the latest published reporting fields. Recovery preserves private draft text and verifies the original operation receipts. [Operator procedure](course-publication.md#restore-retained-course-versions-and-published-reporting-text).

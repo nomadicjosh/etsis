@@ -343,3 +343,36 @@ try {
 if ($courseBinding !== $sis->sql->one('sis_section_course_versions', $scope)) {
     throw new RuntimeException('Offering recovery changed the recorded course binding.');
 }
+
+$command = 'sis:projections:course-publication';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$courseKey = ['course_id' => $classificationSection->courseId->value];
+$publishedText = $sis->sql->one('sis_course_descriptions', $courseKey);
+$sis->sql->update('sis_course_descriptions', ['published_transcript_title' => 'Damaged title'], $courseKey);
+$recoverCourse = static function (array $args, int $exit, string $status) use ($kernel, $command, $courseKey): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($args + [
+        'command' => $command, '--course' => $courseKey['course_id'], '--json' => true,
+    ]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Course publication recovery returned an unexpected status.');
+    }
+};
+try {
+    $recoverCourse([], 3, 'needs_reconciliation');
+    $recoverCourse(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recoverCourse(['--apply' => true], 0, 'applied');
+    $recoverCourse([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($publishedText !== $sis->sql->one('sis_course_descriptions', $courseKey)) {
+    throw new RuntimeException('Course recovery changed the retained published text or draft.');
+}

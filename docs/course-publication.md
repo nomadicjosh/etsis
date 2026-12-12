@@ -289,3 +289,20 @@ An in-flight save freezes its submitted policy and locks drawer/navigation exits
 Source/response validation binds the selected course identity, revision and submitted policy; it checks course identities/labels, distinct choices, matching counts/floors/origins/windows, equivalent links and nested bounds. Unknown or mismatched shapes fail closed. Denied or missing private access clears the draft, late reads stay retired, and expired login follows the existing login redirect. Browser mutations retain framework CSRF and responses stay private/no-store without debug collectors. User-facing errors are translated and omit upstream diagnostics. No draft is stored in browser storage.
 
 The [connected qualification](student-browser-qualification.md#prerequisite-draft-authoring-and-publication-recovery-completion-bundle) covers actual unknown/stale saves, separate later source edits, explicit recovery, retained publications, original enrollment/charge preservation, early drop/re-registration and genuine catalog-duty loss. Broader prerequisite/override policies, native-driver contention/replay, institutional retention and independent accessibility/privacy acceptance remain open. Pell remains separate.
+
+
+## Restore retained course versions and published reporting text
+
+Inspect using the original course ULID.
+
+~~~sh
+php codex sis:projections:course-publication --course=COURSE_ULID --json
+~~~
+
+The command checks the course publication history and original receipts. It restores the retained version rows and their subject and classification snapshots. The latest accepted publication supplies the reporting title, description, and course number. Draft text and draft catalog settings retain their existing values.
+
+For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat with `--apply` during maintenance. Reinspect for `ready` and check the authorized published course and reporting views. When a section requires course and section recovery, restore the course publication views first.
+
+A missing course identity, missing course-description record, unexpected historical companion row, or unverified receipt requires investigation using the [matching backup procedure](emergency-history-recovery.md). A matching backup can supply draft text where the entire description record is missing.
+
+Isolated PostgreSQL passed two related recovery tests with 29 assertions. The course case restored materialized history and reporting fields, preserved an unpublished draft and historical subject names, and refused repair when an original publication receipt was missing.

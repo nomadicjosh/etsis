@@ -22,14 +22,7 @@ final readonly class SqlCourseTextProjection implements CourseTextProjection
             throw new CorruptHistoryException();
         }
         $existing = $this->sql->rows("sis_course_descriptions", ["course_id" => $course->value], 1)[0] ?? null;
-        $values = [
-            "published_transcript_title" => $text->transcriptTitle,
-            "published_description" => $text->description,
-            'published_course_number' => $text->courseNumber,
-            'published_number_recorded' => (int) $text->courseNumberRecorded,
-            "publication_version_id" => $version->value,
-            "published_position" => $position,
-        ];
+        $values = self::publishedFields($text, $version, $position);
         if (
             $existing !== null &&
             $existing["published_position"] !== null &&
@@ -60,5 +53,16 @@ final readonly class SqlCourseTextProjection implements CourseTextProjection
         } else {
             $this->sql->update("sis_course_descriptions", $values, ["course_id" => $course->value]);
         }
+    }
+    public static function publishedFields(CourseText $text, EntityId $version, int $position): array
+    {
+        return [
+            "published_transcript_title" => $text->transcriptTitle,
+            "published_description" => $text->description,
+            'published_course_number' => $text->courseNumber,
+            'published_number_recorded' => (int) $text->courseNumberRecorded,
+            "publication_version_id" => $version->value,
+            "published_position" => $position,
+        ];
     }
 }

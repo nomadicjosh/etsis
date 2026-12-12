@@ -337,6 +337,95 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testCoursePublicationRecoveryPreservesHistoricalClassificationsAndPrivateDraft(): void
+    {
+        require_once dirname(__DIR__) . '/Support/CatalogWorkflowFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \CatalogWorkflowFixture($s);
+        $course = EntityId::generate();
+        $s->registration->addCourse(new \Domain\Catalog\Course($course, 'FICT.101', 'Fictional course', 3000));
+        $subjects = new \Infrastructure\Persistence\Repository\SqlSubjectRepository($s->sql);
+        $subject = EntityId::generate();
+        $subjects->save(new \Domain\Catalog\ValueObject\SubjectSnapshot($subject, 'FICT', 'Original subject'), true, true);
+        $subjects->assign($course, $subject);
+        $editor = new \Domain\Catalog\Service\CatalogEditor(
+            new \Infrastructure\Persistence\Repository\SqlCatalogRevisionRepository($s->sql),
+            $s->registration, $s->access, $s->transactions, $s->audit,
+        );
+        $edit = static function (string $title, string $description) use ($editor, $course): void {
+            $editor->courseText(
+                $course,
+                new \Domain\Catalog\ValueObject\CourseText($title, $description),
+                $editor->view('courses', $course)['revision'],
+            );
+        };
+        $service = $f->publications();
+        $versions = new \Infrastructure\Persistence\Repository\SqlCourseVersionProjection($s->sql);
+        $edit('Original title', 'Original published description');
+        $review = $service->review($course, 'Fictional original publication.');
+        $first = new EntityId($service->publish($course, $review['review_token'])['operation_id']);
+        $versions->retain($service->publishedDefinition($course, $first));
+        $subjects->save(new \Domain\Catalog\ValueObject\SubjectSnapshot($subject, 'FICT', 'Renamed subject'), true, false);
+        $edit('New published title', 'New published description');
+        $review = $service->review($course, 'Fictional second publication.');
+        $latest = new EntityId($service->publish($course, $review['review_token'])['operation_id']);
+        $versions->retain($service->publishedDefinition($course, $latest));
+        $edit('Unpublished draft', 'Private fictional draft');
+        $textKey = ['course_id' => $course->value];
+        $firstKey = ['id' => $first->value];
+        $latestKey = ['id' => $latest->value];
+        $text = $s->sql->one('sis_course_descriptions', $textKey);
+        $firstSubject = $s->sql->one('sis_course_version_subjects', $firstKey);
+        $latestClass = $s->sql->one('sis_course_version_classes', $latestKey);
+        $latestRow = $s->sql->one('sis_course_versions', $latestKey);
+        $baseline = $this->fixture->facts();
+        $s->sql->update('sis_course_version_subjects', ['title' => 'Damaged subject'], $firstKey);
+        $s->sql->execute('DELETE FROM sis_course_version_subjects WHERE id = ?', [$latest->value]);
+        $s->sql->execute('DELETE FROM sis_course_version_classes WHERE id = ?', [$latest->value]);
+        $s->sql->execute('DELETE FROM sis_course_versions WHERE id = ?', [$latest->value]);
+        $s->sql->update('sis_course_descriptions', ['published_transcript_title' => 'Damaged text'], $textKey);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $repair = new \Infrastructure\Projection\SqlCoursePublicationRecovery(
+            $s->sql, $history, $versions, $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($course, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($course, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $first->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$first->value]);
+        try {
+            $repair->run($course, true, 500);
+            self::fail('Course recovery accepted a missing original publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows('sis_course_versions', $latestKey));
+            self::assertSame('Damaged text', $s->sql->one('sis_course_descriptions', $textKey)['published_transcript_title']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run($course, true, 500));
+        self::assertSame('ready', $repair->run($course, true, 500));
+        self::assertSame($firstSubject, $s->sql->one('sis_course_version_subjects', $firstKey));
+        self::assertSame($latestClass, $s->sql->one('sis_course_version_classes', $latestKey));
+        self::assertSame($latestRow, $s->sql->one('sis_course_versions', $latestKey));
+        self::assertSame($text, $s->sql->one('sis_course_descriptions', $textKey));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame('Original subject', $versions->get($first)->definition->subject->title);
+        self::assertSame('Renamed subject', $versions->get($latest)->definition->subject->title);
+    }
+
     public function testSectionOfferingRecoveryPreservesSelectedVersionAndHistoricalEnrollments(): void
     {
         require_once dirname(__DIR__) . '/Support/AcademicTimetableFixture.php';

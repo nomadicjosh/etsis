@@ -478,3 +478,6 @@ The command verifies the section's protected course binding, publication and off
 For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat with `--apply` during maintenance. Reinspect for `ready` and verify both the latest publication and the selected offering in the authorized catalog view. A competing section or publication position requires source investigation. If a course source or operation receipt fails verification, use the [emergency recovery procedure](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed three related recovery tests with 35 assertions. The section case restored both retained publications, their classification rows and the earlier offering selection. It also confirmed refusal when an original publication receipt was missing and verified that enrollment records were unchanged by repair.
+
+
+If the bound course projection is also damaged, [restore the course publication views](course-publication.md#restore-retained-course-versions-and-published-reporting-text) before running section recovery.

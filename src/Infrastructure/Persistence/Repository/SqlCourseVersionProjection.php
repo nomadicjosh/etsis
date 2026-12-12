@@ -172,17 +172,26 @@ final readonly class SqlCourseVersionProjection
             }
             return;
         }
-        $row = [
-            "id" => $definition->versionId->value,
-            "subject_id" => $s->id->value,
-            "code" => $s->code,
-            "title" => $s->title,
-        ];
+        $row = self::subjectRow($definition);
         if ($old === null) {
             $this->sql->insert("sis_course_version_subjects", $row);
         } elseif (ProtectedEventCodec::canonical($old) !== ProtectedEventCodec::canonical($row)) {
             throw new CorruptHistoryException();
         }
+    }
+
+    public static function subjectRow(PublishedCourseDefinition $definition): ?array
+    {
+        $s = $definition->definition->subject;
+        if ($s === null) {
+            return null;
+        }
+        return [
+            "id" => $definition->versionId->value,
+            "subject_id" => $s->id->value,
+            "code" => $s->code,
+            "title" => $s->title,
+        ];
     }
 
     /** @return array<string, mixed> */
@@ -204,12 +213,7 @@ final readonly class SqlCourseVersionProjection
 
     private function retainClassifications(PublishedCourseDefinition $definition): void
     {
-        $row = ["id" => $definition->versionId->value];
-        foreach ($definition->definition->classifications->describe() as $kind => $value) {
-            $row[$kind . "_id"] = $value["id"] ?? null;
-            $row[$kind . "_code"] = $value["code"] ?? null;
-            $row[$kind . "_title"] = $value["title"] ?? null;
-        }
+        $row = self::classificationRow($definition);
         $old =
         $this->sql->rows("sis_course_version_classes", ["id" => $definition->versionId->value], 1)[0] ??
         null;
@@ -220,11 +224,22 @@ final readonly class SqlCourseVersionProjection
         }
     }
 
-    public function retain(PublishedCourseDefinition $definition): void
+    public static function classificationRow(PublishedCourseDefinition $definition): array
+    {
+        $row = ["id" => $definition->versionId->value];
+        foreach ($definition->definition->classifications->describe() as $kind => $value) {
+            $row[$kind . "_id"] = $value["id"] ?? null;
+            $row[$kind . "_code"] = $value["code"] ?? null;
+            $row[$kind . "_title"] = $value["title"] ?? null;
+        }
+        return $row;
+    }
+
+    public static function versionRow(PublishedCourseDefinition $definition): array
     {
         $floors = $definition->definition->prerequisiteGroups?->minimumGradePointsMilli;
         $origins = $definition->definition->prerequisiteGroups?->requirementCreditOrigins;
-        $r = [
+        return [
             "id" => $definition->versionId->value,
             "course_id" => $definition->courseId->value,
             "schema_version" => 1,
@@ -260,6 +275,11 @@ final readonly class SqlCourseVersionProjection
             "prerequisite_groups" => $definition->definition->prerequisiteGroups === null ? null :
                 json_encode($definition->definition->prerequisiteGroups->groups, JSON_THROW_ON_ERROR),
         ];
+    }
+
+    public function retain(PublishedCourseDefinition $definition): void
+    {
+        $r = self::versionRow($definition);
         $old = $this->sql->rows("sis_course_versions", ["id" => $definition->versionId->value], 1)[0] ?? null;
         if ($old === null) {
             $this->sql->insert("sis_course_versions", $r);
