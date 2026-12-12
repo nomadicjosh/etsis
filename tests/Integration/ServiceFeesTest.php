@@ -74,7 +74,7 @@ final class ServiceFeesTest extends TestCase
         $f = $c->sis;
         return new ServiceFeeCheckout(
             $f->fees(),
-            new SqlServiceFeeRepository($f->sql),
+            new SqlServiceFeeRepository($f->sql, $f->financeRecoveryCopies()),
             $c->payments,
             $c->gateway,
             new HostedCheckout(
@@ -591,7 +591,7 @@ final class ServiceFeesTest extends TestCase
     public function testTwoInitialPolicySavesCannotReplaceTheFirstAcceptedPolicy(): void
     {
         $f = new \SisFixture();
-        $repo = new SqlServiceFeeRepository($f->sql);
+        $repo = new SqlServiceFeeRepository($f->sql, $f->financeRecoveryCopies());
         $repo->savePolicy(
             "application",
             new \Domain\ServiceFee\ValueObject\FeePolicy(1, 2500, "USD", false),

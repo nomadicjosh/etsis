@@ -10,11 +10,12 @@ use Domain\ServiceFee\ValueObject\FeePolicy;
 use Domain\ServiceFee\ValueObject\FeeSchema;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\SqlFinanceRecoveryCopies;
 use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
 {
-    public function __construct(private SqlRecords $sql)
+    public function __construct(private SqlRecords $sql, private SqlFinanceRecoveryCopies $copies)
     {
     }
     public function policy(string $purpose): FeePolicy
@@ -26,6 +27,7 @@ final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
             ["purpose" => $purpose],
             1,
         )[0] ?? null;
+        $this->copies->assertPolicyAvailable(self::policyId($purpose), $r);
         return $r === null
         ? new FeePolicy(0, 0, "USD", true)
         : new FeePolicy(
@@ -39,45 +41,35 @@ final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
             },
         );
     }
-    public function savePolicy(
-        string $purpose,
-        FeePolicy $policy,
-        int $expected,
-    ): void {
+    public static function policyId(string $purpose): EntityId
+    {
+        FeeSchema::purpose($purpose);
+        return \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
+            new EntityId("00000000000000000000000001"),
+            "fee.policy." . $purpose,
+        );
+    }
+
+    public function savePolicy(string $purpose, FeePolicy $policy, int $expected): void
+    {
+        $id = self::policyId($purpose);
+        $data = [
+            "version" => $policy->revision,
+            "amount_minor" => $policy->minor,
+            "currency" => $policy->currency,
+            "allow_waivers" => (int) $policy->waivers,
+        ];
         if ($expected === 0) {
             try {
-                $this->sql->insert("sis_service_fee_policies", [
-                    "id" => \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
-                        new EntityId("00000000000000000000000001"),
-                        "fee.policy." . $purpose,
-                    )->value,
-                    "purpose" => $purpose,
-                    "version" => $policy->revision,
-                    "amount_minor" => $policy->minor,
-                    "currency" => $policy->currency,
-                    "allow_waivers" => (int) $policy->waivers,
-                ]);
+                $this->copies->insert("policy", ["id" => $id->value, "purpose" => $purpose] + $data);
             } catch (\PDOException $error) {
                 if (in_array((string) $error->getCode(), ['23000', '23505'], true)) {
                     throw new ConcurrentModificationException('The fee policy changed. Reload it.');
                 }
                 throw $error;
             }
-        } elseif (
-            $this->sql->update(
-                "sis_service_fee_policies",
-                [
-                    "version" => $policy->revision,
-                    "amount_minor" => $policy->minor,
-                    "currency" => $policy->currency,
-                    "allow_waivers" => (int) $policy->waivers,
-                ],
-                ["purpose" => $purpose, "version" => $expected],
-            ) !== 1
-        ) {
-            throw new ConcurrentModificationException(
-                "The fee policy changed. Reload it.",
-            );
+        } elseif ($this->copies->update("policy", $id, $data, ["purpose" => $purpose, "version" => $expected]) !== 1) {
+            throw new ConcurrentModificationException("The fee policy changed. Reload it.");
         }
     }
     public function find(EntityId $id): ?array

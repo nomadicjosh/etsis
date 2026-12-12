@@ -37,6 +37,14 @@ final readonly class PaymentReceiptService
         private MessageCipher $cipher,
     ) {
     }
+    public static function receiptId(EntityId $payment, string $role): EntityId
+    {
+        if (!in_array($role, ['student', 'payer'], true)) {
+            throw new \InvalidArgumentException();
+        }
+        return PublishedGradeId::forVersion($payment, 'payment-receipt:' . $role);
+    }
+
     /** Internal: payment acceptance and queue insertion share the caller's transaction. */
     public function queue(array $r): void
     {
@@ -49,10 +57,7 @@ final readonly class PaymentReceiptService
             if (!$c["definition"]["email_" . $role]) {
                 continue;
             }
-            $id = PublishedGradeId::forVersion(
-                new EntityId($r["id"]),
-                "payment-receipt:" . $role,
-            );
+            $id = self::receiptId(new EntityId($r["id"]), $role);
             $old = $this->sharing->records->receipt($id);
             if ($old !== null) {
                 if (
@@ -131,10 +136,7 @@ final readonly class PaymentReceiptService
     {
         if (
             !in_array($job["recipient_kind"], ["student", "payer"], true) ||
-            PublishedGradeId::forVersion(
-                new EntityId($job["payment_id"]),
-                "payment-receipt:" . $job["recipient_kind"],
-            )->value !== $job["id"]
+            self::receiptId(new EntityId($job["payment_id"]), $job["recipient_kind"])->value !== $job["id"]
         ) {
             throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
         }

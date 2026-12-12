@@ -367,7 +367,7 @@ final class PaymentCaptureTest extends TestCase
         );
         $checkout = new \Domain\ServiceFee\Service\ServiceFeeCheckout(
             $fees,
-            new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository($s->sql, $s->financeRecoveryCopies()),
             $f->campus->payments,
             $f->gateway,
             $hosted,

@@ -169,7 +169,7 @@ final class CampusFixture
         return new \Domain\Payments\Service\CaptureLedger(
             $s->accounts,
             $s->feeLedger(),
-            new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository($s->sql, $s->financeRecoveryCopies()),
             $s->feeProvider(),
             $s->admissions,
             $s->ledgerControl()->records,
@@ -191,7 +191,7 @@ final class CampusFixture
             $f->clock,
             new \Infrastructure\Portal\SymfonyContentMarkup(),
         );
-        $this->payments = new SqlPaymentRepository($f->sql);
+        $this->payments = new SqlPaymentRepository($f->sql, $f->financeRecoveryCopies());
         $config = Collection::factory([]);
         $config->setConfigKey("app", ["crypto_key" => Key::createNewRandomKey()->saveToAsciiSafeString()]);
         $this->cipher = new DefuseMessageCipher($config);

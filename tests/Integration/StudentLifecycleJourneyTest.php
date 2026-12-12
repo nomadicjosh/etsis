@@ -507,7 +507,7 @@ final class StudentLifecycleJourneyTest extends TestCase
         }
         $checkout = new \Domain\ServiceFee\Service\ServiceFeeCheckout(
             $s->fees(),
-            new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository($s->sql, $s->financeRecoveryCopies()),
             $campus->payments,
             $campus->gateway,
             new \Domain\Portal\Service\HostedCheckout(

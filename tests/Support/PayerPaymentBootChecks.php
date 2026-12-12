@@ -275,6 +275,35 @@ try {
     $mode->up();
     $console->setAutoExit($autoExit);
 }
+$paymentRow = $sis->sql->one('sis_portal_payments', $paymentKey);
+$sis->sql->execute('DELETE FROM sis_portal_payments WHERE id = ?', [$job['payment_id']]);
+$command = 'sis:recovery:finance-record';
+$console->setAutoExit(false);
+try {
+    $run = static function (array $flags, int $exit, string $status) use ($kernel, $command): void {
+        $output = new \Symfony\Component\Console\Output\BufferedOutput();
+        $input = new \Symfony\Component\Console\Input\ArrayInput($flags + ['command' => $command, '--json' => true]);
+        if (
+            $kernel->handle($input, $output) !== $exit ||
+            json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+        ) {
+            throw new RuntimeException('Retained finance record recovery returned an unexpected status.');
+        }
+    };
+    $scope = ['--payment' => $job['payment_id']];
+    $run($scope, 3, 'needs_reconciliation');
+    $run($scope + ['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $run($scope + ['--apply' => true], 0, 'applied');
+    $run($scope, 0, 'ready');
+    $run($scope + ['--recipient' => $job['recipient_kind']], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($paymentRow !== $sis->sql->one('sis_portal_payments', $paymentKey)) {
+    throw new RuntimeException('Finance recovery changed the retained payment.');
+}
 if ($checkoutRow !== $sis->sql->one('sis_payment_checkouts', $paymentKey)) {
     throw new RuntimeException('Checkout recovery changed the recorded context.');
 }

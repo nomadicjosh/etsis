@@ -1124,3 +1124,8 @@ The recovery command can restore a published template or the default assignment 
 ## Service fee and account checkout recovery
 
 The recovery command restores recorded service fee views and owner or payer account checkout context. It verifies the applicable receipts and preserves fee applications, payment status, payer link rotation and delivery state. [Operator procedure and PostgreSQL evidence](emergency-history-recovery.md#service-fee-and-account-checkout-recovery).
+
+
+## Retained finance record recovery
+
+Fee policy settings, retained payments and receipt delivery now save encrypted recovery copies atomically with repository writes. The maintenance command can restore a selected authenticated copy, including uncertain receipt delivery. Earlier records without a copy still require the matching backup procedure. [Operator procedure](emergency-history-recovery.md#recover-a-fee-policy-retained-payment-or-receipt-delivery-record).

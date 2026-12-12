@@ -158,6 +158,9 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [x] [Restore student SAP outcome and notice status views](sap-outcomes-and-notices.md#restore-student-sap-assessment-and-outcome-views). Verify the retained assessment and restore the recorded delivery or acknowledgment state.
 - [x] [Restore a published SAP policy](sap-policy-schedules-and-progression.md#restore-a-published-sap-policy-or-program-schedule). Recover its current publication view and verify original receipts.
 - [x] [Restore a published SAP program schedule](sap-policy-schedules-and-progression.md#restore-a-published-sap-policy-or-program-schedule). Recover the accepted schedule and the exact policy revisions selected by its periods.
+- [x] [Restore a recorded fee policy](emergency-history-recovery.md#recover-a-fee-policy-retained-payment-or-receipt-delivery-record). Recover the configuration from its authenticated transactional copy.
+- [x] [Restore a retained payment row](emergency-history-recovery.md#recover-a-fee-policy-retained-payment-or-receipt-delivery-record). Preserve its existing payment state and gateway binding.
+- [x] [Restore receipt delivery state](emergency-history-recovery.md#recover-a-fee-policy-retained-payment-or-receipt-delivery-record). Preserve the original attempt and its delivery outcome without retrying it.
 - [x] [Restore a recorded service fee view](emergency-history-recovery.md#service-fee-and-account-checkout-recovery). Recover the fee routing and preserve its recorded application.
 - [x] [Restore an account payment checkout view](emergency-history-recovery.md#service-fee-and-account-checkout-recovery). Verify the retained payment and original payer grant, including after link rotation.
 - [x] [Restore a published payment plan template](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment). Verify the original receipts and restore the latest accepted publication.

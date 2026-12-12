@@ -7,11 +7,12 @@ namespace Infrastructure\Persistence\Repository;
 use Domain\Payments\Repository\PaymentSharingRepository;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\SqlFinanceRecoveryCopies;
 use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlPaymentSharingRepository implements PaymentSharingRepository
 {
-    public function __construct(private SqlRecords $sql)
+    public function __construct(private SqlRecords $sql, private SqlFinanceRecoveryCopies $copies)
     {
     }
     public function termLabel(EntityId $term): string
@@ -92,8 +93,8 @@ final readonly class SqlPaymentSharingRepository implements PaymentSharingReposi
     }
     public function addReceipt(EntityId $id, array $data): void
     {
-        $this->sql->insert(
-            "sis_payment_receipts",
+        $this->copies->insert(
+            "receipt",
             ["id" => $id->value] + $data,
         );
     }
@@ -103,8 +104,9 @@ final readonly class SqlPaymentSharingRepository implements PaymentSharingReposi
         int $expected,
     ): void {
         if (
-            $this->sql->update(
-                "sis_payment_receipts",
+            $this->copies->update(
+                "receipt",
+                $id,
                 ["version" => $expected + 1] + $changes,
                 ["id" => $id->value, "version" => $expected],
             ) !== 1

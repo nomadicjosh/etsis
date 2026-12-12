@@ -1669,10 +1669,19 @@ final class SisFixture
             $this->applicationRevisions(),
         );
     }
+    public function financeRecoveryCopies(): \Infrastructure\Persistence\SqlFinanceRecoveryCopies
+    {
+        return new \Infrastructure\Persistence\SqlFinanceRecoveryCopies(
+            $this->sql,
+            $this->dropCipher,
+            $this->transactions,
+        );
+    }
+
     public function paymentSharing(): \Domain\Payments\Service\PaymentSharingLedger
     {
         $history = EventStoreFixture::history($this->connection->queryBuilder());
-        return new \Domain\Payments\Service\PaymentSharingLedger(new \Infrastructure\Persistence\Repository\SqlPaymentSharingRepository($this->sql), $history, $history);
+        return new \Domain\Payments\Service\PaymentSharingLedger(new \Infrastructure\Persistence\Repository\SqlPaymentSharingRepository($this->sql, $this->financeRecoveryCopies()), $history, $history);
     }
     public function payerLinks(?\Domain\Audit\Repository\AuditTrail $audit = null): \Domain\Payments\Service\PayerLinkService
     {
@@ -1684,7 +1693,7 @@ final class SisFixture
     public function paymentReceipts(?\Domain\Audit\Repository\AuditTrail $audit = null): \Domain\Payments\Service\PaymentReceiptService
     {
         return new \Domain\Payments\Service\PaymentReceiptService($this->paymentSharing(), $this->accounts,
-            new \Infrastructure\Persistence\Repository\SqlPaymentRepository($this->sql), $this->access, $this->financialCommands(),
+            new \Infrastructure\Persistence\Repository\SqlPaymentRepository($this->sql, $this->financeRecoveryCopies()), $this->access, $this->financialCommands(),
             $this->transactions, $audit ?? $this->audit, $this->clock, $this->dropCipher);
     }
     public function paymentPlans(?\Domain\Audit\Repository\AuditTrail $audit = null): \Domain\Tuition\Service\PaymentPlanService
@@ -1763,7 +1772,7 @@ final class SisFixture
     {
         return new \Domain\ServiceFee\Service\ServiceFeeLedger(
             new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository(
-                $this->sql,
+                $this->sql, $this->financeRecoveryCopies(),
             ),
             EventStoreFixture::history($this->connection->queryBuilder()),
             $this->ledgerControl()->records,
@@ -1777,7 +1786,7 @@ final class SisFixture
     ): \Domain\ServiceFee\Service\FeeClearance {
         return new \Domain\ServiceFee\Service\FeeClearance(
             new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository(
-                $this->sql,
+                $this->sql, $this->financeRecoveryCopies(),
             ),
             $this->feeLedger(),
             $audit ?? $this->audit,
@@ -1790,7 +1799,7 @@ final class SisFixture
     ): \Domain\ServiceFee\Service\ServiceFeeService {
         return new \Domain\ServiceFee\Service\ServiceFeeService(
             new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository(
-                $this->sql,
+                $this->sql, $this->financeRecoveryCopies(),
             ),
             $this->feeLedger(),
             $this->admissions,
@@ -1824,11 +1833,11 @@ final class SisFixture
         return new \Domain\ServiceFee\Service\ServiceFeeProvider(
             $this->feeLedger(),
             new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository(
-                $this->sql,
+                $this->sql, $this->financeRecoveryCopies(),
             ),
             $this->admissions,
             new \Infrastructure\Persistence\Repository\SqlPaymentRepository(
-                $this->sql,
+                $this->sql, $this->financeRecoveryCopies(),
             ),
             $this->audit,
             $this->clock,

@@ -74,7 +74,7 @@ final class BankServiceFeeFixture
         $this->fee = new EntityId($s->fees()->prepare($this->person, $purpose, $this->target, 'staff')['fee_id']);
         $this->checkout = new ServiceFeeCheckout(
             $s->fees(),
-            new SqlServiceFeeRepository($s->sql),
+            new SqlServiceFeeRepository($s->sql, $s->financeRecoveryCopies()),
             $g->campus->payments,
             $g->gateway,
             new HostedCheckout(

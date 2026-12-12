@@ -337,6 +337,118 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testFinanceRecordRecoveryPreservesLatestVerifiedState(): void
+    {
+        require_once dirname(__DIR__) . '/Support/PaymentGatewayFixture.php';
+        $s = $this->fixture->sis;
+        $g = new \Tests\Support\PaymentGatewayFixture(fixture: $s);
+        [$account, $checkout] = $g->charged();
+        $s->fees()->savePolicy('transcript', 0, 2500, 'USD', true);
+        $s->fees()->savePolicy('transcript', 1, 3000, 'USD', false);
+        $s->sql->update('users', ['email' => 'student@example.invalid'], ['user_id' => $s->access->actor->value]);
+        $link = $s->payerLinks()->review($account, 0, 'regenerate');
+        $s->payerLinks()->confirm($link['review_token']);
+        $token = parse_url($s->payerLinks()->view($account)['url'], PHP_URL_FRAGMENT);
+        $payer = $g->payers($checkout);
+        $cookie = $payer->exchange($token);
+        $payer->checkout($cookie, 1234, new \Domain\Payments\ValueObject\ReceiptChoice(
+            false,
+            true,
+            'payer@example.invalid',
+        ));
+        self::assertSame(1, $g->campus->worker($g->gateway)->run()['done']);
+        $transport = $this->createMock(\Domain\Communications\Service\MailTransport::class);
+        $transport->expects(self::once())->method('send')->willThrowException(new \RuntimeException());
+        $worker = new \Domain\Payments\Service\PaymentReceiptWorker(
+            $s->paymentSharing()->records,
+            $s->paymentReceipts(),
+            $transport,
+            $s->transactions,
+            $s->clock,
+        );
+        self::assertSame(1, $worker->run()['review']);
+
+        $policy = $s->sql->one('sis_service_fee_policies', ['purpose' => 'transcript']);
+        $payment = $s->sql->rows('sis_portal_payments')[0];
+        $receipt = $s->sql->rows('sis_payment_receipts')[0];
+        self::assertSame('uncertain', $receipt['status']);
+        $baseline = $this->fixture->facts();
+        $work = $s->sql->rows('sis_payment_work');
+        $copies = $s->financeRecoveryCopies();
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $rows = [
+            'policy' => ['sis_service_fee_policies', $policy],
+            'payment' => ['sis_portal_payments', $payment],
+            'receipt' => ['sis_payment_receipts', $receipt],
+        ];
+        $s->sql->execute('DELETE FROM sis_service_fee_policies WHERE id = ?', [$policy['id']]);
+        $s->sql->execute('DELETE FROM sis_portal_payments WHERE id = ?', [$payment['id']]);
+        $s->sql->update('sis_payment_receipts', ['status' => 'queued'], ['id' => $receipt['id']]);
+        try {
+            $s->fees()->policies();
+            self::fail('A missing protected policy silently reverted to a free service.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_service_fee_policies'));
+        }
+        try {
+            $worker->run();
+            self::fail('The worker accepted a modified receipt status.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('queued', $s->sql->one('sis_payment_receipts', ['id' => $receipt['id']])['status']);
+        }
+
+        self::assertSame('maintenance_required', $copies->recover('policy', new EntityId($policy['id']), true, $mode));
+        self::assertSame('no_recovery_copy', $copies->recover('receipt', EntityId::generate(), false, $mode));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            foreach ($rows as $scope => [, $row]) {
+                self::assertSame('needs_reconciliation', $copies->recover($scope, new EntityId($row['id']), false, $mode));
+            }
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $copyHashes = static fn (): array => array_map(
+            static fn (array $row): string => hash('sha256', $row['sealed_row']),
+            $s->sql->fetch('SELECT sealed_row FROM sis_finance_recovery_copies ORDER BY id'),
+        );
+        $protected = $copyHashes();
+        $policyId = new EntityId($policy['id']);
+        $copyId = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion($policyId, 'finance-recovery:policy');
+        $copy = $s->sql->one('sis_finance_recovery_copies', ['id' => $copyId->value]);
+        $paymentCopy = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion(
+            new EntityId($payment['id']),
+            'finance-recovery:payment',
+        );
+        $foreign = $s->sql->one('sis_finance_recovery_copies', ['id' => $paymentCopy->value]);
+        $s->sql->update('sis_finance_recovery_copies', ['sealed_row' => $foreign['sealed_row']], ['id' => $copyId->value]);
+        try {
+            $copies->recover('policy', $policyId, true, $mode);
+            self::fail('Recovery accepted an encrypted copy belonging to a different record.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_service_fee_policies'));
+        }
+        $s->sql->update('sis_finance_recovery_copies', ['sealed_row' => $copy['sealed_row']], ['id' => $copyId->value]);
+        foreach ($rows as $scope => [$table, $row]) {
+            $id = new EntityId($row['id']);
+            self::assertSame('applied', $copies->recover($scope, $id, true, $mode));
+            self::assertSame('ready', $copies->recover($scope, $id, true, $mode));
+            self::assertSame($row, $s->sql->one($table, ['id' => $id->value]));
+        }
+        self::assertSame($protected, $copyHashes());
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame($work, $s->sql->rows('sis_payment_work'));
+        self::assertSame(3000, $s->fees()->policies()['transcript']['minor']);
+        self::assertSame('paid', $payer->state($cookie)['payment']['state']);
+        self::assertSame(0, $worker->run()['examined']);
+    }
+
     public function testFeePaymentRecoveryPreservesAppliedFeeAndPaidCheckout(): void
     {
         require_once dirname(__DIR__) . '/Support/PaymentGatewayFixture.php';

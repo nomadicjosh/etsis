@@ -196,9 +196,28 @@ php codex sis:projections:fee-payment --checkout=PAYMENT_ULID --json
 
 Run one scope at a time. For `needs_reconciliation`, preserve a matched backup, drain writers and repeat with `--apply` during maintenance. Reinspect for `ready`. Confirm the fee's current due amount and application in the authorized staff view, or confirm the checkout's retained payment status in the authorized account view. Follow the protected evidence procedure above for `not_verified`.
 
-Fee recovery replays the fee's decisions and verifies their original receipts. Checkout recovery verifies the recorded checkout, its receipt, the matching retained payment row, and the original payer grant when applicable. A later payer link rotation remains in effect. Payment rows and gateway state, email receipt delivery, fee policies and external settlement evidence require their own recovery procedures. This repair preserves the original fee application, account postings and paid status without contacting the payment provider.
+Fee recovery replays the fee's decisions and verifies their original receipts. Checkout recovery verifies the recorded checkout, its receipt, the matching retained payment row, and the original payer grant when applicable. A later payer link rotation remains in effect. For fee policies, retained payment rows or receipt delivery, use [retained finance record recovery](#recover-a-fee-policy-retained-payment-or-receipt-delivery-record). This repair preserves the original fee application, account postings and paid status without contacting the payment provider.
 
 Isolated PostgreSQL covered an applied transcript fee, a paid payer checkout after link rotation, read-only inspection, missing-receipt and mismatched-payment refusals, and exact restoration without changes to downstream payment or accounting records.
+
+## Recover a fee policy, retained payment, or receipt delivery record
+
+Select one policy purpose, one original payment ULID, or one receipt. If the receipt row is missing and its ULID is unavailable, select it by payment and recipient role.
+
+~~~sh
+php codex sis:recovery:finance-record --policy=transcript --json
+php codex sis:recovery:finance-record --payment=PAYMENT_ULID --json
+php codex sis:recovery:finance-record --receipt=RECEIPT_ULID --json
+php codex sis:recovery:finance-record --payment=PAYMENT_ULID --recipient=payer --json
+~~~
+
+The policy purposes are `application` and `transcript`. The recipient roles are `student` and `payer`. A payment scope restores the retained payment row, including its saved gateway binding and status. Use the [checkout command](#service-fee-and-account-checkout-recovery) separately if the checkout context also needs repair.
+
+For `needs_reconciliation`, preserve the database and matching key, stop payment and receipt workers, drain other writers, and rerun the same command with `--apply` during maintenance. Reinspect for `ready` and confirm the applicable policy, payment, or delivery status in the authorized view. The command never contacts a provider or sends mail. A restored in-flight receipt retains its attempt and lease. When its lease expires, the worker moves it to uncertain for staff review. A restored uncertain receipt still requires reviewed authorization to resend.
+
+The migration adds encrypted recovery copies for new writes. After migration, each successful insert or update of a covered record saves its current copy in the same database transaction. Existing records get a copy on their next successful write. The copies and their encryption key are required backup material. `no_recovery_copy` means the command has no authenticated source for the selected record. Use a verified matching database backup on an isolated host and reconcile any payment or delivery activity after that snapshot before cutover. Follow the evidence procedure above for `not_verified`. Never use a copy from a different point in time to roll back a single payment or delivery record.
+
+Isolated PostgreSQL passed four finance recovery tests with 82 assertions. The retained-record case restored a later fee policy, a paid checkout row and an uncertain receipt. It also refused a copy bound to a different record and verified that the mail worker did not retry the restored uncertain delivery.
 
 ## Payment plan and request recovery
 
@@ -214,7 +233,7 @@ A completed row here means the stated repair exists and has selected fictional q
 | Admissions | Selected original intake index, existing current application and matriculation routing, and journal diagnostics | Entire missing application or student rows, offer and answer-revision recovery, and original document custody |
 | Registration and academic records | Selected enrollment and credit routing, transfer award routing, award/credit rows, course-version links and pursuit attribution, institutional coursework attribution, grade-change request views and recorded approval policy, grade-certification summaries, the institutional grade-comparison policy checkpoint, published institutional and program grading scales, recorded institutional grade views, missing posted, ungraded and withdrawn credits, corrected awarded units, posting terms, awarded-course bindings and earned CEU views, billed views, holds, waitlists, graduate policy and approval checkpoints, term and section drop policies, prerequisite permission and revocation views, academic-date reporting | Section-wide ambiguity, pre-journal approval settings, gradebook working data, other transfer companion indexes and teaching projections |
 | Student lifecycle and progress | Activity flag/marker, selected pursuit status and cohort, primary designation, recorded leave cases, retained enrollment-load determinations and policy views, retained degree-progress observations, advisor assignments, degree requirement selections, standing view and proposal policy checkpoint, selected curriculum, graduation cases and credential reporting | Unrecorded leave artifacts and remaining advising operations, other progress projections and original credential artifacts |
-| Student finance and aid | Selected account and billed-enrollment views, student SAP policy, schedule, assessment and outcome views, [payment plan templates, schedule defaults](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment), student payment plans and requests, [service fee and account checkout views](#service-fee-and-account-checkout-recovery), receipt and source diagnostics | Fee policy, retained payment and receipt delivery records, settlement, GL, and non-Pell aid views, plus reconciliation of actual external settlement |
+| Student finance and aid | Selected account and billed-enrollment views, student SAP policy, schedule, assessment and outcome views, [payment plan templates, schedule defaults](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment), student payment plans and requests, [service fee and account checkout views](#service-fee-and-account-checkout-recovery), [fee policies, retained payments and receipt delivery](#recover-a-fee-policy-retained-payment-or-receipt-delivery-record), receipt and source diagnostics | Settlement, GL, and non-Pell aid views, plus reconciliation of actual external settlement |
 | Deployment | Encrypted isolated restore and two-checkpoint cutover comparison | Institution-led end-to-end cutoff, reconciliation, promotion, rollback and worker resumption |
 
 Keep Pell and optional workforce/peripheral qualification separate from the student release scope. Protected journal or receipt damage in any domain uses the isolated restore and institutional reconciliation path, not an in-place history rewrite.

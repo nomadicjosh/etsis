@@ -6,13 +6,14 @@ namespace Infrastructure\Persistence\Repository;
 
 use Domain\Portal\Repository\PaymentRepository;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\SqlFinanceRecoveryCopies;
 use Infrastructure\Persistence\SqlRecords;
 
 use function Codefy\Framework\Helpers\trans;
 
 final readonly class SqlPaymentRepository implements PaymentRepository
 {
-    public function __construct(private SqlRecords $sql)
+    public function __construct(private SqlRecords $sql, private SqlFinanceRecoveryCopies $copies)
     {
     }
 
@@ -39,7 +40,7 @@ final readonly class SqlPaymentRepository implements PaymentRepository
         ) {
             throw new \DomainException(trans('The retained bank intent changed.'));
         }
-        $this->sql->update('sis_portal_payments', ['provider_intent' => $intent], ['id' => $id->value]);
+        $this->copies->update('payment', $id, ['provider_intent' => $intent], ['id' => $id->value]);
     }
 
     public function active(EntityId $account, int $now): ?array
@@ -71,7 +72,7 @@ final readonly class SqlPaymentRepository implements PaymentRepository
 
     public function add(EntityId $id, array $record): void
     {
-        $this->sql->insert('sis_portal_payments', ['id' => $id->value] + $record);
+        $this->copies->insert('payment', ['id' => $id->value] + $record);
     }
 
     public function lock(EntityId $id): void
@@ -81,8 +82,9 @@ final readonly class SqlPaymentRepository implements PaymentRepository
 
     public function attach(EntityId $id, string $session, string $encryptedUrl, ?string $sealedGateway = null): void
     {
-        $this->sql->update(
-            'sis_portal_payments',
+        $this->copies->update(
+            'payment',
+            $id,
             ['session_id' => $session, 'encrypted_url' => $encryptedUrl]
                 + ($sealedGateway === null ? [] : ['sealed_gateway' => $sealedGateway]),
             ['id' => $id->value, 'status' => 'pending']
@@ -91,21 +93,22 @@ final readonly class SqlPaymentRepository implements PaymentRepository
 
     public function paid(EntityId $id, ?string $sealedGateway = null): void
     {
-        $this->sql->update('sis_portal_payments', ['status' => 'paid', 'encrypted_url' => null]
+        $this->copies->update('payment', $id, ['status' => 'paid', 'encrypted_url' => null]
             + ($sealedGateway === null ? [] : ['sealed_gateway' => $sealedGateway]), ['id' => $id->value]);
     }
 
     public function expire(EntityId $id): void
     {
-        $this->sql->update(
-            'sis_portal_payments',
+        $this->copies->update(
+            'payment',
+            $id,
             ['status' => 'expired', 'encrypted_url' => null],
             ['id' => $id->value, 'status' => 'pending']
         );
     }
     public function cancelled(EntityId $id, ?string $sealedGateway = null): void
     {
-        $this->sql->update('sis_portal_payments', ['status' => 'cancelled', 'encrypted_url' => null]
+        $this->copies->update('payment', $id, ['status' => 'cancelled', 'encrypted_url' => null]
             + ($sealedGateway === null ? [] : ['sealed_gateway' => $sealedGateway]), ['id' => $id->value]);
     }
 

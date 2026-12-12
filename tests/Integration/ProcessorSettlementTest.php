@@ -374,7 +374,7 @@ final class ProcessorSettlementTest extends TestCase
         )['fee_id']);
         $checkout = new \Domain\ServiceFee\Service\ServiceFeeCheckout(
             $s->fees(),
-            new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlServiceFeeRepository($s->sql, $s->financeRecoveryCopies()),
             $g->campus->payments,
             $g->gateway,
             new \Domain\Portal\Service\HostedCheckout(
