@@ -57,9 +57,7 @@ final readonly class SqlIsirRepository implements IsirRepository
     public function forPerson(EntityId $person): array
     {
         if ($this->sql->rows('sis_isir_applications', ['people_indexed' => 0], 1) !== []) {
-            throw new \Domain\Shared\EventSourcing\CorruptHistoryException(
-                'Rebuild the retained ISIR person index before coordinated review.',
-            );
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
         }
         $q = $this->sql->quote(...);
         return $this->sql->fetch('SELECT ' . $q('application_id') . ' FROM ' . $q('sis_isir_person_links') .

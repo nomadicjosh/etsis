@@ -337,6 +337,73 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void
+    {
+        require_once dirname(__DIR__) . '/Support/EligibilityFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\EligibilityFixture(fixture: $s);
+        $case = new EntityId($f->save()['id']);
+        $f->save($case, 1, [
+            'kind' => 'void', 'owner_message' => 'Fictional mistaken review withdrawn.',
+        ]);
+        $f->decide('unmatched', 'remove');
+        $isirKey = ['id' => $f->source->value];
+        $caseKey = ['id' => $case->value];
+        $isirRow = $s->sql->one('sis_isir_applications', $isirKey);
+        $caseRow = $s->sql->one('sis_aid_eligibility', $caseKey);
+        $people = $f->isirLedger->records->people($f->source);
+        $view = $f->service->show($case);
+        self::assertNull($isirRow['person_id']);
+        self::assertCount(1, $people);
+        self::assertTrue($view['summary']['voided']);
+        $baseline = $this->fixture->facts();
+        $s->sql->execute('DELETE FROM sis_isir_person_links WHERE application_id = ?', [$f->source->value]);
+        $s->sql->execute('DELETE FROM sis_isir_applications WHERE id = ?', [$f->source->value]);
+        $s->sql->update('sis_aid_eligibility', ['status' => 'clear'], $caseKey);
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $recovery = new \Infrastructure\Projection\SqlFederalAidRecovery(
+            $s->sql, $history, $history, $f->ledger, $f->sources(), $f->isirLedger,
+            $f->sap->sap->aid->g->roles, $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $recovery->run($f->source, true, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $recovery->run($f->source, true, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('applied', $recovery->run($f->source, true, true, 500));
+        self::assertSame('ready', $recovery->run($f->source, true, false, 500));
+        self::assertSame($isirRow, $s->sql->one('sis_isir_applications', $isirKey));
+        self::assertSame($people, $f->isirLedger->records->people($f->source));
+        self::assertSame('needs_reconciliation', $recovery->run($case, false, false, 500));
+        $source = $history->latest($f->ledger->stream($case));
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $source->operation->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $recovery->run($case, false, true, 500);
+            self::fail('Recovery accepted a missing original eligibility decision receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame('clear', $s->sql->one('sis_aid_eligibility', $caseKey)['status']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $recovery->run($case, false, true, 500));
+        self::assertSame('ready', $recovery->run($case, false, true, 500));
+        self::assertSame($caseRow, $s->sql->one('sis_aid_eligibility', $caseKey));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame($view, $f->service->show($case));
+    }
+
     public function testInstitutionalAidRecoveryPreservesReturnedAwardAndOriginalFund(): void
     {
         require_once dirname(__DIR__) . '/Support/AidFixture.php';

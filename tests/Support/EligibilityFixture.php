@@ -31,11 +31,15 @@ final class EligibilityFixture
     public EntityId $source;
     public int $year;
 
-    public function __construct(?SapOutcomeFixture $prepared = null, ?array $pellFlags = null, int $year = 2026)
-    {
+    public function __construct(
+        ?SapOutcomeFixture $prepared = null,
+        ?array $pellFlags = null,
+        int $year = 2026,
+        ?\SisFixture $fixture = null,
+    ) {
         require_once __DIR__ . "/SapOutcomeFixture.php";
         require_once __DIR__ . "/IsirFixture.php";
-        $this->sap = $prepared ?? new SapOutcomeFixture();
+        $this->sap = $prepared ?? new SapOutcomeFixture(fixture: $fixture);
         $this->year = $year;
         $s = $this->sap->sap->aid->g->sis;
         $duties = [
@@ -130,15 +134,7 @@ final class EligibilityFixture
         $students = new SqlStudentRecordRepository($s->sql);
         return new EligibilityService(
             $this->ledger,
-            new EligibilitySources(
-                $this->isirLedger,
-                new IsirCoordination($this->isirLedger),
-                $students,
-                $s->programStatusLedger(),
-                $this->sap->service,
-                $s->clock,
-                $this->ledger,
-            ),
+            $this->sources(),
             $s->admissions,
             $students,
             $s->access,
@@ -147,6 +143,20 @@ final class EligibilityFixture
             $audit ?? $s->audit,
             $s->clock,
             new ReviewProof($s->dropCipher, $s->clock),
+        );
+    }
+
+    public function sources(): EligibilitySources
+    {
+        $s = $this->sap->sap->aid->g->sis;
+        return new EligibilitySources(
+            $this->isirLedger,
+            new IsirCoordination($this->isirLedger),
+            new SqlStudentRecordRepository($s->sql),
+            $s->programStatusLedger(),
+            $this->sap->service,
+            $s->clock,
+            $this->ledger,
         );
     }
 

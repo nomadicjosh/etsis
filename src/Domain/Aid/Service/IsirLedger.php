@@ -26,7 +26,7 @@ final readonly class IsirLedger
     public function __construct(public IsirRepository $records, private HistoricalEventStore $history)
     {
     }
-    private function stream(EntityId $id): StreamReference
+    public function stream(EntityId $id): StreamReference
     {
         return new StreamReference(new IsirApplicationId($id->value), 'isir_application');
     }
@@ -140,6 +140,38 @@ final readonly class IsirLedger
         bool $lock = true
     ): ?array {
         $row = $this->records->find($id, $lock);
+        $recorded = $this->recorded($id, $budget);
+        if (!$lock && $this->records->find($id, false) !== $row) {
+            throw new \Domain\Shared\Exception\ConcurrentModificationException();
+        }
+        if ($recorded === null) {
+            if ($row !== null) {
+                throw new CorruptHistoryException();
+            }
+            return null;
+        }
+        $items = $recorded['history'];
+        $last = $items[array_key_last($items)];
+        if ($row === null) {
+            throw new CorruptHistoryException();
+        }
+        foreach (self::header($recorded['state'], $recorded['version'], $last['event_id']) as $key => $expected) {
+            $actual = in_array($key, ['version', 'latest_transaction'], true) ? (int) $row[$key] : $row[$key];
+            if ($actual !== $expected) {
+                throw new CorruptHistoryException();
+            }
+        }
+        if (
+            $verifyPeople && ((int) ($row['people_indexed'] ?? 0) !== 1 ||
+            $this->records->people($id) !== self::people($items))
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return $recorded;
+    }
+
+    public function recorded(EntityId $id, ?HistoryReadBudget $budget = null): ?array
+    {
         $budget ??= new HistoryReadBudget(maximumEvents: 300, maximumBytes: 1048576, maximumMilliseconds: 2000);
         $cursor = null;
         $s = self::emptyState();
@@ -151,9 +183,11 @@ final readonly class IsirLedger
                 $p = $event->payload();
                 if (
                     !$event instanceof IsirActionWasRecorded || (string) $event->aggregateId() !== $id->value ||
-                    $event->playhead() !== count($items) + 1 || $stored->context->actor === null ||
+                    $event->playhead() !== count($items) + 1 || count($items) >= 300 ||
+                    $stored->context->actor === null ||
                     $stored->context->reason === null || $stored->context->origin !== 'command' ||
                     $stored->context->correlation?->value !== $p['operation_id'] ||
+                    $stored->operation?->value !== $p['operation_id'] ||
                     $p['intent'] !== LedgerSchema::hash([$p['action'], $p['data'], $stored->context->reason])
                 ) {
                     throw new CorruptHistoryException();
@@ -179,30 +213,16 @@ final readonly class IsirLedger
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        if (!$lock && $this->records->find($id, false) !== $row) {
-            throw new \Domain\Shared\Exception\ConcurrentModificationException();
-        }
-        if ($items === []) {
-            if ($row !== null) {
-                throw new CorruptHistoryException();
-            }
-            return null;
-        }
-        $last = $items[count($items) - 1];
-        if (
-            $row === null || (int) $row['version'] !== count($items) || $row['event_id'] !== $last['event_id'] ||
-            $row['source_hash'] !== LedgerSchema::hash($s) || (int) $row['latest_transaction'] !== $s['latest'] ||
-            $row['person_id'] !== ($s['person']['person_id'] ?? null) || $row['disposition'] !== $s['disposition']
-        ) {
-            throw new CorruptHistoryException();
-        }
-        if (
-            $verifyPeople && ((int) ($row['people_indexed'] ?? 0) !== 1 ||
-            $this->records->people($id) !== self::people($items))
-        ) {
-            throw new CorruptHistoryException();
-        }
-        return ['id' => $id->value, 'version' => count($items), 'state' => $s, 'history' => $items];
+        return $items === [] ? null : [
+            'id' => $id->value, 'version' => count($items), 'state' => $s, 'history' => $items,
+        ];
+    }
+
+    public static function header(array $state, int $version, string $eventId): array
+    {
+        return ['version' => $version, 'event_id' => $eventId, 'source_hash' => LedgerSchema::hash($state),
+            'latest_transaction' => $state['latest'], 'person_id' => $state['person']['person_id'] ?? null,
+            'disposition' => $state['disposition']];
     }
 
     public static function people(array $history): array
@@ -233,10 +253,11 @@ final readonly class IsirLedger
             ['__aggregate_type' => 'isir_application']
         )->withPlayhead($expected + 1);
         $this->history->append($this->stream($id), $context->correlation, $expected, $context, [$event]);
-        $this->records->save($id, ['version' => $expected + 1, 'event_id' => (string) $event->eventId(),
-            'source_hash' => LedgerSchema::hash($state), 'latest_transaction' => $state['latest'],
-            'person_id' => $state['person']['person_id'] ?? null, 'disposition' => $state['disposition'],
-            'people_indexed' => 0], $expected);
+        $this->records->save(
+            $id,
+            self::header($state, $expected + 1, (string) $event->eventId()) + ['people_indexed' => 0],
+            $expected,
+        );
         $this->records->indexPeople($id, self::people([
             ...($prior['history'] ?? []), ['action' => $action, 'data' => $data],
         ]));

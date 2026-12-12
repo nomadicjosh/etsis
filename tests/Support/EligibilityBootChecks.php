@@ -564,3 +564,37 @@ $eligibilityFixture->sap->sap->aid->g->roles->assign(
 if ($teachingPost($base . "review/", $input)->getStatusCode() !== 403) {
     throw new RuntimeException("Eligibility ignored SQL duty revocation.");
 }
+
+$command = 'sis:projections:federal-aid';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$key = ['id' => $eligibilityFixture->source->value];
+$original = $sis->sql->one('sis_isir_applications', $key);
+$sis->sql->update('sis_isir_applications', ['people_indexed' => 0], $key);
+$recover = static function (array $args, int $exit, string $status) use ($kernel, $command): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($args + ['command' => $command, '--json' => true]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Federal aid recovery returned an unexpected status.');
+    }
+};
+try {
+    $scope = ['--isir' => $key['id']];
+    $recover($scope + ['--eligibility' => $key['id']], 2, 'invalid_input');
+    $recover($scope, 3, 'needs_reconciliation');
+    $recover($scope + ['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover($scope + ['--apply' => true], 0, 'applied');
+    $recover($scope, 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($original !== $sis->sql->one('sis_isir_applications', $key)) {
+    throw new RuntimeException('ISIR recovery changed the recorded application.');
+}

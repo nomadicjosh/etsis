@@ -23,10 +23,11 @@ final class SapOutcomeFixture
     public function __construct(
         ?SapAssessmentFixture $prepared = null,
         ?array $assessment = null,
-        ?array $nextPeriod = null
+        ?array $nextPeriod = null,
+        ?\SisFixture $fixture = null
     ) {
         require_once __DIR__ . '/SapAssessmentFixture.php';
-        $this->sap = $prepared ?? new SapAssessmentFixture();
+        $this->sap = $prepared ?? new SapAssessmentFixture(fixture: $fixture);
         $s = $this->sap->aid->g->sis;
         foreach ([SapOutcomeService::DECIDE, SapOutcomeService::NOTIFY] as $name) {
             $p = $s->sql->one('sis_access_permissions', ['name' => $name]);

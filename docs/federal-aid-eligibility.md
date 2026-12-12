@@ -641,3 +641,21 @@ The private review shows the original principal, exact schedule, original period
 Owners receive only their own dated agreement/performance/receipt statuses, with private terms, amounts, source references and staff reasons withheld. Original agreement documents and actual instructions remain in the institution's approved private process. Genuine repayment facts append inside the existing protected annual assessment stream; earlier absent fields and protected bytes remain unchanged. Bounds are eight agreements, twenty-four installments each and sixty-four repayment facts within the existing aggregate replay bounds. Reaching a limit never permits discarding facts or postponing obligations.
 
 No schema, projection column, permission grant, event family, parallel journal, message or actual financial posting is added. Broader scopes, cash-to-program-return allocation, operational agreement/eligibility decisions, federal reporting/referral and the actual Pell award/cash lifecycle remain gates in the [full completion plan](pell-completion-plan.md). The primary federal integration route is institution-managed SAIG file exchange; a gateway/provider remains an optional adapter.
+
+
+## Restore general eligibility and ISIR views
+
+Inspect one original eligibility case or ISIR application ULID.
+
+~~~sh
+php codex sis:projections:federal-aid --eligibility=CASE_ULID --json
+php codex sis:projections:federal-aid --isir=APPLICATION_ULID --json
+~~~
+
+For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat with `--apply` during maintenance. If both views need repair, restore the ISIR application first. Reinspect for `ready` and verify the authorized case view. For `not_verified`, follow the [emergency recovery runbook](emergency-history-recovery.md).
+
+Eligibility recovery checks the original case decisions and receipts, the student and pursuit, and the retained ISIR and SAP sources selected for the review. A voided case remains voided. This selector applies to general eligibility history. A case that has contained a Pell review returns `unsupported_scope` and needs the protected evidence procedure.
+
+ISIR recovery restores the application header and historical person links from verified decisions in one transaction. A later unmatch stays in effect while earlier person links remain discoverable for coordination. Recovery preserves original reviews and receipts and does not resubmit any data.
+
+Isolated PostgreSQL passed three related recovery tests with 49 assertions. The federal aid case verified a missing ISIR header, restoration of the historical person link after an unmatch, and refusal to repair a voided eligibility case without its original receipt.

@@ -1149,3 +1149,8 @@ The recovery command restores standard cost budgets and student estimates from a
 ## Institutional grant recovery
 
 The maintenance command restores a selected institutional grant fund or award package view. A package retains its exact fund publication and original disbursement or return. Recovery verifies the account events and balanced journals without repeating postings. [Operator procedure](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages).
+
+
+## General eligibility and ISIR recovery
+
+The maintenance command restores a selected general eligibility case or an ISIR application with its historical person links. It preserves later eligibility voids and ISIR unmatches while verifying the original evidence and receipts. [Operator procedure](federal-aid-eligibility.md#restore-general-eligibility-and-isir-views).

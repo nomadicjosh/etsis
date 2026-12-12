@@ -31,7 +31,7 @@ final readonly class EligibilityLedger
         return DerivedIdentity::from($pursuit, 'sis.aid_eligibility:' . $year . ':' . $period->value);
     }
 
-    private function stream(EntityId $id): StreamReference
+    public function stream(EntityId $id): StreamReference
     {
         return new StreamReference(new EligibilityReviewId($id->value), 'aid_eligibility');
     }
@@ -39,6 +39,26 @@ final readonly class EligibilityLedger
     public function load(EntityId $id, ?HistoryReadBudget $budget = null): ?array
     {
         $row = $this->records->find($id);
+        $recorded = $this->recorded($id, $budget);
+        if ($row === null && $recorded === null) {
+            return null;
+        }
+        if ($row === null || $recorded === null) {
+            throw new CorruptHistoryException();
+        }
+        $last = $recorded['history'][array_key_last($recorded['history'])];
+        $before = $recorded['definition'];
+        foreach (self::header($before, $last['version'], $last['event_id']) as $key => $expected) {
+            $actual = in_array($key, ['version', 'year'], true) ? (int) $row[$key] : $row[$key];
+            if ($actual !== $expected) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $recorded;
+    }
+
+    public function recorded(EntityId $id, ?HistoryReadBudget $budget = null): ?array
+    {
         $budget ??= new HistoryReadBudget(maximumEvents: 64, maximumBytes: 2097152, maximumMilliseconds: 2000);
         $cursor = null;
         $items = [];
@@ -54,6 +74,7 @@ final readonly class EligibilityLedger
                     (string) $event->aggregateId() !== $id->value || $event->playhead() !== count($items) + 1 ||
                     $context->actor === null || $context->reason === null || $context->origin !== 'command' ||
                     $context->correlation?->value !== $payload['operation_id'] ||
+                    $stored->operation?->value !== $payload['operation_id'] ||
                     $payload['intent'] !== LedgerSchema::hash([
                         $payload['definition'], $context->reason, $payload['basis_hash'], $payload['input_hash'],
                     ])
@@ -89,23 +110,12 @@ final readonly class EligibilityLedger
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        if ($row === null && $items === []) {
-            return null;
-        }
-        if ($row === null || $items === []) {
-            throw new CorruptHistoryException();
-        }
-        $last = $items[count($items) - 1];
-        foreach (self::header($before, $last['version'], $last['event_id']) as $key => $expected) {
-            $actual = in_array($key, ['version', 'year'], true) ? (int) $row[$key] : $row[$key];
-            if ($actual !== $expected) {
-                throw new CorruptHistoryException();
-            }
-        }
-        return ['id' => $id->value, 'version' => $last['version'], 'definition' => $before, 'history' => $items];
+        return $items === [] ? null : [
+            'id' => $id->value, 'version' => count($items), 'definition' => $before, 'history' => $items,
+        ];
     }
 
-    private static function header(array $definition, int $version, string $event): array
+    public static function header(array $definition, int $version, string $event): array
     {
         return [
             'version' => $version, 'event_id' => $event, 'source_hash' => LedgerSchema::hash($definition),
