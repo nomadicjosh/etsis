@@ -428,17 +428,20 @@ original pursuit.
 
 The repair verifies the original student and pursuit ULIDs and the opening decisions and receipts for the
 missing rows. When the original pursuit had a recorded catalog release, recovery restores its initial
-binding to that exact release. The binding receives a new internal row ID. The repair preserves surviving
-rows and does not recreate disposable notifications or catalog change records.
+binding to that exact release. The binding receives a new internal row ID. The repair preserves the original identities and their recorded references. Disposable notifications and catalog change records are outside this repair.
 
 Recovery replays later activity decisions to restore the current active flag and its matching activity marker. Every original activity receipt must verify. Recovery also replays later primary-program decisions and restores the designation marker when the current selection is the original pursuit. Recovery can also restore the student and primary marker when the current designation points to an active pursuit in the verified replacement chain. A separately assigned primary pursuit can also be restored when its independent opening assignment, current active status, and designation verify. Use the independent pursuit selector below for another missing separate assignment. Recovery also replays later pursuit status decisions, such as closure, and rebuilds the status marker. For a later cohort change, recovery verifies the selected catalog publication and its original receipt, then restores the recorded binding version. After a recorded replacement, recovery verifies the surviving receiving pursuit and the linked assignment and primary designation receipts before restoring the original row. For a graduated pursuit, the repair verifies the graduation history and matches each conferral to its recorded closure. Restore the pursuit first, then use graduation case and credential reporting recovery to restore any missing graduation views. Later corrections and revocations keep their recorded effect. The repair can also recreate a missing receiving pursuit from its verified opening assignment and linked designation. It restores the receiving status marker and any recorded opening catalog binding. The repair replays later cohort and status decisions on a missing receiving pursuit, verifies the selected catalog and receipts, and preserves the current primary designation. The repair follows successive replacements and restores missing pursuits together after checking each linked assignment and designation receipt. It supports up to 16 linked replacements within the configured event allowance. A longer chain returns `limited`. A competing identity or unverified source also requires the
 [isolated restore procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
 
 
-When the student and original pursuit rows survive, the same command can restore their activity, primary
-designation, and pursuit status markers together. The surviving active flag, primary program, and
-pursuit status must agree with protected history. For mismatched live rows, first use the applicable
-activity, primary designation, or pursuit status recovery procedure.
+When the student and original pursuit rows survive, the same command restores the student's active
+flag, primary-program pointer, and original pursuit status together with their three markers. Use
+the original application ULID for inspection, then repeat with `--apply` during the maintenance
+window. The primary-program pointer follows the verified current designation, including a designation
+that moved to another verified pursuit. A missing original receipt, conflicting identity, or competing
+active pursuit in the program being restored blocks the batch. Run the inspection again after applying
+and confirm that it reports `ready`. A damaged surviving status on a receiving or independent pursuit
+requires the [pursuit status repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort).
 
 
 ## Restore a missing independently assigned pursuit

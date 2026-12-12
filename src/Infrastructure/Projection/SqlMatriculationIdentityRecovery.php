@@ -139,12 +139,7 @@ final readonly class SqlMatriculationIdentityRecovery
             if (
                 $selected === null || ($beforeStudent === null && $selected['status'] !== 'active') ||
                 $selected['student_id'] !== $student || $selected['program_id'] !== $selection['program_id'] ||
-                $selected['entry_term_id'] !== $selection['entry_term_id'] ||
-                ($beforeStudent !== null && (
-                    $beforeStudent['primary_program_id'] !== $selection['program_id'] ||
-                    (string) $beforeStudent['active'] !== (string) (int) $activityState->active()
-                )) ||
-                ($beforePursuit !== null && $beforePursuit['status'] !== $pursuitState->facts()['status'])
+                $selected['entry_term_id'] !== $selection['entry_term_id']
             ) {
                 throw new CorruptHistoryException();
             }
@@ -196,12 +191,25 @@ final readonly class SqlMatriculationIdentityRecovery
             }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $plan = [];
-            if ($beforeStudent === null) {
-                $plan['sis_students'] = ['before' => null, 'wanted' => [
-                    'id' => $student, 'person_id' => $person->value, 'entry_term_id' => $facts['entry_term_id'],
-                    'active' => (int) $activityState->active(), 'primary_program_id' => $selection['program_id'],
-                ]];
+            $wantedStudent = [
+                'active' => (int) $activityState->active(),
+                'primary_program_id' => $selection['program_id'],
+            ] + ($beforeStudent ?? [
+                'id' => $student, 'person_id' => $person->value, 'entry_term_id' => $facts['entry_term_id'],
+            ]);
+            $wantedPursuit = ['status' => $pursuitState->facts()['status']] + ($beforePursuit ?? $pursuitState->facts());
+            $activeClaimsToCheck = [];
+            if ($wantedPursuit['status'] === 'active' && ($beforePursuit['status'] ?? null) !== 'active') {
+                $activeClaimsToCheck[] = $wantedPursuit;
             }
+            if (
+                $selected['status'] === 'active' &&
+                ($beforeStudent['primary_program_id'] ?? null) !== $selection['program_id']
+            ) {
+                $activeClaimsToCheck[] = $selected;
+            }
+            $this->assertActiveClaims($activeClaimsToCheck, $wantedPursuit, $receivingPlans);
+            $plan['sis_students'] = ['before' => $beforeStudent, 'wanted' => $wantedStudent];
             $plan['sis_student_activity'] = [
                 'before' => $this->evidence->row('sis_student_activity', $student),
                 'wanted' => ['id' => $student] + $activityState->marker(),
@@ -213,9 +221,7 @@ final readonly class SqlMatriculationIdentityRecovery
                     'stream_version' => $primaryState->playhead(), 'last_decision_id' => $primaryState->decision(),
                 ],
             ];
-            if ($beforePursuit === null) {
-                $plan['sis_student_programs'] = ['before' => null, 'wanted' => $pursuitState->facts()];
-            }
+            $plan['sis_student_programs'] = ['before' => $beforePursuit, 'wanted' => $wantedPursuit];
             $plan['sis_program_status_streams'] = [
                 'before' => $this->evidence->row('sis_program_status_streams', $pursuit),
                 'wanted' => [
@@ -247,6 +253,7 @@ final readonly class SqlMatriculationIdentityRecovery
             $afterStudent = $this->evidence->row('sis_students', $student);
             $afterPursuit = $this->evidence->row('sis_student_programs', $pursuit);
             $this->assertClaims($facts);
+            $this->assertActiveClaims($activeClaimsToCheck, $wantedPursuit, $receivingPlans);
             foreach ($receivingRows as $receiving => $row) {
                 $expected = $apply && isset($receivingPlans[$receiving])
                     ? $receivingPlans[$receiving]['sis_student_programs']['wanted'] : $row;
@@ -265,8 +272,11 @@ final readonly class SqlMatriculationIdentityRecovery
                 }
             }
             if (
-                ((!$apply || $beforeStudent !== null) && $afterStudent !== $beforeStudent) ||
-                ((!$apply || $beforePursuit !== null) && $afterPursuit !== $beforePursuit) ||
+                ($apply && $repair->changed([
+                    ['before' => $afterStudent, 'wanted' => $wantedStudent],
+                    ['before' => $afterPursuit, 'wanted' => $wantedPursuit],
+                ])) ||
+                (!$apply && ($afterStudent !== $beforeStudent || $afterPursuit !== $beforePursuit)) ||
                 $this->evidence->row('sis_applications', $id) !== $route ||
                 $this->references($facts) !== $references ||
                 ($cohort !== null && $this->catalog($cohort, $facts['program_id']) !== $catalog) ||
@@ -765,6 +775,33 @@ final readonly class SqlMatriculationIdentityRecovery
             throw new CorruptHistoryException();
         }
         $anchors[] = [$stream, $anchor];
+    }
+
+    private function assertActiveClaims(array $assignments, array $original, array $receivingPlans): void
+    {
+        $planned = [$original, ...array_map(
+            static fn (array $plan): array => $plan['sis_student_programs']['wanted'],
+            $receivingPlans,
+        )];
+        foreach ($assignments as $assignment) {
+            $active = $this->sql->rows('sis_student_programs', [
+                'student_id' => $assignment['student_id'],
+                'program_id' => $assignment['program_id'],
+                'status' => 'active',
+            ], 3);
+            foreach ($planned as $row) {
+                if ($row['program_id'] === $assignment['program_id'] && $row['status'] === 'active') {
+                    $active[] = $row;
+                }
+            }
+            $allowed = [$assignment['id']];
+            if ($original['status'] !== 'active') {
+                $allowed[] = $original['id'];
+            }
+            if (array_diff(array_column($active, 'id'), $allowed) !== []) {
+                throw new CorruptHistoryException();
+            }
+        }
     }
 
     private function assertClaims(array $facts): void

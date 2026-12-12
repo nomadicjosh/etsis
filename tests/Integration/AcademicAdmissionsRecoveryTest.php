@@ -636,25 +636,35 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($additionalRow, $s->sql->one('sis_student_programs', $additionalKey));
         self::assertSame($independentPrimary, $s->sql->one('sis_primary_program_streams', $student));
 
-
         $activityMarker = $s->sql->one('sis_student_activity', $student);
         $originalMarker = $s->sql->one('sis_program_status_streams', $pursuit);
         $s->sql->execute('DELETE FROM sis_student_activity WHERE id = ?', [$student['id']]);
         $s->sql->execute('DELETE FROM sis_primary_program_streams WHERE id = ?', [$student['id']]);
         $s->sql->update('sis_program_status_streams', ['stream_version' => 1], $pursuit);
         $damagedMarker = $s->sql->one('sis_program_status_streams', $pursuit);
+        $s->sql->update('sis_students', [
+            'active' => 1 - (int) $independentStudent['active'],
+            'primary_program_id' => $target->value,
+        ], $student);
+        $s->sql->update('sis_student_programs', ['status' => 'active'], $pursuit);
+        $damagedStudent = $s->sql->one('sis_students', $student);
+        $damagedPursuit = $s->sql->one('sis_student_programs', $pursuit);
         $markerReceipt = $s->sql->one('sis_history_operations', ['id' => $activityMarker['last_decision_id']]);
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$markerReceipt['id']]);
         try {
             $identities->run($id, true, 500);
-            self::fail('Lifecycle marker recovery accepted a missing activity receipt.');
+            self::fail('Lifecycle recovery accepted a missing activity receipt.');
         } catch (HistoryVerificationFailedException) {
             self::assertSame([], $s->sql->rows('sis_student_activity', $student));
             self::assertSame([], $s->sql->rows('sis_primary_program_streams', $student));
             self::assertSame($damagedMarker, $s->sql->one('sis_program_status_streams', $pursuit));
+            self::assertSame($damagedStudent, $s->sql->one('sis_students', $student));
+            self::assertSame($damagedPursuit, $s->sql->one('sis_student_programs', $pursuit));
         }
         $s->sql->insert('sis_history_operations', $markerReceipt);
         self::assertSame('needs_reconciliation', $identities->run($id, false, 500));
+        self::assertSame($damagedStudent, $s->sql->one('sis_students', $student));
+        self::assertSame($damagedPursuit, $s->sql->one('sis_student_programs', $pursuit));
         self::assertSame('applied', $identities->run($id, true, 500));
         self::assertSame('ready', $identities->run($id, true, 500));
         self::assertSame($activityMarker, $s->sql->one('sis_student_activity', $student));
@@ -662,7 +672,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($originalMarker, $s->sql->one('sis_program_status_streams', $pursuit));
         self::assertSame($independentStudent, $s->sql->one('sis_students', $student));
         self::assertSame($closedRow, $s->sql->one('sis_student_programs', $pursuit));
-
+        self::assertSame($independentRow, $s->sql->one('sis_student_programs', $independentKey));
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void
