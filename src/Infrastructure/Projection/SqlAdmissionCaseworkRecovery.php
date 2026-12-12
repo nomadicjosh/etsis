@@ -70,9 +70,7 @@ final readonly class SqlAdmissionCaseworkRecovery
             ) {
                 throw new CorruptHistoryException();
             }
-            if ($copy !== null || $rebuildCopy) {
-                $this->verifySaveAudit($id, $preset, $source);
-            }
+            $this->verifySaveAudit($id, $preset, $source);
             if ($before !== null && (int) $source['version'] !== (int) $before['version']) {
                 if (!$repairVersion) {
                     throw new CorruptHistoryException();

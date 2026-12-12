@@ -482,7 +482,8 @@ save. In that case, the command reports `not_verified` and preserves both rows. 
 creation of new casework or a new preset under the same reference until recovery.
 
 For an older surviving row without a copy, the command restores routing fields from its readable,
-matching-version envelope. The casework fields are assignee, office, working status, and next due
+matching-version envelope after the save audits corroborate its revision and latest editor. A
+row predating a later audited save returns `not_verified` even when no copy exists. The casework fields are assignee, office, working status, and next due
 date. The preset fields are name, program scope, and enabled flag.
 
 Inspect first. For `needs_reconciliation`, preserve a matched backup, drain writers, apply in

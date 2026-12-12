@@ -1886,6 +1886,27 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->update($copies, ['sealed_data' => $currentCopy['sealed_data']], $copyKey);
         self::assertSame(0, $tester->execute($caseArgs));
         self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+
+        $s->sql->execute('DELETE FROM sis_admission_case_recovery_copies WHERE id = ?', [$copyKey['id']]);
+        $s->sql->execute('DELETE FROM sis_admission_checklist_recovery_copies WHERE id = ?', [$preset->value]);
+        $s->sql->update($caseTable, ['office' => 'Damaged'], $caseKey);
+        $s->sql->update($presetTable, ['name' => 'Damaged'], $presetKey);
+        foreach ([$caseArgs, $presetArgs] as $args) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+        self::assertSame([], $s->sql->rows($copies, $copyKey));
+        self::assertSame([], $s->sql->rows($presetCopies, $presetKey));
+
+        $s->sql->update($caseTable, $original, $caseKey);
+        self::assertSame(1, $tester->execute($caseArgs));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame(1, $tester->execute($caseArgs + ['--apply' => true]));
+        self::assertSame($original, $s->sql->one($caseTable, $caseKey));
     }
 
     public function testLongAdmissionCaseworkRecoveryVerifiesAllSaveAudits(): void
