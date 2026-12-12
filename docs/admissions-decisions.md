@@ -325,7 +325,7 @@ the repair.
 
 ### Recover several withdrawal requests together
 
-Pass up to 16 distinct request ULIDs belonging to one application.
+Pass up to 16 distinct request ULIDs belonging to one application in any order. The command uses authenticated status to process resolved requests before the current pending request. When rebuilding copies, inspection accounts for planned fixes to incorrect pending routing on resolved requests without writing them.
 
 ~~~sh
 php codex sis:projections:application-artifacts --application=APPLICATION_ULID --withdrawal-request=FIRST_ULID,SECOND_ULID --json

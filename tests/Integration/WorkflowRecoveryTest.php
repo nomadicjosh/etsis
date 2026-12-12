@@ -1230,6 +1230,16 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($cancelled, $service->commit($app, $cancel['review_token'], true));
         $s->access->actor = $staff;
         self::assertSame($declined, $service->commit($app, $decline['review_token'], false));
+        $s->sql->update($table, ['status' => 'pending'], $keys[0]);
+        $s->sql->update($copyTable, ['status' => 'pending'], $keys[0]);
+        $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $keys[2]);
+        self::assertSame('needs_reconciliation', $repair->runBatch($app, false, 500, true, $pendingId, $cancelId));
+        self::assertSame('pending', $s->sql->one($table, $keys[0])['status']);
+        self::assertSame('applied', $repair->runBatch($app, true, 500, true, $pendingId, $cancelId));
+        self::assertSame($rows[0], $s->sql->one($table, $keys[0]));
+        self::assertSame($cancelCopy, $s->sql->one($copyTable, $keys[0]));
+        self::assertSame($pendingCopy, $s->sql->one($copyTable, $keys[2]));
+        self::assertSame('ready', $repair->runBatch($app, false, 500, true, $pendingId, $cancelId));
         $approval = $service->review($app, 'approve', $pendingId, 'Fictional approval.', false);
         $approved = $service->commit($app, $approval['review_token'], false);
         $reopen = $s->reviewStateService();

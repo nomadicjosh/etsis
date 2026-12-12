@@ -72,8 +72,12 @@ final readonly class SqlAdmissionWithdrawalRecovery
         $batch = count($requests) > 1;
         return $this->transactions->run(function () use ($application, $apply, $window, $budget, $rebuildCopy, $requests, $batch): string {
             $changed = false;
+            $planned = [];
+            if ($batch) {
+                $requests = $this->orderRequests($application, $requests, $rebuildCopy, $budget);
+            }
             foreach ($requests as $request) {
-                $status = $this->repair($application, $request, $apply, $window, $budget, $rebuildCopy, $batch);
+                $status = $this->repair($application, $request, $apply, $window, $budget, $rebuildCopy, $batch, $planned);
                 if ($status === 'not_found') {
                     if ($batch) {
                         throw new CorruptHistoryException();
@@ -86,6 +90,30 @@ final readonly class SqlAdmissionWithdrawalRecovery
         });
     }
 
+    private function orderRequests(EntityId $application, array $requests, bool $rebuildCopy, HistoryReadBudget $budget): array
+    {
+        $resolved = $pending = [];
+        foreach ($requests as $request) {
+            $budget->checkTime();
+            $live = $this->evidence->row(SqlAdmissionWithdrawalRepository::LIVE, $request->value);
+            $copy = $this->evidence->row(SqlAdmissionWithdrawalRepository::COPIES, $request->value);
+            $source = $rebuildCopy ? $live : ($copy ?? $live);
+            $record = $this->requests->retained($source ?? throw new CorruptHistoryException());
+            if ($record['id'] !== $request->value || $record['application_id'] !== $application->value) {
+                throw new CorruptHistoryException();
+            }
+            if ($record['status'] === 'pending') {
+                $pending[] = $request;
+            } else {
+                $resolved[] = $request;
+            }
+        }
+        if (count($pending) > 1) {
+            throw new CorruptHistoryException();
+        }
+        return [...$resolved, ...$pending];
+    }
+
     private function repair(
         EntityId $application,
         EntityId $request,
@@ -94,6 +122,7 @@ final readonly class SqlAdmissionWithdrawalRecovery
         HistoryReadBudget $budget,
         bool $rebuildCopy,
         bool $batch,
+        array &$planned,
     ): string {
         $live = SqlAdmissionWithdrawalRepository::LIVE;
         $copies = SqlAdmissionWithdrawalRepository::COPIES;
@@ -141,7 +170,7 @@ final readonly class SqlAdmissionWithdrawalRecovery
             $this->assertUnreadable($before);
         }
         if ($pending) {
-            $this->assertPendingClaim($app, $id);
+            $this->assertPendingClaim($app, $id, $planned);
         }
 
         $streams = [
@@ -202,7 +231,7 @@ final readonly class SqlAdmissionWithdrawalRecovery
             throw new ConcurrentModificationException();
         }
         if ($pending) {
-            $this->assertPendingClaim($app, $id);
+            $this->assertPendingClaim($app, $id, $planned);
         }
         $currentCopy = $this->evidence->row($copies, $id);
         $copyChanged = $apply && $rebuildCopy
@@ -220,6 +249,9 @@ final readonly class SqlAdmissionWithdrawalRecovery
             throw new ConcurrentModificationException();
         }
         $budget->checkTime();
+        if (!$apply && !$pending && $rebuildCopy) {
+            $planned[$id] = [$live => $before, $copies => $copy];
+        }
         return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
     }
 
@@ -298,11 +330,16 @@ final readonly class SqlAdmissionWithdrawalRecovery
         throw new CorruptHistoryException();
     }
 
-    private function assertPendingClaim(string $application, string $request): void
+    private function assertPendingClaim(string $application, string $request, array $planned): void
     {
         foreach ([SqlAdmissionWithdrawalRepository::LIVE, SqlAdmissionWithdrawalRepository::COPIES] as $table) {
-            $rows = $this->sql->rows($table, ['application_id' => $application, 'status' => 'pending'], 2);
-            if ($rows !== [] && array_column($rows, 'id') !== [$request]) {
+            foreach ($planned as $id => $snapshots) {
+                if ($this->evidence->row($table, $id) !== $snapshots[$table]) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+            $rows = $this->sql->rows($table, ['application_id' => $application, 'status' => 'pending'], count($planned) + 2);
+            if (array_diff(array_column($rows, 'id'), [$request, ...array_keys($planned)]) !== []) {
                 throw new CorruptHistoryException();
             }
         }
