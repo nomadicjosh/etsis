@@ -685,7 +685,11 @@ final readonly class AdmissionDecisionLedger
                 if ($stored->event instanceof \Domain\Admissions\Event\ApplicationAnswersWereResubmitted) {
                     $p = $stored->event->payload();
                     $ref = $p['revision'];
-                    $this->context->verifyRevision($a, $ref, $revisionArtifact?->__invoke(new EntityId($ref['id'])));
+                    $header = $revisionArtifact?->__invoke(
+                        new EntityId($ref['id']),
+                        fn (array $candidate) => $this->context->verifyRevision($a, $ref, $candidate),
+                    );
+                    $this->context->verifyRevision($a, $ref, $header);
                     if (
                         $stored->context->actor?->value !== $ref['submitted_by']
                         || $stored->context->effectiveAt?->format(DATE_ATOM) !== $ref['submitted_at']
@@ -789,7 +793,11 @@ final readonly class AdmissionDecisionLedger
                     $original,
                     $birth,
                     $originalActor,
-                    $submissionArtifact?->__invoke($birth, $originalActor),
+                    $submissionArtifact?->__invoke(
+                        $birth,
+                        $originalActor,
+                        fn (array $candidate) => $this->context->verify($original, $birth, $originalActor, $candidate),
+                    ),
                 );
             }
             if (

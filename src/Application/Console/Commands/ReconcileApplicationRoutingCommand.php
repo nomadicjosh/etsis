@@ -46,7 +46,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
             $limit = $this->getOptions('events') ?? '500';
             if (
                 !is_string($limit) || ($withAnswers && $identities) ||
-                ($repairCopies && ($withAnswers || $identities)) ||
+                ($repairCopies && $identities) ||
                 ($original === null && !is_string($application)) ||
                 ($original !== null && (!is_string($original) || $application !== null)) ||
                 ($original !== null && $independent !== null) ||

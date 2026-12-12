@@ -423,9 +423,26 @@ matched backup, drain writers, repeat with `--apply` during maintenance, and rei
 The repair restores the copies and can reconcile the application route from its own evidence.
 It leaves the live answer rows and intake index intact.
 
-Use `--with-answers` in a separate run when verified recovery copies are available and the live
+Use `--with-answers` when verified recovery copies are available and the live
 answer rows are damaged. If neither source can verify, use the
 [matching backup procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+
+### Recover submitted answers with mixed damage
+
+Use both options when the live rows and encrypted recovery copies have damage on different
+submissions within one application.
+
+~~~sh
+php codex sis:projections:application-routing --application=APPLICATION_ULID --with-answers --repair-answer-copies --json
+~~~
+
+For each recorded original or revised submission, the command tries the live row and verifies
+its contents against protected history. If the live row fails verification, it checks the retained
+copy. It uses the verified source to restore both records in the same transaction as any route or
+intake repair. A submission with no verifiable source blocks the entire transaction.
+
+Inspect first, preserve a matched backup, and repeat with `--apply` during maintenance when
+needed. Reinspect for `ready` and confirm the original and revised answers in the authorized view.
 
 ## Restore applicant correction follow-ups and receipts
 

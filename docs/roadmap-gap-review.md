@@ -1005,7 +1005,7 @@ uses the same coupled repair when the pursuit row is missing. With the original 
 
 The [routing and submitted-answer repair](admissions-workbench.md#restore-application-routing-and-submitted-answers-together)
 can also restore the intake index and verified original and revised answer artifacts when the
-application row survives, in the same transaction as the application route. A separate [copy repair mode](admissions-workbench.md#rebuild-submitted-answer-recovery-copies) restores missing or damaged encrypted copies from authenticated live submissions that match recorded history.
+application row survives, in the same transaction as the application route. A separate [copy repair mode](admissions-workbench.md#rebuild-submitted-answer-recovery-copies) restores missing or damaged encrypted copies from authenticated live submissions that match recorded history. [Mixed-damage recovery](admissions-workbench.md#recover-submitted-answers-with-mixed-damage) verifies either source per submission and repairs both sets of rows together.
 
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change

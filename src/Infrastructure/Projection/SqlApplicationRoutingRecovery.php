@@ -85,7 +85,7 @@ final readonly class SqlApplicationRoutingRecovery
             $id = $application->value;
             $before = $this->evidence->row(self::TABLE, $id);
             $copy = $this->evidence->row(SqlApplicationRevisionCheckpoint::TABLE, $id);
-            if ($before === null && ($copy === null || $repairCopies)) {
+            if ($before === null && ($copy === null || ($repairCopies && !$withAnswers))) {
                 return 'not_found';
             }
             $checkpoint = $copy === null ? [] : $this->checkpoint->open($copy);
@@ -169,21 +169,46 @@ final readonly class SqlApplicationRoutingRecovery
                         $anchors[$type]['id'] ?? throw new CorruptHistoryException(),
                     );
                 },
-                revisionArtifact: !$recoverAnswers ? null : static function (EntityId $revision) use (
-                    $answers,
-                    &$artifacts,
-                    $repairCopies,
-                ): array {
-                    return $answers->revision($revision, $artifacts, $repairCopies);
-                },
-                submissionArtifact: !$recoverAnswers ? null : static function (
-                    array $birth,
-                    EntityId $actor
+                revisionArtifact: !$recoverAnswers ? null : static function (
+                    EntityId $revision,
+                    \Closure $verify,
                 ) use (
                     $answers,
                     &$artifacts,
                     $repairCopies,
+                    $withAnswers,
+                ): array {
+                    if ($withAnswers && $repairCopies) {
+                        return $answers->selectVerified(
+                            static fn (array &$plan, bool $live): array => $answers->revision($revision, $plan, $live),
+                            $verify,
+                            $artifacts,
+                        ) ?? throw new CorruptHistoryException();
+                    }
+                    return $answers->revision($revision, $artifacts, $repairCopies);
+                },
+                submissionArtifact: !$recoverAnswers ? null : static function (
+                    array $birth,
+                    EntityId $actor,
+                    \Closure $verify,
+                ) use (
+                    $answers,
+                    &$artifacts,
+                    $repairCopies,
+                    $withAnswers,
                 ): ?array {
+                    if ($withAnswers && $repairCopies) {
+                        return $answers->selectVerified(
+                            static fn (array &$plan, bool $live): ?array => $answers->submission(
+                                $birth,
+                                $actor,
+                                $plan,
+                                $live,
+                            ),
+                            $verify,
+                            $artifacts,
+                        );
+                    }
                     return $answers->submission($birth, $actor, $artifacts, $repairCopies);
                 },
             );
@@ -202,7 +227,7 @@ final readonly class SqlApplicationRoutingRecovery
             $plan = [self::TABLE => ['before' => $before, 'wanted' => $wanted]];
             $intakePlan = [];
             $fact = $check['submission_fact'];
-            if (!$repairCopies && $recoverAnswers && $fact !== null) {
+            if (($withAnswers || !$repairCopies) && $recoverAnswers && $fact !== null) {
                 $claims = $this->sql->rows('sis_application_intake', ['source_event_id' => $fact->event->value], 2);
                 if ($claims !== [] && array_column($claims, 'id') !== [$id]) {
                     throw new CorruptHistoryException();
@@ -224,7 +249,7 @@ final readonly class SqlApplicationRoutingRecovery
             if ($apply) {
                 $repair->apply($plan);
             }
-            $changed = $this->restoreAnswerEvidence($artifacts, $apply, $repair, $budget, $repairCopies) || $changed;
+            $changed = $this->restoreAnswerEvidence($artifacts, $apply, $repair, $budget, $repairCopies, $withAnswers) || $changed;
             if ($apply) {
                 $repair->apply($intakePlan);
             }
@@ -304,6 +329,7 @@ final readonly class SqlApplicationRoutingRecovery
         SqlProjectionRowRepair $repair,
         HistoryReadBudget $budget,
         bool $repairCopies,
+        bool $withAnswers,
     ): bool {
         $changed = false;
         foreach ($plans as $table => $items) {
@@ -318,12 +344,12 @@ final readonly class SqlApplicationRoutingRecovery
                 ) {
                     throw new ConcurrentModificationException();
                 }
-                $plan = [$table => $item];
+                $plan = !$repairCopies || $withAnswers ? [$table => $item] : [];
                 if ($repairCopies) {
                     $sealed = $table === SqlApplicationAnswerEvidence::SUBMISSIONS ? 'encrypted_answers' : 'sealed_data';
-                    $plan = [$copies => ['before' => $item['copy'], 'wanted' => [
+                    $plan[$copies] = ['before' => $item['copy'], 'wanted' => [
                         'id' => $id, 'sealed_data' => $item['wanted'][$sealed],
-                    ]]];
+                    ]];
                 }
                 $changed = $repair->changed($plan) || $changed;
                 if ($apply) {

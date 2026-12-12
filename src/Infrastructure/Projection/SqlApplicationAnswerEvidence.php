@@ -81,6 +81,32 @@ final readonly class SqlApplicationAnswerEvidence
         return $wanted;
     }
 
+    public function selectVerified(\Closure $candidate, \Closure $verify, array &$plan): ?array
+    {
+        $selected = [];
+        try {
+            $record = $candidate($selected, true);
+            if ($record !== null) {
+                $verify($record);
+            }
+        } catch (CorruptHistoryException) {
+            $selected = [];
+            $record = $candidate($selected, false);
+            if ($record !== null) {
+                $verify($record);
+            }
+        }
+        foreach ($selected as $table => $items) {
+            foreach ($items as $id => $item) {
+                if (isset($plan[$table][$id])) {
+                    throw new CorruptHistoryException();
+                }
+                $plan[$table][$id] = $item;
+            }
+        }
+        return $record;
+    }
+
     public function assertSubmissionClaim(string $application, string $submission): void
     {
         $claims = $this->sql->rows(self::SUBMISSIONS, ['application_id' => $application], 2);
