@@ -66,13 +66,17 @@ final readonly class ApplicationContext
         return ['form' => $this->forms->get(new EntityId($reference['form_id'])),
             'answers' => $artifact['answers'], 'submitted_at' => $reference['submitted_at']];
     }
-    public function verifyRevision(AdmissionApplication $a, #[\SensitiveParameter] array $ref): array
-    {
+    public function verifyRevision(
+        AdmissionApplication $a,
+        #[\SensitiveParameter] array $ref,
+        #[\SensitiveParameter] ?array $restoredHeader = null,
+    ): array {
         try {
-            $row = $this->revisions->find(new EntityId($ref['id'])) ?? throw new CorruptHistoryException();
+            $revision = new EntityId($ref['id']);
+            $row = $restoredHeader ?? $this->revisions->find($revision) ?? throw new CorruptHistoryException();
             $artifact = $row['artifact'];
             if (
-                $row['status'] !== 'submitted' || $row['application_id'] !== $a->id->value
+                $row['id'] !== $ref['id'] || $row['status'] !== 'submitted' || $row['application_id'] !== $a->id->value
                 || !is_array($artifact) || count($artifact) !== 13 || !is_array($artifact['answers'] ?? null)
                 || !\Domain\Admissions\ValueObject\AdmissionOfferSchema::text($artifact['reason'] ?? null, 2000)
                 || $artifact['application_id'] !== $a->id->value

@@ -57,3 +57,6 @@ Review makes no writes. Confirmation checks the selected application, current pe
 Offers load only when staff or an applicant opens the offer panel. Ordinary application lists continue using bounded read-model queries. Selected histories use the existing bounded replay; no per-row replay, browser storage, background email or antivirus process is added.
 
 [Applicant withdrawal and staff resolution](admissions-decisions.md#applicant-withdrawal) now pause offers and matriculation while a request is pending. Deferment, editing/resubmission, deposits, financial awards and additional institutional approval stages remain separate workflows. A post-matriculation rescission must coordinate student/program and financial consequences and cannot be performed by cancelling an admissions offer.
+
+
+For protected offer and receipt verification after an incident, use [application artifact recovery](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers).

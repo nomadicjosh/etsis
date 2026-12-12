@@ -216,3 +216,37 @@ if (
 }
 $sis->access->actor = $originalSubmissionActor;
 $sis->access->staff = true;
+
+$command = 'sis:projections:application-artifacts';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$revisionKey = ['id' => $revisionResult['revision_id']];
+$revisionRow = $sis->sql->one('sis_application_revisions', $revisionKey);
+$sis->sql->update('sis_application_revisions', ['status' => 'requested'], $revisionKey);
+$recover = static function (array $flags, int $exit, string $status) use ($kernel, $command, $revisionApplication): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => $command, '--application' => $revisionApplication->value, '--json' => true,
+    ]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Application artifact recovery returned an unexpected status.');
+    }
+};
+try {
+    $recover([], 3, 'needs_reconciliation');
+    $recover(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--apply' => true], 0, 'applied');
+    $recover([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($revisionRow !== $sis->sql->one('sis_application_revisions', $revisionKey)) {
+    throw new RuntimeException('Application artifact recovery changed the retained answer revision.');
+}

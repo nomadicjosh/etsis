@@ -1154,3 +1154,8 @@ The maintenance command restores a selected institutional grant fund or award pa
 ## General eligibility and ISIR recovery
 
 The maintenance command restores a selected general eligibility case or an ISIR application with its historical person links. It preserves later eligibility voids and ISIR unmatches while verifying the original evidence and receipts. [Operator procedure](federal-aid-eligibility.md#restore-general-eligibility-and-isir-views).
+
+
+## Admission offer and submitted answer recovery
+
+The maintenance command verifies recorded offers and their receipts and restores submitted answer revision routing fields. Answer recovery requires the original authenticated encrypted artifact and its matching journal reference. [Operator procedure](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers).

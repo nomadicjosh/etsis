@@ -47,6 +47,30 @@ final readonly class SqlApplicationRevisionRepository implements ApplicationRevi
     }
     private function open(#[\SensitiveParameter] array $row): array
     {
+        $record = $this->decode($row);
+        foreach (['id', 'application_id', 'owner_user_id', 'status', 'version'] as $key) {
+            if ((string) $row[$key] !== (string) $record[$key]) {
+                throw new CorruptHistoryException();
+            }
+        }
+        return $record;
+    }
+
+    /** Internal recovery reader. The caller must verify the authenticated artifact against its journal reference. */
+    public function retainedSubmission(#[\SensitiveParameter] array $row): array
+    {
+        $record = $this->decode($row);
+        if (
+            $record['id'] !== $row['id'] || $record['status'] !== 'submitted' ||
+            $record['owner_user_id'] !== ($record['artifact']['owner_user_id'] ?? null)
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return $record;
+    }
+
+    private function decode(#[\SensitiveParameter] array $row): array
+    {
         try {
             if (
                 !is_string($row["sealed_data"]) ||
@@ -75,11 +99,6 @@ final readonly class SqlApplicationRevisionRepository implements ApplicationRevi
                 ($p["artifact"] !== null && !is_array($p["artifact"]))
             ) {
                 throw new CorruptHistoryException();
-            }
-            foreach (["id", "application_id", "owner_user_id", "status", "version"] as $key) {
-                if ((string) $row[$key] !== (string) $p[$key]) {
-                    throw new CorruptHistoryException();
-                }
             }
             return $p;
         } catch (\Throwable) {

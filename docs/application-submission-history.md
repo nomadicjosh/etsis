@@ -219,3 +219,18 @@ Apply migration `20261117000009_CreateSisApplicationRevisions`. It adds the prot
 Fictional tests cover ownership/staff permissions, both policies, original/retained answers, replacement/disabled forms, unknown earlier history, pending/stale decision protection, expiry/policy changes, request cycles, immutable receipts after later matriculation, tampered artifacts, audit/authority rollback, schema portability and the real CSRF/private HTTP pipeline. Browser-free JavaScript checks exercise restoration of typed/conditional answers, shared editing/review, versions, retained inputs and confirmation retry. Browser visual/accessibility acceptance remains outstanding; workstation-safe verification does not start Chromium or an antivirus scanner.
 
 [Pre-decision entry-term corrections](admissions-corrections.md#correct-an-entry-term-before-a-decision) change only the planned intake through a separate reviewed staff action. Original form/answer artifacts and submitted-intake fields remain unchanged. Resolve pending answer requests before correcting the term, then repeat any unfinished answer or decision review against the new application revision. A later answer resubmission still uses the retained original form/intake basis.
+
+
+## Verify offers and restore submitted answer revision headers
+
+Use the original application ULID.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --json
+~~~
+
+The inspection replays the admission and matriculation histories and verifies their original receipts. Offers are read directly from the protected history, including the terms issued and any later response. A submitted answer revision must match the protected reference, original form and authenticated encrypted artifact before its routing fields can be restored.
+
+For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat with `--apply` during maintenance. Reinspect for `ready` and check the authorized answer and offer views. Repair preserves the original encrypted artifact and restores its submitted status and routing fields. Working requests, cancelled requests, and application counters use their existing records. If ciphertext or a receipt is missing or unreadable, follow the [matched backup and protected evidence procedure](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed two related recovery tests with 29 assertions. The admissions case verified a retained accepted offer, refusal for a missing original response receipt or unreadable answers, and exact restoration of the submitted revision's routing fields.

@@ -337,6 +337,105 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testApplicationArtifactsRecoveryPreservesSubmittedAnswersAndAcceptedOffer(): void
+    {
+        $s = $this->fixture->sis;
+        $person = $s->legacyPerson($s->access->actor, 'Fictional', 'Applicant');
+        $forms = new \Domain\Admissions\Service\ApplicationFormService(
+            new \Infrastructure\Persistence\Repository\SqlApplicationFormRepository($s->sql),
+            $s->admissionsService(),
+            $s->access,
+            $s->transactions,
+            $s->audit,
+            $s->submissionService(),
+        );
+        $form = $forms->save(null, $s->program, 'Fictional retained form', [
+            ['key' => 'statement', 'label' => 'Statement', 'type' => 'textarea', 'required' => true],
+        ], null);
+        $forms->publish($form->id, 0);
+        $id = $forms->submit(EntityId::generate(), $form->id, $person->id, $s->term, [
+            'statement' => 'Fictional original.',
+        ]);
+        $answers = $s->applicationRevisionService();
+        $request = $answers->review($id, 'request', ['instructions' => 'Fictional request.'], false);
+        $answers->commit($id, $request['review_token'], false);
+        $revision = $answers->review($id, 'submit', [
+            'answers' => ['statement' => 'Fictional revision.'], 'reason' => 'Fictional clarification.',
+        ], true);
+        $submitted = $answers->commit($id, $revision['review_token'], true);
+        $decision = $s->decisionService();
+        $decision->commit($id, $decision->review($id, true, 'Fictional admission decision.')['review_token']);
+        $offers = $s->offerService();
+        $issue = $offers->review($id, [
+            'action' => 'issue', 'title' => 'Fictional offer', 'message' => 'Fictional offer terms.',
+            'respond_by' => '', 'reason' => 'Fictional admitted applicant.',
+        ], false);
+        $offers->commit($id, $issue['review_token'], false);
+        $response = $offers->review($id, ['action' => 'accept'], true);
+        $accepted = $offers->commit($id, $response['review_token'], true);
+        $revisionKey = ['id' => $submitted['revision_id']];
+        $table = 'sis_application_revisions';
+        $row = $s->sql->one($table, $revisionKey);
+        $baseline = $this->fixture->facts();
+        $s->sql->update($table, ['status' => 'requested', 'version' => 0], $revisionKey);
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlApplicationArtifactsRecovery(
+            $s->sql,
+            $history,
+            $s->admissions,
+            $s->decisionLedger(),
+            new \Infrastructure\Persistence\Repository\SqlApplicationRevisionRepository($s->sql, $s->dropCipher),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($id, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($id, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $stream = new \Domain\Shared\EventSourcing\StreamReference(
+            new \Domain\Admissions\ValueObject\AdmissionDecisionId($id->value),
+            'admission_decision',
+        );
+        $operation = $history->latest($stream)->operation->value;
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $operation]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation]);
+        try {
+            $repair->run($id, true, 500);
+            self::fail('Recovery accepted a missing offer response receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame('requested', $s->sql->one($table, $revisionKey)['status']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $s->sql->update($table, ['sealed_data' => 'unreadable'], $revisionKey);
+        try {
+            $repair->run($id, true, 500);
+            self::fail('Recovery accepted unreadable answers.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('requested', $s->sql->one($table, $revisionKey)['status']);
+        }
+        $s->sql->update($table, ['sealed_data' => $row['sealed_data']], $revisionKey);
+        self::assertSame('applied', $repair->run($id, true, 500));
+        self::assertSame('ready', $repair->run($id, false, 500));
+        self::assertSame($row, $s->sql->one($table, $revisionKey));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame('Fictional revision.', $answers->current($id, true)['answers']['statement']);
+        self::assertSame('Fictional original.', $answers->current($id, true, original: true)['answers']['statement']);
+        self::assertSame($accepted, $offers->commit($id, $response['review_token'], true));
+    }
+
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void
     {
         require_once dirname(__DIR__) . '/Support/EligibilityFixture.php';

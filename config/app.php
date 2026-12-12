@@ -188,6 +188,7 @@ return [
         \Application\Console\Commands\ReconcileRegistrationRoutingCommand::class,
         \Application\Console\Commands\ReconcileWaitlistCommand::class,
         \Application\Console\Commands\ReconcileApplicationIntakeCommand::class,
+        \Application\Console\Commands\ReconcileApplicationArtifactsCommand::class,
         \Application\Console\Commands\ReconcileStudentActivityCommand::class,
         \Application\Console\Commands\ReconcilePursuitCommand::class,
         \Application\Console\Commands\ReconcilePrimaryProgramCommand::class,

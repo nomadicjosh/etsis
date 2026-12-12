@@ -42,9 +42,13 @@ final readonly class AdmissionDecisionLedger
         return $this->load($a)["root"]->playhead();
     }
     /** Internal read-only inspection; callers capture/recheck projections around this shared replay. */
-    public function inspect(AdmissionApplication $a, HistoryReadBudget $budget, ?\Closure $observe = null): array
-    {
-        $loaded = $this->load($a, budget: $budget, observe: $observe);
+    public function inspect(
+        AdmissionApplication $a,
+        HistoryReadBudget $budget,
+        ?\Closure $observe = null,
+        ?\Closure $revisionArtifact = null,
+    ): array {
+        $loaded = $this->load($a, budget: $budget, observe: $observe, revisionArtifact: $revisionArtifact);
         $matriculation = $loaded['matriculation_position'];
         if ($a->status === ApplicationStatus::Matriculated && $loaded['root']->application() === null) {
             $matriculation = $this->verifyMatriculation($a, $a->version - 1, $budget, true, $observe);
@@ -649,6 +653,7 @@ final readonly class AdmissionDecisionLedger
         ?EntityId $receiptActor = null,
         ?HistoryReadBudget $budget = null,
         ?\Closure $observe = null,
+        ?\Closure $revisionArtifact = null,
     ): array {
         $root = AdmissionDecision::root(new AdmissionDecisionId($a->id->value));
         $budget ??= new HistoryReadBudget(25, 500);
@@ -672,7 +677,7 @@ final readonly class AdmissionDecisionLedger
                 if ($stored->event instanceof \Domain\Admissions\Event\ApplicationAnswersWereResubmitted) {
                     $p = $stored->event->payload();
                     $ref = $p['revision'];
-                    $this->context->verifyRevision($a, $ref);
+                    $this->context->verifyRevision($a, $ref, $revisionArtifact?->__invoke(new EntityId($ref['id'])));
                     if (
                         $stored->context->actor?->value !== $ref['submitted_by']
                         || $stored->context->effectiveAt?->format(DATE_ATOM) !== $ref['submitted_at']

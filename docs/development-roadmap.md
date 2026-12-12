@@ -1049,6 +1049,8 @@ External student-progress AI remains deferred by project direction; catalog-auth
 - [x] [Restore a student cost-of-attendance estimate](cost-of-attendance.md#restore-standard-budgets-and-student-estimates). Preserve the exact selected standard, adjustments, and a recorded withdrawal.
 - [x] [Restore institutional grant fund views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify publications and preserve a later retirement.
 - [x] [Restore institutional award package views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify the original fund selection, disbursement, and return links.
+- [x] [Verify admissions offers and their original receipts](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers). Preserve the recorded offer and response.
+- [x] [Restore submitted answer revision routing fields](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers). Require the original encrypted artifact and verified form and journal references.
 - [x] [Restore general federal eligibility case views](federal-aid-eligibility.md#restore-general-eligibility-and-isir-views). Verify original reviews, source selections, and any void.
 - [x] [Restore an ISIR application and its historical person links](federal-aid-eligibility.md#restore-general-eligibility-and-isir-views). Preserve the latest match or unmatch and recover earlier links for coordination.
 - [x] [Restore the general ledger book, period, and movement views](emergency-history-recovery.md#restore-ledger-books-and-accounting-period-indexes). Preserve period closure and reconcile the original movement order and receivable digest.
