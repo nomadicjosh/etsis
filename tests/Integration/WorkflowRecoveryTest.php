@@ -1813,6 +1813,32 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(0, $tester->execute($presetArgs + ['--apply' => true]));
         self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
         self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+
+        $caseVersionArgs = $caseArgs + ['--repair-casework-version' => true];
+        $presetVersionArgs = $presetArgs + ['--repair-casework-version' => true];
+        $currentCopy = $s->sql->one($copies, $copyKey);
+        $s->sql->update($caseTable, ['version' => 70], $caseKey);
+        $s->sql->update($presetTable, ['version' => 80], $presetKey);
+        $s->sql->update($copies, ['sealed_data' => $originalCopy['sealed_data']], $copyKey);
+        self::assertSame(1, $tester->execute($caseVersionArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame(70, (int) $s->sql->one($caseTable, $caseKey)['version']);
+        $s->sql->update($copies, ['sealed_data' => $currentCopy['sealed_data']], $copyKey);
+        $s->sql->execute('DELETE FROM sis_audit WHERE id = ?', [$audit['id']]);
+        self::assertSame(1, $tester->execute($caseVersionArgs + ['--apply' => true]));
+        self::assertSame(70, (int) $s->sql->one($caseTable, $caseKey)['version']);
+        $s->sql->insert('sis_audit', $audit);
+        self::assertSame(3, $tester->execute($caseVersionArgs));
+        self::assertSame(70, (int) $s->sql->one($caseTable, $caseKey)['version']);
+        self::assertSame(3, $tester->execute($presetVersionArgs));
+        self::assertSame(80, (int) $s->sql->one($presetTable, $presetKey)['version']);
+        self::assertSame(0, $tester->execute($caseVersionArgs + ['--apply' => true]));
+        self::assertSame(0, $tester->execute($presetVersionArgs + ['--apply' => true]));
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+        self::assertSame($currentCopy, $s->sql->one($copies, $copyKey));
+        self::assertSame(0, $tester->execute($caseArgs));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
     }
 
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void

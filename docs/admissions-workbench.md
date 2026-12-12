@@ -485,7 +485,7 @@ date. The preset fields are name, program scope, and enabled flag.
 
 Inspect first. For `needs_reconciliation`, preserve a matched backup, drain writers, apply in
 maintenance, and reinspect for `ready`. Use a matching backup when the row is missing and no
-verified copy exists, or when a required version or identity cannot be verified.
+verified copy exists, or when a required identity cannot be verified. For a damaged live revision, use the revision repair below.
 
 ### Rebuild missing casework and checklist copies
 
@@ -503,6 +503,21 @@ Incomplete audit evidence, ambiguous latest actors, or damage to the live row st
 
 Inspect first, preserve a matched backup, and repeat with `--apply` during maintenance for
 `needs_reconciliation`. Reinspect for `ready`. The rebuild writes only the encrypted recovery copy.
+
+### Recover damaged casework and checklist revisions
+
+Use revision repair when the live version field is damaged but the encrypted working state
+survives unchanged in both the live row and the retained copy.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --casework --repair-casework-version --json
+php codex sis:projections:application-artifacts --checklist-preset=PRESET_ULID --repair-casework-version --json
+~~~
+
+The command verifies the original row identity, matching ciphertext, and save audits before
+restoring the saved revision and routing. An older or conflicting copy, damaged live ciphertext,
+or incomplete save audits blocks the repair. Inspect first, preserve a matched backup, repeat with
+`--apply` during maintenance, and reinspect for `ready`.
 
 ## Restore application and matriculation together
 

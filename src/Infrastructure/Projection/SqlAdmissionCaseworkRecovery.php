@@ -23,13 +23,18 @@ final readonly class SqlAdmissionCaseworkRecovery
     ) {
     }
 
-    public function run(EntityId $id, bool $apply, bool $preset = false, bool $rebuildCopy = false): string
-    {
+    public function run(
+        EntityId $id,
+        bool $apply,
+        bool $preset = false,
+        bool $rebuildCopy = false,
+        bool $repairVersion = false,
+    ): string {
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
         }
-        return $this->transactions->run(function () use ($id, $apply, $preset, $window, $rebuildCopy): string {
+        return $this->transactions->run(function () use ($id, $apply, $preset, $window, $rebuildCopy, $repairVersion): string {
             $table = $preset ? 'sis_admission_checklists' : 'sis_admission_cases';
             $key = [$preset ? 'id' : 'application_id' => $id->value];
             $scope = $preset ? SqlAdmissionCaseworkRepository::PRESET_COPIES
@@ -61,11 +66,18 @@ final readonly class SqlAdmissionCaseworkRecovery
             if (
                 ($source[$preset ? 'id' : 'application_id'] ?? null) !== $id->value ||
                 ($before !== null && (
-                    $source['id'] !== $before['id'] || (int) $source['version'] !== (int) $before['version']
+                    $source['id'] !== $before['id']
                 )) ||
                 ($before === null && $this->sql->rows($table, ['id' => $source['id']], 1) !== [])
             ) {
                 throw new CorruptHistoryException();
+            }
+            if ($before !== null && (int) $source['version'] !== (int) $before['version']) {
+                $encrypted = $preset ? 'encrypted_definition' : 'encrypted_payload';
+                if (!$repairVersion || $source[$encrypted] !== $before[$encrypted]) {
+                    throw new CorruptHistoryException();
+                }
+                $this->verifySaveAudit($id, $preset, $source);
             }
             if ($preset) {
                 $definition = $this->casework->retainedPreset($id, $source)['preset'];

@@ -32,6 +32,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
         ['casework', null, 'none', 'Restore routing fields from the selected application casework envelope.'],
         ['checklist-preset', null, 'required', 'Restore routing fields for the selected checklist preset ULID.'],
         ['rebuild-casework-copy', null, 'none', 'Rebuild a missing or unauthenticated casework or checklist copy from the live row.'],
+        ['repair-casework-version', null, 'none', 'Restore a damaged revision from the verified live envelope and saved copy.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -51,10 +52,12 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             $scope = array_key_first($selectors);
             $value = $selectors[$scope] ?? null;
             $rebuildCopy = $this->getOptions('rebuild-casework-copy') === true;
+            $repairVersion = $this->getOptions('repair-casework-version') === true;
             $limit = $this->getOptions('events') ?? '500';
             if (
                 ($scope === 'checklist-preset' ? $application !== null : !is_string($application)) ||
-                ($rebuildCopy && !$casework && $scope !== 'checklist-preset') ||
+                (($rebuildCopy || $repairVersion) && !$casework && $scope !== 'checklist-preset') ||
+                ($rebuildCopy && $repairVersion) ||
                 ($casework && $selectors !== []) || !is_string($limit) || count($selectors) > 1 ||
                 ($value !== null && !is_string($value)) ||
                 preg_match('/^[1-9][0-9]{0,3}$/D', $limit) !== 1 ||
@@ -71,6 +74,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
                     $apply,
                     $scope === 'checklist-preset',
                     $rebuildCopy,
+                    $repairVersion,
                 ),
                 'withdrawal-request' => $this->codefy->make(SqlAdmissionWithdrawalRecovery::class)->run(
                     $id,
