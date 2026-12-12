@@ -585,6 +585,27 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         ]);
         $nonprimary = $s->assignProgram($studentId, $electiveProgram, $s->term);
         $nonprimaryKey = ['id' => $nonprimary->value];
+        $electivePublication = $publisher->service->review($electiveProgram, $year, 'Fictional elective cohort.');
+        $electiveCatalog = new EntityId($publisher->service->publish(
+            $electiveProgram,
+            $electivePublication['review_token'],
+        )['operation_id']);
+        $electiveCohort = $catalogs->review(
+            $studentId,
+            $nonprimary,
+            $electiveCatalog,
+            $catalogs->view($studentId, $nonprimary)['version'],
+            'Fictional elective cohort selection.',
+        );
+        $catalogs->commit(
+            $studentId,
+            $nonprimary,
+            $electiveCatalog,
+            new EntityId($electiveCohort['operation_id']),
+            $electiveCohort['version'],
+            'Fictional elective cohort selection.',
+            $electiveCohort['review_token'],
+        );
         $status = $s->programStatusService();
         $reviewClosure = $status->review($studentId, $nonprimary, false, hash('sha256', json_encode([
             $nonprimary->value, $studentId->value, $electiveProgram->value, $s->term->value, 'active',
@@ -636,6 +657,30 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($additionalRow, $s->sql->one('sis_student_programs', $additionalKey));
         self::assertSame($independentPrimary, $s->sql->one('sis_primary_program_streams', $student));
 
+        $receivingCatalogKey = ['assignment_id' => $receivingId->value];
+        $electiveCatalogKey = ['assignment_id' => $nonprimary->value];
+        $originalBeforeDamage = $s->sql->one('sis_student_catalogs', $catalogKey);
+        $receivingBeforeDamage = $s->sql->one('sis_student_catalogs', $receivingCatalogKey);
+        $electiveBeforeDamage = $s->sql->one('sis_student_catalogs', $electiveCatalogKey);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$nonprimary->value]);
+        $s->sql->update('sis_student_catalogs', [
+            'catalog_id' => $catalogId->value,
+            'version' => 0,
+        ], $receivingCatalogKey);
+        $damagedBinding = $s->sql->one('sis_student_catalogs', $receivingCatalogKey);
+        $publicationReceipt = $s->sql->one('sis_history_operations', ['id' => $electiveCatalog->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$electiveCatalog->value]);
+        try {
+            $identities->run($id, true, 500, $nonprimary);
+            self::fail('Coupled cohort recovery accepted a missing publication receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_student_catalogs', $catalogKey));
+            self::assertSame([], $s->sql->rows('sis_student_catalogs', $electiveCatalogKey));
+            self::assertSame($damagedBinding, $s->sql->one('sis_student_catalogs', $receivingCatalogKey));
+        }
+        $s->sql->insert('sis_history_operations', $publicationReceipt);
+
         $s->sql->update('sis_student_programs', ['status' => 'active'], $receivingKey);
         $s->sql->update('sis_student_programs', ['status' => 'active'], $nonprimaryKey);
         $s->sql->update('sis_program_status_streams', ['stream_version' => 1], $receivingKey);
@@ -666,6 +711,13 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($expectedMarker, $s->sql->one('sis_program_status_streams', $nonprimaryKey));
         self::assertSame($independentStudent, $s->sql->one('sis_students', $student));
         self::assertSame($accepted, $status->commit($studentId, $nonprimary, $reviewClosure['review_token']));
+
+        self::assertSame($receivingBeforeDamage, $s->sql->one('sis_student_catalogs', $receivingCatalogKey));
+        foreach ([[$catalogKey, $originalBeforeDamage], [$electiveCatalogKey, $electiveBeforeDamage]] as [$key, $old]) {
+            $restored = $s->sql->one('sis_student_catalogs', $key);
+            self::assertSame($old['catalog_id'], $restored['catalog_id']);
+            self::assertSame($old['version'], $restored['version']);
+        }
 
         $activityMarker = $s->sql->one('sis_student_activity', $student);
         $originalMarker = $s->sql->one('sis_program_status_streams', $pursuit);
