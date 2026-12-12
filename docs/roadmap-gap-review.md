@@ -995,6 +995,8 @@ The [operator procedure](graduation-and-credentials.md#restore-a-graduation-case
 
 The [application routing recovery procedure](admissions-workbench.md#restore-current-application-routing) restores missing application rows and damaged request counters when the protected history and transactional checkpoint verify. It can also restore the intake index and retained answers. Existing student and pursuit identities remain bound to the original matriculation.
 
+[Matriculation identity recovery](admissions-workbench.md#restore-missing-matriculation-student-and-pursuit-rows) restores missing original student and pursuit rows and the recorded opening catalog binding. Missing rows with later lifecycle changes require isolated restore and reconciliation.
+
 
 ## Degree requirement selection recovery
 

@@ -275,6 +275,67 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($accepted, $decision->commit($id, $acceptance['review_token']));
         self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
         self::assertSame($before, array_diff_key($r->facts(), ['sis_admission_updates' => true]));
+
+        $identities = new \Infrastructure\Projection\SqlMatriculationIdentityRecovery(
+            $s->sql,
+            EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->admissions,
+            $s->decisionLedger(),
+            new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
+            $mode,
+            $s->transactions,
+        );
+        $studentId = new EntityId($enrolled['student_id']);
+        $student = ['id' => $studentId->value];
+        $studentRow = $s->sql->one('sis_students', $student);
+        $pursuitRow = $s->sql->one('sis_student_programs', $pursuit);
+        $catalogKey = ['assignment_id' => $pursuit['id']];
+        $originalCatalog = $s->sql->one('sis_student_catalogs', $catalogKey);
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit['id']]);
+        self::assertSame('needs_reconciliation', $identities->run($id, false, 500));
+        self::assertSame('applied', $identities->run($id, true, 500));
+        self::assertSame($studentRow, $s->sql->one('sis_students', $student));
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_students WHERE id = ?', [$student['id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $identities->run($id, true, 500);
+            self::fail('Student identity recovery accepted a missing original receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_students', $student));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $identities->run($id, true, 500));
+        self::assertSame('ready', $identities->run($id, true, 500));
+        self::assertSame($studentRow, $s->sql->one('sis_students', $student));
+        self::assertSame($pursuitRow, $s->sql->one('sis_student_programs', $pursuit));
+        self::assertSame($originalCatalog['catalog_id'], $s->sql->one('sis_student_catalogs', $catalogKey)['catalog_id']);
+        self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
+        self::assertSame($before, array_diff_key($r->facts(), ['sis_admission_updates' => true]));
+
+        $activity = $s->activityService();
+        $activityRevision = hash('sha256', json_encode([
+            $studentId->value, $person->id->value, $target->value, $term->value, true,
+        ], JSON_THROW_ON_ERROR));
+        $inactive = $activity->review(
+            $studentId, false, $s->clock->now()->format('Y-m-d'), 'Fictional later activity decision.', $activityRevision,
+        );
+        $activity->commit($studentId, $inactive['review_token']);
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit['id']]);
+        $s->sql->execute('DELETE FROM sis_students WHERE id = ?', [$student['id']]);
+        try {
+            $identities->run($id, true, 500);
+            self::fail('Student identity recovery ignored the later activity decision.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_students', $student));
+            self::assertSame([], $s->sql->rows('sis_student_programs', $pursuit));
+        }
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void

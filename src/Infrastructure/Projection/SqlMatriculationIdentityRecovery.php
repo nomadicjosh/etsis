@@ -1,0 +1,322 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Infrastructure\Projection;
+
+use Domain\Access\Repository\AccessRepository;
+use Domain\Admissions\Matriculation;
+use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Admissions\Service\AdmissionDecisionLedger;
+use Domain\Admissions\ValueObject\AdmissionDecisionId;
+use Domain\Admissions\ValueObject\MatriculationId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoricalEventStore;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
+use Domain\Shared\EventSourcing\StreamReference;
+use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Operations\MaintenanceMode;
+use Domain\Shared\Persistence\UnitOfWork;
+use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\SqlRecords;
+use Domain\Student\ValueObject\StudentActivityId;
+use Domain\Student\ValueObject\StudentPrimaryProgramId;
+use Domain\Student\ValueObject\StudentProgramStatusId;
+use InvalidArgumentException;
+
+final readonly class SqlMatriculationIdentityRecovery
+{
+    private SqlProjectionRecoveryEvidence $evidence;
+
+    public function __construct(
+        private SqlRecords $sql,
+        private HistoricalEventStore $history,
+        private AdmissionsRepository $applications,
+        private AdmissionDecisionLedger $ledger,
+        private AccessRepository $roles,
+        private MaintenanceMode $maintenance,
+        private UnitOfWork $transactions,
+    ) {
+        $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
+    }
+
+    public function run(EntityId $application, bool $apply, int $limit): string
+    {
+        if ($limit < 1 || $limit > 2000) {
+            throw new InvalidArgumentException();
+        }
+        $window = $apply ? $this->maintenance->status() : null;
+        if ($apply && $window?->status !== 'down') {
+            return 'maintenance_required';
+        }
+        $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+        return $this->transactions->run(function () use ($application, $apply, $window, $budget): string {
+            $id = $application->value;
+            if ($apply) {
+                $this->roles->lock();
+            }
+            $route = $this->evidence->row('sis_applications', $id);
+            if ($route === null) {
+                return 'not_found';
+            }
+            $person = new EntityId($route['person_id']);
+            if ($apply) {
+                $this->applications->lockPerson($person);
+                $this->applications->lockApplication($application);
+            }
+            $streams = [
+                'admission_decision' => new StreamReference(new AdmissionDecisionId($id), 'admission_decision'),
+                'matriculation' => new StreamReference(new MatriculationId($id), 'matriculation'),
+            ];
+            $anchors = array_map($this->anchor(...), $streams);
+            if ($anchors['matriculation'] === null) {
+                return 'unrecorded';
+            }
+            $stream = $streams['matriculation'];
+            $page = $budget->page($this->history, $stream);
+            if ($page->nextCursor !== null || count($page->events) !== 1 || $page->throughVersion !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $stored = $page->events[0];
+            $root = Matriculation::root($stream->aggregateId);
+            $root->acceptHistorical($stored->event);
+            $facts = $root->facts() ?? throw new CorruptHistoryException();
+            if (
+                $route['status'] !== 'matriculated' || $facts['person_id'] !== $person->value ||
+                $stored->operation?->value !== $facts['decision_id'] ||
+                $stored->context->correlation?->value !== $facts['decision_id'] ||
+                $stored->context->origin !== 'command' || $stored->context->actor === null ||
+                $stored->context->effectiveAt === null
+            ) {
+                throw new CorruptHistoryException();
+            }
+
+            $student = $facts['student_id'];
+            $pursuit = $facts['assignment_id'];
+            $beforeStudent = $this->evidence->row('sis_students', $student);
+            if ($apply && $beforeStudent !== null) {
+                $this->sql->lock('sis_students', $student, 'id');
+            }
+            $beforePursuit = $this->evidence->row('sis_student_programs', $pursuit);
+            $references = $this->references($facts);
+            $this->assertClaims($facts);
+            $this->assertRecoverable($facts, $beforeStudent, $beforePursuit);
+            $receipts = $openingAnchors = [];
+            $cohort = null;
+            if ($beforeStudent === null) {
+                $activity = $this->opening(
+                    new StreamReference(new StudentActivityId($student), 'student_activity'),
+                    $stored,
+                    $budget,
+                    $openingAnchors,
+                    $receipts
+                );
+                $primary = $this->opening(
+                    new StreamReference(new StudentPrimaryProgramId($student), 'student_primary_program'),
+                    $stored,
+                    $budget,
+                    $openingAnchors,
+                    $receipts
+                );
+                if (
+                    !$activity instanceof \Domain\Student\Event\StudentActivityWasStarted ||
+                    !$primary instanceof \Domain\Student\Event\PrimaryProgramWasEstablished ||
+                    ($activity->payload()['application_id'] ?? null) !== $id ||
+                    ($activity->payload()['person_id'] ?? null) !== $person->value ||
+                    ($activity->payload()['active'] ?? null) !== true ||
+                    ($primary->payload()['application_id'] ?? null) !== $id ||
+                    ($primary->payload()['person_id'] ?? null) !== $person->value ||
+                    ($primary->payload()['institutional_entry_term_id'] ?? null) !== $facts['entry_term_id'] ||
+                    array_intersect_key($primary->payload()['selection'], array_flip([
+                        'assignment_id', 'program_id', 'entry_term_id',
+                    ])) != array_intersect_key($facts, array_flip(['assignment_id', 'program_id', 'entry_term_id']))
+                ) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            if ($beforePursuit === null) {
+                $assigned = $this->opening(
+                    new StreamReference(new StudentProgramStatusId($pursuit), 'student_program_status'),
+                    $stored,
+                    $budget,
+                    $openingAnchors,
+                    $receipts
+                );
+                $payload = $assigned->payload();
+                if (
+                    !$assigned instanceof \Domain\Student\Event\StudentProgramWasAssigned ||
+                    $payload['assignment'] != [
+                        'id' => $pursuit, 'student_id' => $student, 'program_id' => $facts['program_id'],
+                        'entry_term_id' => $facts['entry_term_id'], 'status' => 'active',
+                    ]
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $cohort = $payload['source']['cohort'];
+            }
+            $check = $this->ledger->inspect(
+                $this->applications->application($application),
+                $budget,
+                static function (StoredEvent $event, string $type) use (&$receipts, $anchors): void {
+                    $anchor = $anchors[$type] ?? throw new CorruptHistoryException();
+                    SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchor['id']);
+                },
+            );
+            if (
+                $check['matriculation_position'] !== 1 ||
+                $check['decision_position'] !== (int) ($anchors['admission_decision']['version'] ?? 0)
+            ) {
+                throw new CorruptHistoryException();
+            }
+
+            $stamp = $this->evidence->verifyReceipts($receipts, $budget);
+            $plan = [];
+            if ($beforeStudent === null) {
+                $plan['sis_students'] = ['before' => null, 'wanted' => [
+                    'id' => $student, 'person_id' => $person->value, 'entry_term_id' => $facts['entry_term_id'],
+                    'active' => 1, 'primary_program_id' => $facts['program_id'],
+                ]];
+            }
+            if ($beforePursuit === null) {
+                $plan['sis_student_programs'] = ['before' => null, 'wanted' => [
+                    'id' => $pursuit, 'student_id' => $student, 'program_id' => $facts['program_id'],
+                    'entry_term_id' => $facts['entry_term_id'], 'status' => 'active',
+                ]];
+            }
+            $catalog = $cohort === null ? null : $this->catalog($cohort, $facts['program_id']);
+            if ($catalog !== null) {
+                $key = ['assignment_id' => $pursuit];
+                $binding = $this->sql->rows('sis_student_catalogs', $key, 2);
+                if ($binding !== [] || $this->sql->rows('sis_student_catalog_changes', $key, 1) !== []) {
+                    throw new CorruptHistoryException();
+                }
+                $plan['sis_student_catalogs'] = ['before' => null, 'wanted' => [
+                    'id' => EntityId::generate()->value, 'assignment_id' => $pursuit,
+                    'catalog_id' => $cohort['catalog_id'], 'version' => 0,
+                ]];
+            }
+            $this->assertRecoverable($facts, $beforeStudent, $beforePursuit);
+            if ($apply) {
+                new SqlProjectionRowRepair($this->sql, $this->evidence)->apply($plan);
+            }
+            $afterStudent = $this->evidence->row('sis_students', $student);
+            $afterPursuit = $this->evidence->row('sis_student_programs', $pursuit);
+            $this->assertClaims($facts);
+            foreach ($openingAnchors as [$source, $anchor]) {
+                if ($this->evidence->anchor($source) !== $anchor) {
+                    throw new ConcurrentModificationException();
+                }
+            }
+            if (
+                ((!$apply || $beforeStudent !== null) && $afterStudent !== $beforeStudent) ||
+                ((!$apply || $beforePursuit !== null) && $afterPursuit !== $beforePursuit) ||
+                $this->evidence->row('sis_applications', $id) !== $route ||
+                $this->references($facts) !== $references ||
+                ($cohort !== null && $this->catalog($cohort, $facts['program_id']) !== $catalog) ||
+                array_map($this->anchor(...), $streams) !== $anchors ||
+                $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
+                ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            $budget->checkTime();
+            return $plan === [] ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
+        });
+    }
+
+    private function assertRecoverable(array $facts, ?array $student, ?array $pursuit): void
+    {
+        if (
+            ($student !== null && ($student['person_id'] !== $facts['person_id'] ||
+                $student['entry_term_id'] !== $facts['entry_term_id'])) ||
+            ($pursuit !== null && ($pursuit['student_id'] !== $facts['student_id'] ||
+                $pursuit['program_id'] !== $facts['program_id'] || $pursuit['entry_term_id'] !== $facts['entry_term_id']))
+        ) {
+            throw new CorruptHistoryException();
+        }
+        if ($student === null && $this->sql->rows('sis_student_programs', ['student_id' => $facts['student_id']], 1) !== []) {
+            throw new CorruptHistoryException();
+        }
+        if ($pursuit === null) {
+            $this->assertNoStream('graduation', $facts['assignment_id']);
+        }
+    }
+
+    private function opening(
+        StreamReference $source,
+        StoredEvent $matriculation,
+        HistoryReadBudget $budget,
+        array &$anchors,
+        array &$receipts,
+    ): \Codefy\Domain\EventSourcing\DomainEvent {
+        $anchor = $this->evidence->anchor($source);
+        $page = $budget->page($this->history, $source);
+        $event = $page->events[0] ?? throw new CorruptHistoryException();
+        if (
+            (int) $anchor['version'] !== 1 || $page->throughVersion !== 1 || $page->nextCursor !== null ||
+            count($page->events) !== 1 || $event->event->playhead() !== 1 ||
+            $event->operation?->value !== ($event->event->payload()['decision_id'] ?? null) ||
+            $event->context->correlation?->value !== $matriculation->operation?->value ||
+            $event->context->actor?->value !== $matriculation->context->actor?->value ||
+            $event->context->origin !== 'command'
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $anchors[] = [$source, $anchor];
+        SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchor['id']);
+        return $event->event;
+    }
+
+    private function catalog(array $cohort, string $program): array
+    {
+        $release = $this->evidence->row('sis_program_catalogs', $cohort['catalog_id'])
+        ?? throw new CorruptHistoryException();
+        $year = $this->evidence->row('sis_academic_years', $cohort['year_id']) ?? throw new CorruptHistoryException();
+        if (
+            $release['program_id'] !== $program || $release['year_id'] !== $cohort['year_id'] ||
+            (string) $release['revision'] !== (string) $cohort['revision'] || $year['code'] !== $cohort['year_code']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return [$release, $year];
+    }
+
+    private function assertNoStream(string $type, string $id): void
+    {
+        if ($this->sql->rows('sis_history_streams', ['stream_type' => $type, 'aggregate_id' => $id], 1) !== []) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    private function assertClaims(array $facts): void
+    {
+        $claims = $this->sql->rows('sis_students', ['person_id' => $facts['person_id']], 2);
+        if ($claims !== [] && array_column($claims, 'id') !== [$facts['student_id']]) {
+            throw new CorruptHistoryException();
+        }
+        $claims = $this->sql->rows('sis_student_programs', array_intersect_key($facts, array_flip([
+            'student_id', 'program_id', 'entry_term_id',
+        ])), 2);
+        if ($claims !== [] && array_column($claims, 'id') !== [$facts['assignment_id']]) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    private function references(array $facts): array
+    {
+        return [
+            $this->evidence->row('sis_persons', $facts['person_id']) ?? throw new CorruptHistoryException(),
+            $this->evidence->row('sis_programs', $facts['program_id']) ?? throw new CorruptHistoryException(),
+            $this->evidence->row('sis_terms', $facts['entry_term_id']) ?? throw new CorruptHistoryException(),
+        ];
+    }
+
+    private function anchor(StreamReference $stream): ?array
+    {
+        $rows = $this->sql->rows('sis_history_streams', [
+            'stream_type' => $stream->type, 'aggregate_id' => (string) $stream->aggregateId,
+        ], 2);
+        return $rows === [] ? null : $this->evidence->anchor($stream);
+    }
+}

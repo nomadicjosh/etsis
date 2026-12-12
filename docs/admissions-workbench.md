@@ -412,3 +412,26 @@ opening a second one in the same area until the first is recovered.
 
 A follow-up recorded before copy capture still needs its readable original artifact or a matched backup.
 Use isolated reconciliation for conflicting pending records, mismatched identities, or failed evidence checks.
+
+## Restore missing matriculation student and pursuit rows
+
+Use the original matriculated application ULID. If the application row is missing, recover its route first
+or qualify the matching backup when both the application and its original student are missing.
+
+~~~sh
+php codex sis:projections:application-routing --application=APPLICATION_ULID --matriculation-identities --json
+~~~
+
+For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat with `--apply` during
+maintenance. Reinspect for `ready` and verify the original matriculation confirmation and the student's
+original pursuit.
+
+The repair verifies the original student and pursuit ULIDs and the opening decisions and receipts for the
+missing rows. When the original pursuit had a recorded catalog release, recovery restores its initial
+binding to that exact release. The binding receives a new internal row ID. The repair preserves surviving
+rows and does not recreate disposable notifications or catalog change records.
+
+Later activity or primary-program decisions block reconstruction of a missing student row. Later pursuit
+status, cohort, or graduation decisions block reconstruction of a missing pursuit using the opening
+decision alone. A competing identity or unverified source also requires the
+[isolated restore procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).

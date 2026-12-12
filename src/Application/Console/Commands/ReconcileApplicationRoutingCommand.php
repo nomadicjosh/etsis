@@ -11,6 +11,7 @@ use Domain\Shared\EventSourcing\HistoryVerificationFailedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Projection\SqlApplicationRoutingRecovery;
+use Infrastructure\Projection\SqlMatriculationIdentityRecovery;
 use InvalidArgumentException;
 use Symfony\Component\Console\Output\OutputInterface;
 use Throwable;
@@ -23,6 +24,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
     protected string $description = 'Inspect or restore a verified application row and its request counters.';
     protected array $options = [
         ['application', null, 'required', 'Internal application ULID.'],
+        ['matriculation-identities', null, 'none', 'Restore the original student and pursuit rows when eligible.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified application data during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -40,7 +42,10 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
             ) {
                 throw new InvalidArgumentException();
             }
-            $result = ['status' => $this->codefy->make(SqlApplicationRoutingRecovery::class)->run(
+            $service = $this->getOptions('matriculation-identities') === true
+            ? SqlMatriculationIdentityRecovery::class
+            : SqlApplicationRoutingRecovery::class;
+            $result = ['status' => $this->codefy->make($service)->run(
                 new EntityId($application),
                 $this->getOptions('apply') === true,
                 (int) $limit,
