@@ -435,6 +435,12 @@ Recovery replays later activity decisions to restore the current active flag and
 [isolated restore procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
 
 
+When the student and original pursuit rows survive, the same command can restore their activity, primary
+designation, and pursuit status markers together. The surviving active flag, primary program, and
+pursuit status must agree with protected history. For mismatched live rows, first use the applicable
+activity, primary designation, or pursuit status recovery procedure.
+
+
 ## Restore a missing independently assigned pursuit
 
 Use the original matriculated application ULID and the original pursuit ULID. To restore several known missing pursuits together, pass up to 16 comma-separated ULIDs. The command verifies the entire batch before writing and restores it in one transaction.

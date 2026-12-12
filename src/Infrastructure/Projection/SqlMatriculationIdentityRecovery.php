@@ -104,11 +104,8 @@ final readonly class SqlMatriculationIdentityRecovery
             $this->assertRecoverable($facts, $beforeStudent, $beforePursuit);
             $receipts = $openingAnchors = $receivingRows = $receivingPlans = $receivingCatalogs = [];
             $cohort = null;
-            $activityState = $primaryState = null;
-            if ($beforeStudent === null) {
-                $activityState = $this->activity($stored, $facts, $budget, $openingAnchors, $receipts);
-                $primaryState = $this->primary($stored, $facts, $budget, $openingAnchors, $receipts);
-            }
+            $activityState = $this->activity($stored, $facts, $budget, $openingAnchors, $receipts);
+            $primaryState = $this->primary($stored, $facts, $budget, $openingAnchors, $receipts);
             $pursuitState = $this->pursuit(
                 $stored,
                 $facts,
@@ -122,31 +119,34 @@ final readonly class SqlMatriculationIdentityRecovery
             if ($beforePursuit === null) {
                 $cohort = $pursuitState->cohort() ?? $pursuitState->assignmentSource()['cohort'];
             }
-            $selection = $primaryState?->selection();
-            if ($selection !== null) {
-                $selectedId = $selection['assignment_id'];
-                $selected = $selectedId === $pursuit
-                    ? $pursuitState->facts()
-                    : ($receivingPlans[$selectedId]['sis_student_programs']['wanted'] ?? null);
-                if ($selected === null && !array_key_exists($selectedId, $receivingRows)) {
-                    $selected = $this->independentPursuit(
-                        $selectedId,
-                        $facts,
-                        $budget,
-                        $openingAnchors,
-                        $receipts,
-                        $receivingRows,
-                        $receivingPlans,
-                        $receivingCatalogs,
-                    );
-                }
-                if (
-                    $selected === null || $selected['status'] !== 'active' ||
-                    $selected['student_id'] !== $student || $selected['program_id'] !== $selection['program_id'] ||
-                    $selected['entry_term_id'] !== $selection['entry_term_id']
-                ) {
-                    throw new CorruptHistoryException();
-                }
+            $selection = $primaryState->selection() ?? throw new CorruptHistoryException();
+            $selectedId = $selection['assignment_id'];
+            $selected = $selectedId === $pursuit
+                ? $pursuitState->facts()
+                : ($receivingPlans[$selectedId]['sis_student_programs']['wanted'] ?? $receivingRows[$selectedId] ?? null);
+            if ($selected === null && !array_key_exists($selectedId, $receivingRows)) {
+                $selected = $this->independentPursuit(
+                    $selectedId,
+                    $facts,
+                    $budget,
+                    $openingAnchors,
+                    $receipts,
+                    $receivingRows,
+                    $receivingPlans,
+                    $receivingCatalogs,
+                );
+            }
+            if (
+                $selected === null || ($beforeStudent === null && $selected['status'] !== 'active') ||
+                $selected['student_id'] !== $student || $selected['program_id'] !== $selection['program_id'] ||
+                $selected['entry_term_id'] !== $selection['entry_term_id'] ||
+                ($beforeStudent !== null && (
+                    $beforeStudent['primary_program_id'] !== $selection['program_id'] ||
+                    (string) $beforeStudent['active'] !== (string) (int) $activityState->active()
+                )) ||
+                ($beforePursuit !== null && $beforePursuit['status'] !== $pursuitState->facts()['status'])
+            ) {
+                throw new CorruptHistoryException();
             }
             foreach ($independent as $candidate) {
                 if ($candidate->value === $pursuit || array_key_exists($candidate->value, $receivingRows)) {
@@ -202,31 +202,27 @@ final readonly class SqlMatriculationIdentityRecovery
                     'active' => (int) $activityState->active(), 'primary_program_id' => $selection['program_id'],
                 ]];
             }
-            if ($activityState !== null) {
-                $plan['sis_student_activity'] = [
-                    'before' => $this->evidence->row('sis_student_activity', $student),
-                    'wanted' => ['id' => $student] + $activityState->marker(),
-                ];
-            }
-            if ($primaryState !== null) {
-                $plan['sis_primary_program_streams'] = [
-                    'before' => $this->evidence->row('sis_primary_program_streams', $student),
-                    'wanted' => [
-                        'id' => $student, 'assignment_id' => $selection['assignment_id'],
-                        'stream_version' => $primaryState->playhead(), 'last_decision_id' => $primaryState->decision(),
-                    ],
-                ];
-            }
+            $plan['sis_student_activity'] = [
+                'before' => $this->evidence->row('sis_student_activity', $student),
+                'wanted' => ['id' => $student] + $activityState->marker(),
+            ];
+            $plan['sis_primary_program_streams'] = [
+                'before' => $this->evidence->row('sis_primary_program_streams', $student),
+                'wanted' => [
+                    'id' => $student, 'assignment_id' => $selection['assignment_id'],
+                    'stream_version' => $primaryState->playhead(), 'last_decision_id' => $primaryState->decision(),
+                ],
+            ];
             if ($beforePursuit === null) {
                 $plan['sis_student_programs'] = ['before' => null, 'wanted' => $pursuitState->facts()];
-                $plan['sis_program_status_streams'] = [
-                    'before' => $this->evidence->row('sis_program_status_streams', $pursuit),
-                    'wanted' => [
-                        'id' => $pursuit, 'student_id' => $student,
-                        'stream_version' => $pursuitState->playhead(), 'last_decision_id' => $pursuitState->decision(),
-                    ],
-                ];
             }
+            $plan['sis_program_status_streams'] = [
+                'before' => $this->evidence->row('sis_program_status_streams', $pursuit),
+                'wanted' => [
+                    'id' => $pursuit, 'student_id' => $student,
+                    'stream_version' => $pursuitState->playhead(), 'last_decision_id' => $pursuitState->decision(),
+                ],
+            ];
             $catalog = $cohort === null ? null : $this->catalog($cohort, $facts['program_id']);
             if ($catalog !== null) {
                 $key = ['assignment_id' => $pursuit];
@@ -240,8 +236,9 @@ final readonly class SqlMatriculationIdentityRecovery
                 ]];
             }
             $this->assertRecoverable($facts, $beforeStudent, $beforePursuit);
+            $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+            $changed = $repair->changed($plan) || $receivingPlans !== [];
             if ($apply) {
-                $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
                 $repair->apply($plan);
                 foreach ($receivingPlans as $receivingPlan) {
                     $repair->apply($receivingPlan);
@@ -280,7 +277,7 @@ final readonly class SqlMatriculationIdentityRecovery
                 throw new ConcurrentModificationException();
             }
             $budget->checkTime();
-            return $plan === [] && $receivingPlans === [] ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
+            return !$changed ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
         });
     }
 
