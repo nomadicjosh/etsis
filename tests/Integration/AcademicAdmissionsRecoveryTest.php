@@ -3711,6 +3711,79 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('ready', $repair->run($t->award, false, 500, repairFacts: true));
     }
 
+    public function testTransferCorrectionReceiptRecoveryRestoresHistoryAndOriginalRetries(): void
+    {
+        require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';
+        $s = $this->fixture->sis;
+        $this->prepareTransferSourceView($s);
+        $t = new \TransferAwardFixture($s, $s->dropCipher);
+        $service = new AcademicRecoveryServices($s)->transfers();
+        $commits = [];
+        $table = 'sis_transfer_award_changes';
+        foreach ([
+            new AwardChange('amend', 4500, 'B', 'Fictional correction.'),
+            new AwardChange('void', null, null, 'Fictional void.'),
+            new AwardChange('reinstate', 4500, 'B', 'Fictional reinstatement.'),
+        ] as $change) {
+            $review = $service->preview($t->student, $t->award, $change);
+            $op = new EntityId($review['operation_id']);
+            $confirm = static fn (): array => $service->confirm(
+                $t->student, $t->award, $op, $change, $review['revision'], $review['review_token'],
+            );
+            $accepted = $confirm();
+            $commits[] = [$op->value, $accepted, $confirm, $s->sql->one($table, ['id' => $op->value])];
+        }
+        $expectedHistory = $service->history($t->student, $t->award);
+        $before = $this->fixture->facts();
+        $first = $commits[0][0];
+        $second = $commits[1][0];
+        $third = $commits[2][0];
+        $s->sql->execute('DELETE FROM sis_transfer_award_changes WHERE id = ?', [$first]);
+        $s->sql->update($table, ['encrypted_content' => 'damaged'], ['id' => $second]);
+        $s->sql->update($table, ['created_at' => '2021-01-01T00:00:00+00:00'], ['id' => $third]);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlTransferRoutingRecovery(
+            $s->sql, EventStoreFixture::history($s->connection->queryBuilder()), $s->transferCredits(),
+            $mode, $s->transactions,
+        );
+        $run = static fn (bool $apply): string => $repair->run(
+            $t->award, $apply, 500, repairCorrectionReceipts: true,
+        );
+        self::assertSame('maintenance_required', $run(true));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $run(false));
+            self::assertSame([], $s->sql->rows($table, ['id' => $first]));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $third]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$third]);
+        try {
+            $run(true);
+            self::fail('Correction receipt recovery accepted missing operation evidence.');
+        } catch (\Domain\Shared\EventSourcing\HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows($table, ['id' => $first]));
+            self::assertSame('damaged', $s->sql->one($table, ['id' => $second])['encrypted_content']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $run(true));
+        self::assertSame('ready', $run(true));
+        self::assertSame($before, $this->fixture->facts());
+        self::assertSame($expectedHistory, $service->history($t->student, $t->award));
+        foreach ($commits as [$op, $accepted, $confirm, $row]) {
+            self::assertSame($row, $s->sql->one($table, ['id' => $op]));
+            self::assertSame($accepted, $confirm());
+        }
+    }
+
     public function testTransferFactRecoveryRepairsDamagedRowsAndPreservesTheLaterVoid(): void
     {
         require_once dirname(__DIR__) . '/Support/TransferAwardFixture.php';

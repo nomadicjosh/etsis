@@ -1708,6 +1708,25 @@ final readonly class HistoricalSchemaRegistry
                     );
                     continue;
                 }
+                if ($name === 'correction_receipt') {
+                    if (
+                        $class !== \Domain\Transfer\Event\TransferCreditWasChanged::class ||
+                        !is_array($value) || count($value) !== 2 ||
+                        !is_string($value['encrypted_content'] ?? null) ||
+                        $value['encrypted_content'] === '' || strlen($value['encrypted_content']) > 4096 ||
+                        !is_string($value['created_at'] ?? null)
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $created = \DateTimeImmutable::createFromFormat(DATE_ATOM, $value['created_at']);
+                    if (
+                        $created === false || $created->format(DATE_ATOM) !== $value['created_at'] ||
+                        $created->getOffset() !== 0
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    continue;
+                }
                 if ($name === 'service_fee') {
                     if (
                         $class !== \Domain\Admissions\Event\AdmissionApplicationWasSubmitted::class

@@ -184,3 +184,26 @@ The tool checks the transfer award, credit, journal route, and course link befor
 This mode does not create new approval or attribution decisions, change an award or grade, recalculate degree progress, or change billing. Do not combine it with the fact or course-binding repair modes.
 
 Isolated PostgreSQL passed 3 tests with 49 assertions for transfer pursuit attribution and companion recovery. The tests covered read-only inspection, refusal for a conflicting student or missing revocation receipt, rollback when maintenance changed, restoration of missing and damaged views, preservation of a later revocation and original retries, and the same-institution receiving pursuit.
+
+## Restore external transfer correction receipts
+
+Use the original external award ULID. Verify the award, academic credit, and routing first. If those views
+need repair, follow the applicable transfer recovery procedure before repairing correction receipts.
+
+```sh
+php codex sis:projections:transfer-routing --award=AWARD_ULID --repair-correction-receipts --json
+```
+
+For `needs_reconciliation`, [preserve a matched backup and drain writers](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+Repeat the command with `--apply` while maintenance is down. Inspect again for `ready` and use the authorized
+transfer correction history to confirm the restored amendments, voids, and reinstatements.
+
+New external corrections retain their exact encrypted confirmation receipts in the protected transfer stream.
+The command verifies the award projection and original journal receipts before restoring correction rows. The
+restored rows retain the original actor, correction version, and timestamp. The normal history and confirmation
+retry use the original application encryption key.
+
+Older corrections may have no protected receipt copy. Their existing rows retain their values. If a journaled
+correction predates receipt capture and its row is missing, the command reports `no_recovery_copy` and the award
+requires isolated reconciliation with a matched backup. The same status can indicate that an award has no copied
+receipts. For `not_verified`, investigate the fixed failure code before proceeding.

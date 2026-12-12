@@ -195,6 +195,14 @@ final readonly class TransferAwardService
                 );
             }
             $this->reviewProof($reviewToken, $award, $actor, $operation, $change, $revision);
+            $receiptEvidence = [
+                'encrypted_content' => $this->cipher->seal(json_encode([
+                    'format' => 'transfer-receipt.v2',
+                    'request_hash' => $this->requestHash($change),
+                    'revision' => $revision,
+                ], JSON_THROW_ON_ERROR)),
+                'created_at' => $this->clock->now()->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM),
+            ];
             $this->credits->change(
                 $current,
                 $change,
@@ -203,6 +211,7 @@ final readonly class TransferAwardService
                 $operation,
                 new \DateTimeImmutable($plan["effective_at"]),
                 $budget,
+                receiptEvidence: $receiptEvidence,
             );
             $this->awards->record(
                 $operation,
@@ -211,20 +220,8 @@ final readonly class TransferAwardService
                 $actor,
                 $current["credit"]["version"] + 1,
                 $change->kind,
-                $this->cipher->seal(
-                    json_encode(
-                        [
-                            "format" => "transfer-receipt.v2",
-                            "request_hash" => $this->requestHash($change),
-                            "revision" => $revision,
-                        ],
-                        JSON_THROW_ON_ERROR,
-                    ),
-                ),
-                $this->clock
-                    ->now()
-                    ->setTimezone(new DateTimeZone("UTC"))
-                    ->format(DATE_ATOM),
+                $receiptEvidence['encrypted_content'],
+                $receiptEvidence['created_at'],
             );
             $receipt = $this->awards->action($operation) ??
                 throw new RecordNotFoundException("Transfer correction receipt not found.");

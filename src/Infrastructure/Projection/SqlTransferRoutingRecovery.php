@@ -10,11 +10,13 @@ use Domain\Catalog\ValueObject\CoursePublicationId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Transfer\Event\TransferCreditWasChanged;
 use Domain\Transfer\Service\TransferCreditLedger;
 use Domain\Transfer\TransferCredit;
 use Domain\Transfer\ValueObject\TransferCreditId;
@@ -25,6 +27,7 @@ use InvalidArgumentException;
 final readonly class SqlTransferRoutingRecovery
 {
     private const string TABLE = 'sis_transfer_credit_streams';
+    private const string CORRECTIONS = 'sis_transfer_award_changes';
     private SqlProjectionRecoveryEvidence $evidence;
 
     public function __construct(
@@ -44,8 +47,11 @@ final readonly class SqlTransferRoutingRecovery
         bool $repairFacts = false,
         bool $repairCourseBinding = false,
         bool $repairAttribution = false,
+        bool $repairCorrectionReceipts = false,
     ): string {
-        if ((int) $repairFacts + (int) $repairCourseBinding + (int) $repairAttribution > 1) {
+        $modes = (int) $repairFacts + (int) $repairCourseBinding + (int) $repairAttribution +
+        (int) $repairCorrectionReceipts;
+        if ($modes > 1 || $limit < 1 || $limit > 2000) {
             throw new InvalidArgumentException();
         }
         $window = $apply ? $this->maintenance->status() : null;
@@ -61,6 +67,7 @@ final readonly class SqlTransferRoutingRecovery
             $repairFacts,
             $repairCourseBinding,
             $repairAttribution,
+            $repairCorrectionReceipts,
         ): string {
             $id = $award->value;
             $before = $this->evidence->row(self::TABLE, $id);
@@ -71,7 +78,7 @@ final readonly class SqlTransferRoutingRecovery
             }
             $anchor = $this->evidence->anchor($stream);
             $root = TransferCredit::root($aggregate);
-            $receipts = [];
+            $receipts = $corrections = [];
             $cursor = null;
             do {
                 $page = $budget->page($this->history, $stream, $cursor);
@@ -88,6 +95,9 @@ final readonly class SqlTransferRoutingRecovery
                         throw new CorruptHistoryException();
                     }
                     SqlProjectionRecoveryEvidence::registerReceipt($receipts, $stored, $anchor['id']);
+                    if ($repairCorrectionReceipts && $stored->event instanceof TransferCreditWasChanged) {
+                        $corrections[$root->decision()] = $this->correctionRow($stored, $root, $id);
+                    }
                 }
                 $cursor = $page->nextCursor;
             } while ($cursor !== null);
@@ -138,7 +148,20 @@ final readonly class SqlTransferRoutingRecovery
                 );
                 $plan = $preparedAttribution['plan'];
             }
+            $correctionPlans = [];
+            if ($repairCorrectionReceipts) {
+                if ($before === null || ($source['credit']['basis'] ?? null) !== 'standard') {
+                    throw new CorruptHistoryException();
+                }
+                $correctionPlans = $this->correctionPlans($corrections);
+                if ($correctionPlans === null || $correctionPlans === []) {
+                    return 'no_recovery_copy';
+                }
+            }
             $changed = $before === null || $repair->changed($plan);
+            foreach ($correctionPlans as $correctionPlan) {
+                $changed = $repair->changed($correctionPlan) || $changed;
+            }
             $this->verifyRoute($before, $expected);
             $courseStream = $courseAnchor = null;
             $publication = null;
@@ -160,6 +183,15 @@ final readonly class SqlTransferRoutingRecovery
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             if ($this->evidence->row(self::TABLE, $id) !== $before || $this->binding($expected) !== $source) {
                 throw new ConcurrentModificationException();
+            }
+            foreach ($correctionPlans as $correctionPlan) {
+                $budget->checkTime();
+                $item = $correctionPlan[self::CORRECTIONS];
+                if ($apply) {
+                    $repair->apply($correctionPlan);
+                } elseif ($this->evidence->row(self::CORRECTIONS, $item['wanted']['id']) !== $item['before']) {
+                    throw new ConcurrentModificationException();
+                }
             }
             if ($apply && ($repairFacts || $repairCourseBinding || $repairAttribution)) {
                 $repair->apply($plan);
@@ -207,6 +239,58 @@ final readonly class SqlTransferRoutingRecovery
             }
             return !$changed ? 'ready' : ($apply ? 'applied' : 'needs_reconciliation');
         });
+    }
+
+    private function correctionRow(StoredEvent $stored, TransferCredit $root, string $award): ?array
+    {
+        $evidence = $stored->event->metaParam('correction_receipt');
+        if ($evidence === null) {
+            return null;
+        }
+        $credit = $root->credit() ?? throw new CorruptHistoryException();
+        if (
+            $stored->context->origin !== 'command' ||
+            $stored->context->correlation?->value !== $root->decision() ||
+            $stored->context->reason === null
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return [
+            'id' => $root->decision(),
+            'award_id' => $award,
+            'credit_id' => $credit['id'],
+            'actor_id' => $stored->context->actor->value,
+            'version' => $credit['version'],
+            'kind' => $stored->event->payload()['action'],
+            'encrypted_content' => $evidence['encrypted_content'],
+            'created_at' => $evidence['created_at'],
+        ];
+    }
+
+    private function correctionPlans(array $corrections): ?array
+    {
+        $plans = [];
+        foreach ($corrections as $operation => $wanted) {
+            $before = $this->evidence->row(self::CORRECTIONS, $operation);
+            if ($wanted === null) {
+                if ($before === null) {
+                    return null;
+                }
+                continue;
+            }
+            $claims = $this->sql->rows(self::CORRECTIONS, [
+                'award_id' => $wanted['award_id'], 'version' => $wanted['version'],
+            ], 2);
+            if (
+                ($before !== null && $before['award_id'] !== $wanted['award_id']) ||
+                ($claims !== [] && array_column($claims, 'id') !== [$operation]) ||
+                $this->sql->rows('users', ['user_id' => $wanted['actor_id']], 2) === []
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $plans[] = [self::CORRECTIONS => ['before' => $before, 'wanted' => $wanted]];
+        }
+        return $plans;
     }
 
     private function verifyRoute(?array $row, array $expected): void

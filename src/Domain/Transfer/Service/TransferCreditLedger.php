@@ -409,6 +409,7 @@ final readonly class TransferCreditLedger
         EntityId $operation,
         DateTimeImmutable $effective,
         ?HistoryReadBudget $budget = null,
+        #[\SensitiveParameter] ?array $receiptEvidence = null,
     ): void {
         $root = $this->observe($record, $actor, $operation, $budget);
         $id = new EntityId($record["id"]);
@@ -422,7 +423,8 @@ final readonly class TransferCreditLedger
                 "credits_milli" => $change->credits,
                 "grade" => $grade === null ? null : GradeSnapshot::fromRow($grade)->facts,
             ],
-            ["__aggregate_type" => "transfer_credit"],
+            ["__aggregate_type" => "transfer_credit"] +
+                ($receiptEvidence === null ? [] : ["correction_receipt" => $receiptEvidence]),
         )->withPlayhead($root->playhead() + 1);
         $this->history->append(
             $this->stream($id),
