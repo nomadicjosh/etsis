@@ -579,6 +579,33 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             $s->admissions->student($studentId),
         )['assignment_id']);
 
+        $electiveProgram = EntityId::generate();
+        $s->sql->insert('sis_programs', [
+            'id' => $electiveProgram->value, 'code' => 'NONPRIMARY', 'title' => 'Fictional nonprimary program',
+        ]);
+        $nonprimary = $s->assignProgram($studentId, $electiveProgram, $s->term);
+        $nonprimaryKey = ['id' => $nonprimary->value];
+        $status = $s->programStatusService();
+        $reviewClosure = $status->review($studentId, $nonprimary, false, hash('sha256', json_encode([
+            $nonprimary->value, $studentId->value, $electiveProgram->value, $s->term->value, 'active',
+        ], JSON_THROW_ON_ERROR)), 'Fictional nonprimary closure.');
+        $accepted = $status->commit($studentId, $nonprimary, $reviewClosure['review_token']);
+        $expectedPursuit = $s->sql->one('sis_student_programs', $nonprimaryKey);
+        $expectedMarker = $s->sql->one('sis_program_status_streams', $nonprimaryKey);
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$nonprimary->value]);
+        $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$nonprimary->value]);
+        $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$nonprimary->value]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$nonprimary->value]);
+        self::assertSame('ready', $identities->run($id, false, 500));
+        self::assertSame('needs_reconciliation', $identities->run($id, false, 500, $nonprimary));
+        self::assertSame([], $s->sql->rows('sis_student_programs', $nonprimaryKey));
+        self::assertSame('applied', $identities->run($id, true, 500, $nonprimary));
+        self::assertSame('ready', $identities->run($id, true, 500, $nonprimary));
+        self::assertSame($expectedPursuit, $s->sql->one('sis_student_programs', $nonprimaryKey));
+        self::assertSame($expectedMarker, $s->sql->one('sis_program_status_streams', $nonprimaryKey));
+        self::assertSame($independentPrimary, $s->sql->one('sis_primary_program_streams', $student));
+        self::assertSame($accepted, $status->commit($studentId, $nonprimary, $reviewClosure['review_token']));
+
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void

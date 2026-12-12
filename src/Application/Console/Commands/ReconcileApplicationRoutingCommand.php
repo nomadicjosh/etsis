@@ -25,6 +25,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
     protected array $options = [
         ['application', null, 'required', 'Internal application ULID.'],
         ['matriculation-identities', null, 'none', 'Restore the original student and pursuit rows when eligible.'],
+        ['independent-pursuit', null, 'required', 'Original independent pursuit ULID, with --matriculation-identities.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified application data during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -34,22 +35,28 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
     {
         try {
             $application = $this->getOptions('application');
+            $independent = $this->getOptions('independent-pursuit');
+            $identities = $this->getOptions('matriculation-identities') === true;
             $limit = $this->getOptions('events') ?? '500';
             if (
                 !is_string($application) || !is_string($limit) ||
+                ($independent !== null && (!$identities || !is_string($independent))) ||
                 preg_match('/^[1-9][0-9]{0,3}$/D', $limit) !== 1 ||
                 (int) $limit > 2000
             ) {
                 throw new InvalidArgumentException();
             }
-            $service = $this->getOptions('matriculation-identities') === true
-            ? SqlMatriculationIdentityRecovery::class
-            : SqlApplicationRoutingRecovery::class;
-            $result = ['status' => $this->codefy->make($service)->run(
-                new EntityId($application),
-                $this->getOptions('apply') === true,
+            $id = new EntityId($application);
+            $apply = $this->getOptions('apply') === true;
+            $status = $identities
+            ? $this->codefy->make(SqlMatriculationIdentityRecovery::class)->run(
+                $id,
+                $apply,
                 (int) $limit,
-            )];
+                $independent === null ? null : new EntityId($independent),
+            )
+            : $this->codefy->make(SqlApplicationRoutingRecovery::class)->run($id, $apply, (int) $limit);
+            $result = ['status' => $status];
         } catch (InvalidArgumentException) {
             $result = ['status' => 'invalid_input'];
         } catch (HistoryReadLimitException) {

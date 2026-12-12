@@ -41,7 +41,7 @@ final readonly class SqlMatriculationIdentityRecovery
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $application, bool $apply, int $limit): string
+    public function run(EntityId $application, bool $apply, int $limit, ?EntityId $independent = null): string
     {
         if ($limit < 1 || $limit > 2000) {
             throw new InvalidArgumentException();
@@ -51,7 +51,7 @@ final readonly class SqlMatriculationIdentityRecovery
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($application, $apply, $window, $budget): string {
+        return $this->transactions->run(function () use ($application, $apply, $window, $budget, $independent): string {
             $id = $application->value;
             if ($apply) {
                 $this->roles->lock();
@@ -129,32 +129,14 @@ final readonly class SqlMatriculationIdentityRecovery
                     ? $pursuitState->facts()
                     : ($receivingPlans[$selectedId]['sis_student_programs']['wanted'] ?? null);
                 if ($selected === null && !array_key_exists($selectedId, $receivingRows)) {
-                    $source = new StreamReference(new StudentProgramStatusId($selectedId), 'student_program_status');
-                    $opening = $budget->page($this->history, $source, limit: 1)->events[0]
-                        ?? throw new CorruptHistoryException();
-                    if (
-                        $opening->operation?->value !== $selectedId ||
-                        $opening->context->correlation?->value !== $selectedId
-                    ) {
-                        throw new CorruptHistoryException();
-                    }
-                    $receivingRows[$selectedId] = null;
-                    $selectedState = $this->pursuit(
-                        $opening,
-                        $selection + ['student_id' => $student, 'person_id' => $person->value],
+                    $selected = $this->independentPursuit(
+                        $selectedId,
+                        $facts,
                         $budget,
                         $openingAnchors,
                         $receipts,
                         $receivingRows,
                         $receivingPlans,
-                        $receivingCatalogs,
-                    );
-                    $selected = $selectedState->facts();
-                    $receivingPlans[$selectedId] = $this->missingPursuitPlan(
-                        $selectedState,
-                        $budget,
-                        $openingAnchors,
-                        $receipts,
                         $receivingCatalogs,
                     );
                 }
@@ -165,6 +147,21 @@ final readonly class SqlMatriculationIdentityRecovery
                 ) {
                     throw new CorruptHistoryException();
                 }
+            }
+            if (
+                $independent !== null && $independent->value !== $pursuit &&
+                !array_key_exists($independent->value, $receivingRows)
+            ) {
+                $this->independentPursuit(
+                    $independent->value,
+                    $facts,
+                    $budget,
+                    $openingAnchors,
+                    $receipts,
+                    $receivingRows,
+                    $receivingPlans,
+                    $receivingCatalogs,
+                );
             }
             $check = $this->ledger->inspect(
                 $this->applications->application($application),
@@ -529,6 +526,50 @@ final readonly class SqlMatriculationIdentityRecovery
         if ($row === null) {
             $receivingPlans[$receiving] = $this->missingPursuitPlan($state, $budget, $anchors, $receipts, $receivingCatalogs);
         }
+    }
+
+    private function independentPursuit(
+        string $id,
+        array $facts,
+        HistoryReadBudget $budget,
+        array &$anchors,
+        array &$receipts,
+        array &$receivingRows,
+        array &$receivingPlans,
+        array &$receivingCatalogs,
+    ): array {
+        $source = new StreamReference(new StudentProgramStatusId($id), 'student_program_status');
+        $opening = $budget->page($this->history, $source, limit: 1)->events[0] ?? throw new CorruptHistoryException();
+        $assignment = $opening->event->payload()['assignment'] ?? [];
+        if (
+            !$opening->event instanceof \Domain\Student\Event\StudentProgramWasAssigned ||
+            $opening->operation?->value !== $id || $opening->context->correlation?->value !== $id ||
+            ($assignment['student_id'] ?? null) !== $facts['student_id']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $row = $this->evidence->row('sis_student_programs', $id);
+        $receivingRows[$id] = $row;
+        $state = $this->pursuit(
+            $opening,
+            [
+                'assignment_id' => $id, 'student_id' => $facts['student_id'], 'person_id' => $facts['person_id'],
+                'program_id' => $assignment['program_id'], 'entry_term_id' => $assignment['entry_term_id'],
+            ],
+            $budget,
+            $anchors,
+            $receipts,
+            $receivingRows,
+            $receivingPlans,
+            $receivingCatalogs,
+        );
+        $expected = $state->facts();
+        if ($row === null) {
+            $receivingPlans[$id] = $this->missingPursuitPlan($state, $budget, $anchors, $receipts, $receivingCatalogs);
+        } elseif ($row != $expected) {
+            throw new CorruptHistoryException();
+        }
+        return $expected;
     }
 
     private function missingPursuitPlan(
