@@ -107,3 +107,36 @@ if (
 ) {
     throw new RuntimeException("Aid owner read fell back to staff authority.");
 }
+
+$command = 'sis:projections:institutional-aid';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$key = ['id' => $id];
+$row = $sis->sql->one('sis_aid_packages', $key);
+$sis->sql->execute('DELETE FROM sis_aid_packages WHERE id = ?', [$id]);
+$recover = static function (array $args, int $exit, string $status) use ($kernel, $command): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($args + ['command' => $command, '--json' => true]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Institutional aid recovery returned an unexpected status.');
+    }
+};
+try {
+    $recover(['--fund' => $aidFixture->fund->value], 0, 'ready');
+    $recover(['--package' => $id], 3, 'needs_reconciliation');
+    $recover(['--package' => $id, '--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--package' => $id, '--apply' => true], 0, 'applied');
+    $recover(['--package' => $id], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($row !== $sis->sql->one('sis_aid_packages', $key)) {
+    throw new RuntimeException('Institutional aid recovery changed the recorded package.');
+}

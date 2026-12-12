@@ -162,7 +162,9 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [x] [Restore a general ledger journal view](emergency-history-recovery.md#restore-settlement-and-general-ledger-journal-views). Restore report discovery from the original posting and preserve any reversal.
 - [x] [Restore a standard cost-of-attendance budget](cost-of-attendance.md#restore-standard-budgets-and-student-estimates). Recover the latest verified publication and preserve retirement.
 - [x] [Restore a student cost-of-attendance estimate](cost-of-attendance.md#restore-standard-budgets-and-student-estimates). Preserve the exact selected standard, adjustments, and a recorded withdrawal.
-- [ ] Restore institutional grant fund and award package views from protected aid decisions and retained posting evidence.
+- [x] [Restore institutional grant fund views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify publications and preserve a later retirement.
+- [x] [Restore institutional award package views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify the original fund selection, disbursement, and return links.
+- [ ] Restore general federal eligibility case views from protected decisions and retained evidence.
 - [x] [Restore the general ledger book, period, and movement views](emergency-history-recovery.md#restore-ledger-books-and-accounting-period-indexes). Preserve period closure and reconcile the original movement order and receivable digest.
 - [x] [Verify retained settlement statement certification after working inventory removal](emergency-history-recovery.md#verify-a-retained-statement-certification). Check the authoritative certifications and receipts, including later reopening.
 - [x] [Restore a recorded fee policy](emergency-history-recovery.md#recover-a-fee-policy-retained-payment-or-receipt-delivery-record). Recover the configuration from its authenticated transactional copy.

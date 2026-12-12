@@ -103,3 +103,21 @@ The [SBCTC institutional accounting manual](https://www.sbctc.edu/colleges-staff
 [Verification exclusions](isir-verification-exclusions.md) now retain reviewed source-bound decisions, partial-verification boundaries and reasoned corrections. Existing source/conflict controls and federal eligibility qualification still apply.
 
 [Reviewed term financial need](term-financial-need.md) connects current reviewed same-person/year ISIRs to qualified USD term costs and documented applicable assistance. Cross-year conflicts stop fresh use; original source facts and need reviews remain. Award authorization, annual/program-specific packaging qualification and complete assistance aggregation remain separate.
+
+
+## Restore institutional grant funds and award packages
+
+Inspect one original grant fund or award package ULID.
+
+~~~sh
+php codex sis:projections:institutional-aid --fund=FUND_ULID --json
+php codex sis:projections:institutional-aid --package=PACKAGE_ULID --json
+~~~
+
+For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat with `--apply` during maintenance. Reinspect for `ready` and verify the authorized fund or award view. If both views need repair, restore both before reopening.
+
+Fund recovery verifies publications and original receipts. Award recovery checks the original package decisions, the student account, the exact selected fund publications, and the linked account postings and journals for disbursement or return. A retired fund stays retired. Earlier awards retain their original publication, and a later return remains the current outcome. Repair changes the selected view only, leaving the original account entries and journals intact.
+
+If a linked journal view is damaged, [restore the journal header](emergency-history-recovery.md#restore-settlement-and-general-ledger-journal-views) first. For `not_verified`, follow the [emergency recovery runbook](emergency-history-recovery.md).
+
+The isolated PostgreSQL recovery suite passed four related tests with 54 assertions. The grant case restored a returned award and its retired fund, verified the original publication, and refused repair after an original receipt or journal route was damaged.

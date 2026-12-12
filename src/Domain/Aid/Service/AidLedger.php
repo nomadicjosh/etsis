@@ -41,7 +41,7 @@ final readonly class AidLedger
         };
     }
 
-    private function verified(
+    public function verified(
         string $kind,
         EntityId $id,
         StoredEvent $stored,
@@ -58,6 +58,7 @@ final readonly class AidLedger
             $stored->context->reason === null ||
             $stored->context->origin !== "command" ||
             $stored->context->correlation?->value !== $p["operation_id"] ||
+            $stored->operation?->value !== $p["operation_id"] ||
             $p["intent"] !==
                 LedgerSchema::hash([$p["definition"], $stored->context->reason])
         ) {
@@ -205,6 +206,20 @@ final readonly class AidLedger
             $context,
             [$event],
         );
+        $this->records->save(
+            $kind,
+            $id,
+            self::header($kind, $d, $expected + 1, (string) $event->eventId()),
+            $expected,
+        );
+        return [
+            "id" => $id->value,
+            "version" => $expected + 1,
+            "event_id" => (string) $event->eventId(),
+        ];
+    }
+    public static function header(string $kind, array $d, int $position, string $eventId): array
+    {
         $extra =
         $kind === "funds"
         ? ["name" => $d["name"]]
@@ -217,21 +232,11 @@ final readonly class AidLedger
                         "status",
                     ]),
         );
-        $this->records->save(
-            $kind,
-            $id,
-            [
-                "version" => $expected + 1,
-                "event_id" => (string) $event->eventId(),
-                "source_hash" => LedgerSchema::hash($d),
-                "currency" => $d["currency"],
-            ] + $extra,
-            $expected,
-        );
         return [
-            "id" => $id->value,
-            "version" => $expected + 1,
-            "event_id" => (string) $event->eventId(),
-        ];
+            "version" => $position,
+            "event_id" => $eventId,
+            "source_hash" => LedgerSchema::hash($d),
+            "currency" => $d["currency"],
+        ] + $extra;
     }
 }

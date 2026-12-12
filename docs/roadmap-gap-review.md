@@ -1144,3 +1144,8 @@ The maintenance command restores a currency book and a selected period's movemen
 ## Cost-of-attendance budget recovery
 
 The recovery command restores standard cost budgets and student estimates from authenticated decisions and receipts. Earlier estimates retain their selected publication after changes to the standard, and a prior withdrawal remains in effect. [Operator procedure](cost-of-attendance.md#restore-standard-budgets-and-student-estimates).
+
+
+## Institutional grant recovery
+
+The maintenance command restores a selected institutional grant fund or award package view. A package retains its exact fund publication and original disbursement or return. Recovery verifies the account events and balanced journals without repeating postings. [Operator procedure](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages).

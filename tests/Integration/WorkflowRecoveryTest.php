@@ -337,6 +337,96 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testInstitutionalAidRecoveryPreservesReturnedAwardAndOriginalFund(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AidFixture.php';
+        $s = $this->fixture->sis;
+        $fixture = new \Tests\Support\AidFixture($s);
+        $award = new EntityId($fixture->offer()['id']);
+        $fixture->accept($award);
+        $paid = $fixture->disbursement($award);
+        $fixture->service->confirm($paid['review_token']);
+        $returned = $fixture->service->reviewAction($award, 3, 'return', 'Fictional return of original aid.');
+        $fixture->service->confirm($returned['review_token']);
+        $update = $fixture->service->reviewFund($fixture->fund, 1, array_replace(
+            $fixture->fundInput,
+            ['name' => 'Fictional retired fund', 'active' => false],
+        ), 'Fictional retirement of fund.');
+        $fixture->service->confirm($update['review_token']);
+        $fundKey = ['id' => $fixture->fund->value];
+        $awardKey = ['id' => $award->value];
+        $fundRow = $s->sql->one('sis_aid_funds', $fundKey);
+        $awardRow = $s->sql->one('sis_aid_packages', $awardKey);
+        $original = $fixture->service->show($award);
+        $baseline = $this->fixture->facts();
+        $s->sql->execute('DELETE FROM sis_aid_funds WHERE id = ?', [$fixture->fund->value]);
+        $s->sql->update('sis_aid_packages', ['status' => 'offered'], $awardKey);
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlInstitutionalAidRecovery(
+            $s->sql,
+            $history,
+            $history,
+            $fixture->ledger,
+            $fixture->g->roles,
+            $s->registration,
+            $s->ledgerControl(),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($award, true, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($award, true, false, 500));
+            self::assertSame('needs_reconciliation', $repair->run($fixture->fund, false, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $originalFund = $original['definition']['lines'][0]['fund_event_id'];
+        $source = $history->recordedEvent(new EntityId($originalFund));
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $source->operation->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($award, true, true, 500);
+            self::fail('Award recovery accepted a missing original fund publication receipt.');
+        } catch (CorruptHistoryException | HistoryVerificationFailedException) {
+            self::assertSame('offered', $s->sql->one('sis_aid_packages', $awardKey)['status']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $accountOperation = \Domain\Aid\ValueObject\AidReceipt::forFund($award, $fixture->fund);
+        $journal = $s->ledgerControl()->records->sourceJournal($fixture->account->value, $accountOperation->value);
+        $journalKey = ['id' => $journal];
+        $originalJournal = $s->sql->one('sis_journals', $journalKey);
+        $s->sql->update('sis_journals', ['reference' => 'DAMAGED'], $journalKey);
+        try {
+            $repair->run($award, true, true, 500);
+            self::fail('Award recovery accepted a damaged disbursement journal route.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('offered', $s->sql->one('sis_aid_packages', $awardKey)['status']);
+        }
+        $s->sql->update('sis_journals', ['reference' => $originalJournal['reference']], $journalKey);
+        self::assertSame('applied', $repair->run($award, true, true, 500));
+        self::assertSame('applied', $repair->run($fixture->fund, false, true, 500));
+        self::assertSame('ready', $repair->run($award, true, true, 500));
+        self::assertSame('ready', $repair->run($fixture->fund, false, false, 500));
+        self::assertSame($fundRow, $s->sql->one('sis_aid_funds', $fundKey));
+        self::assertSame($awardRow, $s->sql->one('sis_aid_packages', $awardKey));
+        self::assertSame($baseline, $this->fixture->facts());
+        $restored = $fixture->service->show($award);
+        self::assertSame($original, $restored);
+        self::assertSame('returned', $restored['definition']['status']);
+        self::assertSame(1, $restored['definition']['lines'][0]['fund_version']);
+        self::assertFalse($fixture->service->fund($fixture->fund)['definition']['active']);
+    }
+
     public function testAttendanceBudgetRecoveryPreservesPublicationAndWithdrawnEstimate(): void
     {
         require_once dirname(__DIR__) . '/Support/AttendanceBudgetFixture.php';

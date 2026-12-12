@@ -73,6 +73,7 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcileSettlementJournalCommand::NAME,
             \Application\Console\Commands\ReconcileLedgerIndexesCommand::NAME,
             \Application\Console\Commands\ReconcileAttendanceBudgetCommand::NAME,
+            \Application\Console\Commands\ReconcileInstitutionalAidCommand::NAME,
             \Application\Console\Commands\ReconcileFinanceRecordCommand::NAME,
             \Application\Console\Commands\ReconcilePrerequisitePermissionCommand::NAME,
             \Application\Console\Commands\ReconcileGradingScaleCommand::NAME,
