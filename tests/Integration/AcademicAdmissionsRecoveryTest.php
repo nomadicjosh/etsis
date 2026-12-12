@@ -1167,6 +1167,8 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             $review['review_token'],
         );
         $cohortReceipt = $commitCohort();
+        $changeKey = ['id' => $review['operation_id']];
+        $originalAction = $s->sql->one('sis_student_catalog_changes', $changeKey);
         $expectedBinding = $s->sql->one('sis_student_catalogs', ['assignment_id' => $pursuit->value]);
         $records = new SqlStudentRecordRepository($s->sql);
         $history = EventStoreFixture::history($s->connection->queryBuilder());
@@ -1184,10 +1186,12 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             $s->programStatusLedger(),
             $mode,
             $s->transactions,
+            $s->dropCipher,
         );
         self::assertSame('maintenance_required', $repair->run($pursuit, true, 500));
         self::assertSame('ready', $repair->run($pursuit, false, 500));
         $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit->value]);
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE id = ?', [$changeKey['id']]);
         $pdo = $s->connection->pdo;
         $postgres = $s->sql->driver() === 'pgsql';
         $pdo->exec($postgres ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
@@ -1197,6 +1201,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             $pdo->exec($postgres ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
         }
         self::assertSame([], $s->sql->rows('sis_student_catalogs', ['assignment_id' => $pursuit->value]));
+        self::assertSame([], $s->sql->rows('sis_student_catalog_changes', $changeKey));
         $window = MaintenanceState::down(300, $s->clock->now());
         self::assertSame('applied', $repair->run($pursuit, true, 500));
         $restored = $s->sql->one('sis_student_catalogs', ['assignment_id' => $pursuit->value]);
@@ -1214,16 +1219,17 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         ], JSON_THROW_ON_ERROR));
         $closure = $statuses->review($student, $pursuit, false, $revision, 'Fictional later closure.');
         $closureReceipt = $statuses->commit($student, $pursuit, $closure['review_token']);
-        $snapshot = static fn(): array => [
-            $f->facts(),
-            $s->sql->rows('sis_program_status_streams'),
-            $s->sql->rows('sis_student_catalogs'),
-            $s->sql->rows('sis_student_catalog_changes'),
-        ];
+        $snapshot = static function () use ($f, $s): array {
+            $actions = array_column($s->sql->rows('sis_student_catalog_changes'), null, 'id');
+            ksort($actions);
+            return [$f->facts(), $s->sql->rows('sis_program_status_streams'), $s->sql->rows('sis_student_catalogs'),
+                $actions];
+        };
         $accepted = $snapshot();
         $s->sql->update('sis_student_programs', ['status' => 'active'], ['id' => $pursuit->value]);
         $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$pursuit->value]);
         $s->sql->update('sis_student_catalogs', ['version' => 0], ['id' => $restored['id']]);
+        $s->sql->update('sis_student_catalog_changes', ['encrypted_note' => 'damaged'], $changeKey);
         $damaged = $snapshot();
 
         $releaseKey = ['id' => $nextId->value];
@@ -1274,12 +1280,53 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             }
         }
         self::assertSame('applied', $repair->run($pursuit, true, 500));
+        $repairedAction = $s->sql->one('sis_student_catalog_changes', $changeKey);
+        self::assertSame(
+            $s->dropCipher->open($originalAction['encrypted_note']),
+            $s->dropCipher->open($repairedAction['encrypted_note']),
+        );
+        $accepted[3][$changeKey['id']]['encrypted_note'] = $repairedAction['encrypted_note'];
         self::assertSame($accepted, $snapshot());
         self::assertSame('ready', $repair->run($pursuit, true, 500));
         self::assertSame('closed', $records->assignment($pursuit)->status);
         self::assertSame($closureReceipt, $statuses->commit($student, $pursuit, $closure['review_token']));
         self::assertSame($cohortReceipt, $commitCohort());
         self::assertSame($accepted, $snapshot());
+
+        $legacyStudent = $s->student()->id;
+        $legacyPursuit = EntityId::generate();
+        $s->sql->insert('sis_student_programs', [
+            'id' => $legacyPursuit->value,
+            'student_id' => $legacyStudent->value,
+            'program_id' => $program->value,
+            'entry_term_id' => $term->value,
+            'status' => 'active',
+        ]);
+        $legacyReview = $catalogs->review(
+            $legacyStudent,
+            $legacyPursuit,
+            $nextId,
+            -1,
+            'Fictional first recorded cohort for a legacy pursuit.',
+        );
+        $confirmLegacy = static fn(): array => $catalogs->commit(
+            $legacyStudent,
+            $legacyPursuit,
+            $nextId,
+            new EntityId($legacyReview['operation_id']),
+            -1,
+            'Fictional first recorded cohort for a legacy pursuit.',
+            $legacyReview['review_token'],
+        );
+        $legacyAccepted = $confirmLegacy();
+        $s->sql->execute(
+            'DELETE FROM sis_student_catalog_changes WHERE id = ?',
+            [$legacyReview['operation_id']],
+        );
+        self::assertSame('needs_reconciliation', $repair->run($legacyPursuit, false, 500));
+        self::assertSame('applied', $repair->run($legacyPursuit, true, 500));
+        self::assertSame($legacyAccepted, $confirmLegacy());
+        self::assertSame('ready', $repair->run($legacyPursuit, true, 500));
     }
 
     public function testRequirementSelectionRecoveryRestoresTheSelectedPublicationInsteadOfTheLatest(): void

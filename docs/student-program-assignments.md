@@ -155,11 +155,18 @@ php codex sis:projections:pursuit --pursuit=PURSUIT_ULID --json
 
 The default inspection makes no changes. If it reports `needs_reconciliation`, preserve the source and drain writers before adding `--apply` in maintenance. Inspect again and expect `ready`. The repair verifies the selected pursuit history and referenced receipts. It restores the recorded status and checkpoint and, when supported by retained evidence, the cohort binding. The binding uses the exact protected catalog publication, not the catalog currently offered to new students. A missing binding receives a new disposable row ID.
 
+The same transaction restores missing or damaged encrypted cohort-change action receipts for the
+selected pursuit. An application reference is unnecessary. The command verifies the retained
+publications and their original receipts, restores the original operation and review details, and
+preserves later closure or cohort decisions. This covers the first journaled change for a legacy
+pursuit when its opening observation verifies. Changes made before journal capture require a
+matching backup when their action receipt is missing.
+
 The repair does not change the primary program, pursuit ownership, entry term, curriculum selections, or academic and financial decisions. A closure already recorded in the journal stays closed. It refuses to restore an active view over a competing active pursuit or when the selected pursuit has a graduation stream. Unknown historical cohort choices, conflicting current evidence and missing original records are not inferred. If another source or receipt fails verification, preserve it and use the [emergency recovery runbook](emergency-history-recovery.md).
 
 The replay is bounded by 500 events by default, at most 2,000 with `--events`, four MiB of decoded history, and five cooperative seconds. Set database statement and lock timeouts during deployment.
 
-The isolated PostgreSQL pursuit case verified read-only inspection, exact restoration of the recorded cohort, refusal on damaged publication data or a missing publication receipt, and rollback when the status write failed. It also verified that a later closure remains closed and original cohort and closure retries do not change any records.
+The isolated PostgreSQL pursuit case verified read-only inspection, exact restoration of the recorded cohort, refusal on damaged publication data or a missing publication receipt, and rollback when the status write failed. The drill also restored missing and damaged action receipts, recovered the first journaled legacy change, and verified that original cohort and closure retries preserve the later closure.
 
 ## Recover a primary-program designation
 

@@ -7,6 +7,10 @@ namespace Infrastructure\Projection;
 use Domain\Catalog\Repository\CatalogYearRepository;
 use Domain\Catalog\Service\PublishedProgramReader;
 use Domain\Catalog\ValueObject\ProgramPublicationId;
+use Domain\Communications\Service\MessageCipher;
+use Domain\Gradebook\ValueObject\PublishedGradeId;
+use Domain\Student\Event\StudentCohortWasChanged;
+use Domain\Student\Event\StudentProgramWasObserved;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
@@ -34,6 +38,7 @@ final readonly class SqlPursuitRecovery
         private StudentProgramStatusLedger $statuses,
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
+        private MessageCipher $cipher,
     ) {
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
@@ -70,7 +75,8 @@ final readonly class SqlPursuitRecovery
             $anchor = $this->evidence->anchor($stream);
             $root = StudentProgramStatus::root($stream->aggregateId);
             $cursor = null;
-            $receipts = [];
+            $receipts = $changes = [];
+            $observation = null;
             do {
                 $page = $budget->page($this->history, $stream, $cursor);
                 if ($page->throughVersion !== (int) $anchor['version']) {
@@ -78,6 +84,25 @@ final readonly class SqlPursuitRecovery
                 }
                 foreach ($page->events as $event) {
                     $root->acceptHistorical($event->event);
+                    if ($event->event instanceof StudentProgramWasObserved) {
+                        $observation = $event;
+                    }
+                    if ($event->event instanceof StudentCohortWasChanged) {
+                        $reviewedPosition = $event->event->playhead() - 1;
+                        if (
+                            $reviewedPosition === 1 && $observation !== null && $event->operation !== null &&
+                            $observation->operation?->value === PublishedGradeId::forVersion(
+                                $event->operation,
+                                'cohort.observation',
+                            )->value
+                        ) {
+                            if ($observation->context->correlation?->value !== $event->operation->value) {
+                                throw new CorruptHistoryException();
+                            }
+                            $reviewedPosition = 0;
+                        }
+                        $changes[] = [$event, $reviewedPosition];
+                    }
                     SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $anchor['id']);
                 }
                 $cursor = $page->nextCursor;
@@ -105,7 +130,11 @@ final readonly class SqlPursuitRecovery
 
             $catalog = $root->cohort() ?? ($root->assignmentSource()['cohort'] ?? null);
             $version = $root->cohortVersion();
-            $release = $publicationStream = $publicationAnchor = $targetBinding = null;
+            $targetBinding = null;
+            $publicationChecks = [];
+            $program = new EntityId($facts['program_id']);
+            $publicationStream = new StreamReference(new ProgramPublicationId($program->value), 'program_publication');
+            $publicationAnchor = null;
             if ($catalog !== null) {
                 if ($version === null) {
                     $changes = $this->sql->rows('sis_student_catalog_changes', ['assignment_id' => $pursuit->value], 1);
@@ -114,14 +143,10 @@ final readonly class SqlPursuitRecovery
                     }
                 }
                 $catalogId = new EntityId($catalog['catalog_id']);
-                $program = new EntityId($facts['program_id']);
-                $publicationStream = new StreamReference(
-                    new ProgramPublicationId($program->value),
-                    'program_publication',
-                );
                 $publicationAnchor = $this->evidence->anchor($publicationStream);
                 $release = $this->catalogs->release($catalogId);
-                $this->verifyPublication($program, $catalog, $release, $budget);
+                $position = $this->verifyPublication($program, $catalog, $release, $budget);
+                $publicationChecks[$catalogId->value] = [$catalog, $release, $position];
                 if (isset($receipts[$catalogId->value])) {
                     throw new CorruptHistoryException();
                 }
@@ -129,9 +154,33 @@ final readonly class SqlPursuitRecovery
                 $targetBinding = ['assignment_id' => $pursuit->value,
                     'catalog_id' => $catalogId->value, 'version' => $version ?? 0];
             }
+            $actionPlans = [];
+            $actions = new SqlCohortChangeReceiptRecovery($this->evidence, $this->cipher);
+            $actionChanged = false;
+            foreach ($changes as [$change, $reviewedPosition]) {
+                $selected = $change->event->payload()['catalog'];
+                $catalogId = $selected['catalog_id'];
+                if ($publicationAnchor === null) {
+                    throw new CorruptHistoryException();
+                }
+                if (!isset($publicationChecks[$catalogId])) {
+                    $release = $this->catalogs->release(new EntityId($catalogId));
+                    $position = $this->verifyPublication($program, $selected, $release, $budget);
+                    $publicationChecks[$catalogId] = [$selected, $release, $position];
+                }
+                [$verified, , $position] = $publicationChecks[$catalogId];
+                $receipt = ['stream' => $publicationAnchor['id'], 'count' => 1];
+                if ($verified !== $selected || (isset($receipts[$catalogId]) && $receipts[$catalogId] !== $receipt)) {
+                    throw new CorruptHistoryException();
+                }
+                $receipts[$catalogId] = $receipt;
+                $plan = $actions->plan($facts, $change, $reviewedPosition, $position, $apply);
+                $actionPlans[] = $plan;
+                $actionChanged = $actionChanged || $plan[1] !== null;
+            }
             $receiptStamp = $this->evidence->verifyReceipts($receipts, $budget);
             $bindingChanged = $targetBinding !== null && !$this->matches($binding, $targetBinding);
-            $changed = $statusChanged || $markerChanged || $bindingChanged;
+            $changed = $statusChanged || $markerChanged || $bindingChanged || $actionChanged;
             if (
                 $this->binding($pursuit) !== $binding ||
                 $this->evidence->row('sis_program_status_streams', $pursuit->value) !== $before ||
@@ -162,6 +211,12 @@ final readonly class SqlPursuitRecovery
                         if ($updated !== 1) {
                             throw new ConcurrentModificationException('The cohort binding changed.');
                         }
+                    }
+                }
+                $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+                foreach ($actionPlans as [$prior, $action]) {
+                    if ($action !== null) {
+                        $repair->apply(['sis_student_catalog_changes' => ['before' => $prior, 'wanted' => $action]]);
                     }
                 }
                 if ($statusChanged) {
@@ -198,13 +253,19 @@ final readonly class SqlPursuitRecovery
             ) {
                 throw new ConcurrentModificationException('The pursuit recovery boundary changed.');
             }
-            if (
-                $publicationStream !== null && (
-                    $publicationAnchor !== $this->evidence->anchor($publicationStream) ||
-                    $this->catalogs->release(new EntityId($catalog['catalog_id'])) !== $release
-                )
-            ) {
-                throw new ConcurrentModificationException('The retained catalog changed.');
+            foreach ($actionPlans as [$prior, $action]) {
+                $expected = $apply && $action !== null ? $action : $prior;
+                if ($this->evidence->row('sis_student_catalog_changes', ($action ?? $prior)['id']) != $expected) {
+                    throw new ConcurrentModificationException('A cohort action receipt changed.');
+                }
+            }
+            if ($publicationAnchor !== null && $publicationAnchor !== $this->evidence->anchor($publicationStream)) {
+                throw new ConcurrentModificationException('The catalog publication history changed.');
+            }
+            foreach ($publicationChecks as $catalogId => [, $release]) {
+                if ($release !== $this->catalogs->release(new EntityId($catalogId))) {
+                    throw new ConcurrentModificationException('The retained catalog changed.');
+                }
             }
             if ($window !== null && $window->revision() !== $this->maintenance->status()->revision()) {
                 throw new ConcurrentModificationException('The pursuit maintenance window changed.');
@@ -244,7 +305,7 @@ final readonly class SqlPursuitRecovery
         array $catalog,
         array $release,
         HistoryReadBudget $budget,
-    ): void {
+    ): int {
         $snapshot = StudentProgramStatusLedger::catalogSnapshot($release);
         $publication = $this->publications->version(
             $program,
@@ -262,6 +323,7 @@ final readonly class SqlPursuitRecovery
         ) {
             throw new CorruptHistoryException();
         }
+        return $publication['stream_version'];
     }
 
     private function matches(?array $actual, array $expected): bool

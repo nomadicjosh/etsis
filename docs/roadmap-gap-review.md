@@ -999,6 +999,10 @@ The [application routing recovery procedure](admissions-workbench.md#restore-cur
 
 The [same command](admissions-workbench.md#restore-missing-matriculation-student-and-pursuit-rows) also restores the student's live activity flag, primary-program pointer, and original pursuit status with their markers after verifying the original receipts. It also repairs live status and markers for linked replacements and verified independent pursuits included in the batch. The same transaction restores missing or damaged catalog bindings and encrypted action receipts from recorded cohort decisions and verifies the publication receipts for later selections.
 
+The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
+also restores encrypted cohort-change action receipts, including the first journaled cohort change
+for a legacy pursuit with a verified opening observation.
+
 The [independent pursuit selector](admissions-workbench.md#restore-a-missing-independently-assigned-pursuit) restores up to 16 explicitly named assignments belonging to the matriculated student in one transaction, including later status and its marker.
 
 

@@ -11,7 +11,6 @@ use Domain\Admissions\Service\AdmissionDecisionLedger;
 use Domain\Admissions\ValueObject\AdmissionDecisionId;
 use Domain\Admissions\ValueObject\MatriculationId;
 use Domain\Communications\Service\MessageCipher;
-use Domain\Student\Service\StudentCatalogService;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
@@ -190,8 +189,16 @@ final readonly class SqlMatriculationIdentityRecovery
 
             $binding = $this->planCohort($pursuitState, $budget, $openingAnchors, $receipts, $receivingCatalogs);
             $changePlans = [];
+            $actions = new SqlCohortChangeReceiptRecovery($this->evidence, $this->cipher);
             foreach ($cohortChanges as [$identity, $change]) {
-                $changePlans[] = $this->planCohortChange($identity, $change, $budget, $openingAnchors, $receipts, $apply);
+                $version = $this->verifyCatalogPublication(
+                    $change->event->payload()['catalog'],
+                    new EntityId($identity['program_id']),
+                    $budget,
+                    $openingAnchors,
+                    $receipts,
+                );
+                $changePlans[] = $actions->plan($identity, $change, $change->event->playhead() - 1, $version, $apply);
             }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $plan = [];
@@ -691,70 +698,6 @@ final readonly class SqlMatriculationIdentityRecovery
         ] + $key];
         $catalogs[] = [$cohort, $program, $this->catalog($cohort, $program), $plan];
         return $plan;
-    }
-
-    private function planCohortChange(
-        array $identity,
-        StoredEvent $change,
-        HistoryReadBudget $budget,
-        array &$anchors,
-        array &$receipts,
-        bool $apply,
-    ): array {
-        $payload = $change->event->payload();
-        $context = $change->context;
-        $id = $payload['decision_id'];
-        $before = $this->evidence->row('sis_student_catalog_changes', $id);
-        $wanted = [
-            'id' => $id,
-            'assignment_id' => $identity['id'],
-            'actor_id' => $context->actor?->value ?? throw new CorruptHistoryException(),
-            'previous_catalog_id' => $payload['previous_catalog']['catalog_id'] ?? null,
-            'catalog_id' => $payload['catalog']['catalog_id'],
-            'created_at' => $context->effectiveAt?->format(DATE_ATOM) ?? throw new CorruptHistoryException(),
-        ];
-        if ($before !== null && $before['assignment_id'] !== $identity['id']) {
-            throw new CorruptHistoryException();
-        }
-        $version = $this->verifyCatalogPublication(
-            $payload['catalog'],
-            new EntityId($identity['program_id']),
-            $budget,
-            $anchors,
-            $receipts,
-        );
-        $reason = $context->reason ?? throw new CorruptHistoryException();
-        $details = [
-            'version' => $payload['previous_binding_version'],
-            'note' => $reason,
-            'review_revision' => StudentCatalogService::revision([
-                'student_id' => $identity['student_id'],
-                'assignment_id' => $identity['id'],
-                'status' => 'active',
-                'entry_term_id' => $identity['entry_term_id'],
-                'stream_version' => $change->event->playhead() - 1,
-                'binding_version' => $payload['previous_binding_version'],
-                'before' => $payload['previous_catalog'],
-                'after' => $payload['catalog'],
-                'publication_version' => $version,
-                'earlier_history_unknown' => $payload['earlier_history_unknown'],
-                'reason' => $reason,
-            ]),
-        ];
-        $sealed = $before['encrypted_note'] ?? null;
-        $stored = null;
-        if (is_string($sealed)) {
-            try {
-                $stored = json_decode($this->cipher->open($sealed), true, 16, JSON_THROW_ON_ERROR);
-            } catch (\Defuse\Crypto\Exception\WrongKeyOrModifiedCiphertextException | \JsonException) {
-                // The protected journal supplies the replacement.
-            }
-        }
-        if ($stored === $details && $before !== null && array_intersect_key($before, $wanted) == $wanted) {
-            return [$before, null];
-        }
-        $wanted['encrypted_note'] = $apply ? $this->cipher->seal(json_encode($details, JSON_THROW_ON_ERROR)) : null;
-        return [$before, $wanted];
     }
 
     private function replacementCompanion(
