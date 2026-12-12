@@ -337,8 +337,9 @@ backup, apply during maintenance, and reinspect for `ready`.
 
 ### Restore several live answer-correction requests together
 
-Pass up to 16 distinct request ULIDs for the same application. List cancelled requests before
-the current pending request so its inventory check can account for the earlier repairs.
+Pass up to 16 distinct request ULIDs for the same application in any order. The command reads
+the authenticated request status and accounts for cancelled requests before checking the current
+pending request.
 
 ~~~sh
 php codex sis:projections:application-artifacts --application=APPLICATION_ULID --answer-request=CANCELLED_ULID,PENDING_ULID --json

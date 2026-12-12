@@ -72,6 +72,9 @@ final readonly class SqlApplicationArtifactsRecovery
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
         return $this->transactions->run(function () use ($id, $apply, $requests, $window, $budget, $rebuildCopy): string {
+            if (!$rebuildCopy) {
+                $requests = $this->orderLiveRequests($id, $requests, $apply, $budget);
+            }
             $changed = false;
             $planned = [];
             foreach ($requests as $request) {
@@ -83,6 +86,34 @@ final readonly class SqlApplicationArtifactsRecovery
             }
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function orderLiveRequests(EntityId $id, array $requests, bool $apply, HistoryReadBudget $budget): array
+    {
+        $route = $this->evidence->row('sis_applications', $id->value) ?? throw new CorruptHistoryException();
+        $person = new EntityId($route['person_id']);
+        if ($apply) {
+            $this->applications->lockPerson($person);
+            $this->applications->lockApplication($id);
+        }
+        if ($this->evidence->row('sis_applications', $id->value) !== $route) {
+            throw new ConcurrentModificationException();
+        }
+        $identity = $this->evidence->row('sis_persons', $person->value) ?? throw new CorruptHistoryException();
+        $cancelled = $pending = [];
+        foreach ($requests as $request) {
+            $budget->checkTime();
+            $plan = $this->requestPlan($request->value, $route, $identity, false) ?? throw new CorruptHistoryException();
+            if ($plan['wanted']['status'] === 'requested') {
+                $pending[] = $request;
+            } else {
+                $cancelled[] = $request;
+            }
+        }
+        if (count($pending) > 1) {
+            throw new CorruptHistoryException();
+        }
+        return [...$cancelled, ...$pending];
     }
 
     private function recover(

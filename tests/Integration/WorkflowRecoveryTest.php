@@ -1868,6 +1868,7 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(0, $tester->execute($batch));
         self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
         unset($batch['--rebuild-answer-request-copy']);
+        $batch['--answer-request'] = $laterKey['id'] . ',' . $cancelId->value;
         foreach ([$cancelId->value, $laterKey['id']] as $missing) {
             $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$missing]);
         }
