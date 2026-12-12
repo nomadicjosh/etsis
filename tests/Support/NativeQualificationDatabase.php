@@ -307,6 +307,7 @@ final class NativeQualificationDatabase
     private const array QUALIFICATION_MIGRATIONS = [
         self::GRADE_CERTIFICATION_VIEWS => '20261210000000_CreateSisGradeCertificationViews',
         'sis_finance_recovery_copies' => '20261211000000_CreateSisFinanceRecoveryCopies',
+        'sis_advising_recovery_copies' => '20261211000001_CreateSisAdvisingRecoveryCopies',
     ];
 
     private function installQualificationTable(string $table): void

@@ -985,7 +985,7 @@ final class WorkflowRecoveryTest extends TestCase
         $f = new \Tests\Support\AdvisingAppointmentsFixture($s);
         $roles = new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql);
         $checkIns = new \Domain\Advising\Service\AdvisingCheckInService(
-            new \Infrastructure\Persistence\Repository\SqlAdvisingCheckInRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlAdvisingCheckInRepository($s->sql, $s->dropCipher, $s->transactions),
             $s->admissions,
             new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
             new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($s->sql),
@@ -1014,6 +1014,7 @@ final class WorkflowRecoveryTest extends TestCase
         $checkIns->act($f->student, $f->pursuit, 'owner', $checkIn, 'respond', 0, 'I reviewed my plan.');
         $s->access->actor = $f->staff;
         $s->access->staff = true;
+        $earlier = $s->sql->one('sis_advising_checkins', ['id' => $checkIn->value]);
         $closed = $checkIns->act($f->student, $f->pursuit, 'staff', $checkIn, 'close', 1, 'Fictional completion.');
         $appointmentKey = ['id' => $appointment->value];
         $checkInKey = ['id' => $checkIn->value];
@@ -1051,13 +1052,17 @@ final class WorkflowRecoveryTest extends TestCase
         $scopes = ['sis_advising_appointments' => true, 'sis_advising_checkins' => true];
         $baseline = array_diff_key($this->fixture->facts(), $scopes);
         $s->sql->update('sis_advising_checkins', ['sealed_data' => 'unreadable'], $checkInKey);
+        $copyKey = ['kind' => 'checkin', 'record_id' => $checkIn->value];
+        $s->sql->update('sis_advising_recovery_copies', ['sealed_data' => 'unreadable'], $copyKey);
         try {
             $repair->run($checkIn, false, true);
             self::fail('Recovery accepted unreadable check-in evidence.');
         } catch (CorruptHistoryException) {
             self::assertSame('open', $s->sql->one('sis_advising_checkins', $checkInKey)['status']);
         }
-        $s->sql->update('sis_advising_checkins', ['sealed_data' => $checkInRow['sealed_data']], $checkInKey);
+        $s->sql->update('sis_advising_recovery_copies', ['sealed_data' => $checkInRow['sealed_data']], $copyKey);
+        $s->sql->execute('DELETE FROM sis_advising_appointments WHERE id = ?', [$appointment->value]);
+        self::assertSame('needs_reconciliation', $repair->run($appointment, true, false));
         self::assertSame('applied', $repair->run($appointment, true, true));
         self::assertSame('applied', $repair->run($checkIn, false, true));
         self::assertSame('ready', $repair->run($appointment, true, true));
@@ -1065,6 +1070,22 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($appointmentRow, $s->sql->one('sis_advising_appointments', $appointmentKey));
         self::assertSame($checkInRow, $s->sql->one('sis_advising_checkins', $checkInKey));
         self::assertSame($baseline, array_diff_key($this->fixture->facts(), $scopes));
+        self::assertSame($closed, $checkIns->act(
+            $f->student, $f->pursuit, 'staff', $checkIn, 'close', 1, 'Fictional completion.',
+        ));
+        $s->sql->update('sis_advising_recovery_copies', ['sealed_data' => $earlier['sealed_data']], $copyKey);
+        try {
+            $repair->run($checkIn, false, true);
+            self::fail('Recovery replaced a valid current check-in with an earlier copy.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($checkInRow, $s->sql->one('sis_advising_checkins', $checkInKey));
+        }
+        $s->sql->update('sis_advising_recovery_copies', ['sealed_data' => $checkInRow['sealed_data']], $copyKey);
+        $s->sql->execute('DELETE FROM sis_advising_updates WHERE checkin_id = ?', [$checkIn->value]);
+        $s->sql->execute('DELETE FROM sis_advising_checkins WHERE id = ?', [$checkIn->value]);
+        self::assertSame('applied', $repair->run($checkIn, false, true));
+        self::assertSame($checkInRow, $s->sql->one('sis_advising_checkins', $checkInKey));
+        self::assertSame([], $s->sql->rows('sis_advising_updates', ['checkin_id' => $checkIn->value]));
         self::assertSame($closed, $checkIns->act(
             $f->student, $f->pursuit, 'staff', $checkIn, 'close', 1, 'Fictional completion.',
         ));

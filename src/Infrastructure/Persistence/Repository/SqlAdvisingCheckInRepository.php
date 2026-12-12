@@ -7,6 +7,8 @@ namespace Infrastructure\Persistence\Repository;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Advising\Repository\AdvisingCheckInRepository;
 use Domain\Advising\AdvisingCheckIn;
+use Domain\Shared\Persistence\UnitOfWork;
+use Infrastructure\Persistence\SqlAdvisingRecoveryCopies;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -14,8 +16,11 @@ use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlAdvisingCheckInRepository implements AdvisingCheckInRepository
 {
-    public function __construct(private SqlRecords $sql, private MessageCipher $cipher)
+    private SqlAdvisingRecoveryCopies $copies;
+
+    public function __construct(private SqlRecords $sql, private MessageCipher $cipher, UnitOfWork $transactions)
     {
+        $this->copies = new SqlAdvisingRecoveryCopies($sql, $transactions);
     }
 
     public function find(EntityId $student, EntityId $pursuit, EntityId $id): ?AdvisingCheckIn
@@ -125,6 +130,13 @@ final readonly class SqlAdvisingCheckInRepository implements AdvisingCheckInRepo
                 ["field" => "message", "message" => "Use shorter advising check-in messages."],
             ]);
         }
+        $this->copies->write(false, $row, $expectedVersion, function () use ($row, $expectedVersion): void {
+            $this->persist($row, $expectedVersion);
+        });
+    }
+
+    private function persist(#[\SensitiveParameter] array $row, ?int $expectedVersion): void
+    {
         if ($expectedVersion === null) {
             try {
                 $this->sql->insert("sis_advising_checkins", $row);
@@ -138,9 +150,9 @@ final readonly class SqlAdvisingCheckInRepository implements AdvisingCheckInRepo
             }
         } elseif (
             $this->sql->update("sis_advising_checkins", $row, [
-                "id" => $data["id"],
-                "student_id" => $data["student_id"],
-                "pursuit_id" => $data["pursuit_id"],
+                "id" => $row["id"],
+                "student_id" => $row["student_id"],
+                "pursuit_id" => $row["pursuit_id"],
                 "version" => $expectedVersion,
             ]) !== 1
         ) {

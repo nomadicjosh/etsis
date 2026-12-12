@@ -43,7 +43,7 @@ final class AdvisingUpdatesFixture
         $row = $s->sql->rows('sis_student_programs', ['student_id' => $student->id->value], 1)[0];
         $this->pursuit = new EntityId($row['id']);
         $this->repository = new SqlAdvisingUpdatesRepository($s->sql);
-        $this->records = new SqlAdvisingCheckInRepository($s->sql, $s->dropCipher);
+        $this->records = new SqlAdvisingCheckInRepository($s->sql, $s->dropCipher, $s->transactions);
     }
 
     public function checkins(?AuditTrail $audit = null): AdvisingCheckInService

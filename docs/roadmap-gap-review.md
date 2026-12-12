@@ -1165,6 +1165,8 @@ The maintenance command verifies recorded offers and their receipts and restores
 
 The maintenance command restores appointment and check-in routing from authenticated existing operational records. It preserves closure and receipts, and refuses to restore an overlapping scheduled appointment. [Operator procedure](academic-advising.md#restore-advising-appointments-and-check-in-routing).
 
+The [same recovery command](academic-advising.md#restore-advising-appointments-and-check-in-routing) can now restore a missing appointment or check-in row and replace unreadable live ciphertext from an authenticated transactional copy. Earlier records gain copies on their next successful change. Unreadable or conflicting copies require isolated reconciliation.
+
 
 ## Advising availability recovery
 

@@ -9,6 +9,8 @@ use Domain\Advising\AppointmentTime;
 use Domain\Advising\Repository\AdvisingAppointmentRepository;
 use Domain\Scheduling\CalendarPeriod;
 use Domain\Communications\Service\MessageCipher;
+use Domain\Shared\Persistence\UnitOfWork;
+use Infrastructure\Persistence\SqlAdvisingRecoveryCopies;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
@@ -21,8 +23,11 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class SqlAdvisingAppointmentRepository implements AdvisingAppointmentRepository
 {
-    public function __construct(private SqlRecords $sql, private MessageCipher $cipher)
+    private SqlAdvisingRecoveryCopies $copies;
+
+    public function __construct(private SqlRecords $sql, private MessageCipher $cipher, UnitOfWork $transactions)
     {
+        $this->copies = new SqlAdvisingRecoveryCopies($sql, $transactions);
     }
 
     private function open(#[\SensitiveParameter] array $row): AdvisingAppointment
@@ -175,6 +180,13 @@ final readonly class SqlAdvisingAppointmentRepository implements AdvisingAppoint
             throw new ValidationException([['field' => 'message',
                 'message' => trans('Use shorter appointment details.')]]);
         }
+        $this->copies->write(true, $row, $expectedVersion, function () use ($row, $expectedVersion): void {
+            $this->persist($row, $expectedVersion);
+        });
+    }
+
+    private function persist(#[\SensitiveParameter] array $row, ?int $expectedVersion): void
+    {
         if ($expectedVersion === null) {
             try {
                 $this->sql->insert('sis_advising_appointments', $row);

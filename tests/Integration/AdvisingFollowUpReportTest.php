@@ -52,7 +52,7 @@ final class AdvisingFollowUpReportTest extends TestCase
                 "id"
             ],
         );
-        $repo = new SqlAdvisingCheckInRepository($s->sql, $s->dropCipher);
+        $repo = new SqlAdvisingCheckInRepository($s->sql, $s->dropCipher, $s->transactions);
         $owner = $s->admissions->person($student->personId)->ownerUserId;
         $a = AdvisingCheckIn::create(
             EntityId::generate(),

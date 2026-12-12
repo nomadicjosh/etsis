@@ -536,7 +536,7 @@ Isolated PostgreSQL passed 2 tests with 24 assertions for advisor assignment and
 
 ## Restore advising appointments and check-in routing
 
-Use the original appointment or check-in ULID. The command authenticates the existing encrypted operational record and restores the routing, status, version, and date fields used by advising lists and calendars.
+Use the original appointment or check-in ULID. The command authenticates the encrypted operational state and restores the row, including the routing, status, version, and date fields used by advising lists and calendars.
 
 ~~~sh
 php codex sis:projections:advising-operations --appointment=APPOINTMENT_ULID --json
@@ -545,9 +545,18 @@ php codex sis:projections:advising-operations --check-in=CHECKIN_ULID --json
 
 For `needs_reconciliation`, preserve a matched backup, drain writers, and repeat the command with `--apply` during maintenance. Reinspect for `ready` and verify the authorized calendar or check-in list. A closed or cancelled record retains that status, along with its original replies and operation receipts. The repair preserves encrypted notes and messages and does not send notices.
 
-A `schedule_conflict` result means a currently scheduled appointment overlaps the restored time. Review both records through the ordinary advising workflow before retrying. A missing record or unreadable ciphertext requires the [matching backup procedure](emergency-history-recovery.md).
+A `schedule_conflict` result means a currently scheduled appointment overlaps the restored time. Review both records through the ordinary advising workflow before retrying. A valid live record and a different valid copy require reconciliation before retrying.
 
-Isolated PostgreSQL passed two related recovery tests with 26 assertions. The advising case restored both views, preserved the original closure receipt, and refused an overlapping booking and unreadable ciphertext.
+Migration `20261211000001_CreateSisAdvisingRecoveryCopies` adds the copy table. After migration, successful
+appointment and check-in writes retain the latest encrypted state in the same transaction as the operational
+row. The command can restore a missing row or unreadable live ciphertext when that copy authenticates.
+Older records gain a copy on their next successful change. If both sources are missing or unreadable, use the
+[matching backup procedure](emergency-history-recovery.md). Include the copy table and the matching application
+key in backup and retention procedures.
+
+Isolated PostgreSQL passed four related recovery tests with 40 assertions. The drill restored missing rows and
+unreadable live ciphertext, preserved the original check-in closure retry, refused overlapping appointments
+and conflicting evidence, and exercised process loss during ordinary appointment writes.
 
 
 ## Restore individual and recurring advising availability

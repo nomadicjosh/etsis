@@ -340,7 +340,7 @@ final class ReportExportTest extends TestCase
         $pursuitRow = $s->sql->rows('sis_student_programs', ['student_id' => $student->id->value], 1)[0];
         $pursuit = new EntityId($pursuitRow['id']);
         $owner = $s->admissions->person($student->personId)->ownerUserId;
-        $repo = new \Infrastructure\Persistence\Repository\SqlAdvisingCheckInRepository($s->sql, $s->dropCipher);
+        $repo = new \Infrastructure\Persistence\Repository\SqlAdvisingCheckInRepository($s->sql, $s->dropCipher, $s->transactions);
         $first = EntityId::generate();
         $other = EntityId::generate();
         foreach ([$first, $other] as $id) {

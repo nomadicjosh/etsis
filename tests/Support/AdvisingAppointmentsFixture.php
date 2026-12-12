@@ -41,7 +41,7 @@ final class AdvisingAppointmentsFixture
         $s->sql->insert('sis_employees', ['id' => EntityId::generate()->value, 'person_id' => $this->host->value,
             'job_title' => 'Fictional advisor', 'active' => 1]);
         $this->assign();
-        $this->records = new SqlAdvisingAppointmentRepository($s->sql, $s->dropCipher);
+        $this->records = new SqlAdvisingAppointmentRepository($s->sql, $s->dropCipher, $s->transactions);
     }
 
     public function assign(string $start = '2026-01-01', ?string $end = null): void

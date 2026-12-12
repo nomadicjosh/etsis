@@ -59,7 +59,7 @@ final class AdvisingCheckInTest extends TestCase
         ?AdvisorProgressAccess $advisors = null,
     ): AdvisingCheckInService {
         return new AdvisingCheckInService(
-            new SqlAdvisingCheckInRepository($s->sql, $s->dropCipher),
+            new SqlAdvisingCheckInRepository($s->sql, $s->dropCipher, $s->transactions),
             $s->admissions,
             new SqlStudentRecordRepository($s->sql),
             new SqlPersonProfileRepository($s->sql),
@@ -517,7 +517,7 @@ final class AdvisingCheckInTest extends TestCase
         $s->access->actor = $owner;
         $service->act($student, $pursuit, "owner", $id, "respond", 0, $message);
         $service->act($student, $pursuit, "staff", $id, "close", 1, $message);
-        $repository = new SqlAdvisingCheckInRepository($s->sql, $s->dropCipher);
+        $repository = new SqlAdvisingCheckInRepository($s->sql, $s->dropCipher, $s->transactions);
         $item = $repository->find($student, $pursuit, $id);
         self::assertSame($message, $item->view(true)["resolution"]);
         self::assertLessThan(

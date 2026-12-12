@@ -14,10 +14,13 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\AdvisingCheckInStorage;
 use Infrastructure\Persistence\Repository\SqlAdvisingAppointmentRepository;
+use Infrastructure\Persistence\SqlAdvisingRecoveryCopies;
 use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlAdvisingOperationalRecovery
 {
+    private SqlAdvisingRecoveryCopies $copies;
+
     public function __construct(
         private SqlRecords $sql,
         private MessageCipher $cipher,
@@ -26,6 +29,7 @@ final readonly class SqlAdvisingOperationalRecovery
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
     ) {
+        $this->copies = new SqlAdvisingRecoveryCopies($sql, $transactions);
     }
 
     public function run(EntityId $id, bool $appointment, bool $apply): string
@@ -41,21 +45,29 @@ final readonly class SqlAdvisingOperationalRecovery
                 $this->roles->lock();
             }
             $before = $apply ? $this->sql->current($table, $id->value) : $this->row($table, $key);
-            if ($before === null) {
+            $copy = $this->copies->read($appointment, $id->value);
+            $source = $copy ?? $before;
+            if ($source === null) {
                 return 'not_found';
             }
-
-            $item = $appointment ? $this->appointments->retained($before)
-                : AdvisingCheckInStorage::retained($before, $this->cipher);
-            $columns = $appointment ? SqlAdvisingAppointmentRepository::columns($item)
-                : AdvisingCheckInStorage::columns($item);
-            if ($columns['id'] !== $id->value || array_diff_key($columns, $before) !== []) {
+            if (
+                $copy !== null && $before !== null &&
+                $before['sealed_data'] !== $copy['sealed_data']
+            ) {
+                $this->assertUnreadable($appointment, $before);
+            }
+            $item = $appointment ? $this->appointments->retained($source)
+                : AdvisingCheckInStorage::retained($source, $this->cipher);
+            $columns = ($appointment ? SqlAdvisingAppointmentRepository::columns($item)
+                : AdvisingCheckInStorage::columns($item)) + ['sealed_data' => $source['sealed_data']];
+            if ($columns['id'] !== $id->value || ($before !== null && array_diff_key($columns, $before) !== [])) {
                 throw new CorruptHistoryException();
             }
             $identity = $this->identity($columns);
-            $changed = false;
+            $changed = $before === null;
             foreach ($columns as $column => $value) {
-                if (is_int($value) ? (string) $value !== (string) $before[$column] : $value !== $before[$column]) {
+                $actual = $before[$column] ?? null;
+                if (is_int($value) ? (string) $value !== (string) $actual : $value !== $actual) {
                     $changed = true;
                 }
             }
@@ -72,18 +84,18 @@ final readonly class SqlAdvisingOperationalRecovery
                     return 'schedule_conflict';
                 }
             }
-            if (
-                $apply && $changed &&
-                $this->sql->update($table, $columns, $key + ['version' => $before['version']]) !== 1
-            ) {
-                throw new ConcurrentModificationException();
+            if ($apply && $changed) {
+                if ($before === null) {
+                    $this->sql->insert($table, $columns);
+                } elseif ($this->sql->update($table, $columns, $key + ['version' => $before['version']]) !== 1) {
+                    throw new ConcurrentModificationException();
+                }
             }
             $after = $this->row($table, $key);
-            $expected = $apply ? array_replace($before, $columns) : $before;
+            $expected = $apply ? array_replace($before ?? [], $columns) : $before;
             if (
-                $after === null ||
-                array_diff_key($after, ['version' => true]) !== array_diff_key($expected, ['version' => true]) ||
-                (string) $after['version'] !== (string) $expected['version'] ||
+                !$this->matches($after, $expected) ||
+                $this->copies->read($appointment, $id->value) !== $copy ||
                 $this->identity($columns) !== $identity ||
                 ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
             ) {
@@ -91,6 +103,31 @@ final readonly class SqlAdvisingOperationalRecovery
             }
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function assertUnreadable(bool $appointment, #[\SensitiveParameter] array $row): void
+    {
+        try {
+            if ($appointment) {
+                $this->appointments->retained($row);
+            } else {
+                AdvisingCheckInStorage::retained($row, $this->cipher);
+            }
+        } catch (CorruptHistoryException) {
+            return;
+        }
+        throw new CorruptHistoryException();
+    }
+
+    private function matches(?array $after, ?array $expected): bool
+    {
+        if ($after === null || $expected === null) {
+            return $after === $expected;
+        }
+        ksort($after);
+        ksort($expected);
+        return array_diff_key($after, ['version' => true]) === array_diff_key($expected, ['version' => true])
+        && (string) $after['version'] === (string) $expected['version'];
     }
 
     private function row(string $table, array $key): ?array

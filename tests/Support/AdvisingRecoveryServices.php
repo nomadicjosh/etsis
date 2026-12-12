@@ -32,7 +32,7 @@ final readonly class AdvisingRecoveryServices
     {
         $s = $this->sis;
         return new AdvisingAppointmentService(
-            new SqlAdvisingAppointmentRepository($s->sql, $s->dropCipher),
+            new SqlAdvisingAppointmentRepository($s->sql, $s->dropCipher, $s->transactions),
             $s->admissions,
             new SqlStudentRecordRepository($s->sql),
             $s->programStatusLedger(),

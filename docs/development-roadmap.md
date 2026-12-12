@@ -1062,6 +1062,7 @@ External student-progress AI remains deferred by project direction; catalog-auth
 - [x] [Restore recurring advising availability and member routing](academic-advising.md#restore-individual-and-recurring-advising-availability). Recover the authenticated series and windows together and preserve individual closures.
 - [x] [Restore advising appointment routing and calendar fields](academic-advising.md#restore-advising-appointments-and-check-in-routing). Recover the authenticated schedule and detect competing bookings.
 - [x] [Restore advising check-in routing and closure](academic-advising.md#restore-advising-appointments-and-check-in-routing). Recover the original status and dates without sending notices again.
+- [x] [Restore missing or unreadable appointments and check-ins](academic-advising.md#restore-advising-appointments-and-check-in-routing). Use authenticated transactional copies and preserve accepted closures and notification state.
 - [x] [Verify admissions offers and their original receipts](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers). Preserve the recorded offer and response.
 - [x] [Restore submitted answer revision routing fields](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers). Require the original encrypted artifact and verified form and journal references.
 - [x] [Restore general federal eligibility case views](federal-aid-eligibility.md#restore-general-eligibility-and-isir-views). Verify original reviews, source selections, and any void.
