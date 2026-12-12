@@ -115,11 +115,11 @@ final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
             1,
         )[0] ?? null;
     }
-    public function save(ServiceFee $root, int $expected): void
+    public static function projection(ServiceFee $root): array
     {
         $s = $root->state();
         $a = $s["assessment"];
-        $r = [
+        return [
             "id" => (string) $root->aggregateId(),
             "person_id" => $a["person_id"],
             "owner_user_id" => $a["owner_id"],
@@ -129,6 +129,10 @@ final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
             "source_hash" => FeeSchema::hash($s),
             "applied_to" => $s["applied_to"],
         ];
+    }
+    public function save(ServiceFee $root, int $expected): void
+    {
+        $r = self::projection($root);
         if ($expected === 0) {
             $this->sql->insert("sis_service_fees", $r);
         } elseif (

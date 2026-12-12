@@ -185,6 +185,21 @@ Use [SAP assessment and outcome recovery](sap-outcomes-and-notices.md#restore-st
 
 Use [standing proposal policy checkpoint recovery](academic-standing.md#restore-the-standing-proposal-policy-checkpoint) for the institutional policy or the [standing view repair](academic-standing.md#recover-a-standing-view-for-one-pursuit) for one pursuit. Each verifies every original operation receipt in its selected journal.
 
+## Service fee and account checkout recovery
+
+Use the original service fee ULID to restore an assessed fee's routing and current application view. Use the original account payment ULID to restore the checkout context for an owner or authorized payer payment.
+
+~~~sh
+php codex sis:projections:fee-payment --fee=FEE_ULID --json
+php codex sis:projections:fee-payment --checkout=PAYMENT_ULID --json
+~~~
+
+Run one scope at a time. For `needs_reconciliation`, preserve a matched backup, drain writers and repeat with `--apply` during maintenance. Reinspect for `ready`. Confirm the fee's current due amount and application in the authorized staff view, or confirm the checkout's retained payment status in the authorized account view. Follow the protected evidence procedure above for `not_verified`.
+
+Fee recovery replays the fee's decisions and verifies their original receipts. Checkout recovery verifies the recorded checkout, its receipt, the matching retained payment row, and the original payer grant when applicable. A later payer link rotation remains in effect. Payment rows and gateway state, email receipt delivery, fee policies and external settlement evidence require their own recovery procedures. This repair preserves the original fee application, account postings and paid status without contacting the payment provider.
+
+Isolated PostgreSQL covered an applied transcript fee, a paid payer checkout after link rotation, read-only inspection, missing-receipt and mismatched-payment refusals, and exact restoration without changes to downstream payment or accounting records.
+
 ## Payment plan and request recovery
 
 Use [payment plan recovery](payment-plans.md#restore-a-student-payment-plan-and-request-view) for the selected student account. The repair checks the recorded request and plan together, including an accepted request’s original activation.
@@ -199,7 +214,7 @@ A completed row here means the stated repair exists and has selected fictional q
 | Admissions | Selected original intake index, existing current application and matriculation routing, and journal diagnostics | Entire missing application or student rows, offer and answer-revision recovery, and original document custody |
 | Registration and academic records | Selected enrollment and credit routing, transfer award routing, award/credit rows, course-version links and pursuit attribution, institutional coursework attribution, grade-change request views and recorded approval policy, grade-certification summaries, the institutional grade-comparison policy checkpoint, published institutional and program grading scales, recorded institutional grade views, missing posted, ungraded and withdrawn credits, corrected awarded units, posting terms, awarded-course bindings and earned CEU views, billed views, holds, waitlists, graduate policy and approval checkpoints, term and section drop policies, prerequisite permission and revocation views, academic-date reporting | Section-wide ambiguity, pre-journal approval settings, gradebook working data, other transfer companion indexes and teaching projections |
 | Student lifecycle and progress | Activity flag/marker, selected pursuit status and cohort, primary designation, recorded leave cases, retained enrollment-load determinations and policy views, retained degree-progress observations, advisor assignments, degree requirement selections, standing view and proposal policy checkpoint, selected curriculum, graduation cases and credential reporting | Unrecorded leave artifacts and remaining advising operations, other progress projections and original credential artifacts |
-| Student finance and aid | Selected account and billed-enrollment views, student SAP policy, schedule, assessment and outcome views, [payment plan templates, schedule defaults](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment), student payment plans and requests, receipt and source diagnostics | Remaining fee, payment, settlement, GL, and non-Pell aid views, plus reconciliation of actual external settlement |
+| Student finance and aid | Selected account and billed-enrollment views, student SAP policy, schedule, assessment and outcome views, [payment plan templates, schedule defaults](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment), student payment plans and requests, [service fee and account checkout views](#service-fee-and-account-checkout-recovery), receipt and source diagnostics | Fee policy, retained payment and receipt delivery records, settlement, GL, and non-Pell aid views, plus reconciliation of actual external settlement |
 | Deployment | Encrypted isolated restore and two-checkpoint cutover comparison | Institution-led end-to-end cutoff, reconciliation, promotion, rollback and worker resumption |
 
 Keep Pell and optional workforce/peripheral qualification separate from the student release scope. Protected journal or receipt damage in any domain uses the isolated restore and institutional reconciliation path, not an in-place history rewrite.

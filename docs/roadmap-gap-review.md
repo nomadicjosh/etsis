@@ -1119,3 +1119,8 @@ The [operator procedure](payment-plans.md#restore-a-student-payment-plan-and-req
 ## Payment plan publication recovery
 
 The recovery command can restore a published template or the default assignment for a tuition schedule from verified journal data and original receipts. New quotes still follow the selected template's latest publication, and a later removal remains in effect. Both publication and account plan recovery passed on isolated PostgreSQL. [Operator procedure and verification](payment-plans.md#restore-a-published-payment-plan-template-or-schedule-assignment).
+
+
+## Service fee and account checkout recovery
+
+The recovery command restores recorded service fee views and owner or payer account checkout context. It verifies the applicable receipts and preserves fee applications, payment status, payer link rotation and delivery state. [Operator procedure and PostgreSQL evidence](emergency-history-recovery.md#service-fee-and-account-checkout-recovery).

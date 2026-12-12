@@ -337,6 +337,116 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testFeePaymentRecoveryPreservesAppliedFeeAndPaidCheckout(): void
+    {
+        require_once dirname(__DIR__) . '/Support/PaymentGatewayFixture.php';
+        $s = $this->fixture->sis;
+        $g = new \Tests\Support\PaymentGatewayFixture(fixture: $s);
+        [$account, $checkout] = $g->charged();
+        $s->sql->update('users', ['email' => 'student@example.invalid'], ['user_id' => $s->access->actor->value]);
+        $r = $s->payerLinks()->review($account, 0, 'regenerate');
+        $s->payerLinks()->confirm($r['review_token']);
+        $token = parse_url($s->payerLinks()->view($account)['url'], PHP_URL_FRAGMENT);
+        $payer = $g->payers($checkout);
+        $cookie = $payer->exchange($token);
+        $payer->checkout($cookie, 3456, new \Domain\Payments\ValueObject\ReceiptChoice());
+        $r = $s->payerLinks()->review($account, 1, 'regenerate');
+        $s->payerLinks()->confirm($r['review_token']);
+        self::assertSame(1, $g->campus->worker($g->gateway)->run()['done']);
+        $payment = $s->sql->rows('sis_portal_payments')[0];
+        $paymentKey = ['id' => $payment['id']];
+        $checkoutId = new EntityId($payment['id']);
+        $checkoutRow = $s->sql->one('sis_payment_checkouts', $paymentKey);
+
+        $student = $s->sql->one('sis_student_accounts', ['id' => $account->value])['student_id'];
+        $person = new EntityId($s->sql->one('sis_students', ['id' => $student])['person_id']);
+        $fees = $s->fees();
+        $fees->savePolicy('transcript', 0, 2500, 'USD', true);
+        $assessment = $fees->prepare($person, 'transcript', ['student_id' => $student], 'staff');
+        $fee = new EntityId($assessment['fee_id']);
+        $review = $fees->review(
+            $fee,
+            'payment',
+            ['minor' => 2500, 'method' => 'cash', 'reference' => 'Fictional receipt'],
+            'Fictional cash received.',
+        );
+        $fees->confirm(
+            $fee,
+            new EntityId($review['operation_id']),
+            $review['action'],
+            $review['details'],
+            $review['reason'],
+            $review['revision'],
+            $review['review_token'],
+        );
+        $g->campus->service->requestTranscript($fee, new EntityId($student), 'pickup', '');
+        $feeKey = ['id' => $fee->value];
+        $feeRow = $s->sql->one('sis_service_fees', $feeKey);
+
+        $retained = $this->fixture->facts();
+        $links = $s->sql->rows('sis_payer_links');
+        $delivery = $s->sql->rows('sis_payment_receipts');
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $stream = \Domain\ServiceFee\Service\ServiceFeeLedger::stream($fee);
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $history->latest($stream)->operation->value]);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlFeePaymentRecovery(
+            $s->sql,
+            $history,
+            $s->paymentSharing(),
+            $s->ledgerControl()->records,
+            $mode,
+            $s->transactions,
+        );
+
+        $s->sql->update('sis_service_fees', ['applied_to' => null], $feeKey);
+        $s->sql->execute('DELETE FROM sis_payment_checkouts WHERE id = ?', [$checkoutId->value]);
+        self::assertSame('maintenance_required', $repair->run($fee, false, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($fee, false, false, 500));
+            self::assertSame('needs_reconciliation', $repair->run($checkoutId, true, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run($fee, false, true, 500);
+            self::fail('A fee view was restored with a missing original receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertNull($s->sql->one('sis_service_fees', $feeKey)['applied_to']);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $s->sql->update('sis_portal_payments', ['context_event_id' => EntityId::generate()->value], $paymentKey);
+        try {
+            $repair->run($checkoutId, true, true, 500);
+            self::fail('A checkout was restored for a mismatched retained payment.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_payment_checkouts', $paymentKey));
+        }
+        $s->sql->update('sis_portal_payments', ['context_event_id' => $payment['context_event_id']], $paymentKey);
+        self::assertSame('applied', $repair->run($fee, false, true, 500));
+        self::assertSame('applied', $repair->run($checkoutId, true, true, 500));
+        self::assertSame('ready', $repair->run($fee, false, true, 500));
+        self::assertSame('ready', $repair->run($checkoutId, true, false, 500));
+        self::assertSame($feeRow, $s->sql->one('sis_service_fees', $feeKey));
+        self::assertSame($checkoutRow, $s->sql->one('sis_payment_checkouts', $paymentKey));
+        self::assertSame($fee->value, $fees->show($fee, 'staff')['applied_to']);
+        self::assertSame('paid', $payer->state($cookie)['payment']['state']);
+        self::assertSame($retained, $this->fixture->facts());
+        self::assertSame($payment, $s->sql->one('sis_portal_payments', $paymentKey));
+        self::assertSame($links, $s->sql->rows('sis_payer_links'));
+        self::assertSame($delivery, $s->sql->rows('sis_payment_receipts'));
+    }
+
     public function testPaymentPlanProjectionRecoveryPreservesAcceptanceAndLaterCancellation(): void
     {
         require_once dirname(__DIR__) . '/Support/PaymentPlanRecoverySetup.php';

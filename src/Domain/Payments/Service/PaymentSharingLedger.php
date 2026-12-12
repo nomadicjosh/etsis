@@ -22,7 +22,7 @@ final readonly class PaymentSharingLedger
         private HistoricalEventEvidence $evidence,
     ) {
     }
-    private function stream(string $kind, EntityId $id): StreamReference
+    public static function stream(string $kind, EntityId $id): StreamReference
     {
         return $kind === "link"
         ? new StreamReference(
@@ -40,7 +40,7 @@ final readonly class PaymentSharingLedger
         $kind === "link"
         ? $this->records->link($id)
         : $this->records->checkout($id);
-        $stored = $this->history->latest($this->stream($kind, $id));
+        $stored = $this->history->latest(self::stream($kind, $id));
         if ($row === null && $stored === null) {
             return null;
         }
@@ -86,7 +86,7 @@ final readonly class PaymentSharingLedger
         EventContext $context,
         ?string $sealedToken = null,
     ): array {
-        $stream = $this->stream($kind, $id);
+        $stream = self::stream($kind, $id);
         $class =
         $kind === "link"
         ? \Domain\Payments\Event\PayerLinkWasRecorded::class
@@ -146,8 +146,15 @@ final readonly class PaymentSharingLedger
         $ctx =
         $this->load("checkout", new EntityId($payment["id"])) ??
         throw new CorruptHistoryException();
+        $this->assertCheckoutSource($payment, $ctx);
+        return $ctx;
+    }
+
+    /** Verify a selected protected checkout against its retained payment and original payer grant. */
+    public function assertCheckoutSource(array $payment, array $ctx): void
+    {
         $d = $ctx["definition"];
-        if ($ctx["event_id"] !== $payment["context_event_id"]) {
+        if ($ctx["event_id"] !== $payment["context_event_id"] || $d["payment_id"] !== $payment["id"]) {
             throw new CorruptHistoryException();
         }
         foreach (
@@ -197,7 +204,6 @@ final readonly class PaymentSharingLedger
                 throw new CorruptHistoryException();
             }
         }
-        return $ctx;
     }
     public function recordedAt(EntityId $payment): string
     {
