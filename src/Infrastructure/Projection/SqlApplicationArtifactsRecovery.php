@@ -190,7 +190,9 @@ final readonly class SqlApplicationArtifactsRecovery
             $record['owner_user_id'] === null || $record['owner_user_id'] !== $person['owner_user_id'] ||
             ($record['status'] === 'requested' && $application['status'] !== 'submitted') ||
             (($before['application_id'] ?? $application['id']) !== $application['id']) ||
-            ($copy !== null && ($copy['application_id'] !== $application['id'] || $copy['status'] !== $record['status'])) ||
+            ($copy !== null && (
+                $copy['application_id'] !== $application['id'] || (!$rebuildCopy && $copy['status'] !== $record['status'])
+            )) ||
             $this->evidence->row(SqlApplicationAnswerEvidence::REVISION_COPIES, $id) !== null
         ) {
             throw new CorruptHistoryException();
@@ -215,22 +217,26 @@ final readonly class SqlApplicationArtifactsRecovery
         bool $apply,
     ): bool {
         $record = $request['record'];
+        $live = SqlApplicationAnswerEvidence::REVISIONS;
         $id = $record['id'];
         $revision = $this->revisions->revision($application);
         $audits = $this->verifyRequestAudits($record, $revision);
         $pending = $record['status'] === 'requested';
-        $inventory = $pending ? $this->verifyRevisionInventory($application, $revision, $verifiedRevisions, $repair, $budget) : null;
-        if ($repair->changed([$request]) || $this->evidence->row(SqlApplicationAnswerEvidence::REVISIONS, $id) !== $request['before']) {
-            throw new CorruptHistoryException();
+        $inventory = $pending ? $this->verifyRevisionInventory($application, $revision, $verifiedRevisions, $request['wanted'], $repair, $budget) : null;
+        if ($this->evidence->row($live, $id) !== $request['before']) {
+            throw new ConcurrentModificationException();
         }
         $table = SqlApplicationRevisionRepository::REQUEST_COPIES;
         $copy = $request['copy'];
         $wanted = array_intersect_key($request['wanted'], [
             'id' => true, 'application_id' => true, 'status' => true, 'sealed_data' => true,
         ]);
-        $plan = [$table => ['before' => $copy, 'wanted' => $wanted]];
+        $plan = [$live => $request, $table => ['before' => $copy, 'wanted' => $wanted]];
         $changed = $repair->changed($plan);
-        if ($changed && $copy !== null && !$this->revisions->copyFailsAuthentication($copy)) {
+        if (
+            $copy !== null && $copy['sealed_data'] !== $wanted['sealed_data'] &&
+            !$this->revisions->copyFailsAuthentication($copy)
+        ) {
             throw new CorruptHistoryException();
         }
         if ($apply) {
@@ -238,11 +244,13 @@ final readonly class SqlApplicationArtifactsRecovery
         } elseif ($this->evidence->row($table, $id) !== $copy) {
             throw new ConcurrentModificationException();
         }
+        $currentLive = $this->evidence->row($live, $id);
         if (
-            $this->evidence->row(SqlApplicationAnswerEvidence::REVISIONS, $id) !== $request['before'] ||
+            ($apply && $repair->changed([['before' => $currentLive, 'wanted' => $request['wanted']]])) ||
+            (!$apply && $currentLive !== $request['before']) ||
             $this->revisions->revision($application) !== $revision ||
             $this->verifyRequestAudits($record, $revision) !== $audits ||
-            ($pending && $this->verifyRevisionInventory($application, $revision, $verifiedRevisions, $repair, $budget) !== $inventory)
+            ($pending && $this->verifyRevisionInventory($application, $revision, $verifiedRevisions, $request['wanted'], $repair, $budget) !== $inventory)
         ) {
             throw new ConcurrentModificationException();
         }
@@ -279,6 +287,7 @@ final readonly class SqlApplicationArtifactsRecovery
         EntityId $application,
         int $revision,
         array $submitted,
+        array $pending,
         SqlProjectionRowRepair $repair,
         HistoryReadBudget $budget,
     ): array {
@@ -307,7 +316,12 @@ final readonly class SqlApplicationArtifactsRecovery
             if ($row['application_id'] !== $application->value) {
                 throw new CorruptHistoryException();
             }
-            if (isset($submitted[$id])) {
+            if ($id === $pending['id']) {
+                $wanted = $pending;
+                if ($row['sealed_data'] !== $wanted['sealed_data']) {
+                    throw new ConcurrentModificationException();
+                }
+            } elseif (isset($submitted[$id])) {
                 $wanted = $submitted[$id]['wanted'];
             } else {
                 $record = $this->revisions->retainedRequest($row);
@@ -315,11 +329,11 @@ final readonly class SqlApplicationArtifactsRecovery
                     'id', 'application_id', 'owner_user_id', 'status', 'version',
                 ])) + ['sealed_data' => $row['sealed_data']];
             }
-            if ($repair->changed([['before' => $row, 'wanted' => $wanted]])) {
+            if ($id !== $pending['id'] && $repair->changed([['before' => $row, 'wanted' => $wanted]])) {
                 throw new CorruptHistoryException();
             }
             $saved += (int) $wanted['version'] + 1;
-            $inventory[$id] = hash('sha256', json_encode($row, JSON_THROW_ON_ERROR));
+            $inventory[$id] = hash('sha256', json_encode($id === $pending['id'] ? $wanted : $row, JSON_THROW_ON_ERROR));
         }
         if ($saved !== $revision) {
             throw new CorruptHistoryException();

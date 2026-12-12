@@ -1723,6 +1723,43 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(0, $tester->execute($laterArguments + ['--apply' => true]));
         self::assertSame($laterCopy, $s->sql->one($copyTable, $laterKey));
         self::assertSame($later, $answers->commit($id, $laterRequest['review_token'], false));
+        $laterRow = $s->sql->one($table, $laterKey);
+        $s->sql->update($table, ['version' => 5, 'status' => 'cancelled'], $laterKey);
+        $s->sql->update($copyTable, ['status' => 'cancelled', 'sealed_data' => 'damaged'], $laterKey);
+        $damaged = $s->sql->one($table, $laterKey);
+        if ($pg) {
+            $pdo->exec("CREATE FUNCTION refuse_answer_copy() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional answer copy failure''; END'");
+            $pdo->exec('CREATE TRIGGER refuse_answer_copy BEFORE UPDATE ON sis_answer_request_recovery_copies
+                FOR EACH ROW EXECUTE FUNCTION refuse_answer_copy()');
+        } else {
+            $pdo->exec("CREATE TRIGGER refuse_answer_copy BEFORE UPDATE ON sis_answer_request_recovery_copies
+                BEGIN SELECT RAISE(ABORT, 'fictional answer copy failure'); END");
+        }
+        try {
+            self::assertSame(1, $tester->execute($laterArguments + ['--apply' => true]));
+            self::assertSame($damaged, $s->sql->one($table, $laterKey));
+            self::assertSame('damaged', $s->sql->one($copyTable, $laterKey)['sealed_data']);
+        } finally {
+            if ($pg) {
+                $pdo->exec('DROP TRIGGER refuse_answer_copy ON sis_answer_request_recovery_copies');
+                $pdo->exec('DROP FUNCTION refuse_answer_copy()');
+            } else {
+                $pdo->exec('DROP TRIGGER refuse_answer_copy');
+            }
+        }
+        $s->sql->update($table, ['version' => 0, 'status' => 'requested'], $closedKey);
+        $s->sql->update($copyTable, ['status' => 'requested'], $closedKey);
+        self::assertSame(0, $tester->execute($arguments + ['--apply' => true]));
+        self::assertSame($closedRow, $s->sql->one($table, $closedKey));
+        self::assertSame($cancelCopy, $s->sql->one($copyTable, $closedKey));
+        self::assertSame(3, $tester->execute($laterArguments));
+        self::assertSame($damaged, $s->sql->one($table, $laterKey));
+        self::assertSame(0, $tester->execute($laterArguments + ['--apply' => true]));
+        self::assertSame($laterRow, $s->sql->one($table, $laterKey));
+        self::assertSame($laterCopy, $s->sql->one($copyTable, $laterKey));
+        self::assertSame(0, $tester->execute($laterArguments));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
         $this->expectException(CorruptHistoryException::class);
         $repair->run($id, true, 500, $pendingId);
     }
