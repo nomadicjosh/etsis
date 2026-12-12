@@ -47,6 +47,232 @@ final class WorkflowRecoveryTest extends TestCase
         }
     }
 
+    public function testPersonRecoveryRestoresVerifiedViewsIdentifiersAndAccountLinks(): void
+    {
+        require_once dirname(__DIR__) . '/Support/CampusFixture.php';
+        $s = $this->fixture->sis;
+        $campus = new \CampusFixture($s);
+        $person = $s->registrationService()->register(
+            EntityId::generate(),
+            'Fictional',
+            'Profile',
+            'stale-view@example.invalid',
+            'fictional_stale_view',
+            \Codefy\Framework\Support\Password::hash('fictional-profile-password-long-enough'),
+        );
+        $s->access->actor = $person->ownerUserId;
+        $table = 'sis_portal_contacts';
+        $key = ['person_id' => $person->id->value];
+        $campus->contacts->save('First', '00012345', '', 0);
+        $earlier = $s->sql->one($table, $key);
+        $campus->contacts->save('Latest', '00012345', '', 1);
+        $latest = $s->sql->one($table, $key);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlPersonProfileReconciliation(
+            $s->sql,
+            \EventStoreFixture::history($s->connection->queryBuilder()),
+            $s->admissions,
+            new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlPersonContactRepository($s->sql, $campus->cipher),
+            new \Infrastructure\Persistence\Repository\SqlAddressBookRepository($s->sql, $campus->cipher),
+            new \Infrastructure\Persistence\Repository\SqlEmergencyContactsRepository($s->sql, $campus->cipher),
+            new \Infrastructure\Persistence\Repository\SqlEducationBackgroundRepository($s->sql, $campus->cipher),
+            $campus->cipher,
+            $mode,
+            $s->transactions,
+        );
+        $app = new \Codefy\Framework\Application(['basePath' => dirname(__DIR__, 2)]);
+        $app->delegate($repair::class, static fn() => $repair);
+        $command = new \Symfony\Component\Console\Tester\CommandTester(
+            new \Application\Console\Commands\ReconcilePersonProfileCommand($app),
+        );
+        $options = ['--person' => $person->id->value, '--component' => 'contact', '--json' => true];
+        $check = static function (array $extra, string $status) use ($command, $options): void {
+            $command->execute($extra + $options);
+            self::assertSame(
+                ['status' => $status],
+                json_decode($command->getDisplay(), true, flags: JSON_THROW_ON_ERROR),
+            );
+        };
+        $journal = static function () use ($s): array {
+            $fingerprints = [];
+            foreach (['sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_audit', 'users']
+                as $table
+            ) {
+                $rows = array_map(static fn(array $row): string => hash('sha256', serialize($row)), $s->sql->rows($table));
+                sort($rows);
+                $fingerprints[$table] = $rows;
+            }
+            return $fingerprints;
+        };
+        $before = $journal();
+        $s->sql->update($table, ['version' => 1], $key);
+        $check(['--restore-stale' => true, '--apply' => true], 'unsupported_projection');
+        $s->sql->update($table, ['encrypted_contact' => $earlier['encrypted_contact']], $key);
+        $check([], 'unsupported_projection');
+        $check(['--restore-stale' => true], 'needs_reconciliation');
+        self::assertSame($earlier, $s->sql->one($table, $key));
+        $check(['--restore-stale' => true, '--apply' => true], 'applied');
+        $check([], 'ready');
+        $restored = $s->sql->one($table, $key);
+        self::assertSame($latest['id'], $restored['id']);
+        self::assertSame($latest['version'], $restored['version']);
+        self::assertSame('Latest', $campus->contacts->view($person->id)['preferred_name']);
+        self::assertSame($before, $journal());
+        $identifier = $s->sql->one('sis_person_identifiers', $key);
+        $other = $s->registrationService()->register(
+            EntityId::generate(),
+            'Other',
+            'Fictional',
+            'other-stale-view@example.invalid',
+            'other_fictional',
+            \Codefy\Framework\Support\Password::hash('another-fictional-password-long-enough'),
+        );
+        $otherKey = ['person_id' => $other->id->value];
+        $otherIdentifier = $s->sql->one('sis_person_identifiers', $otherKey);
+        $projection = $s->sql->one('sis_persons', ['id' => $person->id->value]);
+        $before = $journal();
+        $s->sql->execute('DELETE FROM sis_person_identifiers WHERE person_id = ?', [$person->id->value]);
+        $identifierOptions = array_replace($options, ['--component' => 'identifier']);
+        $command->execute($identifierOptions);
+        self::assertSame(['status' => 'missing_projection'], json_decode($command->getDisplay(), true));
+        self::assertSame([], $s->sql->rows('sis_person_identifiers', $key));
+        $s->sql->update('sis_person_identifiers', ['institutional_id' => $identifier['institutional_id']], $otherKey);
+        $command->execute($identifierOptions + ['--apply' => true]);
+        self::assertSame('not_verified', json_decode($command->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows('sis_person_identifiers', $key));
+        $s->sql->update(
+            'sis_person_identifiers',
+            ['institutional_id' => $otherIdentifier['institutional_id']],
+            $otherKey,
+        );
+        $command->execute($identifierOptions + ['--apply' => true]);
+        self::assertSame(['status' => 'restored'], json_decode($command->getDisplay(), true));
+        $command->execute($identifierOptions + ['--apply' => true]);
+        self::assertSame(['status' => 'ready'], json_decode($command->getDisplay(), true));
+        self::assertEquals($person, $s->admissions->person($person->id));
+        self::assertSame($projection, $s->sql->one('sis_persons', ['id' => $person->id->value]));
+        self::assertSame($before, $journal());
+        $restoredIdentifier = $s->sql->one('sis_person_identifiers', $key);
+        $latestPerson = $s->admissionsService()->updateInstitutionalId($person->id, null, $person->identityVersion);
+        $before = $journal();
+        $s->sql->update('sis_person_identifiers', ['version' => $person->identityVersion], $key);
+        $command->execute($identifierOptions + ['--restore-stale' => true, '--apply' => true]);
+        self::assertSame(['status' => 'unsupported_projection'], json_decode($command->getDisplay(), true));
+        $s->sql->update('sis_person_identifiers', ['institutional_id' => $person->institutionalId->value], $key);
+        $command->execute($identifierOptions + ['--apply' => true]);
+        self::assertSame(['status' => 'unsupported_projection'], json_decode($command->getDisplay(), true));
+        $command->execute($identifierOptions + ['--restore-stale' => true]);
+        self::assertSame(['status' => 'needs_reconciliation'], json_decode($command->getDisplay(), true));
+        self::assertSame($restoredIdentifier, $s->sql->one('sis_person_identifiers', $key));
+        $command->execute($identifierOptions + ['--restore-stale' => true, '--apply' => true]);
+        self::assertSame(['status' => 'applied'], json_decode($command->getDisplay(), true));
+        self::assertEquals($latestPerson, $s->admissions->person($person->id));
+        self::assertSame($restoredIdentifier['id'], $s->sql->one('sis_person_identifiers', $key)['id']);
+        self::assertSame($before, $journal());
+        $ownerOptions = ['--component' => 'account_link'];
+        $personKey = ['id' => $person->id->value];
+        $otherPersonKey = ['id' => $other->id->value];
+        $ownerKey = ['user_id' => $person->ownerUserId->value];
+        $account = $s->sql->one('users', $ownerKey);
+        $s->sql->update('sis_persons', ['owner_user_id' => null], $personKey);
+        $check($ownerOptions, 'missing_projection');
+        self::assertNull($s->sql->one('sis_persons', $personKey)['owner_user_id']);
+
+        $s->sql->update('users', ['password' => 'fictional-drifted-hash'], $ownerKey);
+        $check($ownerOptions + ['--apply' => true], 'unsupported_projection');
+        $s->sql->update('users', ['password' => $account['password']], $ownerKey);
+        $s->sql->update('sis_persons', ['owner_user_id' => $person->ownerUserId->value], $otherPersonKey);
+        $check($ownerOptions + ['--apply' => true], 'unsupported_projection');
+        self::assertNull($s->sql->one('sis_persons', $personKey)['owner_user_id']);
+        $s->sql->update('sis_persons', ['owner_user_id' => $other->ownerUserId->value], $otherPersonKey);
+        $s->sql->update('sis_persons', ['owner_user_id' => $other->ownerUserId->value], $personKey);
+        $check($ownerOptions + ['--apply' => true], 'unsupported_projection');
+        $s->sql->update('sis_persons', ['owner_user_id' => null], $personKey);
+        $accountStream = $s->sql->one('sis_history_streams', [
+            'stream_type' => 'user', 'aggregate_id' => $person->ownerUserId->value,
+        ]);
+        $accountReceipt = $s->sql->one('sis_history_operations', ['stream_id' => $accountStream['id']]);
+        $accountReceiptKey = ['id' => $accountReceipt['id']];
+        $s->sql->update('sis_history_operations', ['sealed_receipt' => 'damaged'], $accountReceiptKey);
+        $command->execute($ownerOptions + ['--apply' => true] + $options);
+        self::assertSame('not_verified', json_decode($command->getDisplay(), true)['status']);
+        self::assertNull($s->sql->one('sis_persons', $personKey)['owner_user_id']);
+        $s->sql->update(
+            'sis_history_operations',
+            ['sealed_receipt' => $accountReceipt['sealed_receipt']],
+            $accountReceiptKey,
+        );
+        $check($ownerOptions + ['--apply' => true], 'restored');
+        $check($ownerOptions + ['--apply' => true], 'ready');
+        self::assertEquals($latestPerson, $s->admissions->person($person->id));
+        self::assertSame('Latest', $campus->contacts->view($person->id)['preferred_name']);
+        self::assertSame($before, $journal());
+
+        $combined = ['--component' => 'person'];
+        $s->sql->update('sis_persons', ['owner_user_id' => null], $personKey);
+        $s->sql->update('sis_person_identifiers', [
+            'institutional_id' => $person->institutionalId->value,
+            'version' => $person->identityVersion,
+        ], $key);
+        $check($combined + ['--apply' => true], 'unsupported_projection');
+        self::assertNull($s->sql->one('sis_persons', $personKey)['owner_user_id']);
+        $check($combined + ['--restore-stale' => true], 'missing_projection');
+        $check($combined + ['--restore-stale' => true, '--apply' => true], 'restored');
+        self::assertEquals($latestPerson, $s->admissions->person($person->id));
+        self::assertSame($restoredIdentifier['id'], $s->sql->one('sis_person_identifiers', $key)['id']);
+
+        $s->sql->execute('DELETE FROM sis_person_identifiers WHERE person_id = ?', [$person->id->value]);
+        $check($combined, 'missing_projection');
+        $s->sql->update('sis_persons', ['owner_user_id' => null], $personKey);
+        $check($combined, 'missing_projection');
+        $pdo = $s->connection->pdo;
+        $postgres = $pdo->getAttribute(\PDO::ATTR_DRIVER_NAME) === 'pgsql';
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION refuse_identifier_insert() RETURNS trigger LANGUAGE plpgsql AS
+                $$ BEGIN RAISE EXCEPTION 'fixture failure'; END; $$");
+            $pdo->exec('CREATE TRIGGER refuse_identifier_insert BEFORE INSERT ON sis_person_identifiers
+                FOR EACH ROW EXECUTE FUNCTION refuse_identifier_insert()');
+        } else {
+            $pdo->exec("CREATE TRIGGER refuse_identifier_insert BEFORE INSERT ON sis_person_identifiers
+                BEGIN SELECT RAISE(ABORT, 'fixture failure'); END");
+        }
+        try {
+            $check($combined + ['--apply' => true], 'not_verified');
+            self::assertNull($s->sql->one('sis_persons', $personKey)['owner_user_id']);
+            self::assertSame([], $s->sql->rows('sis_person_identifiers', $key));
+        } finally {
+            $pdo->exec('DROP TRIGGER refuse_identifier_insert' . ($postgres ? ' ON sis_person_identifiers' : ''));
+            if ($postgres) {
+                $pdo->exec('DROP FUNCTION refuse_identifier_insert()');
+            }
+        }
+        $check($combined + ['--apply' => true], 'restored');
+        $check($combined + ['--apply' => true], 'ready');
+        self::assertEquals($latestPerson, $s->admissions->person($person->id));
+        self::assertSame('Latest', $campus->contacts->view($person->id)['preferred_name']);
+        self::assertSame($before, $journal());
+
+        $canonicalOptions = array_replace($options, ['--person' => $other->id->value, '--component' => 'person']);
+        $s->sql->execute('DELETE FROM sis_person_identifiers WHERE person_id = ?', [$other->id->value]);
+        $s->sql->execute('DELETE FROM sis_persons WHERE id = ?', [$other->id->value]);
+        $command->execute($canonicalOptions);
+        self::assertSame(['status' => 'missing_projection'], json_decode($command->getDisplay(), true));
+        self::assertSame([], $s->sql->rows('sis_persons', $otherPersonKey));
+        $s->sql->update('sis_person_identifiers', ['institutional_id' => $otherIdentifier['institutional_id']], $key);
+        $command->execute($canonicalOptions + ['--apply' => true]);
+        self::assertSame('not_verified', json_decode($command->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows('sis_persons', $otherPersonKey));
+        $s->sql->update('sis_person_identifiers', ['institutional_id' => $latestPerson->institutionalId->value], $key);
+        $command->execute($canonicalOptions + ['--apply' => true]);
+        self::assertSame(['status' => 'restored'], json_decode($command->getDisplay(), true));
+        $command->execute($canonicalOptions);
+        self::assertSame(['status' => 'ready'], json_decode($command->getDisplay(), true));
+        self::assertEquals($other, $s->admissions->person($other->id));
+        self::assertSame($before, $journal());
+    }
+
     private function registration(EntityId $section, EntityId ...$students): array
     {
         $selection = new RegistrationBatchSelection($section, ...$students);

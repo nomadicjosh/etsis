@@ -76,13 +76,75 @@ A selected chain pass is not a global pass. Neither is proof of archive complete
 
 Use `php codex sis:history:verify --person=PERSON_ULID --json` to check the selected Person. If the result includes `account_link`, read `account_link_check` before deciding what to investigate. `recorded_owner_mismatch` means the current owner differs from the owner in verified history, even if the names match. `owner_not_linked`, `account_missing`, and `link_not_unique` point to current routing evidence. `account_name_mismatch` means the current link resolved but its displayed names disagreed. When journal verification fails or the comparison changes mid-read, no account-link detail is reported.
 
-Keep the record contained and compare the original account evidence through the institution’s authorized identity process. This diagnostic does not relink a Person, repair credentials, establish sign-in eligibility, or authorize a new account.
+For a missing owner link with an existing Person and account, use the verified repair
+below. For a competing owner, missing account, or unavailable evidence, keep the record
+contained and compare the original account evidence through the institution’s authorized
+identity process.
+
+### Restore a missing Person account-owner link
+
+Use the internal Person ULID. The command derives the original account from the protected
+creation records for both the Person and the account. It checks their receipts, the
+current institutional identifier, current account fields and credential state, and whether
+the account already belongs to a Person.
+
+```sh
+php codex sis:projections:person-profile --person=PERSON_ULID --component=account_link --json
+```
+
+For `missing_projection`, preserve a matched backup and repeat with `--apply` during a
+stable maintenance window. Inspect again for `ready` and verify access using the
+approved account. The repair writes only the missing owner reference. It preserves the
+existing account, sign-in state, setup grants, credentials, and history. A different
+current owner, a competing claim, or a live account that disagrees with its journal
+returns `unsupported_projection`. Unverifiable history or missing creation evidence
+also stops the repair. Inspection and apply share one replay allowance across both
+streams and report fixed status codes.
+
+### Restore a missing canonical Person
+
+Select the original internal Person ULID when the canonical row and its identifier row
+are both missing and the original account still exists.
+
+```sh
+php codex sis:projections:person-profile --person=PERSON_ULID --component=person --json
+```
+
+The command verifies Person and account creation evidence, original receipts, the
+latest recorded Person facts, and current account state. It checks that the recorded
+identifier and original account can be assigned without a competing claim. For
+`missing_projection`, preserve the source and apply during stable maintenance. The
+command restores the original Person ULID, owner, names, directory restriction,
+institutional identifier and identifier version together. Inspect again for `ready` and
+verify normal Person lookup. Keep any repairs to companion views or private artifacts
+within their own verified procedures.
+
+Use the existing-Person procedures when the canonical row survives and only the
+identifier or owner link is missing. For a conflicting claim or a surviving orphaned
+identifier row, preserve the evidence for authorized identity reconciliation.
+
+### Restore both Person routes together
+
+When an existing Person has lost both the account-owner link and the institutional
+identifier, inspect the original Person ULID with one command.
+
+```sh
+php codex sis:projections:person-profile --person=PERSON_ULID --component=person --json
+```
+
+If the identifier row survives at an earlier recorded value and version, add
+`--restore-stale` to inspection and apply. The original account, creation records,
+receipts, names and directory restriction must verify. Competing claims stop recovery.
+
+For `missing_projection`, preserve a matched backup and repeat with `--apply` during
+stable maintenance. Both repairs commit together. If a write fails, inspect again
+after correcting the cause. Confirm `ready` and verify the normal owner lookup.
 
 ## Classify Person profile view damage
 
 Run `php codex sis:history:verify --person=PERSON_ULID --json` and read `profile_view_checks` for the affected views. The command distinguishes missing rows, mismatched versions, unreadable rows, readable facts that disagree with history, unexpected rows without matching facts, and duplicate rows. A single check can describe different failures in different views.
 
-An unreadable view is not evidence of a journal key change. Follow the selected recovery procedure for missing or damaged matching-version views when the journal verifies. Escalate version mismatches, duplicate rows and unexpected rows. If the journal cannot be verified or the check is interrupted or changed, the command withholds view details. The diagnostic makes no repairs and prints no view contents.
+An unreadable view is not evidence of a journal key change. Follow the selected recovery procedure for missing or damaged matching-version views when the journal verifies. Inspect a suspected stale version with the procedure below. Escalate duplicate rows, unexpected rows and version mismatches the procedure cannot verify. If the journal cannot be verified or the check is interrupted or changed, the command withholds view details. The diagnostic makes no repairs and prints no view contents.
 
 ## Repair a Person profile view
 
@@ -94,7 +156,7 @@ php codex sis:projections:person-profile --person=PERSON_ULID --component=educat
 
 Inspection is read-only. If it returns `needs_reconciliation` or `missing_projection`, preserve the original evidence, review the selected scope and prepare a stable maintenance window. Then rerun with `--apply` and verify `ready`. Apply requires maintenance to be active and rolls back if the maintenance window changes before its final check. A damaged existing row keeps its ID and recorded version. If the row is missing, `--apply` returns `restored` after creating a new disposable row ID with the exact recorded version and facts. This is not a new Person identity or a new profile decision. The journal and original receipts stay intact in both cases. A repeated apply to a matching row does nothing.
 
-The command refuses unverified journal or identity evidence. An event outside this Person stream’s committed range stops both inspection and repair with `chain_check: chain_continuity`. Preserve the source and follow the journal-failure path. Do not delete the extra row or advance the stream head to make the check pass. An individual contact or address repair checks its companion against recorded facts. If both views are missing or need repair, inspect with `--component=contact_addresses`. This selection requires recorded facts for both views from the same verified Person history. During maintenance, `--apply` changes only views that need repair and commits them together. A failed check or write leaves neither change in place. Repeat the inspection and expect `ready` before reopening. The command never changes a mismatched existing version or infers unrecorded facts. It refuses multiple rows for a selected view, its required companion, or the Person identifier instead of choosing one. If the companion row changes during repair, even when its readable facts still match, the transaction rolls back. Preserve the source and rerun the read-only check for a `changed` result. An address repair preserves the retained mailing-management setting and does not revive retired freeform mailing text. Canonical identity and account links are outside this repair. Preserve the source and escalate rather than bypass the refusal. The replay accepts `--events=1..2000`, bounded by four MiB of decoded data and five seconds of cooperative work. A limited or changed result requires a new controlled inspection.
+The command refuses unverified journal or identity evidence. An event outside this Person stream’s committed range stops both inspection and repair with `chain_check: chain_continuity`. Preserve the source and follow the journal-failure path. Do not delete the extra row or advance the stream head to make the check pass. An individual contact or address repair checks its companion against recorded facts. If both views are missing or need repair, inspect with `--component=contact_addresses`. This selection requires recorded facts for both views from the same verified Person history. During maintenance, `--apply` changes only views that need repair and commits them together. A failed check or write leaves neither change in place. Repeat the inspection and expect `ready` before reopening. Ordinary repair leaves mismatched versions for the explicit stale-view inspection below. It refuses multiple rows for a selected view, its required companion, or the Person identifier instead of choosing one. If the companion row changes during repair, even when its readable facts still match, the transaction rolls back. Preserve the source and rerun the read-only check for a `changed` result. An address repair preserves the retained mailing-management setting and does not revive retired freeform mailing text. Use the separate identifier selection below for a missing institutional identifier. Escalate Person and account-link mismatches through the authorized identity process. The replay accepts `--events=1..2000`, bounded by four MiB of decoded data and five seconds of cooperative work. A limited or changed result requires a new controlled inspection.
 
 Inspection and apply verify the saved operation receipt for every event in the selected Person stream within the same bounded recovery window. A valid latest receipt does not override missing earlier evidence. A missing or damaged receipt reports `failure_stage: operation_receipt` without printing an operation reference. Preserve the source and follow the journal-failure path. Do not rerun the original action or recreate its receipt. This check does not cover receipts unrelated to the selected stream. Use the journal verifier for broader receipt inventory.
 
@@ -106,6 +168,55 @@ php codex sis:projections:person-profile --person=PERSON_ULID --component=all_pr
 
 
 After reopening, verify that the authorized editor can read the original values. Use the normal correction workflow for any intentional edit. Keep the operator's approval and outcome in the deployment incident record. The repair does not append a business event.
+
+### Restore a verified stale Person profile view
+
+Use this option when a surviving view was rolled back to an earlier saved state.
+
+```sh
+php codex sis:projections:person-profile --person=PERSON_ULID --component=contact --restore-stale --json
+```
+
+The command checks the live row's version and readable facts against the corresponding
+earlier version in the protected journal. It also verifies the full selected history and
+its original receipts. A version number alone is insufficient. A higher version, an
+unreadable stale row, or facts that disagree with that earlier version return
+`unsupported_projection`. Preserve a matching backup and investigate those cases.
+
+For `needs_reconciliation`, preserve the source and repeat with `--apply` during stable
+maintenance. The repair retains the row ID and restores the latest recorded facts and
+version. Inspect again for `ready` and open the normal editor. The same option works on
+a group of supported views, where every selected row must qualify before any write commits.
+The isolated PostgreSQL drill covered a stale contact row, refusal when only the version
+matched, a read-only inspection, and a successful normal editor read after repair.
+
+
+### Restore a missing institutional identifier
+
+Select the existing Person by internal ULID.
+
+```sh
+php codex sis:projections:person-profile --person=PERSON_ULID --component=identifier --json
+```
+
+The command verifies the Person stream and operation receipts, checks that the current
+Person fields and owner reference agree with the recorded Person, and confirms that the
+recorded institutional identifier is available. For `missing_projection`, preserve the
+source and repeat with `--apply` during stable maintenance. Inspect again for `ready`
+and verify the ordinary Person lookup. The repair recreates the identifier row with its
+recorded institutional value and version. It keeps the existing Person and account.
+
+If a surviving identifier was rolled back, use `--component=identifier --restore-stale`.
+The surviving institutional value and version must match the same earlier recorded
+identity. For `needs_reconciliation`, preserve a matching backup and apply during stable
+maintenance. Inspect for `ready` and verify the normal identifier lookup. This form
+keeps the existing identifier row ID. The isolated PostgreSQL drill covered missing
+and rolled-back rows, refusal of a competing claim, and refusal when only a version matched.
+
+If another Person holds the identifier, the canonical fields disagree, or the surviving
+identifier does not match recorded facts, follow the institutional identity reconciliation
+process.
+
 
 ## Recover coupled registration, academic credit and billing
 
@@ -267,7 +378,7 @@ A completed row here means the stated repair exists and has selected fictional q
 
 | Domain | Delivered recovery | Still open |
 | --- | --- | --- |
-| Person and sign-in | Selected profile views, identity and account-link diagnosis, directory workflow receipt checks | Canonical identity/account-link repair and original private artifact recovery beyond the documented restore paths |
+| Person and sign-in | Selected profile views, missing and verified stale institutional identifiers, identity and account-link diagnosis, verified missing owner link and canonical Person repairs, directory workflow receipt checks | Damaged existing identifier rows, competing ownership and original private artifact recovery beyond the documented restore paths |
 | Admissions | Selected original intake index, [current application rows, counters, and matriculation routing](admissions-workbench.md#restore-current-application-routing), [offer verification and original and revised answer artifacts](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers), [pending and cancelled answer correction requests and recovery copies](application-submission-history.md#restore-pending-and-cancelled-answer-correction-requests), [withdrawal requests, receipts, and verified recovery copies](admissions-decisions.md#restore-application-withdrawal-requests-and-receipts), [applicant correction follow-ups, receipts, and recovery copies](admissions-workbench.md#restore-applicant-correction-follow-ups-and-receipts), [original matriculation rows, recorded entry terms across verified pursuits, coupled lifecycle state, cohort bindings, and recorded cohort-change receipts across verified pursuits](admissions-workbench.md#restore-missing-matriculation-student-and-pursuit-rows), [coupled application routing and answer recovery](admissions-workbench.md#restore-application-routing-and-submitted-answers-together), [submitted-answer copies and mixed damage](admissions-workbench.md#recover-submitted-answers-with-mixed-damage), [coupled application, matriculation, and selected independent pursuit recovery](admissions-workbench.md#restore-application-and-matriculation-together), [audit-verified casework and checklist recovery, including combined revision and copy repair](admissions-workbench.md#restore-casework-and-checklist-routing), and [application or pursuit recovery by original pursuit ULID](admissions-workbench.md#recover-matriculation-by-original-pursuit-ulid) | Missing applications without a checkpoint, missing independent pursuits without a known original ID or verified assignment evidence or replacement chains that exceed recovery bounds, answer artifacts, working requests, or casework without a readable copy, and original document custody |
 | Registration and academic records | Selected enrollment and credit routing, transfer award routing, award/credit rows, course-version links and pursuit attribution, [external transfer correction receipts](transfer-credit-history.md#restore-external-transfer-correction-receipts), institutional coursework attribution, grade-change request views and recorded approval policy, grade-certification summaries, the institutional grade-comparison policy checkpoint, published institutional and program grading scales, recorded institutional grade views, missing posted, ungraded and withdrawn credits, corrected awarded units, posting terms, awarded-course bindings and earned CEU views, billed views, holds, waitlists, graduate policy and approval checkpoints, term and section drop policies, prerequisite permission and revocation views, academic-date reporting, [retained course versions and published reporting text](course-publication.md#restore-retained-course-versions-and-published-reporting-text), [retained section versions, classifications and offering selection](section-publication.md#restore-retained-section-publications-and-offering-selection), [published section meeting plans](academic-advising.md#restore-booking-policy-and-published-class-meeting-views) | Section-wide ambiguity, pre-journal approval settings, gradebook working data, transfer corrections recorded before receipt capture, other transfer companion indexes and teaching projections |
 | Student lifecycle and progress | Activity flag/marker, [missing independent pursuits, entry terms, status, verified graduation closures, cohort, and action receipts](student-program-assignments.md#recover-a-pursuit-status-and-cohort), primary designation, recorded leave cases, retained enrollment-load determinations and policy views, retained degree-progress observations, advisor assignments, [appointment and check-in rows and routing](academic-advising.md#restore-advising-appointments-and-check-in-routing), [availability window and series rows and routing](academic-advising.md#restore-individual-and-recurring-advising-availability), [booking policy revisions and routing](academic-advising.md#restore-booking-policy-and-published-class-meeting-views), degree requirement selections, [course group and requirements publication pointers](degree-audit-builder.md#restore-course-group-and-degree-requirements-publication-pointers), standing view and proposal policy checkpoint, [retained program releases and cohort views](program-publication.md#restore-retained-program-releases-and-cohort-views), selected curriculum, graduation cases and credential reporting | Unrecorded leave artifacts, advising records with no readable copy and remaining advising operations, other progress projections and original credential artifacts |

@@ -6,6 +6,9 @@ namespace Infrastructure\Projection;
 
 enum PersonRepairComponent: string
 {
+    case Identifier = 'identifier';
+    case AccountLink = 'account_link';
+    case Person = 'person';
     case Contact = 'contact';
     case Addresses = 'addresses';
     case EmergencyContacts = 'emergency_contacts';
@@ -30,6 +33,7 @@ enum PersonRepairComponent: string
             self::Contact => ['sis_portal_contacts', 'encrypted_contact'],
             self::Addresses => ['sis_person_addresses', 'encrypted_addresses'],
             self::EmergencyContacts => ['sis_person_emergency_contacts', 'encrypted_contacts'],
+            self::Identifier, self::AccountLink, self::Person,
             self::ContactAndAddresses, self::AllProfileViews => throw new \LogicException(
                 'A repair group has no storage of its own.',
             ),

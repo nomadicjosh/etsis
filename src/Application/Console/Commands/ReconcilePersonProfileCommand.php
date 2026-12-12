@@ -26,9 +26,11 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
         ['person', null, 'required', 'Internal Person ULID.'],
         [
             'component', null, 'required',
-            'One of contact, addresses, contact_addresses, emergency_contacts, education or all_profile_views.',
+            'Select person, identifier, account_link, contact, addresses, contact_addresses,'
+                . ' emergency_contacts, education or all_profile_views.',
         ],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
+        ['restore-stale', null, 'none', 'Restore a row that matches an earlier recorded version exactly.'],
         ['apply', null, 'none', 'Replace verified profile projections during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
     ];
@@ -41,7 +43,8 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
             $value = $this->getOptions('component');
             $component = is_string($value) ? PersonRepairComponent::tryFrom($value) : null;
             if (
-                $component === null || !is_string($person) || !is_string($limit) ||
+                $component === null ||
+                !is_string($person) || !is_string($limit) ||
                 preg_match('/^[1-9][0-9]{0,3}$/D', $limit) !== 1 ||
                 (int) $limit > 2000
             ) {
@@ -52,6 +55,7 @@ final class ReconcilePersonProfileCommand extends ConsoleCommand
                 $component,
                 $this->getOptions('apply') === true,
                 (int) $limit,
+                $this->getOptions('restore-stale') === true,
             )];
         } catch (InvalidArgumentException) {
             $result = ['status' => 'invalid_input'];
