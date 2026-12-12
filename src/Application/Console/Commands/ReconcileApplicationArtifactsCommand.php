@@ -57,7 +57,6 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
             if (
                 ($scope === 'checklist-preset' ? $application !== null : !is_string($application)) ||
                 (($rebuildCopy || $repairVersion) && !$casework && $scope !== 'checklist-preset') ||
-                ($rebuildCopy && $repairVersion) ||
                 ($casework && $selectors !== []) || !is_string($limit) || count($selectors) > 1 ||
                 ($value !== null && !is_string($value)) ||
                 preg_match('/^[1-9][0-9]{0,3}$/D', $limit) !== 1 ||

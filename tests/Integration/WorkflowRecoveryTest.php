@@ -1924,6 +1924,50 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1, $tester->execute($caseVersionArgs + ['--apply' => true]));
         self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
         self::assertSame($original['encrypted_payload'], $s->sql->one($caseTable, $caseKey)['encrypted_payload']);
+
+        $s->sql->update($caseTable, ['version' => 70, 'office' => 'Damaged'] + $laterCase, $caseKey);
+        $s->sql->update($presetTable, ['version' => 80, 'name' => 'Damaged'], $presetKey);
+        $s->sql->insert($copies, $originalCopy);
+        $caseCombined = $caseVersionArgs + ['--rebuild-casework-copy' => true];
+        $presetCombined = $presetVersionArgs + ['--rebuild-casework-copy' => true];
+        self::assertSame(1, $tester->execute($caseCombined + ['--apply' => true]));
+        self::assertSame($originalCopy, $s->sql->one($copies, $copyKey));
+        $s->sql->update($copies, ['sealed_data' => 'damaged'], $copyKey);
+        $pdo = $s->connection->pdo;
+        $postgres = $s->sql->driver() === 'pgsql';
+        if ($postgres) {
+            $pdo->exec("CREATE FUNCTION refuse_casework_repair() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional casework update failure''; END'");
+            $pdo->exec('CREATE TRIGGER refuse_casework_repair BEFORE UPDATE OF version ON sis_admission_cases
+                FOR EACH ROW EXECUTE FUNCTION refuse_casework_repair()');
+        } else {
+            $pdo->exec("CREATE TRIGGER refuse_casework_repair BEFORE UPDATE OF version ON sis_admission_cases
+                BEGIN SELECT RAISE(ABORT, 'fictional casework update failure'); END");
+        }
+        try {
+            self::assertSame(1, $tester->execute($caseCombined + ['--apply' => true]));
+            self::assertSame('damaged', $s->sql->one($copies, $copyKey)['sealed_data']);
+            self::assertSame(70, (int) $s->sql->one($caseTable, $caseKey)['version']);
+        } finally {
+            if ($postgres) {
+                $pdo->exec('DROP TRIGGER refuse_casework_repair ON sis_admission_cases');
+                $pdo->exec('DROP FUNCTION refuse_casework_repair()');
+            } else {
+                $pdo->exec('DROP TRIGGER refuse_casework_repair');
+            }
+        }
+        foreach ([$caseCombined, $presetCombined] as $args) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(['status' => 'applied'], json_decode($tester->getDisplay(), true));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+        $s->sql->execute('DELETE FROM sis_admission_cases WHERE id = ?', [$laterCase['id']]);
+        self::assertSame(0, $tester->execute($caseArgs + ['--apply' => true]));
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
     }
 
     public function testLongAdmissionCaseworkRecoveryVerifiesAllSaveAudits(): void

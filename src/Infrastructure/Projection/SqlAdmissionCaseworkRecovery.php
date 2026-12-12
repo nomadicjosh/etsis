@@ -70,7 +70,7 @@ final readonly class SqlAdmissionCaseworkRecovery
             ) {
                 throw new CorruptHistoryException();
             }
-            $recoverLiveVersion = $repairVersion && $copy === null;
+            $recoverLiveVersion = $repairVersion && ($copy === null || $rebuildCopy);
             if ($preset) {
                 $definition = $this->casework->retainedPreset($id, $source, !$recoverLiveVersion)['preset'];
                 $source['version'] = $definition->version;
@@ -94,7 +94,7 @@ final readonly class SqlAdmissionCaseworkRecovery
             }
             $wanted = array_replace($source, $routing);
             if ($rebuildCopy) {
-                if (!$this->same($before, $wanted)) {
+                if (!$repairVersion && !$this->same($before, $wanted)) {
                     throw new CorruptHistoryException();
                 }
                 $readable = null;
@@ -102,7 +102,7 @@ final readonly class SqlAdmissionCaseworkRecovery
                     try {
                         $readable = $this->casework->openRecoveryCopy($scope, $id, $copy);
                     } catch (WrongKeyOrModifiedCiphertextException) {
-                        // The intact live row still needs save-audit verification below.
+                        // The live envelope and save audits have already been verified.
                     }
                 }
                 if ($readable !== null && !$this->same($readable, $wanted)) {
@@ -110,7 +110,7 @@ final readonly class SqlAdmissionCaseworkRecovery
                 }
                 if ($readable === null) {
                     if ($apply) {
-                        $this->casework->rebuildRecoveryCopy($scope, $id, $source, $copy);
+                        $this->casework->rebuildRecoveryCopy($scope, $id, $wanted, $copy);
                         $copy = $this->sql->rows($scope, $copyKey, 1)[0] ?? throw new ConcurrentModificationException();
                         if (!$this->same($this->casework->openRecoveryCopy($scope, $id, $copy), $wanted)) {
                             throw new ConcurrentModificationException();

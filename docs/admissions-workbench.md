@@ -525,6 +525,22 @@ replace it when it fails authentication. An authenticated live payload that disa
 the copy, an older copy, or incomplete save audits blocks the repair. Inspect first, preserve a
 matched backup, repeat with `--apply` during maintenance, and reinspect for `ready`.
 
+### Repair casework revisions and copies together
+
+Use both options when a live revision or its routing fields need repair and its recovery copy is
+missing or fails authentication. The live encrypted payload and save audits must verify.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --casework --repair-casework-version --rebuild-casework-copy --json
+php codex sis:projections:application-artifacts --checklist-preset=PRESET_ULID --repair-casework-version --rebuild-casework-copy --json
+~~~
+
+The command uses the authenticated live envelope to restore the recorded revision and routing.
+It rebuilds the recovery copy from the repaired row in the same transaction. An authenticated
+copy that disagrees with the repaired row blocks recovery. A failed write rolls back both changes.
+Inspect first, preserve a matched backup, repeat with `--apply` during maintenance, and reinspect
+for `ready`.
+
 ## Restore application and matriculation together
 
 If damage affects the application and its student or original pursuit, use the coupled repair.
