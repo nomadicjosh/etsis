@@ -131,8 +131,21 @@ final readonly class SqlApplicationArtifactsRecovery
             }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+            $pendingRevision = $pendingAudits = $pendingInventory = null;
+            if ($verifyPending) {
+                $pendingRevision = $this->revisions->revision($id);
+                $pendingAudits = $this->verifyRequestAudits($request['record'], $pendingRevision);
+                $pendingInventory = $this->verifyRevisionInventory(
+                    $id,
+                    $pendingRevision,
+                    $verifiedRevisions,
+                    $request['wanted'],
+                    $repair,
+                    $budget,
+                );
+            }
             if ($rebuildCopy) {
-                $changed = $this->rebuildRequestCopy($id, $request, $verifiedRevisions, $repair, $budget, $apply);
+                $changed = $this->rebuildRequestCopy($id, $request, $repair, $apply);
                 $plan = [];
             } else {
                 $changed = false;
@@ -158,6 +171,19 @@ final readonly class SqlApplicationArtifactsRecovery
             }
             if ($verifyPending) {
                 $this->assertPendingClaim($id->value, $answerRequest->value);
+                $wanted = $request['wanted'];
+                if (
+                    ($apply && $repair->changed([[
+                        'before' => $this->evidence->row(SqlApplicationAnswerEvidence::REVISIONS, $answerRequest->value),
+                        'wanted' => $wanted,
+                    ]])) ||
+                    $this->revisions->revision($id) !== $pendingRevision ||
+                    $this->verifyRequestAudits($request['record'], $pendingRevision) !== $pendingAudits ||
+                    $this->verifyRevisionInventory($id, $pendingRevision, $verifiedRevisions, $wanted, $repair, $budget)
+                        !== $pendingInventory
+                ) {
+                    throw new ConcurrentModificationException();
+                }
             }
             if (
                 $this->evidence->row('sis_applications', $id->value) !== $route ||
@@ -211,18 +237,14 @@ final readonly class SqlApplicationArtifactsRecovery
     private function rebuildRequestCopy(
         EntityId $application,
         #[\SensitiveParameter] array $request,
-        array $verifiedRevisions,
         SqlProjectionRowRepair $repair,
-        HistoryReadBudget $budget,
         bool $apply,
     ): bool {
         $record = $request['record'];
         $live = SqlApplicationAnswerEvidence::REVISIONS;
         $id = $record['id'];
         $revision = $this->revisions->revision($application);
-        $audits = $this->verifyRequestAudits($record, $revision);
-        $pending = $record['status'] === 'requested';
-        $inventory = $pending ? $this->verifyRevisionInventory($application, $revision, $verifiedRevisions, $request['wanted'], $repair, $budget) : null;
+        $audits = $record['status'] === 'cancelled' ? $this->verifyRequestAudits($record, $revision) : null;
         if ($this->evidence->row($live, $id) !== $request['before']) {
             throw new ConcurrentModificationException();
         }
@@ -249,8 +271,7 @@ final readonly class SqlApplicationArtifactsRecovery
             ($apply && $repair->changed([['before' => $currentLive, 'wanted' => $request['wanted']]])) ||
             (!$apply && $currentLive !== $request['before']) ||
             $this->revisions->revision($application) !== $revision ||
-            $this->verifyRequestAudits($record, $revision) !== $audits ||
-            ($pending && $this->verifyRevisionInventory($application, $revision, $verifiedRevisions, $request['wanted'], $repair, $budget) !== $inventory)
+            ($audits !== null && $this->verifyRequestAudits($record, $revision) !== $audits)
         ) {
             throw new ConcurrentModificationException();
         }
@@ -304,10 +325,14 @@ final readonly class SqlApplicationArtifactsRecovery
         if (array_diff_key($submitted, array_column($rows, null, 'id')) !== []) {
             throw new CorruptHistoryException();
         }
-        $saved = $bytes = 0;
+        $saved = (int) $pending['version'] + 1;
+        $bytes = strlen($pending['sealed_data']);
         $inventory = [];
         foreach ($rows as ['id' => $id]) {
             $budget->checkTime();
+            if ($id === $pending['id']) {
+                continue;
+            }
             $row = $this->evidence->row($table, $id) ?? throw new ConcurrentModificationException();
             $bytes += strlen($row['sealed_data']);
             if ($bytes > 4_194_304) {
@@ -316,12 +341,7 @@ final readonly class SqlApplicationArtifactsRecovery
             if ($row['application_id'] !== $application->value) {
                 throw new CorruptHistoryException();
             }
-            if ($id === $pending['id']) {
-                $wanted = $pending;
-                if ($row['sealed_data'] !== $wanted['sealed_data']) {
-                    throw new ConcurrentModificationException();
-                }
-            } elseif (isset($submitted[$id])) {
+            if (isset($submitted[$id])) {
                 $wanted = $submitted[$id]['wanted'];
             } else {
                 $record = $this->revisions->retainedRequest($row);
@@ -329,11 +349,11 @@ final readonly class SqlApplicationArtifactsRecovery
                     'id', 'application_id', 'owner_user_id', 'status', 'version',
                 ])) + ['sealed_data' => $row['sealed_data']];
             }
-            if ($id !== $pending['id'] && $repair->changed([['before' => $row, 'wanted' => $wanted]])) {
+            if ($repair->changed([['before' => $row, 'wanted' => $wanted]])) {
                 throw new CorruptHistoryException();
             }
             $saved += (int) $wanted['version'] + 1;
-            $inventory[$id] = hash('sha256', json_encode($id === $pending['id'] ? $wanted : $row, JSON_THROW_ON_ERROR));
+            $inventory[$id] = hash('sha256', json_encode($row, JSON_THROW_ON_ERROR));
         }
         if ($saved !== $revision) {
             throw new CorruptHistoryException();

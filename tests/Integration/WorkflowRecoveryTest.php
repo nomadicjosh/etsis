@@ -1595,6 +1595,7 @@ final class WorkflowRecoveryTest extends TestCase
         $answers = $s->applicationRevisionService();
         $first = $answers->review($id, 'request', ['instructions' => 'Fictional initial request.'], false);
         $firstReceipt = $answers->commit($id, $first['review_token'], false);
+        $initialCopy = $s->sql->one('sis_answer_request_recovery_copies', ['id' => $firstReceipt['revision_id']]);
         $cancel = $answers->review($id, 'cancel', ['reason' => 'Fictional closure.'], false);
         $cancelReceipt = $answers->commit($id, $cancel['review_token'], false);
         $next = $answers->review($id, 'request', ['instructions' => 'Fictional second request.'], false);
@@ -1632,12 +1633,13 @@ final class WorkflowRecoveryTest extends TestCase
         $pg = $s->sql->driver() === 'pgsql';
         $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
         try {
-            self::assertSame('needs_reconciliation', $repair->run($id, false, 500, $pendingId));
             self::assertSame('needs_reconciliation', $repair->run($id, false, 500, $cancelId));
         } finally {
             $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
         }
         $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('applied', $repair->run($id, true, 500, $cancelId));
+        self::assertSame('needs_reconciliation', $repair->run($id, false, 500, $pendingId));
         $s->sql->update($copyTable, ['sealed_data' => $closedRow['sealed_data']], $pendingKey);
         try {
             $repair->run($id, true, 500, $pendingId);
@@ -1647,7 +1649,6 @@ final class WorkflowRecoveryTest extends TestCase
         }
         $s->sql->update($copyTable, ['sealed_data' => $pendingRow['sealed_data']], $pendingKey);
         self::assertSame('applied', $repair->run($id, true, 500, $pendingId));
-        self::assertSame('applied', $repair->run($id, true, 500, $cancelId));
         self::assertSame('ready', $repair->run($id, true, 500, $cancelId));
         self::assertSame($pendingRow, $s->sql->one($table, $pendingKey));
         self::assertSame($closedRow, $s->sql->one($table, $closedKey));
@@ -1760,6 +1761,22 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($laterCopy, $s->sql->one($copyTable, $laterKey));
         self::assertSame(0, $tester->execute($laterArguments));
         self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        $s->sql->execute('DELETE FROM sis_answer_request_recovery_copies WHERE id = ?', [$laterKey['id']]);
+        $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$laterKey['id']]);
+        $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$cancelId->value]);
+        $s->sql->update($copyTable, $initialCopy, $closedKey);
+        try {
+            $repair->run($id, true, 500, $cancelId);
+            self::fail('A superseded pending copy recreated an already cancelled request.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $closedKey));
+            self::assertSame($initialCopy, $s->sql->one($copyTable, $closedKey));
+        }
+        $s->sql->update($copyTable, $cancelCopy, $closedKey);
+        $s->sql->insert($table, $closedRow);
+        $s->sql->insert($table, $laterRow);
+        $s->sql->insert($copyTable, $laterCopy);
+        self::assertSame('ready', $repair->run($id, false, 500, new EntityId($laterKey['id'])));
         $this->expectException(CorruptHistoryException::class);
         $repair->run($id, true, 500, $pendingId);
     }

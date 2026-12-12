@@ -1022,7 +1022,7 @@ unauthenticated copies without reviving resolved follow-ups.
 
 [Cancelled answer request copy recovery](application-submission-history.md#rebuild-cancelled-answer-correction-request-copies)
 verifies a surviving request and its cancellation receipt against the retained application,
-ordering counter, and save audits before rebuilding the encrypted copy. A pending request also requires its unique claim and the complete saved revision inventory to agree with the application answer counter. The copy rebuild can repair damaged live routing and copy status in one transaction.
+ordering counter, and save audits before rebuilding the encrypted copy. Restoring or rebuilding a pending request requires its unique claim, save audits, and complete saved revision inventory to agree with the application answer counter. This prevents an older copy from reviving a resolved request. The copy rebuild can repair damaged live routing and copy status in one transaction.
 
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change

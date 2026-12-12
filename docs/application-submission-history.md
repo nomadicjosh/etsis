@@ -260,6 +260,11 @@ request view. Recovery preserves the original request and cancellation receipts,
 and any later request. A missing captured pending request blocks admissions review until the record can be
 verified again.
 
+Before restoring a pending live row, recovery reconciles the save audits and the application’s
+revision inventory against the answer counter. An old copy from before cancellation or
+resubmission cannot reopen the request. Restore damaged earlier revisions first so the current
+pending request can verify.
+
 Migration `20261211000004_CreateSisAnswerRequestRecoveryCopies` adds transactional copies for new and
 updated requests. A submitted revision uses the submitted answer artifact recovery procedure. Its working copy
 is removed as part of the accepted resubmission. Earlier requests without a copy depend on their readable
@@ -296,7 +301,7 @@ php codex sis:projections:application-artifacts --application=APPLICATION_ULID -
 The command verifies the unique pending claim and checks the application answer counter against
 the save audits and the complete saved revision inventory. Submitted revisions must match their
 protected references. A missing earlier revision, a conflicting pending claim, or unverifiable
-evidence blocks rebuilding. The inventory is limited to 999 rows and four MiB of encrypted data
+evidence blocks rebuilding. For pending request recovery and copy rebuilding, the inventory is limited to 999 rows and four MiB of encrypted data
 per check, within the existing recovery time allowance.
 
 Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
