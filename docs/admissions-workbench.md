@@ -467,19 +467,25 @@ Use isolated reconciliation for conflicting pending records, mismatched identiti
 
 ## Restore casework and checklist routing
 
-Use these commands when a casework row or checklist preset survives with a readable encrypted
-definition at the recorded row version, but its working queue or list fields are damaged.
+Use these commands when application casework or a checklist preset is missing or damaged.
 
 ~~~sh
 php codex sis:projections:application-artifacts --application=APPLICATION_ULID --casework --json
 php codex sis:projections:application-artifacts --checklist-preset=PRESET_ULID --json
 ~~~
 
-The casework repair restores the assignee, office, working status, and next due date. The preset
-repair restores the name, program scope, and enabled flag. Both preserve the encrypted row and
-its original update metadata. Inspect first, preserve a backup, apply in maintenance, and
-reinspect for `ready`. For a missing row, mismatched version, or unreadable encrypted definition,
-use the matching backup procedure.
+Migration `20261211000008_CreateSisAdmissionCaseworkRecoveryCopies` adds encrypted copies for
+successful saves after deployment. A verified copy restores the full row under its original ID,
+including the saved revision, encrypted details, and update metadata. A retained copy also blocks
+creation of new casework or a new preset under the same reference until recovery.
+
+For an older surviving row without a copy, the command restores routing fields from its readable,
+matching-version envelope. The casework fields are assignee, office, working status, and next due
+date. The preset fields are name, program scope, and enabled flag.
+
+Inspect first. For `needs_reconciliation`, preserve a matched backup, drain writers, apply in
+maintenance, and reinspect for `ready`. Use a matching backup when the row is missing and no
+verified copy exists, or when a required version or identity cannot be verified.
 
 ## Restore application and matriculation together
 

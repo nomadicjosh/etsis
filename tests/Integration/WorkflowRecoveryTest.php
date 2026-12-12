@@ -1733,6 +1733,33 @@ final class WorkflowRecoveryTest extends TestCase
         }
         self::assertSame($original, $s->sql->one($caseTable, $caseKey));
         self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+
+        $fixture->service->save($fixture->application, ['office' => 'Registrar'], 1, 'keep');
+        $laterCase = $s->sql->one($caseTable, $caseKey);
+        $s->sql->execute('DELETE FROM sis_admission_cases WHERE id = ?', [$laterCase['id']]);
+        $s->sql->execute('DELETE FROM sis_admission_checklists WHERE id = ?', [$preset->value]);
+        try {
+            $fixture->service->save($fixture->application, ['office' => 'Fictional overwrite'], 0, 'keep');
+            self::fail('Casework creation accepted a retained missing record.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame([], $s->sql->rows($caseTable, $caseKey));
+        }
+        $copies = 'sis_admission_case_recovery_copies';
+        $copyKey = ['id' => $fixture->application->value];
+        $copy = $s->sql->one($copies, $copyKey);
+        $s->sql->update($copies, ['sealed_data' => 'damaged'], $copyKey);
+        self::assertSame(1, $tester->execute($caseArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($caseTable, $caseKey));
+        $s->sql->update($copies, ['sealed_data' => $copy['sealed_data']], $copyKey);
+        foreach ([$caseArgs, $presetArgs] as $args) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
     }
 
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void

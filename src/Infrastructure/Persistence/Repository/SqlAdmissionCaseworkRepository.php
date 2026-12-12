@@ -16,6 +16,9 @@ use UnexpectedValueException;
 
 final readonly class SqlAdmissionCaseworkRepository implements AdmissionCaseworkRepository
 {
+    public const string CASE_COPIES = 'sis_admission_case_recovery_copies';
+    public const string PRESET_COPIES = 'sis_admission_checklist_recovery_copies';
+
     public function __construct(private SqlRecords $sql, private MessageCipher $cipher)
     {
     }
@@ -73,6 +76,7 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
                 'request_hash' => $requestHash], JSON_THROW_ON_ERROR)),
             'version' => $case->version, 'updated_by' => $actor->value, 'updated_at' => $at];
         if ($expected === 0) {
+            $this->assertNoCopy(self::CASE_COPIES, $case->application);
             $this->sql->insert('sis_admission_cases', ['id' => EntityId::generate()->value,
                 'application_id' => $case->application->value] + $values);
         } elseif (
@@ -84,6 +88,8 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
         ) {
             throw new ConcurrentModificationException('Reload the application casework.');
         }
+        $row = $this->sql->current('sis_admission_cases', $case->application->value, 'application_id');
+        $this->capture(self::CASE_COPIES, $case->application, $row);
     }
 
     public function preset(EntityId $id): ?array
@@ -140,6 +146,7 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
                 'version' => $preset->version, 'values' => $preset->values(),
                 'request_hash' => $hash], JSON_THROW_ON_ERROR))];
         if ($expected === 0) {
+            $this->assertNoCopy(self::PRESET_COPIES, $preset->id);
             $this->sql->insert('sis_admission_checklists', ['id' => $preset->id->value] + $values);
         } elseif (
             $this->sql->update(
@@ -149,6 +156,40 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
             ) !== 1
         ) {
             throw new ConcurrentModificationException('Reload the checklist preset.');
+        }
+        $row = $this->sql->current('sis_admission_checklists', $preset->id->value);
+        $this->capture(self::PRESET_COPIES, $preset->id, $row);
+    }
+
+    public function openRecoveryCopy(string $scope, EntityId $id, #[\SensitiveParameter] array $copy): array
+    {
+        $data = $this->open($copy['sealed_data'], 4194304);
+        if (
+            $copy['id'] !== $id->value || ($data['scope'] ?? null) !== $scope ||
+            ($data['id'] ?? null) !== $id->value || !is_array($data['row'] ?? null)
+        ) {
+            throw new UnexpectedValueException('Casework recovery copy could not be verified.');
+        }
+        return $data['row'];
+    }
+
+    private function assertNoCopy(string $scope, EntityId $id): void
+    {
+        if ($this->sql->rows($scope, ['id' => $id->value], 1) !== []) {
+            throw new ConcurrentModificationException('Restore the retained admissions record before editing it.');
+        }
+    }
+
+    private function capture(string $scope, EntityId $id, #[\SensitiveParameter] array $row): void
+    {
+        $key = ['id' => $id->value];
+        $values = ['sealed_data' => $this->cipher->seal(json_encode([
+            'scope' => $scope, 'id' => $id->value, 'row' => $row,
+        ], JSON_THROW_ON_ERROR))];
+        if ($this->sql->rows($scope, $key, 1) === []) {
+            $this->sql->insert($scope, $key + $values);
+        } elseif ($this->sql->update($scope, $values, $key) !== 1) {
+            throw new ConcurrentModificationException('Admissions recovery copy changed.');
         }
     }
 
@@ -237,9 +278,9 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
     }
 
     /** @return array<string,mixed> */
-    private function open(#[\SensitiveParameter] mixed $ciphertext): array
+    private function open(#[\SensitiveParameter] mixed $ciphertext, int $limit = 1048576): array
     {
-        if (!is_string($ciphertext) || strlen($ciphertext) > 1048576) {
+        if (!is_string($ciphertext) || strlen($ciphertext) > $limit) {
             throw new UnexpectedValueException();
         }
         $value = json_decode($this->cipher->open($ciphertext), true, 8, JSON_THROW_ON_ERROR);
