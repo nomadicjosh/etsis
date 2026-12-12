@@ -636,6 +636,37 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($additionalRow, $s->sql->one('sis_student_programs', $additionalKey));
         self::assertSame($independentPrimary, $s->sql->one('sis_primary_program_streams', $student));
 
+        $s->sql->update('sis_student_programs', ['status' => 'active'], $receivingKey);
+        $s->sql->update('sis_student_programs', ['status' => 'active'], $nonprimaryKey);
+        $s->sql->update('sis_program_status_streams', ['stream_version' => 1], $receivingKey);
+        $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$nonprimary->value]);
+        $damagedReceiving = $s->sql->one('sis_student_programs', $receivingKey);
+        $damagedIndependent = $s->sql->one('sis_student_programs', $nonprimaryKey);
+        $damagedReceivingMarker = $s->sql->one('sis_program_status_streams', $receivingKey);
+        $closureReceipt = $s->sql->one('sis_history_operations', ['id' => $expectedMarker['last_decision_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$closureReceipt['id']]);
+        try {
+            $identities->run($id, true, 500, $nonprimary);
+            self::fail('Related pursuit recovery accepted a missing independent closure receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame($damagedReceiving, $s->sql->one('sis_student_programs', $receivingKey));
+            self::assertSame($damagedIndependent, $s->sql->one('sis_student_programs', $nonprimaryKey));
+            self::assertSame($damagedReceivingMarker, $s->sql->one('sis_program_status_streams', $receivingKey));
+            self::assertSame([], $s->sql->rows('sis_program_status_streams', $nonprimaryKey));
+        }
+        $s->sql->insert('sis_history_operations', $closureReceipt);
+        self::assertSame('needs_reconciliation', $identities->run($id, false, 500, $nonprimary));
+        self::assertSame($damagedReceiving, $s->sql->one('sis_student_programs', $receivingKey));
+        self::assertSame($damagedIndependent, $s->sql->one('sis_student_programs', $nonprimaryKey));
+        self::assertSame('applied', $identities->run($id, true, 500, $nonprimary));
+        self::assertSame('ready', $identities->run($id, true, 500, $nonprimary));
+        self::assertSame($closedReceiving, $s->sql->one('sis_student_programs', $receivingKey));
+        self::assertSame($expectedPursuit, $s->sql->one('sis_student_programs', $nonprimaryKey));
+        self::assertSame($laterMarker, $s->sql->one('sis_program_status_streams', $receivingKey));
+        self::assertSame($expectedMarker, $s->sql->one('sis_program_status_streams', $nonprimaryKey));
+        self::assertSame($independentStudent, $s->sql->one('sis_students', $student));
+        self::assertSame($accepted, $status->commit($studentId, $nonprimary, $reviewClosure['review_token']));
+
         $activityMarker = $s->sql->one('sis_student_activity', $student);
         $originalMarker = $s->sql->one('sis_program_status_streams', $pursuit);
         $s->sql->execute('DELETE FROM sis_student_activity WHERE id = ?', [$student['id']]);

@@ -24,7 +24,7 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
     protected string $description = 'Inspect or restore a verified application row and its request counters.';
     protected array $options = [
         ['application', null, 'required', 'Internal application ULID.'],
-        ['matriculation-identities', null, 'none', 'Restore the original student and pursuit rows when eligible.'],
+        ['matriculation-identities', null, 'none', 'Repair the original student and verified pursuit rows and lifecycle markers.'],
         ['independent-pursuit', null, 'required', 'Up to 16 comma-separated pursuit ULIDs, with --matriculation-identities.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified application data during maintenance.'],

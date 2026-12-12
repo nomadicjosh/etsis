@@ -440,13 +440,16 @@ the original application ULID for inspection, then repeat with `--apply` during 
 window. The primary-program pointer follows the verified current designation, including a designation
 that moved to another verified pursuit. A missing original receipt, conflicting identity, or competing
 active pursuit in the program being restored blocks the batch. Run the inspection again after applying
-and confirm that it reports `ready`. A damaged surviving status on a receiving or independent pursuit
-requires the [pursuit status repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort).
+and confirm that it reports `ready`. The same transaction repairs live status and status markers
+on surviving replacement pursuits and on a verified independent pursuit selected as primary. For
+other independent pursuits, pass their original IDs as shown below. The repair preserves each
+surviving pursuit's identity and existing catalog binding. Use [pursuit status and cohort recovery](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
+if a surviving pursuit's catalog binding needs repair.
 
 
 ## Restore a missing independently assigned pursuit
 
-Use the original matriculated application ULID and the original pursuit ULID. To restore several known missing pursuits together, pass up to 16 comma-separated ULIDs. The command verifies the entire batch before writing and restores it in one transaction.
+Use the original matriculated application ULID and the original pursuit ULID. To repair several known missing or damaged pursuits together, pass up to 16 comma-separated ULIDs. The command verifies the entire batch before writing and restores it in one transaction.
 
 ~~~sh
 php codex sis:projections:application-routing --application=APPLICATION_ULID --matriculation-identities --independent-pursuit=PURSUIT_ULID --json
@@ -454,7 +457,8 @@ php codex sis:projections:application-routing --application=APPLICATION_ULID --m
 
 For `needs_reconciliation`, preserve a matched backup and drain writers. Repeat with `--apply` during
 maintenance, then inspect again for `ready`. The command verifies that the original assignment belongs to
-the matriculated student and recovers the recorded status, status marker, and any verified catalog binding.
+the matriculated student. It recovers the recorded status and its marker for a surviving or missing row.
+When the row is missing, it also restores any verified catalog binding.
 It preserves the primary designation. It repairs the explicitly named independent pursuit alongside any
 supported matriculation repairs. Obtain the original pursuit ULID from retained evidence before using this
 procedure.
