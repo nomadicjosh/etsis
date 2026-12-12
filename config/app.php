@@ -216,6 +216,7 @@ return [
         \Application\Console\Commands\ReconcilePaymentPlanCommand::class,
         \Application\Console\Commands\ReconcileFeePaymentCommand::class,
         \Application\Console\Commands\ReconcileSettlementJournalCommand::class,
+        \Application\Console\Commands\ReconcileLedgerIndexesCommand::class,
         \Application\Console\Commands\ReconcileFinanceRecordCommand::class,
         \Application\Console\Commands\ReconcilePrerequisitePermissionCommand::class,
         \Application\Console\Commands\ReconcileGradingScaleCommand::class,

@@ -23,14 +23,14 @@ final readonly class StatementCertificationLedger
     {
     }
 
-    private function stream(EntityId $id): StreamReference
+    public function stream(EntityId $id): StreamReference
     {
         return new StreamReference(new StatementCertificationId($id->value), 'statement_certification');
     }
 
-    public function load(EntityId $id): ?array
+    public function load(EntityId $id, ?HistoryReadBudget $budget = null): ?array
     {
-        $budget = new HistoryReadBudget(maximumEvents: 64, maximumBytes: 8388608, maximumMilliseconds: 2000);
+        $budget ??= new HistoryReadBudget(maximumEvents: 64, maximumBytes: 8388608, maximumMilliseconds: 2000);
         $items = [];
         $cursor = null;
         $prior = null;
@@ -46,6 +46,7 @@ final readonly class StatementCertificationLedger
                     $event->playhead() !== count($items) + 1 ||
                     count($items) >= 64 || StatementCloseRules::id($d['payout'])->value !== $id->value ||
                     (string) $event->aggregateId() !== $id->value || $c->origin !== 'command' ||
+                    $stored->operation?->value !== $p['operation_id'] ||
                     $c->actor === null || $c->reason === null || $c->correlation?->value !== $p['operation_id'] ||
                     $p['intent'] !== LedgerSchema::hash([$d, $c->reason, $p['input_hash']]) ||
                     ($prior === null && $d['action'] !== 'certify') ||

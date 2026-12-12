@@ -180,3 +180,37 @@ if (
         "Accounting lost its independent current duties.",
     );
 }
+
+$command = 'sis:projections:ledger-indexes';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$mode = \Application\Provider\MaintenanceServiceProvider::mode($app);
+$recover = static function (array $args, int $exit, string $status) use ($kernel, $command): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($args + ['command' => $command, '--json' => true]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Ledger index recovery returned an unexpected status.');
+    }
+};
+$periodKey = ['id' => $period];
+$periodRow = $sis->sql->one('sis_gl_periods', $periodKey);
+$sis->sql->update('sis_gl_periods', ['position' => 1], $periodKey);
+try {
+    $recover(['--book' => 'USD'], 0, 'ready');
+    $recover(['--certification' => $period, '--apply' => true], 2, 'invalid_input');
+    $recover(['--period' => $period], 3, 'needs_reconciliation');
+    $recover(['--period' => $period, '--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recover(['--period' => $period, '--apply' => true], 0, 'applied');
+    $recover(['--period' => $period], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($periodRow !== $sis->sql->one('sis_gl_periods', $periodKey)) {
+    throw new RuntimeException('Ledger index recovery changed the retained period.');
+}

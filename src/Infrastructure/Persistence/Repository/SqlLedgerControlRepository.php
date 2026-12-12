@@ -125,17 +125,14 @@ final readonly class SqlLedgerControlRepository implements LedgerControlReposito
 
     public function addMovement(array $row): void
     {
-        $row["source_key"] =
-        $row["entry_operation"] === null
+        $this->sql->insert("sis_gl_movements", ["source_key" => self::movementSourceKey($row)] + $row);
+    }
+
+    public static function movementSourceKey(array $row): string
+    {
+        return $row["entry_operation"] === null
         ? hash("sha256", "movement:" . $row["id"])
-        : hash(
-            "sha256",
-            "source:" .
-                        $row["account_id"] .
-                        ":" .
-                        $row["entry_operation"],
-        );
-        $this->sql->insert("sis_gl_movements", $row);
+        : hash("sha256", "source:" . $row["account_id"] . ":" . $row["entry_operation"]);
     }
 
     public function movements(string $period, int $after, int $through): array

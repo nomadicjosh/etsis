@@ -32,11 +32,11 @@ final class ProcessorStatementFixture
     public int $calls = 0;
     public ?\Closure $during = null;
 
-    public function __construct(int $count = 1, ?AuditTrail $audit = null)
+    public function __construct(int $count = 1, ?AuditTrail $audit = null, ?\SisFixture $fixture = null)
     {
         require_once __DIR__ . "/SettlementFixture.php";
         require_once __DIR__ . "/NoRemoteImports.php";
-        $this->f = new SettlementFixture();
+        $this->f = new SettlementFixture($fixture);
         $g = $this->f->g;
         $s = $g->sis;
         $s->sql->update(

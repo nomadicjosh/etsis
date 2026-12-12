@@ -1134,3 +1134,8 @@ Fee policy settings, retained payments and receipt delivery now save encrypted r
 ## Settlement and general ledger journal recovery
 
 The maintenance command restores a selected processor settlement view or general ledger journal header. It verifies original operation receipts, preserves later corrections and reversals, and restores report discovery without changing posted amounts. [Operator procedure](emergency-history-recovery.md#restore-settlement-and-general-ledger-journal-views).
+
+
+## Ledger period and statement certification recovery
+
+The maintenance command restores a currency book and a selected period's movement indexes from authenticated decisions, journal links, and receipts. Retained statement certifications can be independently verified after working inventory removal. [Operator procedure](emergency-history-recovery.md#restore-ledger-books-and-accounting-period-indexes).

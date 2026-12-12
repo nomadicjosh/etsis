@@ -21,10 +21,10 @@ final class StatementCertificationFixture
     public EntityId $id;
     public EntityId $settlement;
 
-    public function __construct(bool $settle = true, bool $zeroFee = false)
+    public function __construct(bool $settle = true, bool $zeroFee = false, ?\SisFixture $fixture = null)
     {
         require_once __DIR__ . '/ProcessorStatementFixture.php';
-        $f = $this->statement = new ProcessorStatementFixture();
+        $f = $this->statement = new ProcessorStatementFixture(fixture: $fixture);
         if ($zeroFee) {
             $f->f->source['fee_minor'] = 0;
             $f->f->source['net_minor'] = 12345;

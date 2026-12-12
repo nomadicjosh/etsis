@@ -337,6 +337,121 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testLedgerIndexRecoveryRestoresClosedPeriodAndMissingMovement(): void
+    {
+        require_once dirname(__DIR__) . '/Support/SettlementFixture.php';
+        $s = $this->fixture->sis;
+        $fixture = new \Tests\Support\SettlementFixture($s);
+        $review = $fixture->review();
+        $fixture->service->confirm($review['review_token']);
+        $ledger = $s->studentLedger();
+        $overview = $ledger->overview('USD');
+        $period = new EntityId($overview['periods'][0]['id']);
+        $scan = $ledger->reconcile($period);
+        self::assertTrue($scan['done']);
+        $close = $ledger->reviewClosing($period, false, $scan['continuation'], 'Fictional verified period closure.');
+        $ledger->confirm($close['review_token']);
+        $bookKey = ['currency' => 'USD'];
+        $periodKey = ['id' => $period->value];
+        $book = $s->sql->one('sis_gl_books', $bookKey);
+        $periodRow = $s->sql->one('sis_gl_periods', $periodKey);
+        $baseline = $this->fixture->facts();
+        $moves = $s->sql->fetch('SELECT * FROM sis_gl_movements WHERE period_id = ? ORDER BY ordinal', [$period->value]);
+        self::assertGreaterThan(1, count($moves));
+        $missing = $moves[0];
+        $damaged = $moves[array_key_last($moves)];
+        $s->sql->execute('DELETE FROM sis_gl_movements WHERE id = ?', [$missing['id']]);
+        $s->sql->update('sis_gl_movements', ['ordinal' => 99], ['id' => $damaged['id']]);
+        $s->sql->update('sis_gl_periods', ['position' => 1], $periodKey);
+        $s->sql->update('sis_gl_books', ['position' => 1], $bookKey);
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlLedgerIndexRecovery(
+            $s->sql,
+            $history,
+            $history,
+            $s->ledgerControl(),
+            new \Domain\Payments\Service\StatementCertificationLedger($history),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run('period', $period->value, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run('book', 'USD', false, 500));
+            self::assertSame('needs_reconciliation', $repair->run('period', $period->value, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $stream = new \Domain\Shared\EventSourcing\StreamReference(
+            new \Domain\Finance\ValueObject\LedgerPeriodId($period->value),
+            'ledger_period',
+        );
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $history->latest($stream)->operation->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['id']]);
+        try {
+            $repair->run('period', $period->value, true, 500);
+            self::fail('Recovery accepted a closed period with a missing original receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows('sis_gl_movements', ['event_id' => $missing['event_id']]));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run('book', 'USD', true, 500));
+        self::assertSame('applied', $repair->run('period', $period->value, true, 500));
+        self::assertSame('ready', $repair->run('period', $period->value, true, 500));
+        self::assertSame($book, $s->sql->one('sis_gl_books', $bookKey));
+        self::assertSame($periodRow, $s->sql->one('sis_gl_periods', $periodKey));
+        $restored = $s->sql->one('sis_gl_movements', ['event_id' => $missing['event_id']]);
+        unset($missing['id'], $missing['source_key'], $restored['id'], $restored['source_key']);
+        self::assertSame($missing, $restored);
+        self::assertSame($damaged, $s->sql->one('sis_gl_movements', ['id' => $damaged['id']]));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertTrue($s->ledgerControl()->period($period->value)['definition']['closed']);
+        self::assertTrue($ledger->reconcile($period)['done']);
+    }
+
+    public function testLedgerIndexRecoveryVerifiesCertificationAfterWorkingInventoryRemoval(): void
+    {
+        require_once dirname(__DIR__) . '/Support/StatementCertificationFixture.php';
+        $s = $this->fixture->sis;
+        $fixture = new \Tests\Support\StatementCertificationFixture(fixture: $s);
+        $fixture->save();
+        $fixture->save('reopen', 1);
+        $history = \EventStoreFixture::history($s->connection->queryBuilder());
+        $ledger = new \Domain\Payments\Service\StatementCertificationLedger($history);
+        $working = $fixture->statement->store->load($fixture->working, $s->access->actor);
+        $fixture->statement->service->remove($fixture->working, $working['version']);
+        $snapshot = $ledger->load($fixture->id);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $repair = new \Infrastructure\Projection\SqlLedgerIndexRecovery(
+            $s->sql, $history, $history, $s->ledgerControl(), $ledger, $mode, $s->transactions,
+        );
+        self::assertSame('ready', $repair->run('certification', $fixture->id->value, false, 500));
+        $stream = $ledger->stream($fixture->id);
+        $operation = $history->latest($stream)->operation->value;
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $operation]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation]);
+        try {
+            $repair->run('certification', $fixture->id->value, false, 500);
+            self::fail('Verification accepted a certification without its latest receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame($snapshot, $ledger->load($fixture->id));
+        self::assertSame('reopen', $snapshot['definition']['action']);
+        self::assertSame('ready', $repair->run('certification', $fixture->id->value, false, 500));
+    }
+
     public function testSettlementJournalRecoveryPreservesCorrectionAndReport(): void
     {
         require_once dirname(__DIR__) . '/Support/SettlementFixture.php';
