@@ -124,7 +124,7 @@ final readonly class StudentCatalogService
             $p = $this->lock($student, $assignment, $actor);
             $context = $this->context($p, $catalog, $version, $reason);
             $operation = EntityId::generate();
-            $revision = $this->revision($context);
+            $revision = self::revision($context);
             $this->audit->record($actor, "student.catalog_change_reviewed", $assignment);
             $this->authorize($actor);
             return [
@@ -217,7 +217,7 @@ final readonly class StudentCatalogService
                 return $result + ["student_id" => $student->value];
             }
             $context = $this->context($p, $catalog, $version, $reason);
-            $revision = $this->revision($context);
+            $revision = self::revision($context);
             $this->reviews->validate(
                 $reviewToken,
                 "student.cohort",
@@ -416,7 +416,7 @@ final readonly class StudentCatalogService
         ];
     }
     /** @param array<string,mixed> $context */
-    private function revision(#[\SensitiveParameter] array $context): string
+    public static function revision(#[\SensitiveParameter] array $context): string
     {
         return hash("sha256", json_encode($context, JSON_THROW_ON_ERROR));
     }

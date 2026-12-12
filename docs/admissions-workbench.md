@@ -428,7 +428,7 @@ original pursuit.
 
 The repair verifies the original student and pursuit ULIDs and the opening decisions and receipts for the
 missing rows. When the original pursuit had a recorded catalog release, recovery restores its initial
-binding to that exact release. The binding receives a new internal row ID. The repair preserves the original identities and their recorded references. Disposable notifications and catalog change records are outside this repair.
+binding to that exact release. The binding receives a new internal row ID. The repair preserves the original identities and their recorded references. Disposable notifications are outside this repair.
 
 Recovery replays later activity decisions to restore the current active flag and its matching activity marker. Every original activity receipt must verify. Recovery also replays later primary-program decisions and restores the designation marker when the current selection is the original pursuit. Recovery can also restore the student and primary marker when the current designation points to an active pursuit in the verified replacement chain. A separately assigned primary pursuit can also be restored when its independent opening assignment, current active status, and designation verify. Use the independent pursuit selector below for another missing separate assignment. Recovery also replays later pursuit status decisions, such as closure, and rebuilds the status marker. For a later cohort change, recovery verifies the selected catalog publication and its original receipt, then restores the recorded binding version. After a recorded replacement, recovery verifies the surviving receiving pursuit and the linked assignment and primary designation receipts before restoring the original row. For a graduated pursuit, the repair verifies the graduation history and matches each conferral to its recorded closure. Restore the pursuit first, then use graduation case and credential reporting recovery to restore any missing graduation views. Later corrections and revocations keep their recorded effect. The repair can also recreate a missing receiving pursuit from its verified opening assignment and linked designation. It restores the receiving status marker and any recorded opening catalog binding. The repair replays later cohort and status decisions on a missing receiving pursuit, verifies the selected catalog and receipts, and preserves the current primary designation. The repair follows successive replacements and restores missing pursuits together after checking each linked assignment and designation receipt. It supports up to 16 linked replacements within the configured event allowance. A longer chain returns `limited`. A competing identity or unverified source also requires the
 [isolated restore procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
@@ -448,8 +448,14 @@ The same transaction restores missing or damaged catalog bindings on those pursu
 release and binding version. A surviving binding keeps its internal row ID. A recreated binding receives
 a new internal row ID. For a later recorded cohort change, the command verifies the catalog publication
 and its receipt. If only the opening binding is recorded and a surviving version or change record
-indicates later history, the command stops for reconciliation. Catalog change records remain separate
-evidence. The command leaves them intact.
+indicates later history, the command stops for reconciliation.
+
+The command also restores missing or damaged action receipts for journaled cohort changes in the
+same batch. It recovers the original operation ID, actor, catalog transition, decision time, and
+encrypted note and review details from verified evidence. This lets an authorized retry of the
+original confirmation return the recorded result. An unverified publication or receipt, or an
+operation row claimed by another pursuit, blocks the batch. Changes that predate journal capture
+still need a matching backup if their original receipt is missing.
 
 
 ## Restore a missing independently assigned pursuit

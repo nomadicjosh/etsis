@@ -284,6 +284,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
             $mode,
             $s->transactions,
+            $s->dropCipher,
         );
         $studentId = new EntityId($enrolled['student_id']);
         $student = ['id' => $studentId->value];
@@ -669,6 +670,17 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             'version' => 0,
         ], $receivingCatalogKey);
         $damagedBinding = $s->sql->one('sis_student_catalogs', $receivingCatalogKey);
+        $originalChangeKey = ['id' => $cohort['operation_id']];
+        $receivingChangeKey = ['id' => $receivingCohort['operation_id']];
+        $electiveChangeKey = ['id' => $electiveCohort['operation_id']];
+        $expectedChanges = [];
+        foreach ([$originalChangeKey, $receivingChangeKey, $electiveChangeKey] as $key) {
+            $expectedChanges[] = $s->sql->one('sis_student_catalog_changes', $key);
+        }
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE id = ?', [$originalChangeKey['id']]);
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE id = ?', [$electiveChangeKey['id']]);
+        $s->sql->update('sis_student_catalog_changes', ['encrypted_note' => 'damaged'], $receivingChangeKey);
+        $damagedChange = $s->sql->one('sis_student_catalog_changes', $receivingChangeKey);
         $publicationReceipt = $s->sql->one('sis_history_operations', ['id' => $electiveCatalog->value]);
         $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$electiveCatalog->value]);
         try {
@@ -678,6 +690,8 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             self::assertSame([], $s->sql->rows('sis_student_catalogs', $catalogKey));
             self::assertSame([], $s->sql->rows('sis_student_catalogs', $electiveCatalogKey));
             self::assertSame($damagedBinding, $s->sql->one('sis_student_catalogs', $receivingCatalogKey));
+            self::assertSame([], $s->sql->rows('sis_student_catalog_changes', $originalChangeKey));
+            self::assertSame($damagedChange, $s->sql->one('sis_student_catalog_changes', $receivingChangeKey));
         }
         $s->sql->insert('sis_history_operations', $publicationReceipt);
 
@@ -718,6 +732,23 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             self::assertSame($old['catalog_id'], $restored['catalog_id']);
             self::assertSame($old['version'], $restored['version']);
         }
+
+        foreach ($expectedChanges as $expected) {
+            $actual = $s->sql->one('sis_student_catalog_changes', ['id' => $expected['id']]);
+            $expected['encrypted_note'] = $s->dropCipher->open($expected['encrypted_note']);
+            $actual['encrypted_note'] = $s->dropCipher->open($actual['encrypted_note']);
+            self::assertSame($expected, $actual);
+        }
+        $retriedCohort = $catalogs->commit(
+            $studentId,
+            $nonprimary,
+            $electiveCatalog,
+            new EntityId($electiveCohort['operation_id']),
+            $electiveCohort['version'],
+            'Fictional elective cohort selection.',
+            $electiveCohort['review_token'],
+        );
+        self::assertSame($electiveCatalog->value, $retriedCohort['catalog']['catalog_id']);
 
         $activityMarker = $s->sql->one('sis_student_activity', $student);
         $originalMarker = $s->sql->one('sis_program_status_streams', $pursuit);
@@ -1461,7 +1492,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $app = new EntityId($application['id']);
         $identities = new \Infrastructure\Projection\SqlMatriculationIdentityRecovery(
             $s->sql, $f->curriculum->r->history, $s->admissions, $s->decisionLedger(),
-            new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql), $mode, $s->transactions,
+            new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql), $mode, $s->transactions, $s->dropCipher,
         );
         $assignment = $s->sql->one('sis_student_programs', $where);
         $marker = $s->sql->one('sis_program_status_streams', $where);
