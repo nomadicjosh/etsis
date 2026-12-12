@@ -1169,3 +1169,8 @@ The maintenance command restores appointment and check-in routing from authentic
 ## Advising availability recovery
 
 The maintenance command restores individual availability windows and recurring series from authenticated operational records. It restores a series and its affected member rows atomically, preserves individual closures and existing bookings, and detects competing availability. [Operator procedure](academic-advising.md#restore-individual-and-recurring-advising-availability).
+
+
+## Booking policy and published meeting plan recovery
+
+The maintenance command restores advising booking policy routing and selected published meeting-plan pointers. It preserves policy confirmations and original meeting publications, with checks for missing policy predecessors and offering receipts. [Operator procedure](academic-advising.md#restore-booking-policy-and-published-class-meeting-views).

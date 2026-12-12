@@ -564,3 +564,21 @@ The command authenticates the saved records and restores the fields used by avai
 For `needs_reconciliation`, preserve a matching backup, drain writers, and rerun with `--apply` during maintenance. Reinspect for `ready` and verify the authorized availability view. For `schedule_conflict`, review the competing offer before retrying. A missing member or unreadable ciphertext requires the [matching backup procedure](emergency-history-recovery.md).
 
 The isolated PostgreSQL suite passed three advising recovery tests with 34 assertions. The availability cases verified coupled restoration, preservation of closure and bookings, refusal of a mismatched member artifact, and refusal of an overlapping offer.
+
+
+## Restore booking policy and published class meeting views
+
+Inspect the advising booking-policy history or select the original section ULID for a published meeting plan.
+
+~~~sh
+php codex sis:projections:booking-inputs --policy --json
+php codex sis:projections:booking-inputs --section=SECTION_ULID --json
+~~~
+
+Policy recovery reads the authenticated revisions and restores their routing order in one transaction, including when two revision numbers have been swapped. It preserves the original accepted receipts. A detected gap requires a matching backup. A missing newest revision may be visible only when compared with an independently retained checkpoint or backup.
+
+Meeting-plan recovery verifies the publication history, retained offering versions, and original receipts. It restores the pointer used by the student timetable and advising conflict checks. The original dates, room bindings, and published cancellations or empty plans retain their recorded meaning.
+
+For `needs_reconciliation`, preserve a matching backup, drain writers, and repeat the same command with `--apply` during maintenance. Reinspect for `ready` and check the authorized policy history or student timetable. Use `--limit=1..2000` to bound policy records or historical events. For `not_verified`, follow the [matching backup procedure](emergency-history-recovery.md).
+
+Isolated PostgreSQL passed four related recovery tests with 40 assertions. The booking-input cases verified swapped policy revisions and original confirmations, refusal for a missing policy predecessor or offering receipt, and restoration of the original student timetable.

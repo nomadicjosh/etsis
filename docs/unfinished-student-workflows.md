@@ -164,6 +164,8 @@ These gates are tracked separately from feature work. Passing a focused browser 
 - [x] [Restore a student cost-of-attendance estimate](cost-of-attendance.md#restore-standard-budgets-and-student-estimates). Preserve the exact selected standard, adjustments, and a recorded withdrawal.
 - [x] [Restore institutional grant fund views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify publications and preserve a later retirement.
 - [x] [Restore institutional award package views](institutional-financial-aid.md#restore-institutional-grant-funds-and-award-packages). Verify the original fund selection, disbursement, and return links.
+- [x] [Restore advising booking policy revision routing](academic-advising.md#restore-booking-policy-and-published-class-meeting-views). Restore the authenticated revision order and preserve original confirmations.
+- [x] [Restore a published section meeting plan view](academic-advising.md#restore-booking-policy-and-published-class-meeting-views). Restore timetable discovery from verified publications and original offering receipts.
 - [x] [Restore individual advising availability windows](academic-advising.md#restore-individual-and-recurring-advising-availability). Recover the retained offer and refuse conflicting availability.
 - [x] [Restore recurring advising availability and member routing](academic-advising.md#restore-individual-and-recurring-advising-availability). Recover the authenticated series and windows together and preserve individual closures.
 - [x] [Restore advising appointment routing and calendar fields](academic-advising.md#restore-advising-appointments-and-check-in-routing). Recover the authenticated schedule and detect competing bookings.

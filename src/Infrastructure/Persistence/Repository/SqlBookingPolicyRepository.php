@@ -24,6 +24,16 @@ final readonly class SqlBookingPolicyRepository implements BookingPolicyReposito
 
     private function open(#[\SensitiveParameter] array $row): BookingPolicyRevision
     {
+        $item = $this->retained($row);
+        if ($row['id'] !== $item->facts()['id'] || (string) $row['revision'] !== (string) $item->facts()['revision']) {
+            throw new CorruptHistoryException();
+        }
+        return $item;
+    }
+
+    /** Read an authenticated policy before comparing the routing revision. */
+    public function retained(#[\SensitiveParameter] array $row): BookingPolicyRevision
+    {
         try {
             if (!is_string($row['sealed_data']) || strlen($row['sealed_data']) > 16384) {
                 throw new CorruptHistoryException();
@@ -34,12 +44,6 @@ final readonly class SqlBookingPolicyRepository implements BookingPolicyReposito
                 10,
                 JSON_THROW_ON_ERROR
             ));
-            if (
-                $row['id'] !== $item->facts()['id']
-                || (string) $row['revision'] !== (string) $item->facts()['revision']
-            ) {
-                throw new CorruptHistoryException();
-            }
             return $item;
         } catch (Throwable) {
             throw new CorruptHistoryException();

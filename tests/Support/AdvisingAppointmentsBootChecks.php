@@ -346,3 +346,36 @@ if (
 ) {
     throw new RuntimeException('Advising recovery changed the recorded appointment.');
 }
+
+$command = 'sis:projections:booking-inputs';
+$console = $kernel->all()[$command]->getApplication();
+$autoExit = $console->isAutoExitEnabled();
+$console->setAutoExit(false);
+$key = ['id' => $classCommand['id']];
+$originalPolicy = $sis->sql->one('sis_advising_booking_policies', $key);
+$sis->sql->update('sis_advising_booking_policies', ['revision' => 999], $key);
+$recoverPolicy = static function (array $flags, int $exit, string $status) use ($kernel, $command): void {
+    $output = new \Symfony\Component\Console\Output\BufferedOutput();
+    $input = new \Symfony\Component\Console\Input\ArrayInput($flags + [
+        'command' => $command, '--policy' => true, '--json' => true,
+    ]);
+    if (
+        $kernel->handle($input, $output) !== $exit ||
+        json_decode($output->fetch(), true, flags: JSON_THROW_ON_ERROR) !== ['status' => $status]
+    ) {
+        throw new RuntimeException('Booking inputs recovery returned an unexpected status.');
+    }
+};
+try {
+    $recoverPolicy([], 3, 'needs_reconciliation');
+    $recoverPolicy(['--apply' => true], 1, 'maintenance_required');
+    $mode->down();
+    $recoverPolicy(['--apply' => true], 0, 'applied');
+    $recoverPolicy([], 0, 'ready');
+} finally {
+    $mode->up();
+    $console->setAutoExit($autoExit);
+}
+if ($originalPolicy !== $sis->sql->one('sis_advising_booking_policies', $key)) {
+    throw new RuntimeException('Booking-policy recovery changed the recorded revision.');
+}

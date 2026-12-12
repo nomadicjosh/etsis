@@ -39,10 +39,10 @@ final class AcademicTimetableFixture
     public Student $student;
     public Section $section;
 
-    public function __construct()
+    public function __construct(?SisFixture $sis = null)
     {
         require_once __DIR__ . '/CatalogWorkflowFixture.php';
-        $this->catalog = $c = new CatalogWorkflowFixture();
+        $this->catalog = $c = new CatalogWorkflowFixture($sis);
         $this->sis = $f = $c->sis;
         $f->clock->time = $f->clock->time->setTimezone(new DateTimeZone('America/Los_Angeles'));
         $this->student = $f->student($f->access->actor);

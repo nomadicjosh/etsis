@@ -337,6 +337,142 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testBookingInputsRecoveryRepairsSwappedPolicyRevisionsAndPreservesReceipts(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AdvisingAppointmentsFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\AdvisingAppointmentsFixture($s);
+        $policy = $f->policies();
+        $rules = \Domain\Advising\BookingPolicySnapshot::DEFAULTS;
+        $reviews = $accepted = [];
+        foreach ([0 => 3, 1 => 4] as $version => $maximum) {
+            $review = $policy->review(array_replace($rules, ['maximum_active' => $maximum]), $version, 'Fictional policy.');
+            $reviews[] = $review;
+            $accepted[] = $policy->save(
+                new EntityId($review['id']), $review['rules'], $version, $review['reason'], $review['review_token'],
+            );
+        }
+        $first = ['id' => $accepted[0]['id']];
+        $second = ['id' => $accepted[1]['id']];
+        $table = 'sis_advising_booking_policies';
+        $firstRow = $s->sql->one($table, $first);
+        $secondRow = $s->sql->one($table, $second);
+        $baseline = $this->fixture->facts();
+        $s->sql->update($table, ['revision' => -1], $first);
+        $s->sql->update($table, ['revision' => 1], $second);
+        $s->sql->update($table, ['revision' => 2], $first);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlBookingPolicyRecovery(
+            $s->sql,
+            new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run(true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run(false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->execute('DELETE FROM sis_advising_booking_policies WHERE id = ?', [$first['id']]);
+        try {
+            $repair->run(true, 500);
+            self::fail('Booking policy recovery accepted missing predecessor evidence.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('1', (string) $s->sql->one($table, $second)['revision']);
+        }
+        $s->sql->insert($table, array_replace($firstRow, ['revision' => 2]));
+        self::assertSame('applied', $repair->run(true, 500));
+        self::assertSame('ready', $repair->run(true, 500));
+        self::assertSame($firstRow, $s->sql->one($table, $first));
+        self::assertSame($secondRow, $s->sql->one($table, $second));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame(4, $policy->snapshot()->rules['maximum_active']);
+        foreach ($reviews as $index => $review) {
+            self::assertSame($accepted[$index], $policy->save(
+                new EntityId($review['id']), $review['rules'], $index, $review['reason'], $review['review_token'],
+            ));
+        }
+    }
+
+    public function testBookingInputsRecoveryRestoresPublishedMeetingPlanAndTimetable(): void
+    {
+        require_once dirname(__DIR__) . '/Support/AcademicTimetableFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \Tests\Support\AcademicTimetableFixture($s);
+        $section = $f->section->id;
+        $f->publish();
+        $booking = $f->bookings->request($s->room('FICT.RECOVERY.101', 40), 'Fictional room approval.', [
+            new \Domain\Scheduling\TimeSlot(
+                new \DateTimeImmutable('2026-08-10T10:00:00-07:00'),
+                new \DateTimeImmutable('2026-08-10T11:00:00-07:00'),
+            ),
+        ], section: $section);
+        $f->bookings->approve($booking->id, 0);
+        $f->publish();
+        $table = 'sis_section_meeting_plans';
+        $key = ['id' => $section->value];
+        $row = $s->sql->one($table, $key);
+        $timetable = $f->service()->timetable($s->term);
+        $baseline = $this->fixture->facts();
+        $s->sql->execute('DELETE FROM sis_section_meeting_plans WHERE id = ?', [$section->value]);
+        $reader = new \Domain\Registration\Service\PublishedSectionMeetingPlanReader($f->plans, $f->history);
+        $faculty = new \Domain\Registration\Service\FacultyScheduleService(
+            new \Infrastructure\Persistence\Repository\SqlFacultyScheduleRepository($s->sql),
+            new \Infrastructure\Persistence\Repository\SqlRegistrationScheduleRepository($s->sql),
+            $f->history,
+            $reader,
+        );
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlMeetingPlanRecovery(
+            $s->sql, $f->history, $faculty, $mode, $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($section, true, 500));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($section, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $offering = new \Domain\Shared\EventSourcing\StreamReference(
+            new \Domain\Registration\ValueObject\SectionPublicationId($section->value),
+            'section_publication',
+        );
+        $operation = $f->history->latest($offering)->operation->value;
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $operation]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$operation]);
+        try {
+            $repair->run($section, true, 500);
+            self::fail('Meeting-plan recovery accepted a missing offering receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertSame([], $s->sql->rows($table, $key));
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        self::assertSame('applied', $repair->run($section, true, 500));
+        self::assertSame('ready', $repair->run($section, true, 500));
+        self::assertSame($row, $s->sql->one($table, $key));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame($timetable, $f->service()->timetable($s->term));
+    }
+
     public function testAdvisingAvailabilityRecoveryPreservesSeriesClosuresAndBookings(): void
     {
         require_once dirname(__DIR__) . '/Support/AdvisingAvailabilityFixture.php';
