@@ -128,6 +128,36 @@ final readonly class SqlMatriculationIdentityRecovery
                 $selected = $selectedId === $pursuit
                     ? $pursuitState->facts()
                     : ($receivingPlans[$selectedId]['sis_student_programs']['wanted'] ?? null);
+                if ($selected === null && !array_key_exists($selectedId, $receivingRows)) {
+                    $source = new StreamReference(new StudentProgramStatusId($selectedId), 'student_program_status');
+                    $opening = $budget->page($this->history, $source, limit: 1)->events[0]
+                        ?? throw new CorruptHistoryException();
+                    if (
+                        $opening->operation?->value !== $selectedId ||
+                        $opening->context->correlation?->value !== $selectedId
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $receivingRows[$selectedId] = null;
+                    $selectedState = $this->pursuit(
+                        $opening,
+                        $selection + ['student_id' => $student, 'person_id' => $person->value],
+                        $budget,
+                        $openingAnchors,
+                        $receipts,
+                        $receivingRows,
+                        $receivingPlans,
+                        $receivingCatalogs,
+                    );
+                    $selected = $selectedState->facts();
+                    $receivingPlans[$selectedId] = $this->missingPursuitPlan(
+                        $selectedState,
+                        $budget,
+                        $openingAnchors,
+                        $receipts,
+                        $receivingCatalogs,
+                    );
+                }
                 if (
                     $selected === null || $selected['status'] !== 'active' ||
                     $selected['student_id'] !== $student || $selected['program_id'] !== $selection['program_id'] ||
@@ -497,36 +527,49 @@ final readonly class SqlMatriculationIdentityRecovery
             throw new CorruptHistoryException();
         }
         if ($row === null) {
-            $key = ['assignment_id' => $receiving];
-            if (
-                isset($receivingPlans[$receiving]) ||
-                $this->sql->rows('sis_student_programs', ['student_id' => $student] + $route, 1) !== [] ||
-                $this->sql->rows('sis_student_catalogs', $key, 1) !== [] ||
-                $this->sql->rows('sis_student_catalog_changes', $key, 1) !== []
-            ) {
-                throw new CorruptHistoryException();
-            }
-            $plan = [
-                'sis_student_programs' => ['before' => null, 'wanted' => $state->facts()],
-                'sis_program_status_streams' => [
-                    'before' => $this->evidence->row('sis_program_status_streams', $receiving),
-                    'wanted' => ['id' => $receiving, 'student_id' => $student, 'stream_version' => $state->playhead(),
-                        'last_decision_id' => $state->decision()],
-                ],
-            ];
-            $cohort = $state->cohort() ?? $state->assignmentSource()['cohort'];
-            if ($cohort !== null) {
-                if ($state->cohortVersion() !== null) {
-                    $this->verifyCatalogPublication($cohort, new EntityId($route['program_id']), $budget, $anchors, $receipts);
-                }
-                $receivingCatalogs[] = [$cohort, $route['program_id'], $this->catalog($cohort, $route['program_id'])];
-                $plan['sis_student_catalogs'] = ['before' => null, 'wanted' => [
-                    'id' => EntityId::generate()->value, 'assignment_id' => $receiving,
-                    'catalog_id' => $cohort['catalog_id'], 'version' => $state->cohortVersion() ?? 0,
-                ]];
-            }
-            $receivingPlans[$receiving] = $plan;
+            $receivingPlans[$receiving] = $this->missingPursuitPlan($state, $budget, $anchors, $receipts, $receivingCatalogs);
         }
+    }
+
+    private function missingPursuitPlan(
+        \Domain\Student\StudentProgramStatus $state,
+        HistoryReadBudget $budget,
+        array &$anchors,
+        array &$receipts,
+        array &$receivingCatalogs,
+    ): array {
+        $facts = $state->facts();
+        $receiving = $facts['id'];
+        $student = $facts['student_id'];
+        $route = array_intersect_key($facts, ['program_id' => true, 'entry_term_id' => true]);
+        $key = ['assignment_id' => $receiving];
+        if (
+            $this->sql->rows('sis_student_programs', ['student_id' => $student] + $route, 1) !== [] ||
+            $this->sql->rows('sis_student_catalogs', $key, 1) !== [] ||
+            $this->sql->rows('sis_student_catalog_changes', $key, 1) !== []
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $plan = [
+            'sis_student_programs' => ['before' => null, 'wanted' => $state->facts()],
+            'sis_program_status_streams' => [
+                'before' => $this->evidence->row('sis_program_status_streams', $receiving),
+                'wanted' => ['id' => $receiving, 'student_id' => $student, 'stream_version' => $state->playhead(),
+                    'last_decision_id' => $state->decision()],
+            ],
+        ];
+        $cohort = $state->cohort() ?? $state->assignmentSource()['cohort'];
+        if ($cohort !== null) {
+            if ($state->cohortVersion() !== null) {
+                $this->verifyCatalogPublication($cohort, new EntityId($route['program_id']), $budget, $anchors, $receipts);
+            }
+            $receivingCatalogs[] = [$cohort, $route['program_id'], $this->catalog($cohort, $route['program_id'])];
+            $plan['sis_student_catalogs'] = ['before' => null, 'wanted' => [
+                'id' => EntityId::generate()->value, 'assignment_id' => $receiving,
+                'catalog_id' => $cohort['catalog_id'], 'version' => $state->cohortVersion() ?? 0,
+            ]];
+        }
+        return $plan;
     }
 
     private function replacementCompanion(

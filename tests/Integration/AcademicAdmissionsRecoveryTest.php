@@ -545,6 +545,40 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($closedRow, $s->sql->one('sis_student_programs', $pursuit));
         self::assertSame($acceptedClosure, $assignmentService->changeProgram($studentId, $laterChange['review_token']));
 
+        $independentProgram = EntityId::generate();
+        $s->sql->insert('sis_programs', [
+            'id' => $independentProgram->value, 'code' => 'INDEPENDENT', 'title' => 'Fictional separate program',
+        ]);
+        $independent = $s->assignProgram($studentId, $independentProgram, $s->term);
+        $select($independent);
+        $independentKey = ['id' => $independent->value];
+        $independentRow = $s->sql->one('sis_student_programs', $independentKey);
+        $independentPrimary = $s->sql->one('sis_primary_program_streams', $student);
+        $independentStudent = $s->sql->one('sis_students', $student);
+        foreach ([$pursuit, $receivingKey, $latestKey, $independentKey] as $missing) {
+            $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$missing['id']]);
+            $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$missing['id']]);
+            $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$missing['id']]);
+        }
+        $s->sql->execute('DELETE FROM sis_primary_program_streams WHERE id = ?', [$student['id']]);
+        $s->sql->execute('DELETE FROM sis_students WHERE id = ?', [$student['id']]);
+        $assignmentReceipt = $s->sql->one('sis_history_operations', $independentKey);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$independent->value]);
+        try {
+            $identities->run($id, true, 500);
+            self::fail('Recovery accepted a separate primary pursuit with a missing assignment receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_students', $student));
+        }
+        $s->sql->insert('sis_history_operations', $assignmentReceipt);
+        self::assertSame('applied', $identities->run($id, true, 500));
+        self::assertSame($independentStudent, $s->sql->one('sis_students', $student));
+        self::assertSame($independentPrimary, $s->sql->one('sis_primary_program_streams', $student));
+        self::assertSame($independentRow, $s->sql->one('sis_student_programs', $independentKey));
+        self::assertSame($independent->value, $s->primaryProgramLedger()->current(
+            $s->admissions->student($studentId),
+        )['assignment_id']);
+
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void
