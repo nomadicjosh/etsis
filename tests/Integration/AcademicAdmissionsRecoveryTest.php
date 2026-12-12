@@ -382,6 +382,21 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $select($replacementPursuit);
         $status = $s->programStatusService();
         $originalPursuit = new EntityId($pursuit['id']);
+        require_once dirname(__DIR__) . '/Support/ProgramPublicationFixture.php';
+        $publisher = new \ProgramPublicationFixture($s);
+        $year = new EntityId($s->sql->one('sis_term_calendar', ['id' => $term->value])['academic_year_id']);
+        $publicationReview = $publisher->service->review($target, $year, 'Fictional replacement cohort.');
+        $catalogId = new EntityId($publisher->service->publish($target, $publicationReview['review_token'])['operation_id']);
+        $catalogs = $s->studentCatalogs();
+        $cohort = $catalogs->review(
+            $studentId, $originalPursuit, $catalogId, $catalogs->view($studentId, $originalPursuit)['version'],
+            'Fictional cohort change.',
+        );
+        $catalogs->commit(
+            $studentId, $originalPursuit, $catalogId, new EntityId($cohort['operation_id']), $cohort['version'],
+            'Fictional cohort change.', $cohort['review_token'],
+        );
+        $revisedBinding = $s->sql->one('sis_student_catalogs', $catalogKey);
         $closure = $status->review($studentId, $originalPursuit, false, hash('sha256', json_encode([
             $originalPursuit->value, $studentId->value, $target->value, $term->value, 'active',
         ], JSON_THROW_ON_ERROR)), 'Fictional closure of the original pursuit.');
@@ -389,6 +404,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $closedRow = $s->sql->one('sis_student_programs', $pursuit);
         $closedMarker = $s->sql->one('sis_program_status_streams', $pursuit);
         $laterStudent = $s->sql->one('sis_students', $student);
+        $s->sql->execute('DELETE FROM sis_student_catalog_changes WHERE assignment_id = ?', [$pursuit['id']]);
         $s->sql->execute('DELETE FROM sis_student_catalogs WHERE assignment_id = ?', [$pursuit['id']]);
         $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$pursuit['id']]);
         $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit['id']]);
@@ -401,7 +417,19 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             self::assertSame([], $s->sql->rows('sis_student_programs', $pursuit));
         }
         $s->sql->insert('sis_history_operations', $closureReceipt);
+        $publicationReceipt = $s->sql->one('sis_history_operations', ['id' => $catalogId->value]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$catalogId->value]);
+        try {
+            $identities->run($id, true, 500);
+            self::fail('Pursuit recovery accepted a missing cohort publication receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_student_programs', $pursuit));
+        }
+        $s->sql->insert('sis_history_operations', $publicationReceipt);
         self::assertSame('applied', $identities->run($id, true, 500));
+        $restoredBinding = $s->sql->one('sis_student_catalogs', $catalogKey);
+        self::assertSame($catalogId->value, $restoredBinding['catalog_id']);
+        self::assertSame($revisedBinding['version'], $restoredBinding['version']);
         self::assertSame($closedRow, $s->sql->one('sis_student_programs', $pursuit));
         self::assertSame($closedMarker, $s->sql->one('sis_program_status_streams', $pursuit));
         self::assertSame($laterStudent, $s->sql->one('sis_students', $student));

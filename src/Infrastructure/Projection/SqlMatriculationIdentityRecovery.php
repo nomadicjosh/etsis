@@ -115,7 +115,7 @@ final readonly class SqlMatriculationIdentityRecovery
                 if ($primaryState !== null && $pursuitState->facts()['status'] !== 'active') {
                     throw new CorruptHistoryException();
                 }
-                $cohort = $pursuitState->assignmentSource()['cohort'];
+                $cohort = $pursuitState->cohort() ?? $pursuitState->assignmentSource()['cohort'];
             }
             $check = $this->ledger->inspect(
                 $this->applications->application($application),
@@ -132,6 +132,9 @@ final readonly class SqlMatriculationIdentityRecovery
                 throw new CorruptHistoryException();
             }
 
+            if ($pursuitState?->cohortVersion() !== null) {
+                $this->verifyCatalogPublication($cohort, new EntityId($facts['program_id']), $budget, $openingAnchors, $receipts);
+            }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $plan = [];
             if ($beforeStudent === null) {
@@ -174,7 +177,7 @@ final readonly class SqlMatriculationIdentityRecovery
                 }
                 $plan['sis_student_catalogs'] = ['before' => null, 'wanted' => [
                     'id' => EntityId::generate()->value, 'assignment_id' => $pursuit,
-                    'catalog_id' => $cohort['catalog_id'], 'version' => 0,
+                    'catalog_id' => $cohort['catalog_id'], 'version' => $pursuitState->cohortVersion() ?? 0,
                 ]];
             }
             $this->assertRecoverable($facts, $beforeStudent, $beforePursuit);
@@ -343,7 +346,8 @@ final readonly class SqlMatriculationIdentityRecovery
                 if (
                     $stored->operation?->value !== $payload['decision_id'] ||
                     $stored->context->origin !== 'command' ||
-                    ($event->playhead() > 1 && !$event instanceof \Domain\Student\Event\StudentProgramStatusWasChanged) ||
+                    ($event->playhead() > 1 && !$event instanceof \Domain\Student\Event\StudentProgramStatusWasChanged &&
+                        !$event instanceof \Domain\Student\Event\StudentCohortWasChanged) ||
                     ($event->playhead() === 1 && (
                         !$event instanceof \Domain\Student\Event\StudentProgramWasAssigned ||
                         $payload['assignment'] != $identity + ['status' => 'active'] ||
@@ -359,13 +363,47 @@ final readonly class SqlMatriculationIdentityRecovery
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
         if (
-            $root->playhead() !== (int) $anchor['version'] || $root->cohortVersion() !== null ||
+            $root->playhead() !== (int) $anchor['version'] ||
             array_intersect_key($root->facts() ?? [], $identity) != $identity
         ) {
             throw new CorruptHistoryException();
         }
         $anchors[] = [$stream, $anchor];
         return $root;
+    }
+
+    private function verifyCatalogPublication(
+        array $cohort,
+        EntityId $program,
+        HistoryReadBudget $budget,
+        array &$anchors,
+        array &$receipts,
+    ): void {
+        $catalog = new EntityId($cohort['catalog_id']);
+        $stream = new StreamReference(
+            new \Domain\Catalog\ValueObject\ProgramPublicationId($program->value),
+            'program_publication'
+        );
+        $anchor = $this->evidence->anchor($stream);
+        [$release] = $this->catalog($cohort, $program->value);
+        $reader = new \Domain\Catalog\Service\PublishedProgramReader(
+            $this->history,
+            new \Infrastructure\Persistence\Repository\SqlProgramDefinitionRepository($this->sql),
+        );
+        $publication = $reader->version($program, new EntityId($cohort['year_id']), $catalog, $budget);
+        if (
+            $publication === null || (string) $release['published'] !== '1' ||
+            $publication['catalog_revision'] !== $cohort['revision'] ||
+            $publication['academic_year_code'] !== $cohort['year_code'] ||
+            $publication['definition']['code'] !== $cohort['program_code'] ||
+            $publication['definition']['title'] !== $cohort['program_title'] ||
+            $release['program_code'] !== $cohort['program_code'] || $release['program_title'] !== $cohort['program_title'] ||
+            isset($receipts[$catalog->value])
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $anchors[] = [$stream, $anchor];
+        $receipts[$catalog->value] = ['stream' => $anchor['id'], 'count' => 1];
     }
 
     private function catalog(array $cohort, string $program): array
