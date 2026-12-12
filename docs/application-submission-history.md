@@ -244,3 +244,24 @@ transaction as the accepted action. Earlier submissions depend on their readable
 matched backup. Working or cancelled correction requests require their own recovery evidence. If neither
 artifact source is readable or a required receipt fails verification, follow the
 [matched backup and protected evidence procedure](emergency-history-recovery.md).
+
+## Restore pending and cancelled answer correction requests
+
+Use the original application and correction-request ULIDs. Verify or restore submitted answer artifacts
+first. The request selector repairs one working or cancelled request at a time.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --answer-request=REQUEST_ULID --json
+~~~
+
+For `needs_reconciliation`, [preserve a matched backup and drain writers](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+Repeat with `--apply` during maintenance, then inspect again for `ready` and check the authorized answer
+request view. Recovery preserves the original request and cancellation receipts, application ordering counter,
+and any later request. A missing captured pending request blocks admissions review until the record can be
+verified again.
+
+Migration `20261211000004_CreateSisAnswerRequestRecoveryCopies` adds transactional copies for new and
+updated requests. A submitted revision uses the submitted answer artifact recovery procedure. Its working copy
+is removed as part of the accepted resubmission. Earlier requests without a copy depend on their readable
+encrypted state or a matched backup. Conflicting pending requests, mismatched ownership, or unverified artifacts
+require isolated reconciliation.

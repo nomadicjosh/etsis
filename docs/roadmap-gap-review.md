@@ -1162,6 +1162,8 @@ The maintenance command verifies recorded offers and their receipts and restores
 
 [Answer artifact recovery](application-submission-history.md#verify-offers-and-restore-submitted-answer-revision-headers) now restores missing or unreadable original and revised answers from encrypted copies captured on submission. The repair verifies the recorded form, fingerprints, and operation receipts. Artifacts recorded before copy capture still depend on the live encrypted record or matched backup.
 
+[Answer correction request recovery](application-submission-history.md#restore-pending-and-cancelled-answer-correction-requests) restores captured pending and cancelled requests and their receipts. The supported repair preserves any newer request and rejects a request already fulfilled by a recorded resubmission.
+
 
 ## Advising appointment and check-in recovery
 

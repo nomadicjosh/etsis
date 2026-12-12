@@ -13,6 +13,8 @@ use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlApplicationRevisionRepository implements ApplicationRevisionRepository
 {
+    public const string REQUEST_COPIES = 'sis_answer_request_recovery_copies';
+
     public function __construct(
         private SqlRecords $sql,
         private MessageCipher $cipher,
@@ -29,22 +31,39 @@ final readonly class SqlApplicationRevisionRepository implements ApplicationRevi
     }
     public function find(EntityId $id): ?array
     {
-        $rows = $this->sql->rows('sis_application_revisions', ['id' => $id->value], 1);
-        $r = $rows[0] ?? null;
+        $r = $this->sql->rows('sis_application_revisions', ['id' => $id->value], 1)[0] ?? null;
+        $copy = $this->sql->rows(self::REQUEST_COPIES, ['id' => $id->value], 1)[0] ?? null;
+        $this->assertRequestCopy($r, $copy);
         return $r === null ? null : $this->open($r);
     }
+
     public function pending(EntityId $application): ?array
     {
-        $rows = $this->sql->rows(
-            "sis_application_revisions",
-            ["application_id" => $application->value, "status" => "requested"],
-            2,
-        );
-        if (count($rows) > 1) {
+        $key = ['application_id' => $application->value, 'status' => 'requested'];
+        $rows = $this->sql->rows('sis_application_revisions', $key, 2);
+        $copies = $this->sql->rows(self::REQUEST_COPIES, $key, 2);
+        if (count($rows) > 1 || count($copies) > 1) {
             throw new CorruptHistoryException();
         }
-        return isset($rows[0]) ? $this->open($rows[0]) : null;
+        $r = $rows[0] ?? null;
+        $this->assertRequestCopy($r, $copies[0] ?? null);
+        if ($r === null) {
+            return null;
+        }
+        $record = $this->find(new EntityId($r['id']));
+        if (($record['status'] ?? null) !== 'requested' || $record['application_id'] !== $application->value) {
+            throw new ConcurrentModificationException('The correction request changed. Reload it.');
+        }
+        return $record;
     }
+
+    private function assertRequestCopy(?array $row, ?array $copy): void
+    {
+        if ($copy !== null && ($row === null || array_replace($copy, array_intersect_key($row, $copy)) !== $copy)) {
+            throw new CorruptHistoryException();
+        }
+    }
+
     private function open(#[\SensitiveParameter] array $row): array
     {
         $record = $this->decode($row);
@@ -67,6 +86,64 @@ final readonly class SqlApplicationRevisionRepository implements ApplicationRevi
             throw new CorruptHistoryException();
         }
         return $record;
+    }
+
+    /** Authenticate working state and verify the immutable request and cancellation receipts. */
+    public function retainedRequest(#[\SensitiveParameter] array $row): array
+    {
+        $record = $this->decode($row);
+        if (
+            $record['id'] !== $row['id'] ||
+            !in_array($record['status'], ['requested', 'cancelled'], true) ||
+            $record['artifact'] !== null ||
+            $record['version'] !== ($record['status'] === 'requested' ? 0 : 1)
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $receipt = $record['request_receipt'];
+        $this->assertReceipt($receipt, $record, 'request', 'requested');
+        if ($receipt['actor'] !== $record['requested_by'] || !is_string($record['requested_at'])) {
+            throw new CorruptHistoryException();
+        }
+        if ($record['status'] === 'cancelled') {
+            $cancellation = $record['cancellation'];
+            if (
+                !is_array($cancellation) || !is_string($cancellation['reason'] ?? null) ||
+                !is_string($cancellation['at'] ?? null)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->assertReceipt($cancellation, $record, 'cancel', 'cancelled');
+        } elseif ($record['cancellation'] !== null) {
+            throw new CorruptHistoryException();
+        }
+        return $record;
+    }
+
+    private function assertReceipt(array $receipt, array $record, string $action, string $status): void
+    {
+        $result = $receipt['result'] ?? [];
+        if (
+            !is_string($receipt['operation'] ?? null) || !is_string($receipt['actor'] ?? null) ||
+            !is_array($result) || count($result) !== 4 ||
+            ($result['application_id'] ?? null) !== $record['application_id'] ||
+            ($result['revision_id'] ?? null) !== $record['id'] ||
+            ($result['action'] ?? null) !== $action || ($result['status'] ?? null) !== $status
+        ) {
+            throw new CorruptHistoryException();
+        }
+        new EntityId($receipt['operation']);
+        new EntityId($receipt['actor']);
+    }
+
+    public function readable(#[\SensitiveParameter] array $row): bool
+    {
+        try {
+            $this->decode($row);
+            return true;
+        } catch (CorruptHistoryException) {
+            return false;
+        }
     }
 
     private function decode(#[\SensitiveParameter] array $row): array
@@ -159,10 +236,26 @@ final readonly class SqlApplicationRevisionRepository implements ApplicationRevi
                 "The correction request changed. Reload it.",
             );
         }
+        $key = ['id' => $row['id']];
+        $copy = $this->sql->rows(self::REQUEST_COPIES, $key, 1)[0] ?? null;
         if ($record['status'] === 'submitted') {
             $this->sql->insert('sis_application_revision_copies', [
                 'id' => $row['id'], 'sealed_data' => $row['sealed_data'],
             ]);
+            if ($copy !== null) {
+                $this->sql->execute(
+                    'DELETE FROM ' . $this->sql->quote(self::REQUEST_COPIES) . ' WHERE ' . $this->sql->quote('id') . ' = ?',
+                    [$row['id']],
+                );
+            }
+        } else {
+            $this->retainedRequest($row);
+            $fields = array_intersect_key($row, array_flip(['id', 'application_id', 'status', 'sealed_data']));
+            if ($copy === null) {
+                $this->sql->insert(self::REQUEST_COPIES, $fields);
+            } elseif ($this->sql->update(self::REQUEST_COPIES, $fields, $key) !== 1) {
+                throw new ConcurrentModificationException('The correction request changed. Reload it.');
+            }
         }
         if (
             $this->sql->update(

@@ -23,6 +23,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
     protected string $description = 'Verify admissions offers and restore original and revised answers.';
     protected array $options = [
         ['application', null, 'required', 'Internal application ULID.'],
+        ['answer-request', null, 'required', 'Restore only the selected working or cancelled answer request.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
         ['apply', null, 'none', 'Restore verified answer artifacts during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
@@ -32,9 +33,10 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
     {
         try {
             $application = $this->getOptions('application');
+            $request = $this->getOptions('answer-request');
             $limit = $this->getOptions('events') ?? '500';
             if (
-                !is_string($application) || !is_string($limit) ||
+                !is_string($application) || !is_string($limit) || ($request !== null && !is_string($request)) ||
                 preg_match('/^[1-9][0-9]{0,3}$/D', $limit) !== 1 ||
                 (int) $limit > 2000
             ) {
@@ -44,6 +46,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
                 new EntityId($application),
                 $this->getOptions('apply') === true,
                 (int) $limit,
+                $request === null ? null : new EntityId($request),
             )];
         } catch (InvalidArgumentException) {
             $result = ['status' => 'invalid_input'];

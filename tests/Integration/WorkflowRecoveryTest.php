@@ -1137,9 +1137,8 @@ final class WorkflowRecoveryTest extends TestCase
         ));
     }
 
-    public function testApplicationArtifactsRecoveryPreservesSubmittedAnswersAndAcceptedOffer(): void
+    private function fictionalFormApplication(\SisFixture $s): EntityId
     {
-        $s = $this->fixture->sis;
         $person = $s->legacyPerson($s->access->actor, 'Fictional', 'Applicant');
         $forms = new \Domain\Admissions\Service\ApplicationFormService(
             new \Infrastructure\Persistence\Repository\SqlApplicationFormRepository($s->sql),
@@ -1153,9 +1152,93 @@ final class WorkflowRecoveryTest extends TestCase
             ['key' => 'statement', 'label' => 'Statement', 'type' => 'textarea', 'required' => true],
         ], null);
         $forms->publish($form->id, 0);
-        $id = $forms->submit(EntityId::generate(), $form->id, $person->id, $s->term, [
+        return $forms->submit(EntityId::generate(), $form->id, $person->id, $s->term, [
             'statement' => 'Fictional original.',
         ]);
+    }
+
+    public function testApplicationAnswerRequestRecoveryPreservesPendingAndCancelledRequests(): void
+    {
+        $s = $this->fixture->sis;
+        $id = $this->fictionalFormApplication($s);
+        $answers = $s->applicationRevisionService();
+        $first = $answers->review($id, 'request', ['instructions' => 'Fictional initial request.'], false);
+        $firstReceipt = $answers->commit($id, $first['review_token'], false);
+        $cancel = $answers->review($id, 'cancel', ['reason' => 'Fictional closure.'], false);
+        $cancelReceipt = $answers->commit($id, $cancel['review_token'], false);
+        $next = $answers->review($id, 'request', ['instructions' => 'Fictional second request.'], false);
+        $nextReceipt = $answers->commit($id, $next['review_token'], false);
+        $cancelId = new EntityId($cancelReceipt['revision_id']);
+        $pendingId = new EntityId($nextReceipt['revision_id']);
+        $closedKey = ['id' => $cancelId->value];
+        $pendingKey = ['id' => $pendingId->value];
+        $table = 'sis_application_revisions';
+        $copyTable = 'sis_answer_request_recovery_copies';
+        $closedRow = $s->sql->one($table, $closedKey);
+        $pendingRow = $s->sql->one($table, $pendingKey);
+        $baseline = $this->fixture->facts();
+        $s->sql->update($table, ['sealed_data' => 'Unreadable request'], $closedKey);
+        $s->sql->execute('DELETE FROM sis_application_revisions WHERE id = ?', [$pendingId->value]);
+        try {
+            $s->decisionService()->review($id, true, 'Fictional decision.');
+            self::fail('Admissions review ignored a missing pending correction request.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $pendingKey));
+        }
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlApplicationArtifactsRecovery(
+            $s->sql, \EventStoreFixture::history($s->connection->queryBuilder()), $s->admissions, $s->decisionLedger(),
+            new \Infrastructure\Persistence\Repository\SqlApplicationRevisionRepository($s->sql, $s->dropCipher),
+            $mode,
+            $s->transactions,
+        );
+        self::assertSame('maintenance_required', $repair->run($id, true, 500, $pendingId));
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($id, false, 500, $pendingId));
+            self::assertSame('needs_reconciliation', $repair->run($id, false, 500, $cancelId));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $s->sql->update($copyTable, ['sealed_data' => $closedRow['sealed_data']], $pendingKey);
+        try {
+            $repair->run($id, true, 500, $pendingId);
+            self::fail('Recovery accepted a different request ciphertext.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($table, $pendingKey));
+        }
+        $s->sql->update($copyTable, ['sealed_data' => $pendingRow['sealed_data']], $pendingKey);
+        self::assertSame('applied', $repair->run($id, true, 500, $pendingId));
+        self::assertSame('applied', $repair->run($id, true, 500, $cancelId));
+        self::assertSame('ready', $repair->run($id, true, 500, $cancelId));
+        self::assertSame($pendingRow, $s->sql->one($table, $pendingKey));
+        self::assertSame($closedRow, $s->sql->one($table, $closedKey));
+        self::assertSame($baseline, $this->fixture->facts());
+        self::assertSame($firstReceipt, $answers->commit($id, $first['review_token'], false));
+        self::assertSame($cancelReceipt, $answers->commit($id, $cancel['review_token'], false));
+        self::assertSame($pendingId->value, $s->applicationRevisions()->pending($id)['id']);
+
+        $revision = $answers->review($id, 'submit', [
+            'answers' => ['statement' => 'Fictional corrected answers.'], 'reason' => 'Fictional clarification.',
+        ], true);
+        $answers->commit($id, $revision['review_token'], true);
+        self::assertSame([], $s->sql->rows($copyTable, $pendingKey));
+        self::assertSame('submitted', $s->sql->one($table, $pendingKey)['status']);
+        $this->expectException(CorruptHistoryException::class);
+        $repair->run($id, true, 500, $pendingId);
+    }
+
+    public function testApplicationArtifactsRecoveryPreservesSubmittedAnswersAndAcceptedOffer(): void
+    {
+        $s = $this->fixture->sis;
+        $id = $this->fictionalFormApplication($s);
         $answers = $s->applicationRevisionService();
         $request = $answers->review($id, 'request', ['instructions' => 'Fictional request.'], false);
         $answers->commit($id, $request['review_token'], false);

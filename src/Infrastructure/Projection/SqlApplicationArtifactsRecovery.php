@@ -42,7 +42,7 @@ final readonly class SqlApplicationArtifactsRecovery
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
-    public function run(EntityId $id, bool $apply, int $limit): string
+    public function run(EntityId $id, bool $apply, int $limit, ?EntityId $answerRequest = null): string
     {
         if ($limit < 1 || $limit > 2000) {
             throw new InvalidArgumentException();
@@ -52,7 +52,7 @@ final readonly class SqlApplicationArtifactsRecovery
             return 'maintenance_required';
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
-        return $this->transactions->run(function () use ($id, $apply, $window, $budget): string {
+        return $this->transactions->run(function () use ($id, $apply, $window, $budget, $answerRequest): string {
             $route = $this->evidence->row('sis_applications', $id->value);
             if ($route === null) {
                 return 'not_found';
@@ -143,11 +143,30 @@ final readonly class SqlApplicationArtifactsRecovery
             ) {
                 throw new CorruptHistoryException();
             }
+            $requestCopyTable = SqlApplicationRevisionRepository::REQUEST_COPIES;
+            $copyTables = [self::SUBMISSIONS => self::SUBMISSION_COPIES, self::REVISIONS => self::REVISION_COPIES];
+            $verifyPending = false;
+            if ($answerRequest !== null) {
+                $requestId = $answerRequest->value;
+                if (isset($plan[self::REVISIONS][$requestId]) || ($plan[self::SUBMISSIONS] ?? []) === []) {
+                    throw new CorruptHistoryException();
+                }
+                $request = $this->requestPlan($requestId, $route, $identity);
+                if ($request === null) {
+                    return 'not_found';
+                }
+                $verifyPending = $request['wanted']['status'] === 'requested';
+                if ($verifyPending) {
+                    $this->assertPendingClaim($id->value, $requestId);
+                }
+                $plan = [self::REVISIONS => [$requestId => $request]];
+                $copyTables[self::REVISIONS] = $requestCopyTable;
+            }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
             $changed = false;
             foreach ($plan as $table => $items) {
-                $copyTable = $table === self::SUBMISSIONS ? self::SUBMISSION_COPIES : self::REVISION_COPIES;
+                $copyTable = $copyTables[$table];
                 foreach ($items as $artifact => $item) {
                     $budget->checkTime();
                     $scope = [$table => $item];
@@ -165,6 +184,9 @@ final readonly class SqlApplicationArtifactsRecovery
                     }
                 }
             }
+            if ($verifyPending) {
+                $this->assertPendingClaim($id->value, $answerRequest->value);
+            }
             if (
                 $this->evidence->row('sis_applications', $id->value) !== $route ||
                 $this->evidence->row('sis_persons', $person->value) !== $identity ||
@@ -180,6 +202,46 @@ final readonly class SqlApplicationArtifactsRecovery
             }
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function requestPlan(string $id, array $application, array $person): ?array
+    {
+        $before = $this->evidence->row(self::REVISIONS, $id);
+        $copy = $this->evidence->row(SqlApplicationRevisionRepository::REQUEST_COPIES, $id);
+        if ($before === null && $copy === null) {
+            return null;
+        }
+        $source = $copy ?? $before;
+        $record = $this->revisions->retainedRequest($source);
+        if (
+            $record['application_id'] !== $application['id'] ||
+            $record['owner_user_id'] === null || $record['owner_user_id'] !== $person['owner_user_id'] ||
+            ($record['status'] === 'requested' && $application['status'] !== 'submitted') ||
+            (($before['application_id'] ?? $application['id']) !== $application['id']) ||
+            ($copy !== null && ($copy['application_id'] !== $application['id'] || $copy['status'] !== $record['status'])) ||
+            $this->evidence->row(self::REVISION_COPIES, $id) !== null
+        ) {
+            throw new CorruptHistoryException();
+        }
+        if (
+            $before !== null && $before['sealed_data'] !== $source['sealed_data'] && $this->revisions->readable($before)
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $wanted = array_intersect_key($record, array_flip([
+            'id', 'application_id', 'owner_user_id', 'status', 'version',
+        ])) + ['sealed_data' => $source['sealed_data']];
+        return ['before' => $before, 'wanted' => $wanted, 'copy' => $copy];
+    }
+
+    private function assertPendingClaim(string $application, string $request): void
+    {
+        foreach ([self::REVISIONS, SqlApplicationRevisionRepository::REQUEST_COPIES] as $table) {
+            $rows = $this->sql->rows($table, ['application_id' => $application, 'status' => 'requested'], 2);
+            if ($rows !== [] && array_column($rows, 'id') !== [$request]) {
+                throw new CorruptHistoryException();
+            }
+        }
     }
 
     private function assertSubmissionClaim(string $application, string $submission): void
