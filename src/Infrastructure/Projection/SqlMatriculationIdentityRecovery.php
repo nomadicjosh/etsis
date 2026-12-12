@@ -227,9 +227,6 @@ final readonly class SqlMatriculationIdentityRecovery
         if ($student === null && $this->sql->rows('sis_student_programs', ['student_id' => $facts['student_id']], 1) !== []) {
             throw new CorruptHistoryException();
         }
-        if ($pursuit === null) {
-            $this->assertNoStream('graduation', $facts['assignment_id']);
-        }
     }
 
     private function primary(
@@ -341,6 +338,7 @@ final readonly class SqlMatriculationIdentityRecovery
             'program_id' => $facts['program_id'], 'entry_term_id' => $facts['entry_term_id'],
         ];
         $cursor = null;
+        $closures = [];
         do {
             $page = $budget->page($this->history, $stream, $cursor);
             if ($page->throughVersion !== (int) $anchor['version']) {
@@ -367,6 +365,9 @@ final readonly class SqlMatriculationIdentityRecovery
                 if ($event instanceof \Domain\Student\Event\StudentProgramWasReplaced) {
                     $this->verifyReplacement($stored, $facts['student_id'], $budget, $anchors, $receipts, $receivingRows);
                 }
+                if ($event instanceof \Domain\Student\Event\StudentProgramStatusWasChanged && $payload['status'] === 'closed') {
+                    $closures[$payload['decision_id']] = $stored;
+                }
                 $root->acceptHistorical($event);
                 SqlProjectionRecoveryEvidence::registerReceipt($receipts, $stored, $anchor['id']);
             }
@@ -378,6 +379,7 @@ final readonly class SqlMatriculationIdentityRecovery
         ) {
             throw new CorruptHistoryException();
         }
+        $this->verifyGraduation($facts, $root->facts()['status'], $closures, $budget, $anchors, $receipts);
         $anchors[] = [$stream, $anchor];
         return $root;
     }
@@ -510,11 +512,62 @@ final readonly class SqlMatriculationIdentityRecovery
         return [$release, $year];
     }
 
-    private function assertNoStream(string $type, string $id): void
-    {
-        if ($this->sql->rows('sis_history_streams', ['stream_type' => $type, 'aggregate_id' => $id], 1) !== []) {
+    private function verifyGraduation(
+        array $facts,
+        string $status,
+        array $closures,
+        HistoryReadBudget $budget,
+        array &$anchors,
+        array &$receipts,
+    ): void {
+        $stream = \Domain\Graduation\Service\GraduationReader::stream(new EntityId($facts['assignment_id']));
+        $anchor = $this->anchor($stream);
+        if ($anchor === null) {
+            if (
+                $this->evidence->row('sis_graduation_cases', $facts['assignment_id']) !== null ||
+                $this->evidence->row('sis_graduation_report_index', $facts['assignment_id']) !== null
+            ) {
+                throw new CorruptHistoryException();
+            }
+            return;
+        }
+
+        $root = \Domain\Graduation\GraduationCase::root($stream->aggregateId);
+        $cursor = null;
+        do {
+            $page = $budget->page($this->history, $stream, $cursor);
+            if ($page->throughVersion !== (int) $anchor['version']) {
+                throw new ConcurrentModificationException();
+            }
+            foreach ($page->events as $stored) {
+                $root->accept($stored);
+                $payload = $stored->event->payload();
+                $operation = $stored->operation;
+                if ($operation === null || $operation->value !== $payload['decision_id']) {
+                    throw new CorruptHistoryException();
+                }
+                if ($payload['action'] === 'confer') {
+                    $closureId = \Domain\Gradebook\ValueObject\PublishedGradeId::forVersion($operation, 'graduation.close');
+                    $closure = $closures[$closureId->value] ?? throw new CorruptHistoryException();
+                    if (
+                        $status !== 'closed' || $closure->context->correlation?->value !== $operation->value ||
+                        $closure->context->actor?->value !== $stored->context->actor?->value
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                }
+                SqlProjectionRecoveryEvidence::registerReceipt($receipts, $stored, $anchor['id']);
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        $state = $root->state();
+        if (
+            $root->playhead() !== (int) $anchor['version'] || $state['student_id'] !== $facts['student_id'] ||
+            $state['person_id'] !== $facts['person_id']
+        ) {
             throw new CorruptHistoryException();
         }
+        $anchors[] = [$stream, $anchor];
     }
 
     private function assertClaims(array $facts): void

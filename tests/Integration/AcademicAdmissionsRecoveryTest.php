@@ -1146,6 +1146,41 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('revoked', $reports->verified($reports->current($pursuit))['status']);
         self::assertNull($f->current()['credential']);
         self::assertSame($revoked, $facts());
+
+        $student = $s->admissions->student($f->curriculum->student);
+        $application = $s->sql->one('sis_applications', ['person_id' => $student->personId->value]);
+        $app = new EntityId($application['id']);
+        $identities = new \Infrastructure\Projection\SqlMatriculationIdentityRecovery(
+            $s->sql, $f->curriculum->r->history, $s->admissions, $s->decisionLedger(),
+            new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql), $mode, $s->transactions,
+        );
+        $assignment = $s->sql->one('sis_student_programs', $where);
+        $marker = $s->sql->one('sis_program_status_streams', $where);
+        $credential = $reports->verified($reports->current($pursuit));
+        foreach (['sis_student_catalog_changes', 'sis_student_catalogs', 'sis_student_specialization_requirements', 'sis_student_curriculum_components'] as $table) {
+            $s->sql->execute('DELETE FROM ' . $s->sql->quote($table) . ' WHERE assignment_id = ?', [$pursuit->value]);
+        }
+        foreach (['sis_student_requirements', 'sis_student_specializations', 'sis_graduation_cases'] as $table) {
+            $s->sql->execute('DELETE FROM ' . $s->sql->quote($table) . ' WHERE id = ?', [$pursuit->value]);
+        }
+        $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$pursuit->value]);
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$pursuit->value]);
+        $awardReceipt = $s->sql->one('sis_history_operations', ['id' => $award['operation_id']]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$award['operation_id']]);
+        try {
+            $identities->run($app, true, 500);
+            self::fail('Pursuit recovery accepted a missing conferral receipt.');
+        } catch (HistoryVerificationFailedException) {
+            self::assertSame([], $s->sql->rows('sis_student_programs', $where));
+        }
+        $s->sql->insert('sis_history_operations', $awardReceipt);
+        self::assertSame('needs_reconciliation', $identities->run($app, false, 500));
+        self::assertSame('applied', $identities->run($app, true, 500));
+        self::assertSame($assignment, $s->sql->one('sis_student_programs', $where));
+        self::assertSame($marker, $s->sql->one('sis_program_status_streams', $where));
+        self::assertSame('applied', $repair->run($pursuit, true, 500));
+        self::assertSame($credential, $reports->verified($reports->current($pursuit)));
+
     }
 
     public function testDegreeProgressRecordRecoveryPreservesTheOriginalAuditObservation(): void
