@@ -173,6 +173,12 @@ final readonly class SqlAdmissionCaseworkRepository implements AdmissionCasework
         return $data['row'];
     }
 
+    public function recreateRecoveryCopy(string $scope, EntityId $id, #[\SensitiveParameter] array $row): void
+    {
+        $this->assertNoCopy($scope, $id);
+        $this->capture($scope, $id, $row);
+    }
+
     private function assertNoCopy(string $scope, EntityId $id): void
     {
         if ($this->sql->rows($scope, ['id' => $id->value], 1) !== []) {

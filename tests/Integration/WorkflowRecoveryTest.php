@@ -1760,6 +1760,37 @@ final class WorkflowRecoveryTest extends TestCase
         }
         self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
         self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+
+        $presetCopies = 'sis_admission_checklist_recovery_copies';
+        $s->sql->execute('DELETE FROM sis_admission_case_recovery_copies WHERE id = ?', [$copyKey['id']]);
+        $s->sql->execute('DELETE FROM sis_admission_checklist_recovery_copies WHERE id = ?', [$preset->value]);
+        $audit = $s->sql->rows('sis_audit', [
+            'subject_id' => $fixture->application->value,
+            'action' => 'admissions.casework_updated',
+        ], 1)[0];
+        $s->sql->execute('DELETE FROM sis_audit WHERE id = ?', [$audit['id']]);
+        $caseCopyArgs = $caseArgs + ['--rebuild-casework-copy' => true];
+        $presetCopyArgs = $presetArgs + ['--rebuild-casework-copy' => true];
+        self::assertSame(1, $tester->execute($caseCopyArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($copies, $copyKey));
+        $s->sql->insert('sis_audit', $audit);
+        self::assertSame(3, $tester->execute($caseCopyArgs));
+        self::assertSame(3, $tester->execute($presetCopyArgs));
+        self::assertSame([], $s->sql->rows($copies, $copyKey));
+        self::assertSame([], $s->sql->rows($presetCopies, $presetKey));
+        self::assertSame(0, $tester->execute($caseCopyArgs + ['--apply' => true]));
+        self::assertSame(0, $tester->execute($presetCopyArgs + ['--apply' => true]));
+        self::assertSame(0, $tester->execute($caseCopyArgs));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
+        $s->sql->execute('DELETE FROM sis_admission_cases WHERE id = ?', [$laterCase['id']]);
+        $s->sql->execute('DELETE FROM sis_admission_checklists WHERE id = ?', [$preset->value]);
+        self::assertSame(0, $tester->execute($caseArgs + ['--apply' => true]));
+        self::assertSame(0, $tester->execute($presetArgs + ['--apply' => true]));
+        self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
+        self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
     }
 
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void

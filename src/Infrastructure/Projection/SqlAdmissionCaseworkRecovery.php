@@ -22,13 +22,13 @@ final readonly class SqlAdmissionCaseworkRecovery
     ) {
     }
 
-    public function run(EntityId $id, bool $apply, bool $preset = false): string
+    public function run(EntityId $id, bool $apply, bool $preset = false, bool $rebuildCopy = false): string
     {
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
         }
-        return $this->transactions->run(function () use ($id, $apply, $preset, $window): string {
+        return $this->transactions->run(function () use ($id, $apply, $preset, $window, $rebuildCopy): string {
             $table = $preset ? 'sis_admission_checklists' : 'sis_admission_cases';
             $key = [$preset ? 'id' : 'application_id' => $id->value];
             $scope = $preset ? SqlAdmissionCaseworkRepository::PRESET_COPIES
@@ -36,7 +36,7 @@ final readonly class SqlAdmissionCaseworkRecovery
             $copyKey = ['id' => $id->value];
             $copy = $this->sql->rows($scope, $copyKey, 1)[0] ?? null;
             $before = $this->sql->rows($table, $key, 1)[0] ?? null;
-            if ($before === null && $copy === null) {
+            if ($before === null && ($copy === null || $rebuildCopy)) {
                 return 'not_found';
             }
             if (!$preset && $this->sql->rows('sis_applications', $copyKey, 1) === []) {
@@ -56,7 +56,7 @@ final readonly class SqlAdmissionCaseworkRecovery
                     throw new ConcurrentModificationException();
                 }
             }
-            $source = $copy === null ? $before : $this->casework->openRecoveryCopy($scope, $id, $copy);
+            $source = $copy === null || $rebuildCopy ? $before : $this->casework->openRecoveryCopy($scope, $id, $copy);
             if (
                 ($source[$preset ? 'id' : 'application_id'] ?? null) !== $id->value ||
                 ($before !== null && (
@@ -79,6 +79,25 @@ final readonly class SqlAdmissionCaseworkRecovery
                     'work_status' => $case->values['work_status'], 'next_due_on' => $case->nextDueOn()];
             }
             $wanted = array_replace($source, $routing);
+            if ($rebuildCopy) {
+                if (!$this->same($before, $wanted)) {
+                    throw new CorruptHistoryException();
+                }
+                if ($copy !== null && !$this->same($this->casework->openRecoveryCopy($scope, $id, $copy), $wanted)) {
+                    throw new CorruptHistoryException();
+                }
+                if ($copy === null) {
+                    $this->verifySaveAudit($id, $preset, $source);
+                    if ($apply) {
+                        $this->casework->recreateRecoveryCopy($scope, $id, $source);
+                        $copy = $this->sql->rows($scope, $copyKey, 1)[0] ?? throw new ConcurrentModificationException();
+                        if (!$this->same($this->casework->openRecoveryCopy($scope, $id, $copy), $wanted)) {
+                            throw new ConcurrentModificationException();
+                        }
+                    }
+                    $status = $apply ? 'applied' : 'needs_reconciliation';
+                }
+            }
             $changed = !$this->same($before, $wanted);
             if ($apply && $changed) {
                 if ($before === null) {
@@ -95,8 +114,25 @@ final readonly class SqlAdmissionCaseworkRecovery
             ) {
                 throw new ConcurrentModificationException();
             }
-            return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
+            return $status ?? ($changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready');
         });
+    }
+
+    private function verifySaveAudit(EntityId $id, bool $preset, array $row): void
+    {
+        $audits = $this->sql->rows('sis_audit', [
+            'subject_id' => $id->value,
+            'action' => $preset ? 'admissions.checklist_preset_updated' : 'admissions.casework_updated',
+        ], 1000);
+        if (count($audits) !== (int) $row['version'] || $audits === [] || count($audits) >= 1000) {
+            throw new CorruptHistoryException();
+        }
+        $latest = max(array_column($audits, 'recorded_at'));
+        foreach ($audits as $audit) {
+            if ($audit['recorded_at'] === $latest && $audit['actor_id'] !== $row['updated_by']) {
+                throw new CorruptHistoryException();
+            }
+        }
     }
 
     private function same(?array $row, array $wanted): bool
