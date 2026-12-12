@@ -1014,7 +1014,7 @@ can be restored from a readable matching-version working envelope. Saves after m
 
 [Formal withdrawal copy recovery](admissions-decisions.md#rebuild-missing-formal-withdrawal-recovery-copies)
 restores a missing or unauthenticated encrypted copy from the surviving approved request or direct withdrawal after
-checking the decision and original receipt.
+checking the decision and original receipt. The same transaction repairs live request routing and the copy status.
 
 The [standalone pursuit repair](student-program-assignments.md#recover-a-pursuit-status-and-cohort)
 also restores the recorded entry term and encrypted cohort-change action receipts, including the first journaled cohort change

@@ -88,7 +88,9 @@ final readonly class SqlAdmissionWithdrawalRecovery
                 ($rebuildCopy && !in_array($record['status'], ['approved', 'withdrawn'], true)) ||
                 $record['id'] !== $id || $record['application_id'] !== $app ||
                 ($before !== null && $before['application_id'] !== $app) ||
-                ($copy !== null && ($copy['application_id'] !== $app || $copy['status'] !== $record['status'])) ||
+                ($copy !== null && (
+                    $copy['application_id'] !== $app || (!$rebuildCopy && $copy['status'] !== $record['status'])
+                )) ||
                 $record['request_revision'] + $record['version'] - 1 > $this->requests->revision($application) ||
                 ($pending && !in_array($route['status'], ['submitted', 'accepted'], true))
             ) {
@@ -132,16 +134,16 @@ final readonly class SqlAdmissionWithdrawalRecovery
             $plan = [$live => ['before' => $before, 'wanted' => $wanted]];
             $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
             if ($rebuildCopy) {
-                if ($repair->changed($plan) || $this->evidence->row($live, $id) !== $before) {
-                    throw new CorruptHistoryException();
-                }
-                $plan = [$copies => [
+                $plan[$copies] = [
                     'before' => $copy,
                     'wanted' => array_intersect_key($wanted, [
                         'id' => true, 'application_id' => true, 'status' => true, 'sealed_data' => true,
                     ]),
-                ]];
-                if ($copy !== null && $repair->changed($plan) && !$this->requests->copyFailsAuthentication($copy)) {
+                ];
+                if (
+                    $copy !== null && $copy['sealed_data'] !== $wanted['sealed_data'] &&
+                    !$this->requests->copyFailsAuthentication($copy)
+                ) {
                     throw new CorruptHistoryException();
                 }
             }
@@ -149,7 +151,11 @@ final readonly class SqlAdmissionWithdrawalRecovery
             if ($apply) {
                 $repair->apply($plan);
             }
-            if ((!$apply || $rebuildCopy) && $this->evidence->row($live, $id) !== $before) {
+            $currentLive = $this->evidence->row($live, $id);
+            if (
+                ($apply && $repair->changed([['before' => $currentLive, 'wanted' => $wanted]])) ||
+                (!$apply && $currentLive !== $before)
+            ) {
                 throw new ConcurrentModificationException();
             }
             if ($pending) {

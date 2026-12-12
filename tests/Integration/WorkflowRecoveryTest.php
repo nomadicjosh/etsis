@@ -1282,6 +1282,45 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($directCopy, $s->sql->one($copyTable, $directKey));
         self::assertSame($directRow, $s->sql->one($table, $directKey));
         self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
+
+        $s->sql->update($table, ['owner_user_id' => $staff->value, 'status' => 'declined', 'version' => 1], $keys[2]);
+        $s->sql->update($copyTable, ['status' => 'declined', 'sealed_data' => 'damaged'], $keys[2]);
+        $s->sql->update($table, ['status' => 'cancelled', 'version' => 2], $directKey);
+        $s->sql->update($copyTable, ['status' => 'cancelled'], $directKey);
+        $damagedRequest = $s->sql->one($table, $keys[2]);
+        $damagedCopy = $s->sql->one($copyTable, $keys[2]);
+        if ($pg) {
+            $pdo->exec("CREATE FUNCTION refuse_withdrawal_copy() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional copy update failure''; END'");
+            $pdo->exec('CREATE TRIGGER refuse_withdrawal_copy BEFORE UPDATE ON sis_withdrawal_request_recovery_copies
+                FOR EACH ROW EXECUTE FUNCTION refuse_withdrawal_copy()');
+        } else {
+            $pdo->exec("CREATE TRIGGER refuse_withdrawal_copy BEFORE UPDATE ON sis_withdrawal_request_recovery_copies
+                BEGIN SELECT RAISE(ABORT, 'fictional copy update failure'); END");
+        }
+        try {
+            self::assertSame(1, $tester->execute($approvedArgs + ['--apply' => true]));
+            self::assertSame($damagedRequest, $s->sql->one($table, $keys[2]));
+            self::assertSame($damagedCopy, $s->sql->one($copyTable, $keys[2]));
+        } finally {
+            if ($pg) {
+                $pdo->exec('DROP TRIGGER refuse_withdrawal_copy ON sis_withdrawal_request_recovery_copies');
+                $pdo->exec('DROP FUNCTION refuse_withdrawal_copy()');
+            } else {
+                $pdo->exec('DROP TRIGGER refuse_withdrawal_copy');
+            }
+        }
+        foreach ([$approvedArgs, $directArgs] as $args) {
+            self::assertSame(3, $tester->execute($args));
+            self::assertSame(0, $tester->execute($args + ['--apply' => true]));
+            self::assertSame(0, $tester->execute($args));
+            self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
+        }
+        self::assertSame($approvedRow, $s->sql->one($table, $keys[2]));
+        self::assertSame($approvedCopy, $s->sql->one($copyTable, $keys[2]));
+        self::assertSame($directRow, $s->sql->one($table, $directKey));
+        self::assertSame($directCopy, $s->sql->one($copyTable, $directKey));
+        self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
     }
 
     public function testAdmissionFollowUpRecoveryPreservesTargetAndAnswerRequests(): void

@@ -268,16 +268,18 @@ require isolated reconciliation.
 ### Rebuild missing formal withdrawal recovery copies
 
 Use this option when a staff-approved request or a direct withdrawal survives and its recovery
-copy is missing or fails authentication.
+copy is missing, fails authentication, or has damaged status routing.
 
 ~~~sh
 php codex sis:projections:application-artifacts --application=APPLICATION_ULID --withdrawal-request=REQUEST_ULID --rebuild-withdrawal-copy --json
 ~~~
 
 The command authenticates the surviving request and checks the protected withdrawal decision,
-the original receipt, and the application ordering counter before restoring the copy. It preserves
-the live request and any later return to review. This option requires a recorded formal decision.
-An authenticated copy that disagrees with the live request requires reconciliation.
+the original receipt, and the application ordering counter before restoring the copy. It repairs the
+recorded owner, status, and revision fields on the live request in the same transaction. The
+authenticated live payload and any later return to review remain intact. A failed write rolls back
+both live and copy changes. This option requires a recorded formal decision.
+Authenticated copy contents that disagree with the live payload require reconciliation.
 
 Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
 reinspect for `ready`.
