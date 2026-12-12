@@ -205,10 +205,12 @@ final readonly class SqlMatriculationIdentityRecovery
             $wantedStudent = [
                 'active' => (int) $activityState->active(),
                 'primary_program_id' => $selection['program_id'],
-            ] + ($beforeStudent ?? [
-                'id' => $student, 'person_id' => $person->value, 'entry_term_id' => $facts['entry_term_id'],
-            ]);
-            $wantedPursuit = ['status' => $pursuitState->facts()['status']] + ($beforePursuit ?? $pursuitState->facts());
+                'entry_term_id' => $facts['entry_term_id'],
+            ] + ($beforeStudent ?? ['id' => $student, 'person_id' => $person->value]);
+            $wantedPursuit = [
+                'status' => $pursuitState->facts()['status'],
+                'entry_term_id' => $facts['entry_term_id'],
+            ] + ($beforePursuit ?? $pursuitState->facts());
             $activeClaimsToCheck = [];
             $pursuitRepairs = [
                 ['before' => $beforePursuit, 'wanted' => $wantedPursuit],
@@ -323,10 +325,9 @@ final readonly class SqlMatriculationIdentityRecovery
     private function assertRecoverable(array $facts, ?array $student, ?array $pursuit): void
     {
         if (
-            ($student !== null && ($student['person_id'] !== $facts['person_id'] ||
-                $student['entry_term_id'] !== $facts['entry_term_id'])) ||
+            ($student !== null && $student['person_id'] !== $facts['person_id']) ||
             ($pursuit !== null && ($pursuit['student_id'] !== $facts['student_id'] ||
-                $pursuit['program_id'] !== $facts['program_id'] || $pursuit['entry_term_id'] !== $facts['entry_term_id']))
+                $pursuit['program_id'] !== $facts['program_id']))
         ) {
             throw new CorruptHistoryException();
         }

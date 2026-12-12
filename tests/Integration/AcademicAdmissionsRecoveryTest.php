@@ -756,11 +756,16 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_primary_program_streams WHERE id = ?', [$student['id']]);
         $s->sql->update('sis_program_status_streams', ['stream_version' => 1], $pursuit);
         $damagedMarker = $s->sql->one('sis_program_status_streams', $pursuit);
+        self::assertNotSame($independentStudent['entry_term_id'], $s->term->value);
         $s->sql->update('sis_students', [
             'active' => 1 - (int) $independentStudent['active'],
             'primary_program_id' => $target->value,
+            'entry_term_id' => $s->term->value,
         ], $student);
-        $s->sql->update('sis_student_programs', ['status' => 'active'], $pursuit);
+        $s->sql->update('sis_student_programs', [
+            'status' => 'active',
+            'entry_term_id' => $s->term->value,
+        ], $pursuit);
         $damagedStudent = $s->sql->one('sis_students', $student);
         $damagedPursuit = $s->sql->one('sis_student_programs', $pursuit);
         $markerReceipt = $s->sql->one('sis_history_operations', ['id' => $activityMarker['last_decision_id']]);
@@ -776,6 +781,16 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             self::assertSame($damagedPursuit, $s->sql->one('sis_student_programs', $pursuit));
         }
         $s->sql->insert('sis_history_operations', $markerReceipt);
+        $competingPursuit = EntityId::generate();
+        $s->sql->insert('sis_student_programs', ['id' => $competingPursuit->value] + $closedRow);
+        try {
+            $identities->run($id, true, 500);
+            self::fail('Entry term recovery accepted a competing pursuit at the recorded term.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($damagedStudent, $s->sql->one('sis_students', $student));
+            self::assertSame($damagedPursuit, $s->sql->one('sis_student_programs', $pursuit));
+        }
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$competingPursuit->value]);
         self::assertSame('needs_reconciliation', $identities->run($id, false, 500));
         self::assertSame($damagedStudent, $s->sql->one('sis_students', $student));
         self::assertSame($damagedPursuit, $s->sql->one('sis_student_programs', $pursuit));
@@ -787,6 +802,7 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame($independentStudent, $s->sql->one('sis_students', $student));
         self::assertSame($closedRow, $s->sql->one('sis_student_programs', $pursuit));
         self::assertSame($independentRow, $s->sql->one('sis_student_programs', $independentKey));
+        self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void

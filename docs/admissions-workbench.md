@@ -444,6 +444,12 @@ and confirm that it reports `ready`. The same transaction repairs live status an
 on surviving replacement pursuits and on a verified independent pursuit selected as primary. For
 other independent pursuits, pass their original IDs as shown below.
 
+The same command repairs damaged entry-term fields on the original student and pursuit rows using
+the verified matriculation decision. It keeps the original person, student, and program references,
+and preserves the entry terms of replacement and independent pursuits. A competing pursuit at the
+recorded program and term blocks the whole repair. Use the same inspection, maintenance apply, and
+`ready` check described above.
+
 The same transaction restores missing or damaged catalog bindings on those pursuits to the recorded
 release and binding version. A surviving binding keeps its internal row ID. A recreated binding receives
 a new internal row ID. For a later recorded cohort change, the command verifies the catalog publication
