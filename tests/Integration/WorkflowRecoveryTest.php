@@ -738,6 +738,8 @@ final class WorkflowRecoveryTest extends TestCase
         $firstRow = $s->sql->one($table, $first);
         $secondRow = $s->sql->one($table, $second);
         $baseline = $this->fixture->facts();
+        $copyTable = 'sis_booking_policy_recovery_copies';
+        $copies = $s->sql->rows($copyTable);
         $s->sql->update($table, ['revision' => -1], $first);
         $s->sql->update($table, ['revision' => 1], $second);
         $s->sql->update($table, ['revision' => 2], $first);
@@ -748,7 +750,7 @@ final class WorkflowRecoveryTest extends TestCase
         });
         $repair = new \Infrastructure\Projection\SqlBookingPolicyRecovery(
             $s->sql,
-            new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher, $s->transactions),
             new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
             $mode,
             $s->transactions,
@@ -763,16 +765,30 @@ final class WorkflowRecoveryTest extends TestCase
             $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
         }
         $window = MaintenanceState::down(300, $s->clock->now());
+        self::assertSame('applied', $repair->run(true, 500));
         $s->sql->execute('DELETE FROM sis_advising_booking_policies WHERE id = ?', [$first['id']]);
+        $s->sql->execute('DELETE FROM sis_booking_policy_recovery_copies WHERE id = ?', [$first['id']]);
         try {
             $repair->run(true, 500);
             self::fail('Booking policy recovery accepted missing predecessor evidence.');
         } catch (CorruptHistoryException) {
-            self::assertSame('1', (string) $s->sql->one($table, $second)['revision']);
+            self::assertSame($secondRow, $s->sql->one($table, $second));
+            self::assertSame([], $s->sql->rows($table, $first));
         }
-        $s->sql->insert($table, array_replace($firstRow, ['revision' => 2]));
+        $s->sql->insert($copyTable, $firstRow);
+        $s->sql->update($table, ['revision' => 1, 'sealed_data' => 'Unreadable policy'], $second);
+        self::assertSame('needs_reconciliation', $repair->run(false, 500));
+        self::assertSame('applied', $repair->run(true, 500));
+        $s->sql->execute('DELETE FROM sis_advising_booking_policies WHERE id = ?', [$second['id']]);
+        try {
+            $policy->snapshot();
+            self::fail('Booking read silently fell back to an earlier policy.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($firstRow, $s->sql->one($table, $first));
+        }
         self::assertSame('applied', $repair->run(true, 500));
         self::assertSame('ready', $repair->run(true, 500));
+        self::assertEqualsCanonicalizing($copies, $s->sql->rows($copyTable));
         self::assertSame($firstRow, $s->sql->one($table, $first));
         self::assertSame($secondRow, $s->sql->one($table, $second));
         self::assertSame($baseline, $this->fixture->facts());

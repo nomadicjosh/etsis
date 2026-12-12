@@ -1179,6 +1179,8 @@ The [availability repair](academic-advising.md#restore-individual-and-recurring-
 
 The maintenance command restores advising booking policy routing and selected published meeting-plan pointers. It preserves policy confirmations and original meeting publications, with checks for missing policy predecessors and offering receipts. [Operator procedure](academic-advising.md#restore-booking-policy-and-published-class-meeting-views).
 
+[Booking policy recovery](academic-advising.md#restore-booking-policy-and-published-class-meeting-views) also restores missing revisions and unreadable live ciphertext from authenticated transactional copies. Booking checks the newest captured revision before using the live policy. Earlier revisions without copies still depend on the live encrypted record or a matched backup.
+
 
 ## Section publication and offering selection recovery
 

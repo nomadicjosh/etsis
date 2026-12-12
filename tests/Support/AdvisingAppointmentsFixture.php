@@ -89,7 +89,7 @@ final class AdvisingAppointmentsFixture
     {
         $s = $this->sis;
         return new \Domain\Advising\Service\BookingPolicyService(
-            new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher, $s->transactions),
             $s->access,
             new SqlAccessRepository($s->sql),
             $s->transactions,

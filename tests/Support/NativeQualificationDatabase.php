@@ -308,6 +308,7 @@ final class NativeQualificationDatabase
         self::GRADE_CERTIFICATION_VIEWS => '20261210000000_CreateSisGradeCertificationViews',
         'sis_finance_recovery_copies' => '20261211000000_CreateSisFinanceRecoveryCopies',
         'sis_advising_recovery_copies' => '20261211000001_CreateSisAdvisingRecoveryCopies',
+        'sis_booking_policy_recovery_copies' => '20261211000002_CreateSisBookingPolicyRecoveryCopies',
     ];
 
     private function installQualificationTable(string $table): void

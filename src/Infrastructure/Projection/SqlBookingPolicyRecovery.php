@@ -12,12 +12,13 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Persistence\UnitOfWork;
 use Infrastructure\Persistence\Repository\SqlBookingPolicyRepository;
+use Infrastructure\Persistence\SqlAdvisingRecoveryCopies;
 use Infrastructure\Persistence\SqlRecords;
 use InvalidArgumentException;
 
 final readonly class SqlBookingPolicyRecovery
 {
-    private const string TABLE = 'sis_advising_booking_policies';
+    private SqlAdvisingRecoveryCopies $copies;
 
     public function __construct(
         private SqlRecords $sql,
@@ -26,6 +27,7 @@ final readonly class SqlBookingPolicyRecovery
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
     ) {
+        $this->copies = new SqlAdvisingRecoveryCopies($sql, $transactions);
     }
 
     public function run(bool $apply, int $limit): string
@@ -42,49 +44,59 @@ final readonly class SqlBookingPolicyRecovery
                 $this->roles->lock();
             }
             $budget = new HistoryReadBudget(maximumMilliseconds: 5000);
-            $before = $this->inventory($limit);
-            $positions = $changed = [];
-            foreach ($before as $id => $row) {
-                $budget->checkTime();
-                $facts = $this->records->retained($row)->facts();
-                if ($facts['id'] !== $id || isset($positions[$facts['revision']])) {
-                    throw new CorruptHistoryException();
-                }
-                $positions[$facts['revision']] = true;
-                if ((int) $row['revision'] !== $facts['revision']) {
-                    $changed[$id] = $facts['revision'];
-                }
+            $before = $this->inventory(SqlBookingPolicyRepository::LIVE, $limit);
+            $copies = $this->inventory(SqlBookingPolicyRepository::COPIES, $limit);
+            $ids = array_keys($before + $copies);
+            if (count($ids) > $limit) {
+                throw new HistoryReadLimitException();
             }
-            if ($before === []) {
+            if ($ids === []) {
                 return 'unrecorded';
             }
+            $expected = $positions = $changed = [];
+            foreach ($ids as $id) {
+                $budget->checkTime();
+                $live = $before[$id] ?? null;
+                $copy = $copies[$id] ?? null;
+                [$policy, $sealed] = $this->copies->recover($live, $copy, $this->records->retained(...));
+                $facts = $policy->facts();
+                $revision = $facts['revision'];
+                if (
+                    $facts['id'] !== $id || isset($positions[$revision]) ||
+                    ($copy !== null && (string) $copy['revision'] !== (string) $revision)
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $positions[$revision] = true;
+                $expected[$id] = ['id' => $id, 'revision' => $revision, 'sealed_data' => $sealed];
+                if (!$this->same($live, $expected[$id])) {
+                    $changed[$id] = $expected[$id];
+                }
+            }
             ksort($positions, SORT_NUMERIC);
-            if (array_keys($positions) !== range(1, count($before))) {
+            if (array_keys($positions) !== range(1, count($ids))) {
                 throw new CorruptHistoryException();
             }
 
-            $expected = $before;
             if ($apply && $changed !== []) {
-                // Park only damaged routes inside the transaction so swapped revisions can be restored atomically.
-                $occupied = array_fill_keys(array_column($before, 'revision'), true);
-                $temporary = 0;
-                $parked = [];
-                foreach ($changed as $id => $revision) {
-                    do {
-                        --$temporary;
-                    } while (isset($occupied[$temporary]));
-                    $budget->checkTime();
-                    $this->move($id, (int) $before[$id]['revision'], $temporary);
-                    $parked[$id] = $temporary;
+                $this->restore($before, $changed, $budget);
+            }
+            $after = $this->inventory(SqlBookingPolicyRepository::LIVE, $limit);
+            if ($apply) {
+                ksort($expected, SORT_STRING);
+                if (array_keys($after) !== array_keys($expected)) {
+                    throw new ConcurrentModificationException();
                 }
-                foreach ($changed as $id => $revision) {
+                foreach ($expected as $id => $row) {
                     $budget->checkTime();
-                    $this->move($id, $parked[$id], $revision);
-                    $expected[$id]['revision'] = is_int($before[$id]['revision']) ? $revision : (string) $revision;
+                    if (!$this->same($after[$id], $row)) {
+                        throw new ConcurrentModificationException();
+                    }
                 }
             }
             if (
-                $this->inventory($limit) !== $expected ||
+                (!$apply && $after !== $before) ||
+                $this->inventory(SqlBookingPolicyRepository::COPIES, $limit) !== $copies ||
                 ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
             ) {
                 throw new ConcurrentModificationException();
@@ -94,11 +106,11 @@ final readonly class SqlBookingPolicyRecovery
         });
     }
 
-    private function inventory(int $limit): array
+    private function inventory(string $table, int $limit): array
     {
         $q = $this->sql->quote(...);
         $rows = $this->sql->fetch(
-            'SELECT * FROM ' . $q(self::TABLE) . ' ORDER BY ' . $q('id'),
+            'SELECT * FROM ' . $q($table) . ' ORDER BY ' . $q('id'),
             [],
             $limit + 1,
         );
@@ -108,10 +120,49 @@ final readonly class SqlBookingPolicyRecovery
         return array_column($rows, null, 'id');
     }
 
-    private function move(string $id, int $from, int $to): void
+    private function restore(array $before, array $changed, HistoryReadBudget $budget): void
     {
-        if ($this->sql->update(self::TABLE, ['revision' => $to], ['id' => $id, 'revision' => $from]) !== 1) {
-            throw new ConcurrentModificationException();
+        $table = SqlBookingPolicyRepository::LIVE;
+        // Park damaged routes first to free any revision numbers needed by restored rows.
+        $occupied = array_fill_keys(array_column($before, 'revision'), true);
+        $temporary = 0;
+        $parked = [];
+        foreach ($changed as $id => $wanted) {
+            $budget->checkTime();
+            $live = $before[$id] ?? null;
+            if ($live === null || (string) $live['revision'] === (string) $wanted['revision']) {
+                continue;
+            }
+            do {
+                --$temporary;
+            } while (isset($occupied[$temporary]));
+            if (
+                $this->sql->update($table, ['revision' => $temporary], [
+                'id' => $id, 'revision' => $live['revision'],
+                ]) !== 1
+            ) {
+                throw new ConcurrentModificationException();
+            }
+            $parked[$id] = $temporary;
         }
+        foreach ($changed as $id => $wanted) {
+            $budget->checkTime();
+            if (!isset($before[$id])) {
+                $this->sql->insert($table, $wanted);
+            } elseif (
+                $this->sql->update($table, $wanted, [
+                'id' => $id, 'revision' => $parked[$id] ?? $before[$id]['revision'],
+                ]) !== 1
+            ) {
+                throw new ConcurrentModificationException();
+            }
+        }
+    }
+
+    private function same(?array $actual, array $expected): bool
+    {
+        return $actual !== null && $actual['id'] === $expected['id']
+        && (string) $actual['revision'] === (string) $expected['revision']
+        && $actual['sealed_data'] === $expected['sealed_data'];
     }
 }

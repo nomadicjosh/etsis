@@ -590,7 +590,16 @@ php codex sis:projections:booking-inputs --policy --json
 php codex sis:projections:booking-inputs --section=SECTION_ULID --json
 ~~~
 
-Policy recovery reads the authenticated revisions and restores their routing order in one transaction, including when two revision numbers have been swapped. It preserves the original accepted receipts. A detected gap requires a matching backup. A missing newest revision may be visible only when compared with an independently retained checkpoint or backup.
+Policy recovery verifies the authenticated revisions and restores their routing order in one transaction,
+including when revision numbers have been swapped. It restores deleted rows or unreadable live ciphertext
+when matching copies authenticate. Original accepted receipts are preserved. Booking fails closed if the
+latest saved copy disagrees with the latest live revision.
+
+Migration `20261211000002_CreateSisBookingPolicyRecoveryCopies` adds the copy table. New policy revisions
+save their copy in the same transaction as the live row. Earlier revisions depend on their live encrypted
+record or a matching backup. A gap without evidence or conflicting authenticated states require isolated
+reconciliation. The loss of both the newest row and its copy can require an independent checkpoint or
+matched backup to detect.
 
 Meeting-plan recovery verifies the publication history, retained offering versions, and original receipts. It restores the pointer used by the student timetable and advising conflict checks. The original dates, room bindings, and published cancellations or empty plans retain their recorded meaning.
 

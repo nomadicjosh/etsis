@@ -45,7 +45,7 @@ final readonly class AdvisingRecoveryServices
             $s->clock,
             new SqlAdvisingAvailabilityRepository($s->sql, $s->dropCipher, $s->transactions),
             new \Domain\Advising\Service\BookingPolicyService(
-                new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher),
+                new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher, $s->transactions),
                 $s->access,
                 new SqlAccessRepository($s->sql),
                 $s->transactions,
@@ -100,7 +100,7 @@ final readonly class AdvisingRecoveryServices
     {
         $s = $this->sis;
         return new \Domain\Advising\Service\BookingPolicyService(
-            new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher, $s->transactions),
             $s->access,
             new SqlAccessRepository($s->sql),
             $s->transactions,
