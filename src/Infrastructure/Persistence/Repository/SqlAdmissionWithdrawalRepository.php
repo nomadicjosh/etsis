@@ -10,29 +10,25 @@ use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\SqlApplicationRevisionCheckpoint;
 use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlAdmissionWithdrawalRepository implements AdmissionWithdrawalRepository
 {
     public const string LIVE = 'sis_admission_withdrawal_requests';
     public const string COPIES = 'sis_withdrawal_request_recovery_copies';
+    private SqlApplicationRevisionCheckpoint $checkpoint;
 
     public function __construct(private SqlRecords $sql, private MessageCipher $cipher)
     {
+        $this->checkpoint = new SqlApplicationRevisionCheckpoint($sql, $cipher);
     }
+
     public function revision(EntityId $application): int
     {
-        $row = $this->sql->one('sis_applications', ['id' => $application->value]);
-        return $this->integer($row['withdrawal_revision']);
+        return $this->checkpoint->revision($application, 'withdrawal_revision');
     }
-    private function integer(mixed $v): int
-    {
-        $i = filter_var($v, FILTER_VALIDATE_INT);
-        if ($i === false || $i < 0 || $i >= 2000000000) {
-            throw new CorruptHistoryException();
-        }
-        return $i;
-    }
+
     public function find(EntityId $id): ?array
     {
         $key = ['id' => $id->value];
@@ -165,15 +161,7 @@ final readonly class SqlAdmissionWithdrawalRepository implements AdmissionWithdr
         } elseif ($this->sql->update(self::COPIES, $fields, $key) !== 1) {
             throw new ConcurrentModificationException('This application request changed. Review it again.');
         }
-        if (
-            $this->sql->update(
-                'sis_applications',
-                ['withdrawal_revision' => $expectedRevision + 1],
-                ['id' => $id->value, 'withdrawal_revision' => $expectedRevision],
-            ) !== 1
-        ) {
-            throw new ConcurrentModificationException('This application request changed. Review it again.');
-        }
+        $this->checkpoint->advance($id, 'withdrawal_revision', $expectedRevision);
         if (
             $this->revision($id) !== $expectedRevision + 1
             || $this->find(new EntityId($request['id'])) !== $request

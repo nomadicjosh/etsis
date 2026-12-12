@@ -194,6 +194,8 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             $s->decisionLedger(),
             $mode,
             $s->transactions,
+            new \Infrastructure\Persistence\SqlApplicationRevisionCheckpoint($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlApplicationRevisionRepository($s->sql, $s->dropCipher),
         );
         self::assertSame('ready', $repair->run($id, false, 500));
         self::assertSame('maintenance_required', $repair->run($id, true, 500));
@@ -261,10 +263,18 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         self::assertSame('applied', $repair->run($id, true, 500));
         self::assertSame('ready', $repair->run($id, true, 500));
         self::assertSame($before, $r->facts());
+        foreach (['sis_admission_updates', 'sis_application_intake', 'sis_applications'] as $dependent) {
+            $column = $dependent === 'sis_admission_updates' ? 'application_id' : 'id';
+            $s->sql->execute('DELETE FROM ' . $s->sql->quote($dependent)
+                . ' WHERE ' . $s->sql->quote($column) . ' = ?', [$id->value]);
+        }
+        self::assertSame('applied', $repair->run($id, true, 500));
+        self::assertSame('matriculated', $s->sql->one($table, $where)['status']);
+        unset($before['sis_admission_updates']);
         self::assertSame($corrected, $programs->commit($id, $correction['review_token']));
         self::assertSame($accepted, $decision->commit($id, $acceptance['review_token']));
         self::assertSame($enrolled, $matriculation->commit($id, $review['review_token']));
-        self::assertSame($before, $r->facts());
+        self::assertSame($before, array_diff_key($r->facts(), ['sis_admission_updates' => true]));
     }
 
     public function testIntakeViewRepairPreservesOriginalSubmissionAcrossLaterAdmissionsDecisions(): void

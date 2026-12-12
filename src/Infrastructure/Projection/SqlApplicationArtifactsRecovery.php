@@ -24,10 +24,6 @@ use InvalidArgumentException;
 
 final readonly class SqlApplicationArtifactsRecovery
 {
-    private const string REVISIONS = 'sis_application_revisions';
-    private const string SUBMISSIONS = 'sis_form_submissions';
-    private const string REVISION_COPIES = 'sis_application_revision_copies';
-    private const string SUBMISSION_COPIES = 'sis_form_submission_copies';
     private SqlProjectionRecoveryEvidence $evidence;
 
     public function __construct(
@@ -72,6 +68,7 @@ final readonly class SqlApplicationArtifactsRecovery
             ];
             $anchors = array_map($this->anchor(...), $streams);
             $receipts = $plan = [];
+            $answers = new SqlApplicationAnswerEvidence($this->sql, $this->evidence, $this->revisions);
             $app = $this->applications->application($id);
             $inspection = $this->ledger->inspect(
                 $app,
@@ -93,48 +90,11 @@ final readonly class SqlApplicationArtifactsRecovery
                     }
                     SqlProjectionRecoveryEvidence::registerReceipt($receipts, $event, $stream);
                 },
-                function (EntityId $revision) use (&$plan): array {
-                    $id = $revision->value;
-                    if (isset($plan[self::REVISIONS][$id])) {
-                        throw new CorruptHistoryException();
-                    }
-                    $before = $this->evidence->row(self::REVISIONS, $id);
-                    $copy = $this->evidence->row(self::REVISION_COPIES, $id);
-                    $source = $copy ?? $before ?? throw new CorruptHistoryException();
-                    $record = $this->revisions->retainedSubmission($source);
-                    $wanted = array_intersect_key($record, array_flip([
-                        'id', 'application_id', 'owner_user_id', 'status', 'version',
-                    ])) + ['sealed_data' => $source['sealed_data']];
-                    if ($before !== null && $before['application_id'] !== $wanted['application_id']) {
-                        throw new CorruptHistoryException();
-                    }
-                    $plan[self::REVISIONS][$id] = ['before' => $before, 'wanted' => $wanted, 'copy' => $copy];
-                    return $record;
+                static function (EntityId $revision) use ($answers, &$plan): array {
+                    return $answers->revision($revision, $plan);
                 },
-                function (array $birth, EntityId $actor) use (&$plan): ?array {
-                    $reference = $birth['source']['submission'];
-                    if ($reference === null) {
-                        return null;
-                    }
-                    $id = $reference['id'];
-                    $application = $birth['application']['id'];
-                    $before = $this->evidence->row(self::SUBMISSIONS, $id);
-                    $copy = $this->evidence->row(self::SUBMISSION_COPIES, $id);
-                    $this->assertSubmissionClaim($application, $id);
-                    if ($before !== null && $before['application_id'] !== $application) {
-                        throw new CorruptHistoryException();
-                    }
-                    $sealed = $copy['sealed_data'] ?? $before['encrypted_answers'] ?? throw new CorruptHistoryException();
-                    $wanted = [
-                        'id' => $id,
-                        'form_id' => $reference['form_id'],
-                        'application_id' => $application,
-                        'owner_user_id' => $actor->value,
-                        'encrypted_answers' => $sealed,
-                        'fingerprint' => $reference['fingerprint'],
-                    ];
-                    $plan[self::SUBMISSIONS][$id] = ['before' => $before, 'wanted' => $wanted, 'copy' => $copy];
-                    return $wanted;
+                static function (array $birth, EntityId $actor) use ($answers, &$plan): ?array {
+                    return $answers->submission($birth, $actor, $plan);
                 },
             );
             if (
@@ -144,11 +104,11 @@ final readonly class SqlApplicationArtifactsRecovery
                 throw new CorruptHistoryException();
             }
             $requestCopyTable = SqlApplicationRevisionRepository::REQUEST_COPIES;
-            $copyTables = [self::SUBMISSIONS => self::SUBMISSION_COPIES, self::REVISIONS => self::REVISION_COPIES];
+            $copyTables = [SqlApplicationAnswerEvidence::SUBMISSIONS => SqlApplicationAnswerEvidence::SUBMISSION_COPIES, SqlApplicationAnswerEvidence::REVISIONS => SqlApplicationAnswerEvidence::REVISION_COPIES];
             $verifyPending = false;
             if ($answerRequest !== null) {
                 $requestId = $answerRequest->value;
-                if (isset($plan[self::REVISIONS][$requestId]) || ($plan[self::SUBMISSIONS] ?? []) === []) {
+                if (isset($plan[SqlApplicationAnswerEvidence::REVISIONS][$requestId]) || ($plan[SqlApplicationAnswerEvidence::SUBMISSIONS] ?? []) === []) {
                     throw new CorruptHistoryException();
                 }
                 $request = $this->requestPlan($requestId, $route, $identity);
@@ -159,8 +119,8 @@ final readonly class SqlApplicationArtifactsRecovery
                 if ($verifyPending) {
                     $this->assertPendingClaim($id->value, $requestId);
                 }
-                $plan = [self::REVISIONS => [$requestId => $request]];
-                $copyTables[self::REVISIONS] = $requestCopyTable;
+                $plan = [SqlApplicationAnswerEvidence::REVISIONS => [$requestId => $request]];
+                $copyTables[SqlApplicationAnswerEvidence::REVISIONS] = $requestCopyTable;
             }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
@@ -179,8 +139,8 @@ final readonly class SqlApplicationArtifactsRecovery
                     if ($this->evidence->row($copyTable, $artifact) !== $item['copy']) {
                         throw new ConcurrentModificationException();
                     }
-                    if ($table === self::SUBMISSIONS) {
-                        $this->assertSubmissionClaim($id->value, $artifact);
+                    if ($table === SqlApplicationAnswerEvidence::SUBMISSIONS) {
+                        $answers->assertSubmissionClaim($id->value, $artifact);
                     }
                 }
             }
@@ -206,7 +166,7 @@ final readonly class SqlApplicationArtifactsRecovery
 
     private function requestPlan(string $id, array $application, array $person): ?array
     {
-        $before = $this->evidence->row(self::REVISIONS, $id);
+        $before = $this->evidence->row(SqlApplicationAnswerEvidence::REVISIONS, $id);
         $copy = $this->evidence->row(SqlApplicationRevisionRepository::REQUEST_COPIES, $id);
         if ($before === null && $copy === null) {
             return null;
@@ -219,7 +179,7 @@ final readonly class SqlApplicationArtifactsRecovery
             ($record['status'] === 'requested' && $application['status'] !== 'submitted') ||
             (($before['application_id'] ?? $application['id']) !== $application['id']) ||
             ($copy !== null && ($copy['application_id'] !== $application['id'] || $copy['status'] !== $record['status'])) ||
-            $this->evidence->row(self::REVISION_COPIES, $id) !== null
+            $this->evidence->row(SqlApplicationAnswerEvidence::REVISION_COPIES, $id) !== null
         ) {
             throw new CorruptHistoryException();
         }
@@ -236,19 +196,11 @@ final readonly class SqlApplicationArtifactsRecovery
 
     private function assertPendingClaim(string $application, string $request): void
     {
-        foreach ([self::REVISIONS, SqlApplicationRevisionRepository::REQUEST_COPIES] as $table) {
+        foreach ([SqlApplicationAnswerEvidence::REVISIONS, SqlApplicationRevisionRepository::REQUEST_COPIES] as $table) {
             $rows = $this->sql->rows($table, ['application_id' => $application, 'status' => 'requested'], 2);
             if ($rows !== [] && array_column($rows, 'id') !== [$request]) {
                 throw new CorruptHistoryException();
             }
-        }
-    }
-
-    private function assertSubmissionClaim(string $application, string $submission): void
-    {
-        $claims = $this->sql->rows(self::SUBMISSIONS, ['application_id' => $application], 2);
-        if ($claims !== [] && array_column($claims, 'id') !== [$submission]) {
-            throw new CorruptHistoryException();
         }
     }
 

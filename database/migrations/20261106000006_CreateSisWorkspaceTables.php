@@ -71,7 +71,7 @@ final class CreateSisWorkspaceTables extends Migration
             }
             $people = new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
                 $sql,
-                new \Infrastructure\Persistence\Repository\PdoAdmissionsRepository($db),
+                new \Infrastructure\Persistence\Repository\PdoAdmissionsRepository($db, null),
                 new \Infrastructure\Identity\RandomInstitutionalIdGenerator()
             );
             $q = $sql->quote(...);

@@ -20,11 +20,11 @@ final class ReconcileApplicationRoutingCommand extends ConsoleCommand
     public const string NAME = 'sis:projections:application-routing';
 
     protected string $name = self::NAME;
-    protected string $description = 'Inspect or repair the verified routing of one current application.';
+    protected string $description = 'Inspect or restore a verified application row and its request counters.';
     protected array $options = [
         ['application', null, 'required', 'Internal application ULID.'],
         ['events', null, 'required', 'Replay allowance from 1 to 2000 events.'],
-        ['apply', null, 'none', 'Restore the verified current application route during maintenance.'],
+        ['apply', null, 'none', 'Restore verified application data during maintenance.'],
         ['json', null, 'none', 'Print fixed status and failure codes.'],
     ];
 

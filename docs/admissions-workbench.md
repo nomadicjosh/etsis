@@ -377,11 +377,20 @@ php codex sis:projections:application-routing --application=APPLICATION_ULID --j
 
 Inspection is read-only. If the command returns `needs_reconciliation`, preserve the database and drain web, worker, and administrative writers. Add `--apply` in stable maintenance, then inspect again for `ready`. Have an authorized admissions officer reopen the application and verify its current status and original matriculation receipt, if one exists.
 
-This repair restores the status, version, program, and entry term on an **existing** application row. It verifies the protected admissions and matriculation evidence, original operation receipts, and retained submission evidence. Where matriculation was recorded, it checks the existing student and original pursuit route and preserves the matriculated status. It does not create a second student, reopen a pursuit, restore old activity or primary-program choices, resend notices, or replace answers or documents. It also leaves the original submission index and the application’s operational answer-revision counter unchanged.
+The repair verifies the admissions and matriculation histories, original operation receipts, and retained
+submission evidence. It restores the recorded application status, version, program, and entry term. Where a
+revision checkpoint exists, it also restores the answer and withdrawal ordering counters.
 
-If the application row is missing, no decisions were recorded, the Person route conflicts, or evidence does not verify, this command does not reconstruct the record. Do not resubmit or repeat a decision as a repair. See the [emergency recovery runbook](emergency-history-recovery.md), and use [application intake recovery](#recover-an-application-intake-view) separately if only the intake view is damaged. The `--events` allowance covers both the source replay and the independent application verification pass.
+Migration `20261211000007_CreateSisApplicationRevisionCheckpoints` records both counters in the same
+transaction as application creation and subsequent counter changes. A missing application can be restored
+under its original ULID when the protected history and checkpoint verify. The repair also restores its intake
+index and any original or revised answer artifacts backed by verified evidence.
 
-Isolated PostgreSQL passed 2 tests with 38 assertions for application routing and intake recovery. The routing case covered server-enforced read-only inspection, refusal for a missing matriculation receipt or conflicting original pursuit, rollback after an injected write failure, exact restoration, and retries of the original correction, acceptance, and matriculation.
+For a recorded matriculation, the existing student and original pursuit must verify. Recover working
+requests, documents, or other operational records through their own procedures. Earlier applications without
+a checkpoint, mismatched identities, and unverified receipts require the [matched backup procedure](emergency-history-recovery.md).
+The `--events` allowance covers both source replay and independent verification.
+
 
 ## Restore applicant correction follow-ups and receipts
 

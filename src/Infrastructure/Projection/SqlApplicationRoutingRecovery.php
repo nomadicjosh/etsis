@@ -11,7 +11,6 @@ use Domain\Admissions\Matriculation;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Admissions\Service\AdmissionDecisionLedger;
 use Domain\Admissions\ValueObject\AdmissionDecisionId;
-use Domain\Admissions\ValueObject\AdmissionDecisionSchema;
 use Domain\Admissions\ValueObject\MatriculationId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
@@ -22,7 +21,11 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Operations\MaintenanceMode;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\Repository\SqlApplicationRevisionRepository;
+use Infrastructure\Persistence\Repository\SqlSubmissionProjection;
+use Infrastructure\Persistence\SqlApplicationRevisionCheckpoint;
 use Infrastructure\Persistence\SqlRecords;
+use InvalidArgumentException;
 
 final readonly class SqlApplicationRoutingRecovery
 {
@@ -36,12 +39,17 @@ final readonly class SqlApplicationRoutingRecovery
         private AdmissionDecisionLedger $ledger,
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
+        private SqlApplicationRevisionCheckpoint $checkpoint,
+        private SqlApplicationRevisionRepository $revisions,
     ) {
         $this->evidence = new SqlProjectionRecoveryEvidence($sql, $history);
     }
 
     public function run(EntityId $application, bool $apply, int $limit): string
     {
+        if ($limit < 1 || $limit > 2000) {
+            throw new InvalidArgumentException();
+        }
         $window = $apply ? $this->maintenance->status() : null;
         if ($apply && $window?->status !== 'down') {
             return 'maintenance_required';
@@ -50,13 +58,20 @@ final readonly class SqlApplicationRoutingRecovery
         return $this->transactions->run(function () use ($application, $apply, $window, $budget): string {
             $id = $application->value;
             $before = $this->evidence->row(self::TABLE, $id);
-            if ($before === null) {
+            $copy = $this->evidence->row(SqlApplicationRevisionCheckpoint::TABLE, $id);
+            if ($before === null && $copy === null) {
                 return 'not_found';
             }
-            $person = new EntityId($before['person_id']);
+            $checkpoint = $copy === null ? [] : $this->checkpoint->open($copy);
+            $person = new EntityId($before['person_id'] ?? $checkpoint['person_id']);
+            if ($checkpoint !== [] && $checkpoint['person_id'] !== $person->value) {
+                throw new CorruptHistoryException();
+            }
             if ($apply) {
                 $this->applications->lockPerson($person);
-                $this->applications->lockApplication($application);
+                if ($before !== null) {
+                    $this->applications->lockApplication($application);
+                }
             }
             $streams = [
                 'admission_decision' => new StreamReference(new AdmissionDecisionId($id), 'admission_decision'),
@@ -103,7 +118,8 @@ final readonly class SqlApplicationRoutingRecovery
                 $this->sql->lock('sis_students', $mat['student_id'], 'id');
             }
             $binding = $this->binding($facts, $mat);
-            $receipts = [];
+            $receipts = $artifacts = [];
+            $answers = new SqlApplicationAnswerEvidence($this->sql, $this->evidence, $this->revisions);
             $check = $this->ledger->inspect(
                 $expected,
                 $budget,
@@ -123,6 +139,21 @@ final readonly class SqlApplicationRoutingRecovery
                         $anchors[$type]['id'] ?? throw new CorruptHistoryException(),
                     );
                 },
+                revisionArtifact: $before !== null ? null : static function (EntityId $revision) use (
+                    $answers,
+                    &$artifacts,
+                ): array {
+                    return $answers->revision($revision, $artifacts);
+                },
+                submissionArtifact: $before !== null ? null : static function (
+                    array $birth,
+                    EntityId $actor
+                ) use (
+                    $answers,
+                    &$artifacts,
+                ): ?array {
+                    return $answers->submission($birth, $actor, $artifacts);
+                },
             );
             if (
                 $check['decision_position'] !== $decision->playhead() ||
@@ -131,7 +162,13 @@ final readonly class SqlApplicationRoutingRecovery
                 throw new CorruptHistoryException();
             }
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
-            $changed = !$this->matches($before, $expected);
+            $fields = array_intersect_key($facts + $checkpoint, array_flip([
+                'status', 'version', 'program_id', 'entry_term_id', 'answer_revision', 'withdrawal_revision',
+            ]));
+            $wanted = $fields + ($before ?? $facts);
+            $repair = new SqlProjectionRowRepair($this->sql, $this->evidence);
+            $plan = [self::TABLE => ['before' => $before, 'wanted' => $wanted]];
+            $changed = $repair->changed($plan);
             if (
                 $this->evidence->row(self::TABLE, $id) !== $before ||
                 $this->binding($facts, $mat) !== $binding ||
@@ -139,19 +176,29 @@ final readonly class SqlApplicationRoutingRecovery
             ) {
                 throw new ConcurrentModificationException();
             }
-            $fields = array_intersect_key($facts, array_flip(['status', 'version', 'program_id', 'entry_term_id']));
-            if ($apply && $changed) {
-                $saved = $this->sql->update(self::TABLE, $fields, array_intersect_key($before, $facts));
-                if ($saved !== 1) {
-                    throw new ConcurrentModificationException();
+            if ($apply) {
+                $repair->apply($plan);
+            }
+            if ($before === null) {
+                $this->restoreAnswerEvidence($artifacts, $apply, $repair, $budget);
+                $fact = $check['submission_fact'];
+                if ($fact !== null) {
+                    $intake = SqlSubmissionProjection::snapshot($fact);
+                    $claims = $this->sql->rows('sis_application_intake', ['source_event_id' => $fact->event->value], 2);
+                    if ($claims !== [] && array_column($claims, 'id') !== [$id]) {
+                        throw new CorruptHistoryException();
+                    }
+                    if ($apply) {
+                        $repair->apply(['sis_application_intake' => [
+                            'before' => $this->evidence->row('sis_application_intake', $id), 'wanted' => $intake,
+                        ]]);
+                    }
                 }
             }
 
-            $after = $this->evidence->row(self::TABLE, $id);
             if (
-                $after === null ||
-                ($apply ? !$this->matches($after, $expected) : $after !== $before) ||
-                array_diff_key($after, $fields) !== array_diff_key($before, $fields) ||
+                (!$apply && $this->evidence->row(self::TABLE, $id) !== $before) ||
+                $this->evidence->row(SqlApplicationRevisionCheckpoint::TABLE, $id) !== $copy ||
                 $this->binding($facts, $mat) !== $binding ||
                 array_map($this->anchor(...), $streams) !== $anchors ||
                 $this->evidence->receiptStamp($receipts, $budget) !== $stamp ||
@@ -164,13 +211,13 @@ final readonly class SqlApplicationRoutingRecovery
         });
     }
 
-    private function currentFacts(string $id, EntityId $person, ?array $decision, ?array $mat, array $before): array
+    private function currentFacts(string $id, EntityId $person, ?array $decision, ?array $mat, ?array $before): array
     {
         if ($decision !== null && ($decision['id'] !== $id || $decision['person_id'] !== $person->value)) {
             throw new CorruptHistoryException();
         }
         if ($mat === null) {
-            if ($decision === null || $before['status'] === 'matriculated') {
+            if ($decision === null || ($before['status'] ?? null) === 'matriculated') {
                 throw new CorruptHistoryException();
             }
             return $decision;
@@ -212,17 +259,29 @@ final readonly class SqlApplicationRoutingRecovery
         return [$person, $program, $term, $students[0], $pursuit];
     }
 
-    private function matches(?array $actual, AdmissionApplication $expected): bool
-    {
-        if ($actual === null) {
-            return false;
-        }
-        foreach (AdmissionDecisionSchema::facts($expected) as $field => $value) {
-            if ($field === 'version' ? (string) $actual[$field] !== (string) $value : $actual[$field] !== $value) {
-                return false;
+    private function restoreAnswerEvidence(
+        array $plans,
+        bool $apply,
+        SqlProjectionRowRepair $repair,
+        HistoryReadBudget $budget,
+    ): void {
+        foreach ($plans as $table => $items) {
+            $copies = $table === SqlApplicationAnswerEvidence::SUBMISSIONS
+            ? SqlApplicationAnswerEvidence::SUBMISSION_COPIES
+            : SqlApplicationAnswerEvidence::REVISION_COPIES;
+            foreach ($items as $id => $item) {
+                $budget->checkTime();
+                if (
+                    $this->evidence->row($copies, $id) !== $item['copy'] ||
+                    $this->evidence->row($table, $id) !== $item['before']
+                ) {
+                    throw new ConcurrentModificationException();
+                }
+                if ($apply) {
+                    $repair->apply([$table => $item]);
+                }
             }
         }
-        return true;
     }
 
     private function anchor(StreamReference $stream): ?array

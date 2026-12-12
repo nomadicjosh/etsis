@@ -1321,6 +1321,76 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($closed, $service->finish($app, $answers, false, 0, $revision, 'Fictional admissions reply.'));
     }
 
+    public function testApplicationRoutingRecoveryRestoresMissingFormApplicationWithOriginalCounters(): void
+    {
+        $s = $this->fixture->sis;
+        $app = $this->fictionalFormApplication($s);
+        $answers = $s->applicationRevisionService();
+        $request = $answers->review($app, 'request', ['instructions' => 'Fictional answer correction.'], false);
+        $answers->commit($app, $request['review_token'], false);
+        $revision = $answers->review($app, 'submit', [
+            'answers' => ['statement' => 'Fictional revised answer.'], 'reason' => 'Fictional clarification.',
+        ], true);
+        $submitted = $answers->commit($app, $revision['review_token'], true);
+        $withdrawal = $s->withdrawalService();
+        $open = $withdrawal->review($app, 'request', null, 'Fictional withdrawal.', true);
+        $withdrawal->commit($app, $open['review_token'], true);
+        $key = ['id' => $app->value];
+        $appRow = $s->sql->one('sis_applications', $key);
+        $intake = $s->sql->one('sis_application_intake', $key);
+        $original = $s->sql->one('sis_form_submissions', ['application_id' => $app->value]);
+        $revised = $s->sql->one('sis_application_revisions', ['id' => $submitted['revision_id']]);
+        $copyTable = \Infrastructure\Persistence\SqlApplicationRevisionCheckpoint::TABLE;
+        $checkpoint = $s->sql->one($copyTable, $key);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $mode->method('status')->willReturn($window);
+        $repair = new \Infrastructure\Projection\SqlApplicationRoutingRecovery(
+            $s->sql, \EventStoreFixture::history($s->connection->queryBuilder()), $s->admissions, $s->decisionLedger(),
+            $mode,
+            $s->transactions,
+            new \Infrastructure\Persistence\SqlApplicationRevisionCheckpoint($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlApplicationRevisionRepository($s->sql, $s->dropCipher),
+        );
+        $s->sql->update('sis_applications', ['answer_revision' => 0, 'withdrawal_revision' => 0], $key);
+        try {
+            $s->applicationRevisions()->revision($app);
+            self::fail('A stale request counter was accepted before reconciliation.');
+        } catch (CorruptHistoryException) {
+            self::assertSame('0', (string) $s->sql->one('sis_applications', $key)['answer_revision']);
+        }
+        self::assertSame('applied', $repair->run($app, true, 500));
+        self::assertSame($appRow, $s->sql->one('sis_applications', $key));
+        $journal = \EventStoreFixture::historyDigest($s->sql);
+        foreach (['sis_form_submissions', 'sis_application_revisions', 'sis_admission_updates',
+            'sis_admission_withdrawal_requests'] as $table) {
+            $s->sql->execute('DELETE FROM ' . $s->sql->quote($table) . ' WHERE application_id = ?', [$app->value]);
+        }
+        $s->sql->execute('DELETE FROM sis_application_intake WHERE id = ?', [$app->value]);
+        $s->sql->execute('DELETE FROM sis_applications WHERE id = ?', [$app->value]);
+        $s->sql->execute('DELETE FROM sis_application_revision_checkpoints WHERE id = ?', [$app->value]);
+        self::assertSame('not_found', $repair->run($app, true, 500));
+        self::assertSame([], $s->sql->rows('sis_applications', $key));
+        $s->sql->insert($copyTable, $checkpoint);
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            self::assertSame('needs_reconciliation', $repair->run($app, false, 500));
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+        self::assertSame('applied', $repair->run($app, true, 500));
+        self::assertSame('ready', $repair->run($app, true, 500));
+        self::assertSame($appRow, $s->sql->one('sis_applications', $key));
+        self::assertSame($intake, $s->sql->one('sis_application_intake', $key));
+        self::assertSame($original, $s->sql->one('sis_form_submissions', ['application_id' => $app->value]));
+        self::assertSame($revised, $s->sql->one('sis_application_revisions', ['id' => $submitted['revision_id']]));
+        self::assertSame($checkpoint, $s->sql->one($copyTable, $key));
+        self::assertSame($journal, \EventStoreFixture::historyDigest($s->sql));
+        self::assertSame($submitted, $answers->commit($app, $revision['review_token'], true));
+    }
+
     private function fictionalFormApplication(\SisFixture $s): EntityId
     {
         $person = $s->legacyPerson($s->access->actor, 'Fictional', 'Applicant');

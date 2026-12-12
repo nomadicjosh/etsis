@@ -487,9 +487,14 @@ final class SisFixture
         ?EntityId $actor = null,
         ?\Infrastructure\Communications\DefuseMessageCipher $cipher = null,
     ) {
-        if ($cipher !== null) {
-            $this->dropCipher = $cipher;
+        if ($cipher === null) {
+            $config = \Qubus\Config\Collection::factory([]);
+            $config->setConfigKey("app", [
+                "crypto_key" => \Defuse\Crypto\Key::createNewRandomKey()->saveToAsciiSafeString(),
+            ]);
+            $cipher = new \Infrastructure\Communications\DefuseMessageCipher($config);
         }
+        $this->dropCipher = $cipher;
         $this->connection = $connection ?? new Sqlite(["driver" => "pdo_sqlite", "dsn" => "sqlite::memory:"]);
         if ($initialize) {
             $this->connection->pdo->exec(
@@ -548,7 +553,7 @@ final class SisFixture
             $this->office = new EntityId($office['id']);
         }
         $this->audit = new SqlAuditTrail($this->sql);
-        $this->admissions = new PdoAdmissionsRepository($db);
+        $this->admissions = new PdoAdmissionsRepository($db, $this->dropCipher);
         $this->registration = new SqlRegistrationRepository(
             $this->sql,
             $this->clock,

@@ -9,26 +9,26 @@ use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
+use Infrastructure\Persistence\SqlApplicationRevisionCheckpoint;
 use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlApplicationRevisionRepository implements ApplicationRevisionRepository
 {
     public const string REQUEST_COPIES = 'sis_answer_request_recovery_copies';
+    private SqlApplicationRevisionCheckpoint $checkpoint;
 
     public function __construct(
         private SqlRecords $sql,
         private MessageCipher $cipher,
     ) {
+        $this->checkpoint = new SqlApplicationRevisionCheckpoint($sql, $cipher);
     }
+
     public function revision(EntityId $application): int
     {
-        $r = $this->sql->one("sis_applications", ["id" => $application->value]);
-        $n = filter_var($r["answer_revision"], FILTER_VALIDATE_INT);
-        if ($n === false || $n < 0 || $n >= 2000000000) {
-            throw new CorruptHistoryException();
-        }
-        return $n;
+        return $this->checkpoint->revision($application, 'answer_revision');
     }
+
     public function find(EntityId $id): ?array
     {
         $r = $this->sql->rows('sis_application_revisions', ['id' => $id->value], 1)[0] ?? null;
@@ -257,16 +257,6 @@ final readonly class SqlApplicationRevisionRepository implements ApplicationRevi
                 throw new ConcurrentModificationException('The correction request changed. Reload it.');
             }
         }
-        if (
-            $this->sql->update(
-                "sis_applications",
-                ["answer_revision" => $expected + 1],
-                ["id" => $app->value, "answer_revision" => $expected],
-            ) !== 1
-        ) {
-            throw new ConcurrentModificationException(
-                "The correction request changed. Reload it.",
-            );
-        }
+        $this->checkpoint->advance($app, 'answer_revision', $expected);
     }
 }

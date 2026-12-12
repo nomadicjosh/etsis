@@ -8,6 +8,7 @@ use DomainException;
 use Domain\Admissions\AdmissionApplication;
 use Domain\Admissions\Enum\ApplicationStatus;
 use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Communications\Service\MessageCipher;
 use Domain\Person\Exception\InstitutionalIdUnavailableException;
 use Domain\Person\Person;
 use Domain\Person\ValueObject\InstitutionalId;
@@ -17,6 +18,7 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Student;
 use Domain\Student\StudentProgram;
 use Infrastructure\Persistence\PortableTransactions;
+use Infrastructure\Persistence\SqlApplicationRevisionCheckpoint;
 use Infrastructure\Persistence\SqlRecords;
 use PDO;
 use PDOException;
@@ -24,8 +26,11 @@ use Qubus\Expressive\Database;
 
 final readonly class PdoAdmissionsRepository implements AdmissionsRepository
 {
-    public function __construct(private Database $db)
+    private ?SqlApplicationRevisionCheckpoint $revisions;
+
+    public function __construct(private Database $db, ?MessageCipher $cipher)
     {
+        $this->revisions = $cipher === null ? null : new SqlApplicationRevisionCheckpoint(new SqlRecords($db), $cipher);
     }
 
     public function addPerson(Person $person): void
@@ -134,14 +139,18 @@ final readonly class PdoAdmissionsRepository implements AdmissionsRepository
         $this->record("sis_programs", "id", $application->programId);
         $this->record("sis_terms", "id", $application->entryTermId);
         try {
-            $this->insert("sis_applications", [
-                "id" => $application->id->value,
-                "person_id" => $application->personId->value,
-                "program_id" => $application->programId->value,
-                "entry_term_id" => $application->entryTermId->value,
-                "status" => $application->status->value,
-                "version" => $application->version,
-            ]);
+            PortableTransactions::run($this->db, function () use ($application): void {
+                $this->insert("sis_applications", [
+                    "id" => $application->id->value,
+                    "person_id" => $application->personId->value,
+                    "program_id" => $application->programId->value,
+                    "entry_term_id" => $application->entryTermId->value,
+                    "status" => $application->status->value,
+                    "version" => $application->version,
+                ]);
+                ($this->revisions ?? throw new \LogicException('Application writes require revision checkpoints.'))
+                    ->initialize($application->id, $application->personId);
+            });
         } catch (PDOException $error) {
             if (in_array((string) $error->getCode(), ["23000", "23505"], true)) {
                 throw new ConcurrentModificationException(
