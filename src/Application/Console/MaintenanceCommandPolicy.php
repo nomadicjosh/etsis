@@ -48,6 +48,7 @@ final class MaintenanceCommandPolicy
             \Application\Console\Commands\ReconcileBookingInputsCommand::NAME,
             \Application\Console\Commands\ReconcileSectionOfferingCommand::NAME,
             \Application\Console\Commands\ReconcileCoursePublicationCommand::NAME,
+            \Application\Console\Commands\ReconcileRequirementsPublicationCommand::NAME,
             \Application\Console\Commands\ReconcileStudentActivityCommand::NAME,
             \Application\Console\Commands\ReconcilePursuitCommand::NAME,
             \Application\Console\Commands\ReconcilePrimaryProgramCommand::NAME,

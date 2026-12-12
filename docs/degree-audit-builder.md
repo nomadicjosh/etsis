@@ -441,3 +441,25 @@ A passing 2.0 course can contribute to the group total through the pool; it cann
 Enter points from the selected grading definitions, for example **2.675**, not a letter, score percentage, GPA or weighted quality-point amount. The editor and server reject values above the selected grading maximum and preserve three decimal places. A blank or explicit zero adds no extra card floor; a passing grade remains necessary. Earlier cards without this setting keep their earlier behavior and are not rewritten.
 
 Positive floors require comparable retained grading evidence. Missing provenance or a different grading scale produces review-required results, without a partial placement. Republishing the exact same grading definition for the same scale identity can be verified from protected history; a different definition or identity is never converted implicitly. **Requirements preview** explains the saved policy, but catalog totals cannot verify a student's grades. Use a student test before publication and inspect the reviewed publication for the intended per-card minimum.
+
+## Restore course group and degree requirements publication pointers
+
+Use the original course group or requirements template ULID. A curriculum ID identifies either a degree
+requirements template or a specialization requirements template. Inspect one record at a time.
+
+```sh
+php codex sis:projections:requirements-publication --kind=group --id=GROUP_ULID --json
+php codex sis:projections:requirements-publication --kind=curriculum --id=TEMPLATE_ULID --json
+```
+
+`ready` confirms that the latest publication pointers agree with the protected history. For
+`needs_reconciliation`, [preserve a matched backup and drain application writers](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+Repeat the appropriate command with `--apply` while maintenance is down. After `applied`, inspect again for
+`ready` and confirm the published view and a previously pinned version in the degree audit workspace.
+
+Recovery verifies the bounded publication chain and every original receipt. It restores the latest publication ID and
+position and, for a course group, its published name. Existing drafts, prior versions, and student degree selections
+retain their values. If the record is missing or the program, year, or specialization binding disagrees with history,
+use the [isolated restore procedure](emergency-history-recovery.md#qualify-an-isolated-restore-and-reopen-deliberately).
+For `not_verified`, investigate the fixed failure code before trying again. `unrecorded` identifies a draft with no
+publication evidence. If the event allowance is exhausted, use `--events` up to 2000 for another inspection.

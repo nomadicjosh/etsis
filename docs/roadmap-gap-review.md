@@ -1184,3 +1184,5 @@ The section recovery command restores its recorded course binding, retained publ
 ## Course publication and reporting text recovery
 
 The maintenance command restores retained course publications, historical subject and classification snapshots, and the latest published reporting fields. Recovery preserves private draft text and verifies the original operation receipts. [Operator procedure](course-publication.md#restore-retained-course-versions-and-published-reporting-text).
+
+The [requirements publication recovery command](degree-audit-builder.md#restore-course-group-and-degree-requirements-publication-pointers) restores course group, degree, and specialization publication pointers from the verified chain and original receipts. Drafts and historical selections retain their values. Missing template identities and inconsistent scope bindings still require isolated restore and investigation.

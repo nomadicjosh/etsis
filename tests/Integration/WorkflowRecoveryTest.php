@@ -337,6 +337,100 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 
+    public function testRequirementsPublicationRecoveryRestoresAllThreePointerTypes(): void
+    {
+        require_once dirname(__DIR__) . '/Support/StudentSpecializationRequirementsFixture.php';
+        $s = $this->fixture->sis;
+        $f = new \ReusableGroupFixture($s);
+        $specializations = new \StudentSpecializationRequirementsFixture($f, selectInitial: false);
+        $f->saveDegree();
+        $firstDegree = $f->publishDegree()['operation_id'];
+        $f->publishDegree();
+        $f->publishGroup();
+        $firstDegreeId = new EntityId($firstDegree);
+        $priorDegree = $f->degrees->version($f->degree, $firstDegreeId);
+        $priorGroup = $f->groups->version($f->group, $f->groupVersion);
+        $scope = [
+            ['group', 'sis_course_groups', $f->group],
+            ['curriculum', 'sis_degree_audit_templates', $f->degree],
+            ['curriculum', 'sis_specialization_audit_templates', new EntityId($specializations->plans['DATA']['id'])],
+        ];
+        $mode = $this->createStub(MaintenanceMode::class);
+        $window = MaintenanceState::up();
+        $mode->method('status')->willReturnCallback(static function () use (&$window): MaintenanceState {
+            return $window;
+        });
+        $repair = new \Infrastructure\Projection\SqlRequirementsPublicationRecovery(
+            $s->sql, $f->history, $mode, $s->transactions,
+        );
+        $verifier = new \Infrastructure\Projection\SqlCurriculumProjectionVerifier($s->sql, $f->history);
+        $baseline = \EventStoreFixture::historyDigest($s->sql);
+        $before = [];
+        foreach ($scope as [$kind, $table, $id]) {
+            $key = ['id' => $id->value];
+            $before[$table] = $s->sql->one($table, $key);
+            $fields = ['published_version_id' => null, 'publication_position' => 0];
+            if ($kind === 'group') {
+                $fields['published_name'] = 'Fictional damaged name';
+            }
+            $s->sql->update($table, $fields, $key);
+            self::assertSame('maintenance_required', $repair->run($kind, $id, true, 500));
+            self::assertSame('unverified', $verifier->verify($kind, $id)->status);
+        }
+        $pdo = $s->connection->pdo;
+        $pg = $s->sql->driver() === 'pgsql';
+        $pdo->exec($pg ? 'SET default_transaction_read_only = on' : 'PRAGMA query_only = ON');
+        try {
+            foreach ($scope as [$kind, , $id]) {
+                self::assertSame('needs_reconciliation', $repair->run($kind, $id, false, 500));
+            }
+        } finally {
+            $pdo->exec($pg ? 'SET default_transaction_read_only = off' : 'PRAGMA query_only = OFF');
+        }
+
+        $window = MaintenanceState::down(300, $s->clock->now());
+        $receipt = $s->sql->one('sis_history_operations', ['id' => $firstDegree]);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$firstDegree]);
+        try {
+            $repair->run('curriculum', $f->degree, true, 500);
+            self::fail('Requirements recovery accepted a missing original publication receipt.');
+        } catch (HistoryVerificationFailedException $failure) {
+            self::assertSame(HistoryVerificationStage::OperationReceipt, $failure->stage);
+            self::assertNull($s->sql->one('sis_degree_audit_templates', ['id' => $f->degree->value])[
+                'published_version_id'
+            ]);
+        }
+        $s->sql->insert('sis_history_operations', $receipt);
+        $component = $scope[2][2];
+        $componentKey = ['id' => $component->value];
+        $wrongChoice = EntityId::generate();
+        $choice = $s->sql->one('sis_program_specializations', ['id' => $specializations->choices['ART']['id']]);
+        $s->sql->insert('sis_program_specializations', array_replace($choice, [
+            'id' => $wrongChoice->value, 'code' => 'FICT-OTHER',
+        ]));
+        $s->sql->update('sis_specialization_audit_templates', [
+            'specialization_id' => $wrongChoice->value,
+        ], $componentKey);
+        try {
+            $repair->run('curriculum', $component, true, 500);
+            self::fail('Requirements recovery accepted mismatched specialization routing.');
+        } catch (CorruptHistoryException) {
+            self::assertNull($s->sql->one('sis_specialization_audit_templates', $componentKey)['published_version_id']);
+        }
+        $s->sql->update('sis_specialization_audit_templates', [
+            'specialization_id' => $specializations->choices['DATA']['id'],
+        ], $componentKey);
+        foreach ($scope as [$kind, $table, $id]) {
+            self::assertSame('applied', $repair->run($kind, $id, true, 500));
+            self::assertSame('ready', $repair->run($kind, $id, true, 500));
+            self::assertSame($before[$table], $s->sql->one($table, ['id' => $id->value]));
+            self::assertSame('verified', $verifier->verify($kind, $id)->status);
+        }
+        self::assertSame($baseline, \EventStoreFixture::historyDigest($s->sql));
+        self::assertSame($priorDegree, $f->degrees->version($f->degree, $firstDegreeId));
+        self::assertSame($priorGroup, $f->groups->version($f->group, $f->groupVersion));
+    }
+
     public function testCoursePublicationRecoveryPreservesHistoricalClassificationsAndPrivateDraft(): void
     {
         require_once dirname(__DIR__) . '/Support/CatalogWorkflowFixture.php';
