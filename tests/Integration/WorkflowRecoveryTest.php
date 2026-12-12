@@ -1397,8 +1397,10 @@ final class WorkflowRecoveryTest extends TestCase
         $requested = $service->request($app, $program, 'program', $programMessage, $revision);
         $service->request($app, $term, 'entry_term', 'Fictional term follow-up.', $revision);
         $pendingTerm = $s->sql->one('sis_admission_change_requests', ['id' => $term->value]);
+        $pendingTermCopy = $s->sql->one('sis_admission_follow_up_recovery_copies', ['id' => $term->value]);
         $cancelled = $service->finish($app, $term, true, 0, $revision, 'Fictional cancellation.');
         $service->request($app, $answers, 'answers', 'Fictional answer follow-up.', $revision);
+        $pendingAnswerCopy = $s->sql->one('sis_admission_follow_up_recovery_copies', ['id' => $answers->value]);
         $staff = $s->user();
         $s->access->actor = $staff;
         $closed = $service->finish($app, $answers, false, 0, $revision, 'Fictional admissions reply.');
@@ -1496,6 +1498,29 @@ final class WorkflowRecoveryTest extends TestCase
         $s->sql->execute('DELETE FROM sis_admission_change_requests WHERE id = ?', [$answers->value]);
         self::assertSame('applied', $repair->run($app, $answers, true, 500));
         self::assertSame($closed, $service->finish($app, $answers, false, 0, $revision, 'Fictional admissions reply.'));
+
+        foreach ([[$term, $pendingTermCopy, 1], [$answers, $pendingAnswerCopy, 2]] as [$id, $oldCopy, $index]) {
+            $key = $keys[$index];
+            $s->sql->execute('DELETE FROM sis_admission_change_requests WHERE id = ?', [$id->value]);
+            $s->sql->update($copies, $oldCopy, $key);
+            foreach ([false, true] as $apply) {
+                try {
+                    $repair->run($app, $id, $apply, 500);
+                    self::fail('Ordinary recovery accepted a pending copy superseded by a resolution audit.');
+                } catch (CorruptHistoryException) {
+                    self::assertSame([], $s->sql->rows($table, $key));
+                    self::assertSame($oldCopy, $s->sql->one($copies, $key));
+                }
+            }
+            $s->sql->update($copies, $retained[$index], $key);
+            self::assertSame('applied', $repair->run($app, $id, true, 500));
+            self::assertSame($rows[$index], $s->sql->one($table, $key));
+        }
+        $s->sql->execute('DELETE FROM sis_admission_change_requests WHERE id = ?', [$program->value]);
+        self::assertSame('needs_reconciliation', $repair->run($app, $program, false, 500));
+        self::assertSame('applied', $repair->run($app, $program, true, 500));
+        self::assertSame('ready', $repair->run($app, $program, false, 500));
+        self::assertSame($rows[0], $s->sql->one($table, $keys[0]));
     }
 
     public function testApplicationRoutingRecoveryRestoresMissingFormApplicationWithOriginalCounters(): void

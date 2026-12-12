@@ -1018,7 +1018,7 @@ checking the decision and original receipt. The same transaction repairs live re
 
 [Admissions follow-up copy recovery](admissions-workbench.md#rebuild-admissions-follow-up-recovery-copies)
 uses the authenticated working request and its per-request audits to rebuild missing or
-unauthenticated copies without reviving resolved follow-ups.
+unauthenticated copies without reviving resolved follow-ups. Ordinary pending recovery also verifies per-request audits so that a stale copy cannot undo a cancellation or staff closure.
 
 [Cancelled answer request copy recovery](application-submission-history.md#rebuild-cancelled-answer-correction-request-copies)
 verifies a surviving request and its cancellation receipt against the retained application,

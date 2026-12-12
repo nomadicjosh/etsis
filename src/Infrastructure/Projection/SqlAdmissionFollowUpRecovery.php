@@ -129,7 +129,7 @@ final readonly class SqlAdmissionFollowUpRecovery
             ) {
                 throw new CorruptHistoryException();
             }
-            $audits = $rebuildCopy ? $this->verifyRequestAudit($record) : null;
+            $audits = $rebuildCopy || $pending ? $this->verifyRequestAudit($record) : null;
             $stamp = $this->evidence->verifyReceipts($receipts, $budget);
             $wanted = SqlAdmissionChangeRequestRepository::columns($item) + ['sealed_data' => $source['sealed_data']];
             $plan = [$live => ['before' => $before, 'wanted' => $wanted]];
@@ -168,7 +168,7 @@ final readonly class SqlAdmissionFollowUpRecovery
                 : $currentCopy !== $copy;
             if (
                 $copyChanged ||
-                ($rebuildCopy && $this->verifyRequestAudit($record) !== $audits) ||
+                ($audits !== null && $this->verifyRequestAudit($record) !== $audits) ||
                 $this->evidence->row('sis_applications', $app) !== $route ||
                 $this->evidence->row('sis_persons', $person->value) !== $identity ||
                 array_map($this->anchor(...), $streams) !== $anchors ||

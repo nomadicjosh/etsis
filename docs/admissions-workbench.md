@@ -460,7 +460,9 @@ Migration `20261211000006_CreateSisAdmissionFollowUpRecoveryCopies` adds encrypt
 program, entry-term, and submitted-answer follow-ups. The repair restores pending, staff-closed, and
 applicant-cancelled follow-ups and their original confirmation receipts. It preserves the recorded
 application target, submitted answers, and notification state. A missing captured pending follow-up blocks
-opening a second one in the same area until the first is recovered.
+opening a second one in the same area until the first is recovered. Before restoring a pending
+follow-up, ordinary recovery checks its request-specific audits. An older copy from before a
+cancellation or staff closure cannot reopen the request.
 
 A follow-up recorded before copy capture still needs its readable original artifact or a matched backup.
 Use isolated reconciliation for conflicting pending records, mismatched identities, or failed evidence checks.
