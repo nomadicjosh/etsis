@@ -552,7 +552,7 @@ final readonly class SqlMatriculationIdentityRecovery
             $receipts,
         );
         $assignment = $assigned->payload()['assignment'] ?? [];
-        $route = array_intersect_key($row ?? $assignment, ['program_id' => true, 'entry_term_id' => true]);
+        $route = array_intersect_key($assignment, ['program_id' => true, 'entry_term_id' => true]);
         if (
             !$assigned instanceof \Domain\Student\Event\StudentProgramWasAssigned || $assigned->playhead() !== 1 ||
             $assigned->payload()['assignment'] != $route + ['id' => $receiving, 'student_id' => $student, 'status' => 'active'] ||
@@ -636,7 +636,10 @@ final readonly class SqlMatriculationIdentityRecovery
         $route = array_intersect_key($facts, ['program_id' => true, 'entry_term_id' => true]);
         $wanted = $facts;
         if ($row !== null) {
-            $wanted = ['status' => $facts['status']] + $row;
+            $wanted = [
+                'status' => $facts['status'],
+                'entry_term_id' => $facts['entry_term_id'],
+            ] + $row;
             if ($wanted != $facts) {
                 throw new CorruptHistoryException();
             }
@@ -651,8 +654,13 @@ final readonly class SqlMatriculationIdentityRecovery
                 ],
             ],
         ];
-        if ($row === null && $this->sql->rows('sis_student_programs', ['student_id' => $student] + $route, 1) !== []) {
-            throw new CorruptHistoryException();
+        if (($row['entry_term_id'] ?? null) !== $facts['entry_term_id']) {
+            if (
+                $this->evidence->row('sis_terms', $facts['entry_term_id']) === null ||
+                $this->sql->rows('sis_student_programs', ['student_id' => $student] + $route, 1) !== []
+            ) {
+                throw new CorruptHistoryException();
+            }
         }
         $binding = $this->planCohort($state, $budget, $anchors, $receipts, $receivingCatalogs);
         if ($binding !== null) {

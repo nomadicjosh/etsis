@@ -445,10 +445,12 @@ on surviving replacement pursuits and on a verified independent pursuit selected
 other independent pursuits, pass their original IDs as shown below.
 
 The same command repairs damaged entry-term fields on the original student and pursuit rows using
-the verified matriculation decision. It keeps the original person, student, and program references,
-and preserves the entry terms of replacement and independent pursuits. A competing pursuit at the
-recorded program and term blocks the whole repair. Use the same inspection, maintenance apply, and
-`ready` check described above.
+the verified matriculation decision. It repairs each replacement pursuit's entry term from its
+recorded opening assignment and linked primary designation. An independent pursuit's own verified
+opening assignment supplies its entry term. Include the original ULIDs for additional independent
+pursuits as shown below. The repair preserves person, student, and program references. A competing
+pursuit at any recorded program and term being restored blocks the whole repair. Use the same
+inspection, maintenance apply, and `ready` check described above.
 
 The same transaction restores missing or damaged catalog bindings on those pursuits to the recorded
 release and binding version. A surviving binding keeps its internal row ID. A recreated binding receives
@@ -474,7 +476,7 @@ php codex sis:projections:application-routing --application=APPLICATION_ULID --m
 
 For `needs_reconciliation`, preserve a matched backup and drain writers. Repeat with `--apply` during
 maintenance, then inspect again for `ready`. The command verifies that the original assignment belongs to
-the matriculated student. It recovers the recorded status and its marker for a surviving or missing row.
+the matriculated student. It recovers the recorded entry term, status, and status marker for a surviving or missing row.
 It also restores the verified catalog binding when the binding is missing or damaged.
 It preserves the primary designation. It repairs the explicitly named independent pursuit alongside any
 supported matriculation repairs. Obtain the original pursuit ULID from retained evidence before using this

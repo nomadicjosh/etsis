@@ -695,8 +695,14 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         }
         $s->sql->insert('sis_history_operations', $publicationReceipt);
 
-        $s->sql->update('sis_student_programs', ['status' => 'active'], $receivingKey);
-        $s->sql->update('sis_student_programs', ['status' => 'active'], $nonprimaryKey);
+        $s->sql->update('sis_student_programs', [
+            'status' => 'active',
+            'entry_term_id' => $term->value,
+        ], $receivingKey);
+        $s->sql->update('sis_student_programs', [
+            'status' => 'active',
+            'entry_term_id' => $term->value,
+        ], $nonprimaryKey);
         $s->sql->update('sis_program_status_streams', ['stream_version' => 1], $receivingKey);
         $s->sql->execute('DELETE FROM sis_program_status_streams WHERE id = ?', [$nonprimary->value]);
         $damagedReceiving = $s->sql->one('sis_student_programs', $receivingKey);
@@ -714,6 +720,18 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
             self::assertSame([], $s->sql->rows('sis_program_status_streams', $nonprimaryKey));
         }
         $s->sql->insert('sis_history_operations', $closureReceipt);
+        self::assertNotSame($closedReceiving['entry_term_id'], $damagedReceiving['entry_term_id']);
+        self::assertNotSame($expectedPursuit['entry_term_id'], $damagedIndependent['entry_term_id']);
+        $competingRelated = EntityId::generate();
+        $s->sql->insert('sis_student_programs', ['id' => $competingRelated->value] + $expectedPursuit);
+        try {
+            $identities->run($id, true, 500, $nonprimary);
+            self::fail('Related pursuit recovery accepted a competing pursuit at the recorded term.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($damagedReceiving, $s->sql->one('sis_student_programs', $receivingKey));
+            self::assertSame($damagedIndependent, $s->sql->one('sis_student_programs', $nonprimaryKey));
+        }
+        $s->sql->execute('DELETE FROM sis_student_programs WHERE id = ?', [$competingRelated->value]);
         self::assertSame('needs_reconciliation', $identities->run($id, false, 500, $nonprimary));
         self::assertSame($damagedReceiving, $s->sql->one('sis_student_programs', $receivingKey));
         self::assertSame($damagedIndependent, $s->sql->one('sis_student_programs', $nonprimaryKey));
