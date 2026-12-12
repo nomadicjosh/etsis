@@ -70,13 +70,13 @@ final readonly class SqlAdmissionCaseworkRecovery
             ) {
                 throw new CorruptHistoryException();
             }
-            if ($before === null) {
+            if ($copy !== null || $rebuildCopy) {
                 $this->verifySaveAudit($id, $preset, $source);
-            } elseif ((int) $source['version'] !== (int) $before['version']) {
+            }
+            if ($before !== null && (int) $source['version'] !== (int) $before['version']) {
                 if (!$repairVersion) {
                     throw new CorruptHistoryException();
                 }
-                $this->verifySaveAudit($id, $preset, $source);
                 $this->assertNoConflictingPayload($id, $preset, $before, $source);
             }
             if ($preset) {
@@ -108,7 +108,6 @@ final readonly class SqlAdmissionCaseworkRecovery
                     throw new CorruptHistoryException();
                 }
                 if ($readable === null) {
-                    $this->verifySaveAudit($id, $preset, $source);
                     if ($apply) {
                         $this->casework->rebuildRecoveryCopy($scope, $id, $source, $copy);
                         $copy = $this->sql->rows($scope, $copyKey, 1)[0] ?? throw new ConcurrentModificationException();

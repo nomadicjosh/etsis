@@ -476,9 +476,9 @@ php codex sis:projections:application-artifacts --checklist-preset=PRESET_ULID -
 
 Migration `20261211000008_CreateSisAdmissionCaseworkRecoveryCopies` adds encrypted copies for
 successful saves after deployment. A verified copy restores the full row under its original ID,
-including the saved revision, encrypted details, and update metadata. Before inserting a missing
-row, the command checks that the save-audit count and latest actor corroborate the copy. It
-refuses stale copies and incomplete or ambiguous audits. This check supports up to 999 saved
+including the saved revision, encrypted details, and update metadata. When a copy exists, inspection and repair check that the save-audit count and latest actor
+corroborate the source. An authenticated live row and copy can agree and still predate a later
+save. In that case, the command reports `not_verified` and preserves both rows. This check supports up to 999 saved
 updates per record. A retained copy also blocks
 creation of new casework or a new preset under the same reference until recovery.
 

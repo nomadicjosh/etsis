@@ -1872,6 +1872,20 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($laterCase, $s->sql->one($caseTable, $caseKey));
         self::assertSame($definition, $s->sql->one($presetTable, $presetKey));
         self::assertSame($currentCopy, $s->sql->one($copies, $copyKey));
+
+        $s->sql->update($caseTable, $original, $caseKey);
+        $s->sql->update($copies, ['sealed_data' => $originalCopy['sealed_data']], $copyKey);
+        foreach ([$caseArgs, $caseCopyArgs] as $args) {
+            self::assertSame(1, $tester->execute($args));
+            self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+            self::assertSame(1, $tester->execute($args + ['--apply' => true]));
+            self::assertSame($original, $s->sql->one($caseTable, $caseKey));
+            self::assertSame($originalCopy, $s->sql->one($copies, $copyKey));
+        }
+        $s->sql->update($caseTable, $laterCase, $caseKey);
+        $s->sql->update($copies, ['sealed_data' => $currentCopy['sealed_data']], $copyKey);
+        self::assertSame(0, $tester->execute($caseArgs));
+        self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
     }
 
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void
