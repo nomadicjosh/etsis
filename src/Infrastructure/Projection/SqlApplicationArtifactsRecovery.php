@@ -72,9 +72,7 @@ final readonly class SqlApplicationArtifactsRecovery
         }
         $budget = new HistoryReadBudget(maximumEvents: $limit, maximumBytes: 4_194_304, maximumMilliseconds: 5000);
         return $this->transactions->run(function () use ($id, $apply, $requests, $window, $budget, $rebuildCopy): string {
-            if (!$rebuildCopy) {
-                $requests = $this->orderLiveRequests($id, $requests, $apply, $budget);
-            }
+            $requests = $this->orderRequests($id, $requests, $apply, $budget, $rebuildCopy);
             $changed = false;
             $planned = [];
             foreach ($requests as $request) {
@@ -88,8 +86,13 @@ final readonly class SqlApplicationArtifactsRecovery
         });
     }
 
-    private function orderLiveRequests(EntityId $id, array $requests, bool $apply, HistoryReadBudget $budget): array
-    {
+    private function orderRequests(
+        EntityId $id,
+        array $requests,
+        bool $apply,
+        HistoryReadBudget $budget,
+        bool $rebuildCopy,
+    ): array {
         $route = $this->evidence->row('sis_applications', $id->value) ?? throw new CorruptHistoryException();
         $person = new EntityId($route['person_id']);
         if ($apply) {
@@ -103,7 +106,7 @@ final readonly class SqlApplicationArtifactsRecovery
         $cancelled = $pending = [];
         foreach ($requests as $request) {
             $budget->checkTime();
-            $plan = $this->requestPlan($request->value, $route, $identity, false) ?? throw new CorruptHistoryException();
+            $plan = $this->requestPlan($request->value, $route, $identity, $rebuildCopy) ?? throw new CorruptHistoryException();
             if ($plan['wanted']['status'] === 'requested') {
                 $pending[] = $request;
             } else {
@@ -195,14 +198,16 @@ final readonly class SqlApplicationArtifactsRecovery
                     return 'not_found';
                 }
                 $verifyPending = $request['wanted']['status'] === 'requested';
-                if ($batch && !$verifyPending && !$rebuildCopy) {
-                    $this->verifyRequestAudits($request['record'], $this->revisions->revision($id));
+                if ($batch && !$verifyPending) {
+                    if (!$rebuildCopy) {
+                        $this->verifyRequestAudits($request['record'], $this->revisions->revision($id));
+                    }
                     if (!$apply) {
                         $planned[$requestId] = $request;
                     }
                 }
                 if ($verifyPending) {
-                    $this->assertPendingClaim($id->value, $requestId);
+                    $this->assertPendingClaim($id->value, $requestId, $planned);
                 }
                 $plan = [SqlApplicationAnswerEvidence::REVISIONS => [$requestId => $request]];
                 $copyTables[SqlApplicationAnswerEvidence::REVISIONS] = $requestCopyTable;
@@ -249,7 +254,7 @@ final readonly class SqlApplicationArtifactsRecovery
                 }
             }
             if ($verifyPending) {
-                $this->assertPendingClaim($id->value, $answerRequest->value);
+                $this->assertPendingClaim($id->value, $answerRequest->value, $planned);
                 $wanted = $request['wanted'];
                 if (
                     ($apply && $repair->changed([[
@@ -457,11 +462,11 @@ final readonly class SqlApplicationArtifactsRecovery
         return $inventory;
     }
 
-    private function assertPendingClaim(string $application, string $request): void
+    private function assertPendingClaim(string $application, string $request, array $planned): void
     {
         foreach ([SqlApplicationAnswerEvidence::REVISIONS, SqlApplicationRevisionRepository::REQUEST_COPIES] as $table) {
-            $rows = $this->sql->rows($table, ['application_id' => $application, 'status' => 'requested'], 2);
-            if ($rows !== [] && array_column($rows, 'id') !== [$request]) {
+            $rows = $this->sql->rows($table, ['application_id' => $application, 'status' => 'requested'], count($planned) + 2);
+            if (array_diff(array_column($rows, 'id'), [$request, ...array_keys($planned)]) !== []) {
                 throw new CorruptHistoryException();
             }
         }
