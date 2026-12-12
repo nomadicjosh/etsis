@@ -43,7 +43,7 @@ final readonly class AdvisingRecoveryServices
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new SqlAdvisingAvailabilityRepository($s->sql, $s->dropCipher),
+            new SqlAdvisingAvailabilityRepository($s->sql, $s->dropCipher, $s->transactions),
             new \Domain\Advising\Service\BookingPolicyService(
                 new \Infrastructure\Persistence\Repository\SqlBookingPolicyRepository($s->sql, $s->dropCipher),
                 $s->access,
@@ -82,7 +82,7 @@ final readonly class AdvisingRecoveryServices
     {
         $s = $this->sis;
         return new AdvisingAvailabilityService(
-            new SqlAdvisingAvailabilityRepository($s->sql, $s->dropCipher),
+            new SqlAdvisingAvailabilityRepository($s->sql, $s->dropCipher, $s->transactions),
             new SqlAdvisorRepository($s->sql),
             $s->admissions,
             new SqlPersonAccountRepository($s->sql, $s->admissions, new RandomInstitutionalIdGenerator()),
@@ -91,7 +91,7 @@ final readonly class AdvisingRecoveryServices
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher),
+            new SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher, $s->transactions),
             new ReviewProof($s->dropCipher, $s->clock),
         );
     }

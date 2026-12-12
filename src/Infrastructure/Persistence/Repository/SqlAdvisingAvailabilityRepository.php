@@ -11,6 +11,8 @@ use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Shared\Persistence\UnitOfWork;
+use Infrastructure\Persistence\SqlAdvisingRecoveryCopies;
 use Infrastructure\Persistence\SqlRecords;
 use PDOException;
 use Throwable;
@@ -19,8 +21,11 @@ use function Codefy\Framework\Helpers\trans;
 
 final readonly class SqlAdvisingAvailabilityRepository implements AdvisingAvailabilityRepository
 {
-    public function __construct(private SqlRecords $sql, private MessageCipher $cipher)
+    private SqlAdvisingRecoveryCopies $copies;
+
+    public function __construct(private SqlRecords $sql, private MessageCipher $cipher, UnitOfWork $transactions)
     {
+        $this->copies = new SqlAdvisingRecoveryCopies($sql, $transactions);
     }
 
     public static function columns(AdvisingAvailability $item): array
@@ -136,6 +141,13 @@ final readonly class SqlAdvisingAvailabilityRepository implements AdvisingAvaila
         if (strlen($row['sealed_data']) > 32768) {
             throw new \LengthException(trans('Use shorter availability instructions.'));
         }
+        $this->copies->write('sis_advising_availability', $row, $version, function () use ($row, $version): void {
+            $this->persist($row, $version);
+        });
+    }
+
+    private function persist(#[\SensitiveParameter] array $row, ?int $version): void
+    {
         if ($version === null) {
             try {
                 $this->sql->insert('sis_advising_availability', $row);

@@ -180,7 +180,7 @@ final readonly class SqlAdvisingAppointmentRepository implements AdvisingAppoint
             throw new ValidationException([['field' => 'message',
                 'message' => trans('Use shorter appointment details.')]]);
         }
-        $this->copies->write(true, $row, $expectedVersion, function () use ($row, $expectedVersion): void {
+        $this->copies->write('sis_advising_appointments', $row, $expectedVersion, function () use ($row, $expectedVersion): void {
             $this->persist($row, $expectedVersion);
         });
     }

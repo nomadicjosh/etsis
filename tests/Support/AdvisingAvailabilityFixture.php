@@ -21,7 +21,7 @@ final class AdvisingAvailabilityFixture
     {
         require_once __DIR__ . '/AdvisingAppointmentsFixture.php';
         $this->appointments = $f = new AdvisingAppointmentsFixture($sis);
-        $this->records = new SqlAdvisingAvailabilityRepository($f->sis->sql, $f->sis->dropCipher);
+        $this->records = new SqlAdvisingAvailabilityRepository($f->sis->sql, $f->sis->dropCipher, $f->sis->transactions);
     }
     public function service(?AuditTrail $audit = null): AdvisingAvailabilityService
     {
@@ -36,7 +36,7 @@ final class AdvisingAvailabilityFixture
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher, $s->transactions),
             new \Domain\Shared\Service\ReviewProof($s->dropCipher, $s->clock),
         );
     }

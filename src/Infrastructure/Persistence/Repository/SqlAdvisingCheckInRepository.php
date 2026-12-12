@@ -130,7 +130,7 @@ final readonly class SqlAdvisingCheckInRepository implements AdvisingCheckInRepo
                 ["field" => "message", "message" => "Use shorter advising check-in messages."],
             ]);
         }
-        $this->copies->write(false, $row, $expectedVersion, function () use ($row, $expectedVersion): void {
+        $this->copies->write('sis_advising_checkins', $row, $expectedVersion, function () use ($row, $expectedVersion): void {
             $this->persist($row, $expectedVersion);
         });
     }

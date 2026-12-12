@@ -904,7 +904,7 @@ final class WorkflowRecoveryTest extends TestCase
         $repair = new \Infrastructure\Projection\SqlAdvisingAvailabilityRecovery(
             $s->sql,
             $fixture->records,
-            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher, $s->transactions),
             new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
             $s->admissions,
             $mode,
@@ -932,8 +932,38 @@ final class WorkflowRecoveryTest extends TestCase
             self::assertSame('open', $s->sql->one($seriesTable, $seriesKey)['status']);
             self::assertSame('open', $s->sql->one($windowsTable, $firstKey)['status']);
         }
-        $s->sql->update($windowsTable, ['sealed_data' => $sibling['sealed_data']], $siblingKey);
+        $s->sql->execute('DELETE FROM sis_advising_availability_series WHERE id = ?', [$series->value]);
+        $s->sql->execute('DELETE FROM sis_advising_availability WHERE id = ?', [$siblingKey['id']]);
+        $s->sql->execute('DELETE FROM sis_advising_availability WHERE id = ?', [$single->value]);
+        $s->sql->update($windowsTable, ['sealed_data' => 'Unreadable window'], $firstKey);
+        self::assertSame('needs_reconciliation', $repair->run($series, true, false));
+        self::assertSame('needs_reconciliation', $repair->run($first, false, false));
+        if ($pg) {
+            $pdo->exec("CREATE FUNCTION reject_restored_window() RETURNS trigger LANGUAGE plpgsql AS
+                'BEGIN RAISE EXCEPTION ''fictional window refusal''; END'");
+            $pdo->exec('CREATE TRIGGER reject_restored_window BEFORE INSERT ON sis_advising_availability
+                FOR EACH ROW EXECUTE FUNCTION reject_restored_window()');
+        } else {
+            $pdo->exec("CREATE TRIGGER reject_restored_window BEFORE INSERT ON sis_advising_availability
+                BEGIN SELECT RAISE(ABORT, 'fictional window refusal'); END");
+        }
+        try {
+            $repair->run($first, false, true);
+            self::fail('Recovery committed part of a recurring offer.');
+        } catch (PDOException) {
+            self::assertSame([], $s->sql->rows($seriesTable, $seriesKey));
+            self::assertSame('Unreadable window', $s->sql->one($windowsTable, $firstKey)['sealed_data']);
+            self::assertSame([], $s->sql->rows($windowsTable, $siblingKey));
+        } finally {
+            if ($pg) {
+                $pdo->exec('DROP TRIGGER reject_restored_window ON sis_advising_availability');
+                $pdo->exec('DROP FUNCTION reject_restored_window()');
+            } else {
+                $pdo->exec('DROP TRIGGER reject_restored_window');
+            }
+        }
         self::assertSame('applied', $repair->run($first, false, true));
+        self::assertSame($sibling, $s->sql->one($windowsTable, $siblingKey));
         self::assertSame('applied', $repair->run($single, false, true));
         self::assertSame('ready', $repair->run($series, true, true));
         self::assertSame($seriesRow, $s->sql->one($seriesTable, $seriesKey));
@@ -964,7 +994,7 @@ final class WorkflowRecoveryTest extends TestCase
         $repair = new \Infrastructure\Projection\SqlAdvisingAvailabilityRecovery(
             $s->sql,
             $fixture->records,
-            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilitySeriesRepository($s->sql, $s->dropCipher, $s->transactions),
             new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
             $s->admissions,
             $mode,

@@ -1172,6 +1172,8 @@ The [same recovery command](academic-advising.md#restore-advising-appointments-a
 
 The maintenance command restores individual availability windows and recurring series from authenticated operational records. It restores a series and its affected member rows atomically, preserves individual closures and existing bookings, and detects competing availability. [Operator procedure](academic-advising.md#restore-individual-and-recurring-advising-availability).
 
+The [availability repair](academic-advising.md#restore-individual-and-recurring-advising-availability) now uses transactional copies to restore missing series or window rows and unreadable live ciphertext. It validates all original recurring members and commits the repair together. Earlier records without a copy still depend on the live encrypted record or a matched backup.
+
 
 ## Booking policy and published meeting plan recovery
 

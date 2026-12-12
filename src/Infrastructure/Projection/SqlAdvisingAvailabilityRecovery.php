@@ -15,12 +15,14 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlAdvisingAvailabilityRepository;
 use Infrastructure\Persistence\Repository\SqlAdvisingAvailabilitySeriesRepository;
+use Infrastructure\Persistence\SqlAdvisingRecoveryCopies;
 use Infrastructure\Persistence\SqlRecords;
 
 final readonly class SqlAdvisingAvailabilityRecovery
 {
     private const string WINDOWS = 'sis_advising_availability';
     private const string SERIES = 'sis_advising_availability_series';
+    private SqlAdvisingRecoveryCopies $copies;
 
     public function __construct(
         private SqlRecords $sql,
@@ -31,6 +33,7 @@ final readonly class SqlAdvisingAvailabilityRecovery
         private MaintenanceMode $maintenance,
         private UnitOfWork $transactions,
     ) {
+        $this->copies = new SqlAdvisingRecoveryCopies($sql, $transactions);
     }
 
     public function run(EntityId $id, bool $series, bool $apply): string
@@ -43,73 +46,67 @@ final readonly class SqlAdvisingAvailabilityRecovery
             if ($apply) {
                 $this->roles->lock();
             }
-            $target = $this->row($series ? self::SERIES : self::WINDOWS, $id->value);
-            if ($target === null) {
+            $selected = $this->prepare($series ? self::SERIES : self::WINDOWS, $id->value);
+            if ($selected === null) {
                 return 'not_found';
             }
 
-            $plans = $members = $data = [];
-            if (!$series) {
-                $member = $this->windows->retained($target);
-                $data = $member->facts();
-                $members[$id->value] = $member;
-                $plans[] = [self::WINDOWS, $target, SqlAdvisingAvailabilityRepository::columns($member)];
-            }
-            $parentId = $series ? $id->value : ($data['series_id'] ?? null);
-            if ($parentId !== null) {
-                $parentRow = $series ? $target : $this->row(self::SERIES, $parentId);
-                $parent = $this->series->retained($parentRow ?? throw new CorruptHistoryException());
+            $plans = $members = [];
+            [$item, $plan] = $selected;
+            $facts = $item->facts();
+            $parentId = $series ? $id->value : ($facts['series_id'] ?? null);
+            if ($parentId === null) {
+                $members[$id->value] = $item;
+                $plans[] = $plan;
+            } else {
+                [$parent, $plans[]] = $series
+                    ? $selected
+                    : ($this->prepare(self::SERIES, $parentId) ?? throw new CorruptHistoryException());
                 $parentFacts = $parent->facts();
-                if (
-                    $parentFacts['id'] !== $parentId ||
-                    (!$series && !in_array($id->value, array_column($parentFacts['windows'], 'id'), true))
-                ) {
+                if (!$series && !in_array($id->value, array_column($parentFacts['windows'], 'id'), true)) {
                     throw new CorruptHistoryException();
                 }
-                $plans[] = [self::SERIES, $parentRow, SqlAdvisingAvailabilitySeriesRepository::columns($parent)];
                 foreach ($parentFacts['windows'] as $ref) {
-                    if (isset($members[$ref['id']])) {
-                        $parent->assertMember($members[$ref['id']], $ref);
-                        continue;
-                    }
-                    $row = $this->row(self::WINDOWS, $ref['id']) ?? throw new CorruptHistoryException();
-                    $member = $this->windows->retained($row);
+                    [$member, $plans[]] = !$series && $ref['id'] === $id->value
+                        ? $selected
+                        : ($this->prepare(self::WINDOWS, $ref['id']) ?? throw new CorruptHistoryException());
                     $parent->assertMember($member, $ref);
                     $members[$ref['id']] = $member;
-                    $plans[] = [self::WINDOWS, $row, SqlAdvisingAvailabilityRepository::columns($member)];
                 }
             }
-            $host = new EntityId(($parentFacts ?? $data)['host_person_id']);
+            $host = new EntityId($facts['host_person_id']);
             if ($apply) {
                 $this->admissions->lockPerson($host);
             }
             $person = $this->row('sis_persons', $host->value) ?? throw new CorruptHistoryException();
 
             $changed = false;
-            foreach ($plans as [$table, $before, $columns]) {
-                if ($before['id'] !== $columns['id'] || array_diff_key($columns, $before) !== []) {
-                    throw new CorruptHistoryException();
-                }
+            foreach ($plans as [$table, $before, $copy, $columns]) {
+                $this->assertBoundary($table, $columns['id'], $before, $copy);
                 $changed = !$this->matches($before, $columns) || $changed;
             }
             if ($changed && $this->hasConflict($host, $members)) {
                 return 'schedule_conflict';
             }
-            foreach ($plans as [$table, $before, $columns]) {
-                if (!$this->matches($this->row($table, $before['id']), $before)) {
-                    throw new ConcurrentModificationException();
-                }
-                if ($apply && !$this->matches($before, $columns)) {
-                    $key = ['id' => $before['id'], 'version' => $before['version']];
-                    if ($this->sql->update($table, $columns, $key) !== 1) {
-                        throw new ConcurrentModificationException();
+            if ($apply) {
+                foreach ($plans as [$table, $before, $copy, $columns]) {
+                    if ($before === null) {
+                        $this->sql->insert($table, $columns);
+                    } elseif (!$this->matches($before, $columns)) {
+                        if (
+                            $this->sql->update(
+                                $table,
+                                $columns,
+                                ['id' => $columns['id'], 'version' => $before['version']],
+                            ) !== 1
+                        ) {
+                            throw new ConcurrentModificationException();
+                        }
                     }
                 }
             }
-            foreach ($plans as [$table, $before, $columns]) {
-                if (!$this->matches($this->row($table, $before['id']), $apply ? $columns + $before : $before)) {
-                    throw new ConcurrentModificationException();
-                }
+            foreach ($plans as [$table, $before, $copy, $columns]) {
+                $this->assertBoundary($table, $columns['id'], $apply ? $columns + ($before ?? []) : $before, $copy);
             }
             if (
                 $this->row('sis_persons', $host->value) !== $person ||
@@ -119,6 +116,34 @@ final readonly class SqlAdvisingAvailabilityRecovery
             }
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
+    }
+
+    private function prepare(string $table, string $id): ?array
+    {
+        $before = $this->row($table, $id);
+        $copy = $this->copies->read($table, $id);
+        if ($before === null && $copy === null) {
+            return null;
+        }
+        $series = $table === self::SERIES;
+        [$item, $sealed] = $this->copies->recover(
+            $before,
+            $copy,
+            $series ? $this->series->retained(...) : $this->windows->retained(...),
+        );
+        $columns = ($series ? SqlAdvisingAvailabilitySeriesRepository::columns($item)
+            : SqlAdvisingAvailabilityRepository::columns($item)) + ['sealed_data' => $sealed];
+        if ($columns['id'] !== $id || ($before !== null && array_diff_key($columns, $before) !== [])) {
+            throw new CorruptHistoryException();
+        }
+        return [$item, [$table, $before, $copy, $columns]];
+    }
+
+    private function assertBoundary(string $table, string $id, ?array $expected, ?array $copy): void
+    {
+        if (!$this->matches($this->row($table, $id), $expected) || $this->copies->read($table, $id) !== $copy) {
+            throw new ConcurrentModificationException();
+        }
     }
 
     /** @param array<string, AdvisingAvailability> $members */
@@ -147,10 +172,10 @@ final readonly class SqlAdvisingAvailabilityRecovery
         return $this->sql->rows($table, ['id' => $id], 1)[0] ?? null;
     }
 
-    private function matches(?array $row, array $expected): bool
+    private function matches(?array $row, ?array $expected): bool
     {
-        if ($row === null) {
-            return false;
+        if ($row === null || $expected === null) {
+            return $row === $expected;
         }
         foreach ($expected as $key => $value) {
             if (is_int($value) ? (string) $row[$key] !== (string) $value : $row[$key] !== $value) {

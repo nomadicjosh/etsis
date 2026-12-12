@@ -78,7 +78,7 @@ final class AdvisingAppointmentsFixture
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
-            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilityRepository($s->sql, $s->dropCipher),
+            new \Infrastructure\Persistence\Repository\SqlAdvisingAvailabilityRepository($s->sql, $s->dropCipher, $s->transactions),
             $this->policies(),
             $this->calendar(),
             $this->teaching(),

@@ -45,21 +45,18 @@ final readonly class SqlAdvisingOperationalRecovery
                 $this->roles->lock();
             }
             $before = $apply ? $this->sql->current($table, $id->value) : $this->row($table, $key);
-            $copy = $this->copies->read($appointment, $id->value);
-            $source = $copy ?? $before;
-            if ($source === null) {
+            $copy = $this->copies->read($table, $id->value);
+            if ($copy === null && $before === null) {
                 return 'not_found';
             }
-            if (
-                $copy !== null && $before !== null &&
-                $before['sealed_data'] !== $copy['sealed_data']
-            ) {
-                $this->assertUnreadable($appointment, $before);
-            }
-            $item = $appointment ? $this->appointments->retained($source)
-                : AdvisingCheckInStorage::retained($source, $this->cipher);
+            [$item, $sealed] = $this->copies->recover(
+                $before,
+                $copy,
+                $appointment ? $this->appointments->retained(...) : fn (array $source) =>
+                    AdvisingCheckInStorage::retained($source, $this->cipher),
+            );
             $columns = ($appointment ? SqlAdvisingAppointmentRepository::columns($item)
-                : AdvisingCheckInStorage::columns($item)) + ['sealed_data' => $source['sealed_data']];
+                : AdvisingCheckInStorage::columns($item)) + ['sealed_data' => $sealed];
             if ($columns['id'] !== $id->value || ($before !== null && array_diff_key($columns, $before) !== [])) {
                 throw new CorruptHistoryException();
             }
@@ -95,7 +92,7 @@ final readonly class SqlAdvisingOperationalRecovery
             $expected = $apply ? array_replace($before ?? [], $columns) : $before;
             if (
                 !$this->matches($after, $expected) ||
-                $this->copies->read($appointment, $id->value) !== $copy ||
+                $this->copies->read($table, $id->value) !== $copy ||
                 $this->identity($columns) !== $identity ||
                 ($window !== null && $window->revision() !== $this->maintenance->status()->revision())
             ) {
@@ -103,20 +100,6 @@ final readonly class SqlAdvisingOperationalRecovery
             }
             return $changed ? ($apply ? 'applied' : 'needs_reconciliation') : 'ready';
         });
-    }
-
-    private function assertUnreadable(bool $appointment, #[\SensitiveParameter] array $row): void
-    {
-        try {
-            if ($appointment) {
-                $this->appointments->retained($row);
-            } else {
-                AdvisingCheckInStorage::retained($row, $this->cipher);
-            }
-        } catch (CorruptHistoryException) {
-            return;
-        }
-        throw new CorruptHistoryException();
     }
 
     private function matches(?array $after, ?array $expected): bool

@@ -568,11 +568,17 @@ php codex sis:projections:advising-operations --window=WINDOW_ULID --json
 php codex sis:projections:advising-operations --series=SERIES_ULID --json
 ~~~
 
-The command authenticates the saved records and restores the fields used by availability lists and booking. Selecting a recurring window also checks its parent series and every original member. The series and affected windows are repaired together. An individually closed window stays closed, and a recorded series closure retains its exact member list. Existing appointments, messages, and receipts are preserved.
+The command authenticates the saved records and restores missing or damaged rows used by availability lists and booking. Selecting a recurring window also checks its parent series and every original member. The series and affected windows are repaired together. An individually closed window stays closed, and a recorded series closure retains its exact member list. Existing appointments, messages, and receipts are preserved.
 
-For `needs_reconciliation`, preserve a matching backup, drain writers, and rerun with `--apply` during maintenance. Reinspect for `ready` and verify the authorized availability view. For `schedule_conflict`, review the competing offer before retrying. A missing member or unreadable ciphertext requires the [matching backup procedure](emergency-history-recovery.md).
+For `needs_reconciliation`, preserve a matching backup, drain writers, and rerun with `--apply` during maintenance. Reinspect for `ready` and verify the authorized availability view. For `schedule_conflict`, review the competing offer before retrying. Successful availability writes save the latest encrypted state in the same transaction as the operational
+row, using the existing advising recovery copy table. The command can restore a missing series, an individual
+window, a recurring member, or unreadable live ciphertext when matching copies authenticate. A recurring repair
+stops if any required member has no readable source or if two authenticated states disagree. Older records gain
+a copy on their next successful change. For an unavailable source, follow the [matching backup procedure](emergency-history-recovery.md).
 
-The isolated PostgreSQL suite passed three advising recovery tests with 34 assertions. The availability cases verified coupled restoration, preservation of closure and bookings, refusal of a mismatched member artifact, and refusal of an overlapping offer.
+The recovery drill restores the series and windows together, verifies original closures and bookings, and
+checks rollback after an injected member-insert failure. It also rejects a mismatched member artifact
+and an overlapping offer.
 
 
 ## Restore booking policy and published class meeting views
