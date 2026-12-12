@@ -159,18 +159,29 @@ final readonly class SqlAdmissionCaseworkRecovery
 
     private function verifySaveAudit(EntityId $id, bool $preset, array $row): void
     {
-        $audits = $this->sql->rows('sis_audit', [
-            'subject_id' => $id->value,
-            'action' => $preset ? 'admissions.checklist_preset_updated' : 'admissions.casework_updated',
-        ], 1000);
-        if (count($audits) !== (int) $row['version'] || $audits === [] || count($audits) >= 1000) {
+        $q = $this->sql->quote(...);
+        $actor = $q('actor_id');
+        $count = $q('save_count');
+        $latest = $q('latest_at');
+        $other = $q('latest_other_actor_at');
+        $audit = $this->sql->fetch(
+            "SELECT SUM($count) AS $count, MAX($latest) AS $latest, "
+            . "MAX(CASE WHEN $actor <> ? THEN $latest END) AS $other FROM ("
+            . "SELECT $actor, COUNT(*) AS $count, MAX(" . $q('recorded_at') . ") AS $latest FROM "
+            . $q('sis_audit') . ' WHERE ' . $q('subject_id') . ' = ? AND ' . $q('action')
+            . " = ? GROUP BY $actor) audit_by_actor",
+            [
+                $row['updated_by'],
+                $id->value,
+                $preset ? 'admissions.checklist_preset_updated' : 'admissions.casework_updated',
+            ],
+            1,
+        )[0];
+        if (
+            $audit['latest_at'] === null || (int) $audit['save_count'] !== (int) $row['version'] ||
+            $audit['latest_other_actor_at'] === $audit['latest_at']
+        ) {
             throw new CorruptHistoryException();
-        }
-        $latest = max(array_column($audits, 'recorded_at'));
-        foreach ($audits as $audit) {
-            if ($audit['recorded_at'] === $latest && $audit['actor_id'] !== $row['updated_by']) {
-                throw new CorruptHistoryException();
-            }
         }
     }
 

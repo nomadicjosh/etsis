@@ -478,8 +478,7 @@ Migration `20261211000008_CreateSisAdmissionCaseworkRecoveryCopies` adds encrypt
 successful saves after deployment. A verified copy restores the full row under its original ID,
 including the saved revision, encrypted details, and update metadata. When a copy exists, inspection and repair check that the save-audit count and latest actor
 corroborate the source. An authenticated live row and copy can agree and still predate a later
-save. In that case, the command reports `not_verified` and preserves both rows. This check supports up to 999 saved
-updates per record. A retained copy also blocks
+save. In that case, the command reports `not_verified` and preserves both rows. The database summarizes the selected save audits in one result, including for records with more than 999 saves. A retained copy also blocks
 creation of new casework or a new preset under the same reference until recovery.
 
 For an older surviving row without a copy, the command restores routing fields from its readable,
@@ -501,7 +500,7 @@ php codex sis:projections:application-artifacts --checklist-preset=PRESET_ULID -
 
 The command authenticates the live envelope and checks the routing fields and revision. It
 also checks that the number of saved update audits matches the revision and that the latest
-audit actor can be verified against the row. Rebuild supports up to 999 saved updates per record.
+audit actor can be verified against the row. The same database summary verifies long save histories without loading individual audit rows.
 Incomplete audit evidence, ambiguous latest actors, or damage to the live row stop this procedure. An authenticated copy that disagrees with the live row remains in place for reconciliation.
 
 Inspect first, preserve a matched backup, and repeat with `--apply` during maintenance for

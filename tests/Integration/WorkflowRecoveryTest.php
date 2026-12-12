@@ -1888,6 +1888,62 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame(['status' => 'ready'], json_decode($tester->getDisplay(), true));
     }
 
+    public function testLongAdmissionCaseworkRecoveryVerifiesAllSaveAudits(): void
+    {
+        require_once dirname(__DIR__) . '/Support/CampusFixture.php';
+        require_once dirname(__DIR__) . '/Support/AdmissionCaseworkFixture.php';
+        $s = $this->fixture->sis;
+        $fixture = new \Tests\Support\AdmissionCaseworkFixture(sis: $s);
+        $s->transactions->run(static function () use ($fixture): void {
+            for ($version = 0; $version < 1001; $version++) {
+                $fixture->service->save($fixture->application, ['office' => 'Office ' . $version], $version, 'keep');
+            }
+        });
+        $key = ['application_id' => $fixture->application->value];
+        $row = $s->sql->one('sis_admission_cases', $key);
+        self::assertSame(1001, (int) $row['version']);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $repair = new \Infrastructure\Projection\SqlAdmissionCaseworkRecovery(
+            $s->sql,
+            new \Infrastructure\Persistence\Repository\SqlAdmissionCaseworkRepository($s->sql, $fixture->campus->cipher),
+            $mode,
+            $s->transactions,
+        );
+        $audit = $s->sql->rows('sis_audit', [
+            'subject_id' => $fixture->application->value,
+            'action' => 'admissions.casework_updated',
+        ], 1)[0];
+        $s->sql->execute('DELETE FROM sis_admission_cases WHERE id = ?', [$row['id']]);
+        $s->sql->execute('DELETE FROM sis_audit WHERE id = ?', [$audit['id']]);
+        try {
+            $repair->run($fixture->application, true);
+            self::fail('A missing save audit was ignored in the long history.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_admission_cases', $key));
+        }
+        $s->sql->insert('sis_audit', $audit);
+        $latest = $s->sql->fetch(
+            'SELECT id, actor_id FROM sis_audit WHERE subject_id = ? AND action = ? ORDER BY recorded_at DESC, id DESC',
+            [$fixture->application->value, 'admissions.casework_updated'],
+            1,
+        )[0];
+        $latestKey = ['id' => $latest['id']];
+        $s->sql->update('sis_audit', ['actor_id' => $s->user()->value], $latestKey);
+        try {
+            $repair->run($fixture->application, true);
+            self::fail('A conflicting latest audit actor was ignored in the long history.');
+        } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows('sis_admission_cases', $key));
+        }
+        $s->sql->update('sis_audit', ['actor_id' => $latest['actor_id']], $latestKey);
+        self::assertSame('needs_reconciliation', $repair->run($fixture->application, false));
+        self::assertSame([], $s->sql->rows('sis_admission_cases', $key));
+        self::assertSame('applied', $repair->run($fixture->application, true));
+        self::assertSame($row, $s->sql->one('sis_admission_cases', $key));
+        self::assertSame('ready', $repair->run($fixture->application, false));
+    }
+
     public function testFederalAidRecoveryPreservesVoidedReviewAndHistoricalIsirMatch(): void
     {
         require_once dirname(__DIR__) . '/Support/EligibilityFixture.php';
