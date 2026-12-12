@@ -1748,6 +1748,21 @@ final class WorkflowRecoveryTest extends TestCase
         $copies = 'sis_admission_case_recovery_copies';
         $copyKey = ['id' => $fixture->application->value];
         $copy = $s->sql->one($copies, $copyKey);
+        $s->sql->update($copies, ['sealed_data' => $originalCopy['sealed_data']], $copyKey);
+        self::assertSame(1, $tester->execute($caseArgs));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame(1, $tester->execute($caseArgs + ['--apply' => true]));
+        self::assertSame([], $s->sql->rows($caseTable, $caseKey));
+        self::assertSame($originalCopy, $s->sql->one($copies, $copyKey));
+        $presetAudit = $s->sql->rows('sis_audit', [
+            'subject_id' => $preset->value,
+            'action' => 'admissions.checklist_preset_updated',
+        ], 1)[0];
+        $s->sql->execute('DELETE FROM sis_audit WHERE id = ?', [$presetAudit['id']]);
+        self::assertSame(1, $tester->execute($presetArgs + ['--apply' => true]));
+        self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
+        self::assertSame([], $s->sql->rows($presetTable, $presetKey));
+        $s->sql->insert('sis_audit', $presetAudit);
         $s->sql->update($copies, ['sealed_data' => 'damaged'], $copyKey);
         self::assertSame(1, $tester->execute($caseArgs + ['--apply' => true]));
         self::assertSame('not_verified', json_decode($tester->getDisplay(), true)['status']);
