@@ -83,16 +83,18 @@ final readonly class SqlAdmissionWithdrawalRecovery
             $source = $rebuildCopy ? $before : ($copy ?? $before);
             $record = $this->requests->retained($source);
             $pending = $record['status'] === 'pending';
+            $revision = $this->requests->revision($application);
+            $recordRevision = $record['request_revision'] + $record['version'] - 1;
             $identity = $this->evidence->row('sis_persons', $person->value) ?? throw new CorruptHistoryException();
             if (
-                ($rebuildCopy && !in_array($record['status'], ['approved', 'withdrawn'], true)) ||
+                ($rebuildCopy && !in_array($record['status'], ['pending', 'approved', 'withdrawn'], true)) ||
                 $record['id'] !== $id || $record['application_id'] !== $app ||
                 ($before !== null && $before['application_id'] !== $app) ||
                 ($copy !== null && (
                     $copy['application_id'] !== $app || (!$rebuildCopy && $copy['status'] !== $record['status'])
                 )) ||
-                $record['request_revision'] + $record['version'] - 1 > $this->requests->revision($application) ||
-                ($pending && !in_array($route['status'], ['submitted', 'accepted'], true))
+                $recordRevision > $revision ||
+                ($pending && ($recordRevision !== $revision || !in_array($route['status'], ['submitted', 'accepted'], true)))
             ) {
                 throw new CorruptHistoryException();
             }
@@ -166,7 +168,7 @@ final readonly class SqlAdmissionWithdrawalRecovery
                 ? $repair->changed([['before' => $currentCopy, 'wanted' => $plan[$copies]['wanted']]])
                 : $currentCopy !== $copy;
             if (
-                $copyChanged ||
+                $copyChanged || $this->requests->revision($application) !== $revision ||
                 $this->evidence->row('sis_applications', $app) !== $route ||
                 $this->evidence->row('sis_persons', $person->value) !== $identity ||
                 array_map($this->anchor(...), $streams) !== $anchors ||

@@ -1149,6 +1149,7 @@ final class WorkflowRecoveryTest extends TestCase
             return $service->commit($app, $review['review_token'], true);
         };
         $cancelId = new EntityId($open()['request_id']);
+        $pendingOriginal = $s->sql->one('sis_admission_withdrawal_requests', ['id' => $cancelId->value]);
         $cancel = $service->review($app, 'cancel', $cancelId, 'Fictional cancellation.', true);
         $cancelled = $service->commit($app, $cancel['review_token'], true);
         $declineId = new EntityId($open()['request_id']);
@@ -1198,6 +1199,33 @@ final class WorkflowRecoveryTest extends TestCase
             self::assertSame('applied', $repair->run($app, $id, true, 500));
             self::assertSame($rows[$index], $s->sql->one($table, $keys[$index]));
         }
+        $copyTable = 'sis_withdrawal_request_recovery_copies';
+        $pendingCopy = $s->sql->one($copyTable, $keys[2]);
+        $cancelCopy = $s->sql->one($copyTable, $keys[0]);
+        $s->sql->execute('DELETE FROM sis_withdrawal_request_recovery_copies WHERE id = ?', [$pendingId->value]);
+        $s->sql->execute('DELETE FROM sis_withdrawal_request_recovery_copies WHERE id = ?', [$cancelId->value]);
+        $s->sql->execute('DELETE FROM sis_admission_withdrawal_requests WHERE id = ?', [$pendingId->value]);
+        $s->sql->update($table, $pendingOriginal, $keys[0]);
+        try {
+            $repair->run($app, $cancelId, true, 500, rebuildCopy: true);
+            self::fail('Recovery accepted a pending request superseded by the withdrawal checkpoint.');
+        } catch (CorruptHistoryException) {
+            self::assertSame([], $s->sql->rows($copyTable, $keys[0]));
+            self::assertSame($pendingOriginal, $s->sql->one($table, $keys[0]));
+        }
+        $s->sql->update($table, $rows[0], $keys[0]);
+        $s->sql->insert($copyTable, $cancelCopy);
+        $s->sql->insert($table, $rows[2]);
+        $s->sql->update($table, ['version' => 5], $keys[2]);
+        self::assertSame('needs_reconciliation', $repair->run($app, $pendingId, false, 500, rebuildCopy: true));
+        self::assertSame([], $s->sql->rows($copyTable, $keys[2]));
+        self::assertSame('applied', $repair->run($app, $pendingId, true, 500, rebuildCopy: true));
+        self::assertSame($pendingCopy, $s->sql->one($copyTable, $keys[2]));
+        self::assertSame($rows[2], $s->sql->one($table, $keys[2]));
+        $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $keys[2]);
+        self::assertSame('applied', $repair->run($app, $pendingId, true, 500, rebuildCopy: true));
+        self::assertSame('ready', $repair->run($app, $pendingId, false, 500, rebuildCopy: true));
+        self::assertSame($pendingCopy, $s->sql->one($copyTable, $keys[2]));
         self::assertSame($baseline, $this->fixture->facts());
         self::assertSame($cancelled, $service->commit($app, $cancel['review_token'], true));
         $s->access->actor = $staff;
@@ -1239,7 +1267,6 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($directRow, $s->sql->one($table, $directKey));
         self::assertSame($withdrawn, $service->commit($app, $direct['review_token'], true));
 
-        $copyTable = 'sis_withdrawal_request_recovery_copies';
         $approvedCopy = $s->sql->one($copyTable, $keys[2]);
         $directCopy = $s->sql->one($copyTable, $directKey);
         $s->sql->update($copyTable, ['sealed_data' => 'damaged'], $keys[2]);

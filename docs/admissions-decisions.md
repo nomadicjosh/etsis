@@ -278,8 +278,27 @@ The command authenticates the surviving request and checks the protected withdra
 the original receipt, and the application ordering counter before restoring the copy. It repairs the
 recorded owner, status, and revision fields on the live request in the same transaction. The
 authenticated live payload and any later return to review remain intact. A failed write rolls back
-both live and copy changes. This option requires a recorded formal decision.
+both live and copy changes. The formal recovery path requires a recorded decision.
 Authenticated copy contents that disagree with the live payload require reconciliation.
+
+Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
+reinspect for `ready`.
+
+
+### Rebuild the current pending withdrawal copy
+
+Use the original application and request ULIDs when the encrypted pending request survives but
+its copy is missing or fails authentication.
+
+~~~sh
+php codex sis:projections:application-artifacts --application=APPLICATION_ULID --withdrawal-request=REQUEST_ULID --rebuild-withdrawal-copy --json
+~~~
+
+A pending request must match the current withdrawal revision, belong to an eligible application,
+and have a unique pending claim. A superseded request or a competing pending claim blocks the
+entire repair. The command restores the recorded request routing and copy together, preserving
+the original request for the ordinary approval or cancellation workflow. It does not create a
+formal withdrawal decision.
 
 Inspect first, preserve a matching backup, repeat with `--apply` during maintenance, and
 reinspect for `ready`.
