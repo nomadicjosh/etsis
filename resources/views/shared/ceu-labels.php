@@ -167,6 +167,9 @@ return [
     'earned_return' => trans_html('Return to CEU decision'),
     'earned_reload' => trans_html('Reload current academic evidence'),
     'earned_check_receipt' => trans_html('Check saved CEU decision'),
+    'earned_archive_find_receipt' => trans_html('Find saved archived CEU correction'),
+    'earned_archive_award_reference' => trans_html('Original CEU award reference'),
+    'earned_archive_receipt_found' => trans_html('The archived CEU correction is confirmed.'),
     'earned_archive_correct' => trans_html('Correct archived CEU award'),
     'earned_archive_help' => trans_html(
         'This correction applies to the archived award only. The revocation and early removal remain in effect.',

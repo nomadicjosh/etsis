@@ -91,7 +91,7 @@ window.createEarnedCeus = function (ui) {
             button.setAttribute('data-ceu-receipt-lookup', '');
             return button;
         };
-        function lookup(reference = '') {
+        function lookup(reference = '', correction = null) {
             const turn = s.next(); if (turn === null || !s.live()) return;
             const field = node('input', { id: 'earned-ceu-receipt-reference', class: 'form-control', maxlength: 26,
                 required: true, autocomplete: 'off', spellcheck: 'false' });
@@ -99,8 +99,10 @@ window.createEarnedCeus = function (ui) {
             const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, L.earned_check_receipt);
             const form = node('form', { class: 'record-section' },
                 node('label', { for: field.id, class: 'form-label' }, L.earned_receipt_reference), field, submit);
-            const returnToEvidence = () => load(false, true);
-            s.root.replaceChildren(s.status, heading(L.earned_find_receipt), attemptReference(), form,
+            const lookupTitle = correction ? L.earned_archive_find_receipt : L.earned_find_receipt;
+            const returnToEvidence = correction?.back ?? (() => load(false, true));
+            s.root.replaceChildren(s.status, heading(lookupTitle), attemptReference(),
+                ...(correction ? [details([[L.earned_archive_award_reference, correction.award]])] : []), form,
                 action(s, turn, L.earned_receipt_back, returnToEvidence));
             s.announce('');
             field.focus({ preventScroll: true });
@@ -114,18 +116,20 @@ window.createEarnedCeus = function (ui) {
                 s.announce(L.earned_loading);
                 void task(async () => {
                     try {
-                        const receipt = await request(base + `receipts/${operation}/`);
+                        const receipt = await request((correction?.path ?? base) + `receipts/${operation}/`);
                         if (!s.current(turn)) return;
-                        if (!savedReceipt(receipt, operation)) { s.deny(); return; }
+                        if (!(correction ? correction.valid(receipt, operation) : savedReceipt(receipt, operation))) { s.deny(); return; }
                         const result = s.next(); if (result === null) return;
-                        s.root.replaceChildren(s.status, heading(L.earned_find_receipt),
-                            paragraph(L.earned_receipt_original), details([
+                        s.root.replaceChildren(s.status, heading(lookupTitle),
+                            paragraph(correction ? L.earned_archive_receipt_found : L.earned_receipt_original), details([
                                 [L.earned_attempt_reference, enrollment],
                                 [L.earned_receipt_reference, receipt.operation_id],
-                                [L.earned_receipt_position, String(receipt.first_version)],
+                                [L.earned_receipt_position, String(correction ? receipt.version : receipt.first_version)],
+                                ...(correction ? [[L.earned_after, quantity(receipt.after)],
+                                    [L.earned_ceu_completion, receipt.after.completed_on]] : []),
                             ]), actions(action(s, result, L.earned_receipt_back, returnToEvidence),
-                                action(s, result, L.earned_find_receipt, () => lookup(operation))));
-                        s.announce(L.earned_receipt_found);
+                                action(s, result, lookupTitle, () => lookup(operation, correction))));
+                        s.announce(correction ? L.earned_archive_receipt_found : L.earned_receipt_found);
                         s.status.focus({ preventScroll: true });
                     } catch (error) {
                         if (!s.current(turn)) return;
@@ -245,6 +249,12 @@ window.createEarnedCeus = function (ui) {
                 && value.current.section_version_id === original.section_version_id
                 && value.current.offered_milli === original.offered_milli
                 && timestamp(value.effective_at) && integer(value.expected_version);
+            const validCorrectionReceipt = (result, operation) => result?.operation_id === operation
+                && integer(result.version) && result.version > 0 && timestamp(result.effective_at) && timestamp(result.recorded_at)
+                && [result.before, result.after].every(entry => award(entry) && milli(entry.earned_milli)
+                    && entry.section_version_id === original.section_version_id && entry.offered_milli === original.offered_milli);
+            const receiptLookup = { path, award: decision, valid: validCorrectionReceipt,
+                back: () => correctArchived(decision, original) };
             const show = (value, turn, receipt = null) => {
                 const title = heading(label);
                 const input = (id, attributes) => node('input', { id, class: 'form-control', required: true, ...attributes });
@@ -262,7 +272,8 @@ window.createEarnedCeus = function (ui) {
                         [L.earned_previous_completion, value.current.completed_on],
                         [L.earned_effective_at, time(value.effective_at)], [L.earned_receipt_reference, decision]]),
                     ...(receipt ? [paragraph(L.earned_saved), details([[L.earned_receipt_reference, receipt.operation_id]])] : [form]),
-                    actions(action(s, turn, L.earned_archived_decision, back)));
+                    actions(action(s, turn, L.earned_archive_find_receipt, () => lookup('', receiptLookup)),
+                        action(s, turn, L.earned_archived_decision, back)));
                 title.focus();
                 form.addEventListener('submit', event => {
                     event.preventDefault();
@@ -288,10 +299,9 @@ window.createEarnedCeus = function (ui) {
                         submit: command => request(path + 'confirm/', 'POST', command),
                         checkReceipt: command => request(path + `receipts/${command.operation_id}/`),
                         checkLabel: L.earned_check_receipt,
-                        validReceipt: (result, command) => result?.operation_id === command.operation_id
+                        validReceipt: (result, command) => validCorrectionReceipt(result, command.operation_id)
                             && result.version === command.expected_version + 1 && sameAward(result.before, value.current)
-                            && sameAward(result.after, after) && result.effective_at === value.effective_at
-                            && timestamp(result.recorded_at),
+                            && sameAward(result.after, after) && result.effective_at === value.effective_at,
                         done: receipt => show({ ...value, current: receipt.after }, s.next(), receipt),
                     }), submit);
                 });

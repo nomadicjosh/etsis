@@ -105,7 +105,11 @@ completion date, give the institutional reason, then review the before and after
 confirm. The retained offering sets the quantity limit. The completion date can be on or before
 the original award date. Keep the correction reference from the review screen. If confirmation
 loses its response, use **Check saved CEU decision** in the open workflow to verify the original
-receipt. Reopen the original award to see its current archived quantity and completion date.
+receipt. After closing the drawer or tab, reopen the original award, select **Correct archived
+CEU award**, then select **Find saved archived CEU correction**. Enter the correction reference
+from the review screen. The staff member who submitted the correction can recover it while they
+still hold the required duties. Reopening the award also shows its current archived quantity and
+completion date.
 
 The correction adds an attributed event to protected history. The revocation and early removal
 remain effective, and the correction leaves current enrollment, billing, and transcripts unchanged.
