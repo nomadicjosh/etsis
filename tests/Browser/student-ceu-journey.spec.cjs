@@ -574,6 +574,11 @@ test('staff correct an archived CEU award and recover its receipt after response
     await reopened.getByLabel('CEU decision reference', { exact: true }).fill(original);
     await press('Find archived CEU decision by reference');
     await press('Correct archived CEU award');
+    await press('Archived CEU correction history');
+    await expect(reopened.getByRole('heading', { name: 'Archived CEU correction history', exact: true })).toBeFocused();
+    await expect(reopened).toContainText('0.75');
+    await expect(reopened).not.toContainText('Fictional archive correction.');
+    await press('Correct archived CEU award');
     await press('Find saved archived CEU correction');
     const lookup = reopened.getByLabel('CEU decision reference', { exact: true });
     await expect(lookup).toBeFocused();
@@ -587,5 +592,11 @@ test('staff correct an archived CEU award and recover its receipt after response
     await expect(reopened).toContainText('0.75');
     expect(writes).toBe(0);
     expect((await facts(page)).events).toBe(events);
+    await press('Return to CEU evidence');
+    await expect(reopened.getByRole('button', { name: 'Archived CEU correction history', exact: true })).toBeVisible();
+    await page.request.post('/fixture/ceu-authority/?closed=1');
+    await press('Archived CEU correction history');
+    await expect(reopened).toContainText('Private workflow details have been cleared');
+    await expect(reopened).not.toContainText('0.75');
     expect((await ownerRecord(page, state, null)).items).toEqual([]);
 });

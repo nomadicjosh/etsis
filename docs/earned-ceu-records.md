@@ -111,6 +111,11 @@ from the review screen. The staff member who submitted the correction can recove
 still hold the required duties. Reopening the award also shows its current archived quantity and
 completion date.
 
+Open **Archived CEU correction history** from the original award to compare saved quantities and
+completion dates, with the effective date and recording time for each change. The history is
+paged and requires the same closed-record duties. It keeps the reason and personal receipt
+references out of the list.
+
 The correction adds an attributed event to protected history. The revocation and early removal
 remain effective, and the correction leaves current enrollment, billing, and transcripts unchanged.
 

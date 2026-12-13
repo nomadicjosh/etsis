@@ -194,6 +194,40 @@ final readonly class ArchivedCeuCorrectionService
         });
     }
 
+    public function history(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $award,
+        ?string $cursor = null,
+    ): array {
+        return $this->transactions->run(function () use ($student, $section, $enrollment, $award, $cursor): array {
+            $budget = $this->budget();
+            [$basis] = $this->state($student, $section, $enrollment, $award, $budget);
+            $page = $budget->page($this->history, $this->stream($award), $cursor, 20);
+            $items = [];
+            foreach ($page->events as $record) {
+                if ($record->operation === null || $this->history->verifyOperation($record->operation) !== 1) {
+                    throw new CorruptHistoryException();
+                }
+                $items[] = [
+                    'version' => $record->event->playhead(),
+                    'before' => $record->event->payload()['before'],
+                    'after' => $record->event->payload()['after'],
+                    'effective_at' => $record->context->effectiveAt?->format(DATE_ATOM),
+                    'recorded_at' => $record->recordedAt->format(DATE_ATOM),
+                ];
+            }
+            $this->ceus->verifyArchiveActor($basis['actor']);
+            return [
+                'award_decision_id' => $award->value,
+                'cursor' => $cursor,
+                'items' => $items,
+                'next_cursor' => $page->nextCursor,
+            ];
+        });
+    }
+
     private function state(
         EntityId $student,
         EntityId $section,

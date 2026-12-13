@@ -902,7 +902,7 @@ return static function (Psr7Router $router): void {
     $archivedCeu = \Application\Http\Controller\SisArchivedCeuCorrectionController::class;
     $archivedCeuPath = '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/' .
         'earned-ceus/archived-awards/{award}/';
-    foreach (['view', 'review', 'confirm'] as $method) {
+    foreach (['view', 'review', 'confirm', 'history'] as $method) {
         $router->post($archivedCeuPath . $method . '/', [$archivedCeu, $method]);
     }
     $router->get($archivedCeuPath . 'receipts/{operation}/', [$archivedCeu, 'receipt']);

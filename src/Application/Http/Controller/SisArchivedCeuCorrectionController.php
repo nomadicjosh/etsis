@@ -69,6 +69,22 @@ final readonly class SisArchivedCeuCorrectionController
         ));
     }
 
+    public function history(
+        ServerRequest $request,
+        string $student,
+        string $section,
+        string $enrollment,
+        string $award,
+    ): ResponseInterface {
+        return new JsonResponse($this->corrections->history(
+            new EntityId($student),
+            new EntityId($section),
+            new EntityId($enrollment),
+            new EntityId($award),
+            FormInput::from($request)->optionalText('cursor', 8192),
+        ));
+    }
+
     public function receipt(
         string $student,
         string $section,

@@ -255,6 +255,39 @@ window.createEarnedCeus = function (ui) {
                     && entry.section_version_id === original.section_version_id && entry.offered_milli === original.offered_milli);
             const receiptLookup = { path, award: decision, valid: validCorrectionReceipt,
                 back: () => correctArchived(decision, original) };
+            function correctionHistory(cursor = null, previous = []) {
+                const label = L.earned_archive_history;
+                const reopen = () => correctArchived(decision, original);
+                const retry = () => correctionHistory(cursor, previous);
+                if (previous.length >= 50) { s.announce(L.earned_page_limit, true); return; }
+                return read(s, path + 'history/', cursor ? { cursor } : {}, result =>
+                    result?.award_decision_id === decision && result.cursor === cursor && Array.isArray(result.items)
+                    && result.items.length <= 20 && result.items.every((entry, index) =>
+                        integer(entry?.version) && entry.version > 0
+                        && (!index || entry.version > result.items[index - 1].version)
+                        && timestamp(entry.effective_at) && timestamp(entry.recorded_at)
+                        && [entry.before, entry.after].every(value => award(value) && milli(value.earned_milli)
+                            && value.section_version_id === original.section_version_id
+                            && value.offered_milli === original.offered_milli))
+                    && (result.next_cursor === null || text(result.next_cursor, 8192) && result.next_cursor.length > 0
+                        && result.next_cursor !== cursor && !previous.includes(result.next_cursor)), (result, turn) => {
+                    const title = heading(label);
+                    const entries = result.items.map(entry => node('section', { class: 'record-form-section' }, details([
+                        [L.earned_receipt_position, String(entry.version)],
+                        [L.earned_before, quantity(entry.before)], [L.earned_previous_completion, entry.before.completed_on],
+                        [L.earned_after, quantity(entry.after)], [L.earned_ceu_completion, entry.after.completed_on],
+                        [L.earned_effective_at, time(entry.effective_at)], [L.earned_recorded, time(entry.recorded_at)],
+                    ])));
+                    s.root.replaceChildren(s.status, title, details([[L.earned_archive_award_reference, decision]]),
+                        ...(entries.length ? entries : [paragraph(L.earned_history_empty)]), actions(
+                            ...(previous.length ? [action(s, turn, L.earned_previous,
+                                () => correctionHistory(previous.at(-1), previous.slice(0, -1)))] : []),
+                            ...(result.next_cursor ? [action(s, turn, L.earned_archive_history_next,
+                                () => correctionHistory(result.next_cursor, [...previous, cursor]))] : []),
+                            action(s, turn, L.earned_archive_correct, reopen)));
+                    title.focus();
+                }, retry, [[L.earned_archive_correct, reopen]]);
+            }
             const show = (value, turn, receipt = null) => {
                 const title = heading(label);
                 const input = (id, attributes) => node('input', { id, class: 'form-control', required: true, ...attributes });
@@ -272,7 +305,8 @@ window.createEarnedCeus = function (ui) {
                         [L.earned_previous_completion, value.current.completed_on],
                         [L.earned_effective_at, time(value.effective_at)], [L.earned_receipt_reference, decision]]),
                     ...(receipt ? [paragraph(L.earned_saved), details([[L.earned_receipt_reference, receipt.operation_id]])] : [form]),
-                    actions(action(s, turn, L.earned_archive_find_receipt, () => lookup('', receiptLookup)),
+                    actions(action(s, turn, L.earned_archive_history, () => correctionHistory()),
+                        action(s, turn, L.earned_archive_find_receipt, () => lookup('', receiptLookup)),
                         action(s, turn, L.earned_archived_decision, back)));
                 title.focus();
                 form.addEventListener('submit', event => {
