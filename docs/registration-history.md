@@ -191,6 +191,76 @@ mean there was no charge. Lost authority clears private results. The original de
 unchanged after a separate re-registration or later account activity. Nothing is posted, refunded
 or reapplied by this read.
 
+### Review a correction to an early-removed attempt
+
+Use this evidence review when a registrar receives a claim that the archived attempt contains an
+error. Start with the student's exact enrollment reference. Record the disputed field, the proposed
+value and effective date, and the institutional evidence that supports it. Identify the academic
+attempt and removal decision from verified history. Compare any earlier correction and any later
+academic decision by their own references. A later enrollment in the same section has its own
+record and supplies no evidence about the removed attempt.
+
+The review can reach three outcomes.
+
+- **Evidence supports an archive correction.** A proposed archive-only decision should retain the
+  original and corrected values, their effective dates, the reviewer and reason, and the exact
+  evidence and prior decision references. Its effect is limited to the restricted archive. A future
+  writer must verify those references and versions again at acceptance and make the decision
+  recoverable by its own operation reference.
+- **The requested outcome requires a separate decision.** Restoring a seat, active load, transcript
+  entry, grade or CEU award changes the student's current academic record. Refer the case for
+  independent academic review with both the original and later decisions available. An ordinary
+  re-registration remains available under current rules and creates a separate attempt.
+- **Earlier evidence is missing or conflicts.** Keep the disputed fact unresolved and identify the
+  missing or conflicting source. Imported or unknown course, offering or pursuit references need
+  independently verified institutional evidence. Today's catalog, a matching code or a later
+  registration cannot establish the earlier binding.
+
+For imported records, identify which source establishes each disputed binding. A dated roster may
+establish attendance in a section while leaving the applicable course publication or pursuit unknown.
+Keep the source, date and verified fact together. If the institution accepts new evidence, record
+its acceptance on the actual review date and retain the source's effective date where known. Any
+decision that depends on a still-unknown binding stays pending.
+
+When the correction could affect billing, have Finance verify the [original charge decision](#verify-the-original-charge-decision-after-an-early-drop).
+Record the original charge, reversal or verified no-charge outcome as it stood at removal. A
+missing receipt leaves the outcome unresolved. Finance reviews any adjustment under its own
+authority and with separately retained reasons and amounts. An archive correction preserves
+existing charges, reversals and refunds.
+
+For a tracked, early-removed attempt with a verified registered quantity, choose **Correct archived
+registered credits** from the exact attempt view. This action requires student read,
+registration management, registered-credit amendment and closed-record access. Enter the
+corrected quantity and the reason, review the two values, and keep the correction reference before
+confirming. The correction is effective at the recorded removal. The journal also retains the actual
+time and actor of the correction. Keep supporting evidence in the institution's restricted records process.
+
+The protected archive stream is keyed by enrollment and stored in the existing journal. It binds
+each correction to the verified enrollment closure and academic drop, the quantity at removal, and
+the previous archive decision where one exists. The account ledger continues to show any original
+reversal and the separate charge for a later registration.
+
+If confirmation is interrupted, use **Check saved registered-credit correction** to recover the original result. To
+look it up later, reopen **Correct archived registered credits** for the same attempt and choose
+**Find saved registered-credit correction**. The saved receipt belongs to the submitting staff
+account and requires current access. **Archived registered-credit correction history** shows the
+successive quantities and their effective and recorded dates on verified pages. A page sequence
+covers the corrections already recorded when its first page opened. Reopen the history to see
+corrections accepted since then. Earlier
+active-attempt receipts are available from the separate history action. Other archived fields,
+including CEU awards, require separate review.
+
+Qualification cases for archive corrections include:
+
+- A stale review fails when a relevant academic decision changes. An accepted correction remains
+  recoverable by reference after expiry and after a subsequent decision.
+- A failed required audit rolls back the correction and its receipt together.
+- A wrong-student reference, unverifiable removal evidence or loss of review authority yields no
+  private correction details and records no correction.
+- The original and corrected archive facts remain available to authorized reviewers. Current seats,
+  load, transcript, CEU awards and account entries match their state before the correction, including
+  when the student has since registered in the same section.
+
 ### Verify a historical withdrawal charge decision
 
 In **Registration history**, staff with registration management and Finance read duties can open

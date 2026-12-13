@@ -474,6 +474,9 @@ echo $loader->render('framework::backend/workspace/index', [
         '/admin/registration-policy-fixture/' => ['sis:registration:manage', 'sis:registration:policy'],
         '/admin/registration-fixture/' => ['sis:registration:manage'],
         '/admin/registration-plan-fixture/' => ['sis:registration:manage', 'sis:student:read'],
+        '/admin/removed-attempt-fixture/' => [
+            'sis:student:read', 'sis:registration:manage', 'sis:registration:credits:amend', 'sis:gradebook:closed',
+        ],
         '/admin/reinstatement-fixture/' => [
             'sis:student:read', 'sis:registration:manage', 'sis:registration:reinstate', 'sis:gradebook:closed',
         ],

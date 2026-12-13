@@ -205,6 +205,30 @@ test('removed CEU scope mismatch clears the private record and its history contr
     await expect(body(page).getByRole('button',{ name:'Earned CEU history', exact:true })).toHaveCount(0);
 });
 
+test('a removed CEU decision can be verified by reference without paging or resubmitting', async ({ page }) => {
+    const f = await fixture(page, { list: true });
+    await click(page, 'Removed attempts with CEU history');
+    await body(page).locator('[data-ceu-record]').click();
+    await click(page, 'Earned CEU history');
+    await click(page, 'Find archived CEU decision by reference');
+    await body(page).getByLabel('CEU decision reference', { exact: true }).fill(id(15));
+    f.state.failure.history = 503;
+    await click(page, 'Find archived CEU decision by reference');
+    await expect(body(page)).toContainText('CEU evidence could not be read.');
+    delete f.state.failure.history;
+    await click(page, 'Retry CEU evidence read');
+    await expect(body(page).getByRole('heading', { name: 'Archived CEU decision', exact: true })).toBeFocused();
+    await expect(body(page)).toContainText('Fictional earlier evidence.');
+    expect(f.calls.filter(call => call.path.endsWith('/history/')).map(call => call.data)).toEqual([
+        { removed: true },
+        { removed: true, decision_id: id(15) },
+        { removed: true, decision_id: id(15) },
+    ]);
+    await expect(body(page).getByRole('button', { name: 'Older history', exact: true })).toHaveCount(0);
+    expect(f.calls.filter(call => call.path.endsWith('/review/') || call.path.endsWith('/confirm/'))).toHaveLength(0);
+    expect(f.errors).toEqual([]);
+});
+
 test('ordinary CEU readers do not receive a removed-attempt launcher', async ({ page }) => {
     await fixture(page,{ list:true, readOnly:true });
     await expect(body(page).getByRole('heading',{ name:'Earned CEU records', exact:true })).toBeVisible();

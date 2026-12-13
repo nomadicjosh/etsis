@@ -167,6 +167,16 @@ return [
     'earned_return' => trans_html('Return to CEU decision'),
     'earned_reload' => trans_html('Reload current academic evidence'),
     'earned_check_receipt' => trans_html('Check saved CEU decision'),
+    'earned_archive_correct' => trans_html('Correct archived CEU award'),
+    'earned_archive_help' => trans_html(
+        'This correction applies to the archived award only. The revocation and early removal remain in effect.',
+    ),
+    'earned_current' => trans_html('Current archived quantity'),
+    'earned_find_archived_decision' => trans_html('Find archived CEU decision by reference'),
+    'earned_archived_decision' => trans_html('Archived CEU decision'),
+    'earned_archived_decision_missing' => trans_html(
+        'No archived CEU decision was found for this attempt and reference.',
+    ),
     'earned_find_receipt' => trans_html('Find saved CEU decision'),
     'earned_attempt_reference' => trans_html('Enrollment attempt reference'),
     'earned_receipt_reference' => trans_html('CEU decision reference'),

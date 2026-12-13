@@ -62,9 +62,10 @@ final class PhpLogProbeCommandTest extends TestCase
 
     private function runProbe(string $logPath, array $options = []): Process
     {
+        $root = dirname(__DIR__, 2);
         return new Process([
             PHP_BINARY, '-d', 'display_errors=0', '-d', 'error_log=' . $logPath,
             'codex', 'sis:diagnostics:php-log', ...$options,
-        ], dirname(__DIR__, 2));
+        ], $root, ['APP_BASE_PATH' => $root]);
     }
 }

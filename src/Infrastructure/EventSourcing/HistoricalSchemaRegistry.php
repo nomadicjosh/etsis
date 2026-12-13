@@ -527,6 +527,16 @@ final readonly class HistoricalSchemaRegistry
                     "reference_id",
                 ],
             ],
+            \Domain\AcademicRecord\Event\ArchivedCeuAwardWasCorrected::class => [
+                'type' => \Domain\AcademicRecord\ArchivedCeuAward::STREAM,
+                'root' => \Domain\AcademicRecord\ArchivedCeuAward::class,
+                'fields' => \Domain\AcademicRecord\ArchivedCeuAward::FIELDS,
+            ],
+            \Domain\AcademicRecord\Event\ArchivedRegisteredCreditsWereCorrected::class => [
+                'type' => \Domain\AcademicRecord\RemovedAttemptArchive::STREAM,
+                'root' => \Domain\AcademicRecord\RemovedAttemptArchive::class,
+                'fields' => \Domain\AcademicRecord\RemovedAttemptArchive::FIELDS,
+            ],
             \Domain\AcademicRecord\Event\AcademicWorkPursuitWasRecorded::class => [
                 'type' => 'work_pursuit', 'root' => \Domain\AcademicRecord\WorkPursuit::class,
                 'fields' => ['decision_id', 'previous_decision_id', 'action', 'source', 'assignment_id',
@@ -1357,6 +1367,18 @@ final readonly class HistoricalSchemaRegistry
             }
             if ($stream->type === 'graduation') {
                 \Domain\Graduation\GraduationCase::validate($payload);
+            }
+            if ($stream->type === \Domain\AcademicRecord\ArchivedCeuAward::STREAM) {
+                \Domain\AcademicRecord\ArchivedCeuAward::validate($payload);
+                if ($payload['source']['award_decision_id'] !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            if ($stream->type === \Domain\AcademicRecord\RemovedAttemptArchive::STREAM) {
+                \Domain\AcademicRecord\RemovedAttemptArchive::validate($payload);
+                if ($payload['source']['enrollment_id'] !== (string) $stream->aggregateId) {
+                    throw new CorruptHistoryException();
+                }
             }
             if ($stream->type === 'work_pursuit') {
                 \Domain\AcademicRecord\ValueObject\WorkPursuitSchema::validate($payload);
@@ -2609,6 +2631,8 @@ final readonly class HistoricalSchemaRegistry
             \Domain\HumanResources\EmploymentTimeline::class => 'employment_lifecycle',
             \Domain\HumanResources\EmploymentHistory::class => 'employment_profile',
             \Domain\Person\ProfileHistory::class => 'person_profile',
+            \Domain\AcademicRecord\ArchivedCeuAward::class => \Domain\AcademicRecord\ArchivedCeuAward::STREAM,
+            \Domain\AcademicRecord\RemovedAttemptArchive::class => \Domain\AcademicRecord\RemovedAttemptArchive::STREAM,
             \Domain\AcademicRecord\WorkPursuit::class => 'work_pursuit',
             \Domain\Student\StudentSpecializations::class => 'student_specializations',
             \Domain\Gradebook\GradingScale::class => "grading_scale",
@@ -2710,6 +2734,10 @@ final readonly class HistoricalSchemaRegistry
             'service_fee' => new \Domain\ServiceFee\ValueObject\ServiceFeeId($id),
             'graduation' => new \Domain\Graduation\ValueObject\GraduationId($id),
             'graduation_group' => new \Domain\Graduation\ValueObject\GraduationGroupId($id),
+            \Domain\AcademicRecord\ArchivedCeuAward::STREAM =>
+            new \Domain\AcademicRecord\ValueObject\ArchivedCeuAwardId($id),
+            \Domain\AcademicRecord\RemovedAttemptArchive::STREAM =>
+            new \Domain\AcademicRecord\ValueObject\RemovedAttemptArchiveId($id),
             'work_pursuit' => new \Domain\AcademicRecord\ValueObject\WorkPursuitId($id),
             'student_specializations' => new \Domain\Student\ValueObject\StudentSpecializationsId($id),
             "grading_scale" => new \Domain\Gradebook\ValueObject\GradingScaleId($id),

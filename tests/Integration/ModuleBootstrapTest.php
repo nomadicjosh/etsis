@@ -21,14 +21,19 @@ final class ModuleBootstrapTest extends TestCase
     public function testCliListsAndRunsTheEnabledModuleCommand(): void
     {
         $root = dirname(__DIR__, 2);
-        $inventory = new Process([PHP_BINARY, 'codex', 'sis:modules', '--json'], $root, ['SIS_ENABLED_MODULES' => '']);
+        $environment = ['APP_BASE_PATH' => $root];
+        $inventory = new Process(
+            [PHP_BINARY, 'codex', 'sis:modules', '--json'],
+            $root,
+            $environment + ['SIS_ENABLED_MODULES' => ''],
+        );
         $inventory->mustRun();
         $modules = json_decode($inventory->getOutput(), true, flags: JSON_THROW_ON_ERROR)['modules'];
         self::assertFalse($modules[0]['enabled']);
         $active = new Process(
             [PHP_BINARY, 'codex', 'module:example:status'],
             $root,
-            ['SIS_ENABLED_MODULES' => 'example'],
+            $environment + ['SIS_ENABLED_MODULES' => 'example'],
         );
         $active->mustRun();
         self::assertStringContainsString('Example module is active.', $active->getOutput());

@@ -1233,6 +1233,9 @@ window.createWorkspaceRegistration = function (ui) {
         ...ui, archivedCreditLookup: (student, record, back) => archivedCreditCorrection(
             openRegistration(ui.reinstatementLabels.archived_credit_lookup, "REGISTRATION RECEIPT"),
             student, record, back, { archived: true }),
+        correctArchivedCredits: (student, record, back) => archivedCreditCorrection(
+            openRegistration(ui.reinstatementLabels.archived_credit_correct, "REGISTRATION HISTORY"),
+            student, record, back, { archiveCorrection: true }),
         reRegister: (student, record, back) => single(student, back, {
             section_id: record.section_id, removedAttempt: record,
         }),

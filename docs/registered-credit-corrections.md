@@ -74,4 +74,9 @@ Commands and selected reads share the existing two-thousand-event/four-hundred-p
 
 A tracked ungraded late withdrawal with a registered-credit correction can use [reviewed reinstatement with the corrected quantity preserved](registration-history.md#reinstate-with-a-corrected-registered-quantity). The review displays the original/current registered amounts and correction count, even when a later correction returned the quantity to its original number. Reinstatement does not change that quantity, academic attempted/earned credits or charges. Later academic award/source changes, unknown/removed attempts and amended offerings remain separate registrar resolution. A new registered-credit change requires a separately evidenced correction after restoration.
 
+Receipt recovery after early removal verifies that the protected enrollment closure and academic
+drop refer to the same attempt and operation, with the same actor and effective time. A later
+removal in the same section cannot supply that evidence. Use the [registrar evidence review](registration-history.md#review-a-correction-to-an-early-removed-attempt)
+when the archived quantity itself is disputed.
+
 Apply **`20261121000014_AddSisRegisteredCreditPermission`** before enabling access. It adds only the protected duty and its self-implication through the portable access repository tables. It changes no earlier event, registration, award, load determination, charge or role/user grant. Current fixed-credit course setup remains unchanged. Variable-credit publication and student selection use the separate [registration workflow](course-credit-policies.md#select-credits-during-registration). Census/backdated load policy, grandfathering, retrospective financial assessment and broader closed-attempt correction/reinstatement policies remain roadmap work.

@@ -16,9 +16,13 @@ window.createRegisteredCreditCorrection = function (ui) {
     const savedReceipt = (receipt, reference) => receipt && receipt.operation_id === reference
         && integer(receipt.first_version) && receipt.first_version > 0 && receipt.last_version === receipt.first_version
         && Array.isArray(receipt.event_ids) && receipt.event_ids.length === 1 && id(receipt.event_ids[0]);
+    const archiveReceipt = (receipt, reference) => receipt && receipt.operation_id === reference
+        && integer(receipt.version) && receipt.version > 0 && integer(receipt.previous_registered_milli)
+        && integer(receipt.registered_milli) && date(receipt.effective_at) && date(receipt.recorded_at);
+    const date = value => text(value) && Number.isFinite(Date.parse(value));
     const trim = value => value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '');
     let session = null;
-    return function open(container, student, item, back, { archived = false } = {}) {
+    return function open(container, student, item, back, { archived = false, archiveCorrection = false } = {}) {
         if (!id(student) || !id(item.section_id) || !id(item.enrollment_id)) return;
         if (session && !session.beforeLeave()) return;
         session?.dispose();
@@ -32,7 +36,7 @@ window.createRegisteredCreditCorrection = function (ui) {
             labels: { ...common, loading: t('credit_loading'), refresh: t('credit_retry_review'),
                 read_failed: t('credit_review_failed'), saved: t('credit_saved') },
         }, t('credit_region'));
-        const s = session, base = `/sis/students/${student}/sections/${item.section_id}/enrollments/${item.enrollment_id}/registered-credits/`;
+        const s = session, base = `/sis/students/${student}/sections/${item.section_id}/enrollments/${item.enrollment_id}/${archiveCorrection ? 'archived-registered-credits' : 'registered-credits'}/`;
         const action = (turn, key, run, primary = false) => s.button(t(key), () => { if (s.current(turn)) return run(); }, primary);
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
         const paragraph = value => node('p', { class: 'text-break' }, value);
@@ -56,15 +60,23 @@ window.createRegisteredCreditCorrection = function (ui) {
         }
         const attemptReference = () => paragraph(t('credit_enrollment_reference', { reference: item.enrollment_id }));
         const receiptPath = reference => base + `receipts/${reference}/`;
-        const goBack = archived ? 'credit_back_archived' : 'credit_back';
+        const validReceipt = archiveCorrection ? archiveReceipt : savedReceipt;
+        const historyLabel = archiveCorrection ? 'credit_archive_history' : 'credit_history';
+        const goBack = (archived || archiveCorrection) ? 'credit_back_archived' : 'credit_back';
         function showSaved(receipt, checked = false) {
             const turn = s.next(); if (turn === null || !s.live()) return;
             if (!checked) { draft = evidence = null; historyView = { cursor: null, previous: [] }; }
-            s.root.replaceChildren(s.status, paragraph(t(archived ? 'credit_archived_receipt_help' : 'credit_receipt_help')), attemptReference(),
+            s.root.replaceChildren(s.status, paragraph(t(archiveCorrection ? 'credit_archive_effect' : archived ? 'credit_archived_receipt_help' : 'credit_receipt_help')), attemptReference(),
                 paragraph(t('credit_reference_value', { reference: receipt.operation_id })),
-                paragraph(t('credit_position', { position: receipt.first_version })),
-                node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, archived ? goBack : 'credit_refresh', leave),
-                    ...(archived ? [] : [action(turn, 'credit_current', () => load(checked)), action(turn, 'credit_history', () => history())]),
+                paragraph(t('credit_position', { position: archiveCorrection ? receipt.version : receipt.first_version })),
+                ...(archiveCorrection ? [
+                    paragraph(t('credit_history_comparison', { before: quantity(receipt.previous_registered_milli), after: quantity(receipt.registered_milli) })),
+                    paragraph(t('credit_effective', { date: receipt.effective_at })),
+                    paragraph(t('credit_recorded', { date: receipt.recorded_at })),
+                ] : []),
+                node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, (archived || archiveCorrection) ? goBack : 'credit_refresh', leave),
+                    ...(archived ? [] : [action(turn, 'credit_current', () => load(checked))]),
+                    ...(archived ? [] : [action(turn, historyLabel, () => history())]),
                     ...(checked ? [action(turn, 'credit_find_receipt', () => lookup(receipt.operation_id))] : [])));
             s.announce(t(checked ? 'credit_receipt_found' : 'credit_saved'));
             s.status.focus({ preventScroll: true });
@@ -93,7 +105,7 @@ window.createRegisteredCreditCorrection = function (ui) {
                     try {
                         const receipt = await request(receiptPath(operation));
                         if (!s.current(turn)) return;
-                        if (!savedReceipt(receipt, operation)) { s.deny(); return; }
+                        if (!validReceipt(receipt, operation)) { s.deny(); return; }
                         showSaved(receipt, true);
                     } catch (error) {
                         if (!s.current(turn)) return;
@@ -104,6 +116,15 @@ window.createRegisteredCreditCorrection = function (ui) {
             });
         }
         function load(focusLookup = false) {
+            if (archiveCorrection) {
+                return read('view/', {}, data => data && integer(data.registered_milli_at_removal)
+                    && integer(data.archived_registered_milli) && integer(data.expected_version) && date(data.removed_at),
+                data => {
+                    evidence = { ...data, current_registered_milli: data.archived_registered_milli, can_correct: true };
+                    draft ??= { credits: String(data.archived_registered_milli / 1000), reason: '', acknowledged: false };
+                    edit(focusLookup);
+                }, () => load(focusLookup), [[historyLabel, () => history()], [goBack, leave]], 'credit_loading');
+            }
             return read('view/', {}, data => validSummary(data) && text(data.term_code)
                 && integer(data.expected_version) && integer(data.expected_position) && data.expected_position > 0
                 && typeof data.can_correct === 'boolean'
@@ -117,15 +138,25 @@ window.createRegisteredCreditCorrection = function (ui) {
             if (!evidence) return load();
             const turn = s.next(); if (turn === null || !s.live()) return;
             const data = evidence;
-            const heading = node('h3', { class: 'h5', tabindex: '-1' }, t('credit_title'));
-            s.root.replaceChildren(s.status, heading,
-                paragraph(t('credit_course', { code: data.course_code, title: data.course_title, term: data.term_code })), attemptReference(),
+            const heading = node('h3', { class: 'h5', tabindex: '-1' }, t(archiveCorrection ? 'credit_archive_title' : 'credit_title'));
+            const details = archiveCorrection ? [
+                paragraph(t('credit_archive_quantities', {
+                    original: quantity(data.registered_milli_at_removal), current: quantity(data.archived_registered_milli),
+                })),
+                paragraph(t('credit_archive_removed', { date: data.removed_at })),
+                paragraph(t('credit_archive_effect')),
+            ] : [
+                paragraph(t('credit_course', { code: data.course_code, title: data.course_title, term: data.term_code })),
                 paragraph(t('credit_quantities', { original: quantity(data.original_registered_milli), current: quantity(data.current_registered_milli) })),
                 paragraph(t('credit_awards', { attempted: quantity(data.awarded_attempted_milli), completed: quantity(data.awarded_completed_milli) })),
-                node('p', { class: 'form-text' }, t('credit_warning'))); s.announce('');
+                node('p', { class: 'form-text' }, t('credit_warning')),
+            ];
+            s.root.replaceChildren(s.status, heading, attemptReference(), ...details);
+            s.announce('');
             const find = action(turn, 'credit_find_receipt', () => lookup());
-            const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, 'credit_history', () => history()),
-                find, action(turn, 'credit_reload', load), action(turn, 'credit_back', leave));
+            const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' },
+                action(turn, historyLabel, () => history()),
+                find, action(turn, 'credit_reload', load), action(turn, goBack, leave));
             if (!data.can_correct) {
                 s.root.append(paragraph(t('credit_blocked')), actions);
                 (focusLookup ? find : heading).focus({ preventScroll: true }); return;
@@ -148,7 +179,7 @@ window.createRegisteredCreditCorrection = function (ui) {
                 const [whole, fraction = ''] = draft.credits.split('.');
                 const input = { expected_version: data.expected_version, expected_position: data.expected_position,
                     registered_milli: Number(whole) * 1000 + Number(fraction.padEnd(3, '0')), reason: draft.reason, acknowledged: draft.acknowledged };
-                task(() => review(data, input), submit);
+                task(() => archiveCorrection ? reviewArchive(data, input) : review(data, input), submit);
             });
             s.root.append(form); (focusLookup ? find : amount).focus({ preventScroll: true });
         }
@@ -177,9 +208,36 @@ window.createRegisteredCreditCorrection = function (ui) {
                 done: receipt => showSaved(receipt),
             });
         }
+        function reviewArchive(data, input) {
+            const { expected_version, registered_milli, reason } = input;
+            const instruction = { expected_version, registered_milli, reason };
+            return s.review({
+                read: () => request(base + 'review/', 'POST', instruction),
+                valid: plan => plan && id(plan.operation_id) && plan.expected_version === expected_version
+                    && plan.previous_registered_milli === data.archived_registered_milli
+                    && plan.registered_milli === registered_milli && plan.removed_at === data.removed_at
+                    && typeof plan.review_token === 'string' && plan.review_token.length > 0 && plan.review_token.length <= 8192,
+                command: plan => ({ ...instruction, operation_id: plan.operation_id, review_token: plan.review_token }),
+                submit: command => request(base + 'confirm/', 'POST', command),
+                checkReceipt: command => request(receiptPath(command.operation_id)),
+                checkLabel: t('credit_check_receipt'),
+                validReceipt: (receipt, command) => archiveReceipt(receipt, command.operation_id)
+                    && receipt.version === command.expected_version + 1
+                    && receipt.registered_milli === command.registered_milli
+                    && receipt.previous_registered_milli === data.archived_registered_milli
+                    && receipt.effective_at === data.removed_at,
+                label: t('credit_confirm'),
+                present: plan => [node('h3', { class: 'h5' }, t('credit_review')),
+                    paragraph(t('credit_history_comparison', { before: quantity(plan.previous_registered_milli), after: quantity(plan.registered_milli) })),
+                    node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, reason), paragraph(t('credit_archive_effect')),
+                    attemptReference(), paragraph(t('credit_reference_value', { reference: plan.operation_id })), paragraph(t('credit_archive_reference_keep'))],
+                returns: [['credit_revise', edit], ['credit_reload', load], [goBack, leave]].map(([key, run]) => [t(key), run]),
+                done: receipt => showSaved(receipt),
+            });
+        }
         function history(source = historyView) {
             if (!s.live()) return;
-            if (source.previous.length >= 50) { s.announce(t('credit_page_limit'), true); return; }
+            if (source.previous.length >= 50) { s.announce(t(archiveCorrection ? 'credit_archive_page_limit' : 'credit_page_limit'), true); return; }
             const snapshot = { cursor: source.cursor, previous: [...source.previous] };
             historyView = snapshot;
             const valid = page => page && Array.isArray(page.items) && page.items.length <= 20
@@ -190,8 +248,8 @@ window.createRegisteredCreditCorrection = function (ui) {
                 && (page.next_cursor === null || typeof page.next_cursor === 'string' && page.next_cursor.length > 0
                     && page.next_cursor.length <= 8192 && page.next_cursor !== snapshot.cursor && !snapshot.previous.includes(page.next_cursor));
             return read('history/', { cursor: snapshot.cursor }, valid, (page, turn) => {
-                const heading = node('h3', { class: 'h5', tabindex: '-1' }, t('credit_history'));
-                s.root.replaceChildren(s.status, heading, node('p', { class: 'form-text' }, t('credit_history_help'))); s.announce('');
+                const heading = node('h3', { class: 'h5', tabindex: '-1' }, t(historyLabel));
+                s.root.replaceChildren(s.status, heading, node('p', { class: 'form-text' }, t(archiveCorrection ? 'credit_archive_effect' : 'credit_history_help'))); s.announce('');
                 for (const entry of page.items) s.root.append(node('article', { class: 'surface border p-3 my-2' },
                     node('h4', { class: 'h6' }, t('credit_history_comparison', { before: quantity(entry.previous_registered_milli), after: quantity(entry.registered_milli) })),
                     paragraph(t('credit_effective', { date: entry.effective_at })), paragraph(t('credit_recorded', { date: entry.recorded_at }))));
@@ -199,8 +257,8 @@ window.createRegisteredCreditCorrection = function (ui) {
                 const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });
                 if (snapshot.previous.length) actions.append(action(turn, 'credit_previous', () => history({ cursor: snapshot.previous.at(-1), previous: snapshot.previous.slice(0, -1) })));
                 if (page.next_cursor) actions.append(action(turn, 'credit_more', () => history({ cursor: page.next_cursor, previous: [...snapshot.previous, snapshot.cursor] })));
-                actions.append(action(turn, 'credit_back_correction', edit), action(turn, 'credit_back', leave)); s.root.append(actions); heading.focus({ preventScroll: true });
-            }, () => history(snapshot), [['credit_back_correction', edit], ['credit_back', leave]], 'credit_history_loading');
+                actions.append(action(turn, 'credit_back_correction', edit), action(turn, goBack, leave)); s.root.append(actions); heading.focus({ preventScroll: true });
+            }, () => history(snapshot), [['credit_back_correction', edit], [goBack, leave]], 'credit_history_loading');
         }
         s.begin(archived ? () => lookup() : load);
     };

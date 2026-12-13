@@ -12,6 +12,7 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Infrastructure\Persistence\Repository\SqlAcademicCreditRepository;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
@@ -400,6 +401,29 @@ final class RegisteredCreditCorrectionTest extends TestCase
         $s->access->actor = $s->user();
         $this->expectException(RecordNotFoundException::class);
         $service->receipt($student, $section, $enrollment, new EntityId($r["operation_id"]));
+    }
+
+    public function testEarlyRemovalEvidenceCannotBeTransferredBetweenAttempts(): void
+    {
+        [$s, $student, $section, $enrollment] = $this->fixture();
+        $s->service->drop($student, $section);
+        $replacement = $s->service->register($student, $section);
+        $s->service->drop($student, $section);
+
+        $budget = new HistoryReadBudget();
+        $credits = $s->academicCredits();
+        $enrollments = $s->enrollmentLedger();
+        [$credit, $root] = $credits->decisionRecord($student, $section, $enrollment, true, $budget);
+        $original = $enrollments->earlyRemoval($enrollment, $student, $section, $s->term, $budget);
+        $later = $enrollments->earlyRemoval($replacement->id, $student, $section, $s->term, $budget);
+        self::assertEquals($original->context->effectiveAt, $credits->verifyEarlyRemoval(
+            $credit,
+            $root,
+            $original,
+            $budget,
+        ));
+        $this->expectException(CorruptHistoryException::class);
+        $credits->verifyEarlyRemoval($credit, $root, $later, $budget);
     }
 
     public function testOwnerLoadOmitsStaffRoutingAndDoesNotGrantCorrectionAuthority(): void

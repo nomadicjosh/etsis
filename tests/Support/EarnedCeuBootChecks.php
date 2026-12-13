@@ -127,4 +127,54 @@ if (
 $sis->access->grants = ['sis:academic:ceus:amend'];
 $send('view', [], 403);
 $send('confirm', $confirmation, 403);
+if (!$earnedFixture->withdrawn) {
+    $sis->access->staff = true;
+    $sis->access->grants = [];
+    $section = $earnedFixture->offering->section->id;
+    $attempt = $sis->service->register($otherStudent->id, $section, true);
+    $archiveBase = sprintf(
+        '/sis/students/%s/sections/%s/enrollments/%s/earned-ceus/',
+        $otherStudent->id->value,
+        $section->value,
+        $attempt->id->value,
+    );
+    $archiveSend = static function (
+        string $path,
+        array $data,
+        int $status = 200,
+    ) use (
+        $teachingPost,
+        $archiveBase,
+    ): array {
+        $response = $teachingPost($archiveBase . $path . '/', $data);
+        if ($response->getStatusCode() !== $status) {
+            throw new RuntimeException('Archived CEU route returned unexpected status ' . $response->getStatusCode());
+        }
+        return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+    };
+    $save = static function (?int $amount) use ($archiveSend, $body): array {
+        $view = $archiveSend('view', []);
+        $review = $archiveSend('review', array_replace($body, [
+            'expected_version' => $view['expected_version'],
+            'expected_position' => $view['expected_position'],
+            'earned_milli' => $amount,
+        ]));
+        return $archiveSend('confirm', ['command' => $review['command'], 'review_token' => $review['review_token']]);
+    };
+    $original = $save(0);
+    $save(null);
+    $sis->service->drop($otherStudent->id, $section);
+    $query = ['removed' => true, 'decision_id' => $original['operation_id']];
+    $selected = $archiveSend('history', $query);
+    if (
+        $selected['decision_id'] !== $original['operation_id'] || $selected['next_cursor'] !== null ||
+        array_column(array_column($selected['items'], 'after'), 'earned_milli') !== [0]
+    ) {
+        throw new RuntimeException('The exact archive read lost the original recorded zero.');
+    }
+    $archiveSend('history', $query + ['cursor' => 'fictional-cursor'], 422);
+    $sis->access->staff = false;
+    $sis->access->grants = ['sis:student:read', 'sis:academic:ceus:amend'];
+    $archiveSend('history', $query, 403);
+}
 echo "Earned CEU route checks passed.\n";

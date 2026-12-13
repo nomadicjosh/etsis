@@ -236,28 +236,123 @@ window.createEarnedCeus = function (ui) {
                         completion: evidence.earned_ceus?.completed_on || evidence.completed_on || '', effective: evidence.today, reason: '', acknowledged: false }; edit(true); },
             });
         }
-        function history(cursor = historyPage.cursor, stack = historyPage.stack) {
+        function correctArchived(decision, original) {
+            const path = base + `archived-awards/${decision}/`;
+            const back = () => history(null, [], decision);
+            const label = L.earned_archive_correct;
+            const validComparison = value => value?.award_decision_id === decision
+                && sameAward(value.original, original) && award(value.current) && milli(value.current.earned_milli)
+                && value.current.section_version_id === original.section_version_id
+                && value.current.offered_milli === original.offered_milli
+                && timestamp(value.effective_at) && integer(value.expected_version);
+            const show = (value, turn, receipt = null) => {
+                const title = heading(label);
+                const input = (id, attributes) => node('input', { id, class: 'form-control', required: true, ...attributes });
+                const amount = input('archived-ceu-amount', { type: 'number', min: '0', step: '0.001',
+                    max: String(original.offered_milli / 1000), value: String(value.current.earned_milli / 1000) });
+                const completion = input('archived-ceu-completion', { type: 'date', value: value.current.completed_on });
+                const reason = node('textarea', { id: 'archived-ceu-reason', class: 'form-control', required: true, maxlength: 1000 });
+                const field = (label, control) => node('div', { class: 'mb-3' },
+                    node('label', { for: control.id, class: 'form-label' }, label), control);
+                const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.earned_review);
+                const form = node('form', {}, field(L.earned_value, amount), field(L.earned_ceu_completion, completion),
+                    field(L.earned_reason, reason), submit);
+                s.root.replaceChildren(s.status, title, paragraph(L.earned_archive_help),
+                    details([[L.earned_before, quantity(value.original)], [L.earned_current, quantity(value.current)],
+                        [L.earned_previous_completion, value.current.completed_on],
+                        [L.earned_effective_at, time(value.effective_at)], [L.earned_receipt_reference, decision]]),
+                    ...(receipt ? [paragraph(L.earned_saved), details([[L.earned_receipt_reference, receipt.operation_id]])] : [form]),
+                    actions(action(s, turn, L.earned_archived_decision, back)));
+                title.focus();
+                form.addEventListener('submit', event => {
+                    event.preventDefault();
+                    if (!s.current(turn) || !form.reportValidity()) return;
+                    const input = { expected_version: value.expected_version, earned_milli: Math.round(Number(amount.value) * 1000),
+                        completed_on: completion.value, reason: reason.value.trim() };
+                    const after = { ...value.current, earned_milli: input.earned_milli, completed_on: input.completed_on };
+                    task(() => s.review({
+                        read: () => request(path + 'review/', 'POST', input),
+                        valid: plan => validComparison(plan) && plan.effective_at === value.effective_at
+                            && plan.expected_version === input.expected_version && sameAward(plan.current, value.current)
+                            && sameAward(plan.after, after) && id(plan.operation_id) && text(plan.review_token, 8192)
+                            && plan.review_token.length > 0,
+                        command: plan => ({ ...input, operation_id: plan.operation_id, review_token: plan.review_token }),
+                        present: plan => [heading(L.earned_review), paragraph(L.earned_archive_help), details([
+                            [L.earned_before, quantity(plan.current)], [L.earned_previous_completion, plan.current.completed_on],
+                            [L.earned_after, quantity(plan.after)], [L.earned_ceu_completion, plan.after.completed_on],
+                            [L.earned_effective_at, time(plan.effective_at)], [L.earned_reason, input.reason],
+                            [L.earned_receipt_reference, plan.operation_id],
+                        ]), paragraph(L.earned_receipt_keep)],
+                        returns: [[L.earned_edit, () => correctArchived(decision, original)], [L.earned_archived_decision, back]],
+                        label: L.earned_confirm,
+                        submit: command => request(path + 'confirm/', 'POST', command),
+                        checkReceipt: command => request(path + `receipts/${command.operation_id}/`),
+                        checkLabel: L.earned_check_receipt,
+                        validReceipt: (result, command) => result?.operation_id === command.operation_id
+                            && result.version === command.expected_version + 1 && sameAward(result.before, value.current)
+                            && sameAward(result.after, after) && result.effective_at === value.effective_at
+                            && timestamp(result.recorded_at),
+                        done: receipt => show({ ...value, current: receipt.after }, s.next(), receipt),
+                    }), submit);
+                });
+            };
+            return read(s, path + 'view/', {}, validComparison, show,
+                () => correctArchived(decision, original), [[L.earned_archived_decision, back]]);
+        }
+        function findArchivedDecision(reference = '') {
+            const turn = s.next(); if (turn === null || !s.live()) return;
+            const field = node('input', { id: 'earned-ceu-archive-decision-reference', class: 'form-control',
+                maxlength: 26, required: true, autocomplete: 'off', spellcheck: 'false' });
+            field.value = reference;
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, L.earned_find_archived_decision);
+            const form = node('form', { class: 'record-section' },
+                node('label', { for: field.id, class: 'form-label' }, L.earned_receipt_reference), field, submit);
+            s.root.replaceChildren(s.status, heading(L.earned_find_archived_decision), attemptReference(), form,
+                action(s, turn, L.earned_history, () => history()));
+            s.announce('');
+            field.focus({ preventScroll: true });
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled) return;
+                const decision = field.value.trim().toUpperCase();
+                if (!id(decision)) { s.announce(L.earned_receipt_invalid, true); return; }
+                void task(() => history(null, [], decision), submit);
+            });
+        }
+        function history(cursor = historyPage.cursor, stack = historyPage.stack, decision = null) {
             if (stack.length >= 50) { s.announce(L.earned_page_limit, true); s.status.scrollIntoView({ block: 'nearest' }); return; }
-            historyPage = { cursor, stack: [...stack] };
+            if (!decision) historyPage = { cursor, stack: [...stack] };
             const historyReturn = removed ? L.earned_return_removed : L.earned_return;
-            return read(s, base + 'history/', { ...(removed ? { removed: true } : {}), ...(cursor ? { cursor } : {}) },
+            const body = { ...(removed ? { removed: true } : {}), ...(cursor ? { cursor } : {}),
+                ...(decision ? { decision_id: decision } : {}) };
+            return read(s, base + 'history/', body,
                 result => result && (!removed || archivedScope(result) && result.cursor === cursor)
-                && Array.isArray(result.items) && result.items.length <= 10
+                && (decision ? result.decision_id === decision && result.next_cursor === null : result.decision_id === undefined)
+                && Array.isArray(result.items) && result.items.length <= (decision ? 1 : 10)
                 && result.items.every((item, index, items) => item && (item.before === null || award(item.before)) && award(item.after)
                     && (item.effective_at === null || timestamp(item.effective_at)) && timestamp(item.recorded_at) && (item.reason === null || text(item.reason, 1000))
                     && (item.actor_id === null || id(item.actor_id)) && (item.actor_name === null || text(item.actor_name))
                     && integer(item.position) && item.position > 0 && (index === 0 || item.position > items[index - 1].position))
                 && (result.next_cursor === null || text(result.next_cursor, 8192) && result.next_cursor.length > 0 && result.next_cursor !== cursor && !stack.includes(result.next_cursor)), (result, turn) => {
-                    const title = heading(L.earned_history);
-                    s.root.replaceChildren(s.status, title, ...result.items.map(item => node('section', { class: 'record-form-section' }, details([
+                    const title = heading(decision ? L.earned_archived_decision : L.earned_history);
+                    s.root.replaceChildren(s.status, title,
+                        ...(decision ? [attemptReference(), details([[L.earned_receipt_reference, decision]])] : []),
+                        ...result.items.map(item => node('section', { class: 'record-form-section' }, details([
                         [L.earned_before, quantity(item.before)], [L.earned_previous_completion, item.before?.completed_on || L.earned_date_unknown],
                         [L.earned_after, quantity(item.after)], [L.earned_ceu_completion, item.after.completed_on], [L.earned_effective_at, time(item.effective_at)],
                         [L.earned_recorded, time(item.recorded_at)], [L.earned_actor, item.actor_name || L.earned_actor_unknown], [L.earned_reason, item.reason ?? L.earned_date_unknown],
-                    ]))), ...(!result.items.length ? [paragraph(L.earned_history_empty)] : []), actions(
+                    ]))), ...(!result.items.length ? [paragraph(decision ? L.earned_archived_decision_missing : L.earned_history_empty)] : []), actions(
+                        ...(removed ? [action(s, turn, L.earned_find_archived_decision, () => findArchivedDecision(decision ?? ''))] : []),
+                        ...(decision && milli(result.items[0]?.after.earned_milli)
+                            ? [action(s, turn, L.earned_archive_correct, () => correctArchived(decision, result.items[0].after))] : []),
+                        ...(decision ? [action(s, turn, L.earned_history, () => history())] : []),
                         ...(stack.length ? [action(s, turn, L.earned_previous, () => history(stack.at(-1), stack.slice(0, -1)))] : []),
                         ...(result.next_cursor ? [action(s, turn, L.earned_more, () => history(result.next_cursor, [...stack, cursor]))] : []),
                         action(s, turn, historyReturn, () => load()))); title.focus();
-                }, () => history(cursor, stack), [[historyReturn, () => load()]]);
+                }, () => history(cursor, stack, decision), [
+                    ...(decision ? [[L.earned_find_archived_decision, () => findArchivedDecision(decision)]] : []),
+                    [historyReturn, () => load()],
+                ]);
         }
         s.begin(() => load()); return s.root;
     }

@@ -9,6 +9,20 @@ return [
         'This receipt identifies the original correction. '
         . 'It does not restore the removed attempt or change its charges.'
     ),
+    'credit_archive_history' => trans('Archived registered-credit correction history'),
+    'credit_archive_page_limit' => trans('Reopen the removed attempt to start a new history read.'),
+    'credit_archive_title' => trans('Archived registered credits'),
+    'credit_archive_quantities' => trans(
+        'Registered credits at removal: {original}. Reviewed archive quantity: {current}.',
+    ),
+    'credit_archive_removed' => trans('Removed on {date}'),
+    'credit_archive_effect' => trans(
+        'This correction applies only to the archive. '
+        . 'Enrollment, academic awards and account entries stay as recorded.',
+    ),
+    'credit_archive_reference_keep' => trans(
+        'Keep both references to find this receipt from the same removed attempt in Registration history.',
+    ),
     'credit_back_archived' => trans('Back to removed attempt history'),
     'policy' => trans('Policy for this determination'),
     'current' => trans('Use the current effective policy'),

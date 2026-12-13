@@ -43443,3 +43443,51 @@ msgstr ""
 #: resources/views/backend/workspace/operations-console-labels.php
 msgid "Probe reference"
 msgstr ""
+
+msgid "Correct archived registered credits"
+msgstr ""
+
+msgid "Archived registered credits"
+msgstr ""
+
+msgid "Registered credits at removal: {original}. Reviewed archive quantity: {current}."
+msgstr ""
+
+msgid "Removed on {date}"
+msgstr ""
+
+msgid "This correction applies only to the archive. Enrollment, academic awards and account entries stay as recorded."
+msgstr ""
+
+msgid "This correction reference belongs to another review."
+msgstr ""
+
+msgid "The archived record changed. Review the correction again."
+msgstr ""
+
+msgid "Enter a different registered quantity from zero to 999.999."
+msgstr ""
+
+msgid "Explain the institutional evidence in at most 1,000 characters."
+msgstr ""
+
+msgid "Keep both references to find this receipt from the same removed attempt in Registration history."
+msgstr ""
+
+msgid "Archived registered-credit correction history"
+msgstr ""
+
+msgid "Reopen the removed attempt to start a new history read."
+msgstr ""
+
+msgid "Find archived CEU decision by reference"
+msgstr ""
+
+msgid "Archived CEU decision"
+msgstr ""
+
+msgid "No archived CEU decision was found for this attempt and reference."
+msgstr ""
+
+msgid "Find one archived CEU decision by reference or read a history page."
+msgstr ""

@@ -7,7 +7,6 @@ namespace Domain\AcademicRecord\Service;
 use DateTimeImmutable;
 use Domain\AcademicRecord\AcademicCredit;
 use Domain\AcademicRecord\Event\EarnedCeusWereDecided;
-use Domain\AcademicRecord\Event\InstitutionalCreditWasDropped;
 use Domain\AcademicRecord\Repository\AcademicCreditRepository;
 use Domain\AcademicRecord\ValueObject\AcademicCreditId;
 use Domain\AcademicRecord\ValueObject\EarnedCeus;
@@ -380,30 +379,41 @@ final readonly class EarnedCeuService
         EntityId $section,
         EntityId $enrollment,
         ?string $cursor = null,
-        bool $removed = false
+        bool $removed = false,
+        ?EntityId $decision = null,
     ): array {
         $actor = $this->authorize(true, $removed);
+        if ($decision !== null && (!$removed || $cursor !== null)) {
+            throw new ValidationException([[
+                'field' => 'decision_id',
+                'message' => trans('Find one archived CEU decision by reference or read a history page.'),
+            ]]);
+        }
         return $this->transactions->run(function () use (
             $student,
             $section,
             $enrollment,
             $cursor,
             $actor,
-            $removed
+            $removed,
+            $decision,
         ): array {
             $this->lock($student, $section, $actor, true);
             $budget = new HistoryReadBudget();
             if ($removed) {
                 $this->sameActor($actor, true, true);
-                [$id, , $facts] = $this->removedSource($student, $section, $enrollment, $budget);
+                [$id, $root, $facts] = $this->removedSource($student, $section, $enrollment, $budget);
             } else {
-                [$id, , $facts] = $this->source($student, $section, $enrollment, $budget);
+                [$id, $root, $facts] = $this->source($student, $section, $enrollment, $budget);
             }
             $closed = in_array($facts['status'], ['W', 'D'], true);
             $this->sameActor($actor, true, $closed);
-            $page = $this->history->page($this->stream($id), $cursor, 10);
+            $page = $decision === null
+                ? $budget->page($this->history, $this->stream($id), $cursor, 10)
+                : null;
+            $events = $page?->events ?? $this->archivedDecision($id, $root, $decision);
             $items = [];
-            foreach ($page->events as $stored) {
+            foreach ($events as $stored) {
                 if (!$stored->event instanceof EarnedCeusWereDecided) {
                     continue;
                 }
@@ -422,9 +432,84 @@ final readonly class EarnedCeuService
             }
             unset($item);
             $this->sameActor($actor, true, $closed);
-            return ['items' => $items, 'next_cursor' => $page->nextCursor] + ($removed
-                ? $this->removedScope($student, $section, $enrollment) + ['cursor' => $cursor] : []);
+            $budget->checkTime();
+            return ['items' => $items, 'next_cursor' => $page?->nextCursor] + ($removed
+                ? $this->removedScope($student, $section, $enrollment) + ['cursor' => $cursor] : [])
+                + ($decision === null ? [] : ['decision_id' => $decision->value]);
         });
+    }
+
+    /** @return list<\Domain\Shared\EventSourcing\StoredEvent> */
+    private function archivedDecision(EntityId $credit, AcademicCredit $root, EntityId $operation): array
+    {
+        $decision = $root->ceuDecision($operation);
+        if ($decision === null) {
+            return [];
+        }
+        $receipt = $decision['receipt'];
+        $stored = $this->evidence->recordedEvent(new EntityId($receipt['event_ids'][0]));
+        if (
+            !$stored->event instanceof EarnedCeusWereDecided ||
+            (string) $stored->event->aggregateId() !== $credit->value ||
+            $stored->event->playhead() !== $receipt['first_version'] ||
+            $stored->context->correlation?->value !== $operation->value ||
+            $stored->operation?->value !== $operation->value ||
+            $this->history->verifyOperation($operation) !== 1
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return [$stored];
+    }
+
+    /** Internal evidence read for archive corrections. The writer must hold the enclosing transaction. */
+    public function removedAwardEvidence(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $award,
+        HistoryReadBudget $budget,
+    ): array {
+        $actor = $this->authorize(true, true);
+        $this->lock($student, $section, $actor, true);
+        $this->sameActor($actor, true, true);
+        [$credit, $root, , , , $closure] = $this->removedSource($student, $section, $enrollment, $budget);
+        $original = $this->archivedDecision($credit, $root, $award)[0] ?? throw new RecordNotFoundException();
+        $facts = $original->event->payload()['award'];
+        if ($facts['earned_milli'] === null) {
+            throw new RecordNotFoundException();
+        }
+        $revocation = new EntityId($root->latestCeuDecision() ?? throw new CorruptHistoryException());
+        $revoked = $this->archivedDecision($credit, $root, $revocation)[0] ?? throw new CorruptHistoryException();
+        if (
+            $original->event->playhead() >= $revoked->event->playhead() ||
+            !EarnedCeus::same($revoked->event->payload()['award'], $root->earnedCeus()) ||
+            $original->context->effectiveAt === null
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->sameActor($actor, true, true);
+        $budget->checkTime();
+        return [
+            'actor' => $actor,
+            'effective_at' => $original->context->effectiveAt,
+            'source' => [
+                'award_decision_id' => $award->value,
+                'student_id' => $student->value,
+                'section_id' => $section->value,
+                'enrollment_id' => $enrollment->value,
+                'credit_id' => $credit->value,
+                'revocation_decision_id' => $revocation->value,
+                'enrollment_closure_event_id' => $closure->id->value,
+                'academic_drop_decision_id' => $root->decision(),
+                'award_effective_at' => $original->context->effectiveAt->format(DATE_ATOM),
+                'award' => $facts,
+            ],
+        ];
+    }
+
+    public function verifyArchiveActor(EntityId $actor): void
+    {
+        $this->sameActor($actor, true, true);
     }
 
     private function removedScope(EntityId $student, EntityId $section, EntityId $enrollment): array
@@ -455,22 +540,8 @@ final readonly class EarnedCeuService
             new EntityId($root->registrationTermId() ?? $facts['term_id']),
             $budget,
         );
-        $drop = $this->history->latest($this->stream($id));
-        $effective = $close->context->effectiveAt;
-        if (
-            !$drop?->event instanceof InstitutionalCreditWasDropped ||
-            $drop->event->playhead() !== $root->playhead() ||
-            $drop->event->payload()['decision_id'] !== $root->decision() ||
-            $drop->event->payload()['outcome']['delete_records'] !== true ||
-            $effective === null || $drop->context->effectiveAt != $effective ||
-            $close->context->actor === null || $drop->context->actor?->value !== $close->context->actor->value ||
-            $close->context->correlation === null ||
-            $drop->context->correlation?->value !== $close->context->correlation->value
-        ) {
-            throw new CorruptHistoryException();
-        }
-        $budget->checkTime();
-        return [...$source, $effective->format(DATE_ATOM)];
+        $effective = $this->credits->verifyEarlyRemoval($id, $root, $close, $budget);
+        return [...$source, $effective->format(DATE_ATOM), $close];
     }
 
     private function source(

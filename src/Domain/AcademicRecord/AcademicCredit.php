@@ -32,6 +32,7 @@ final class AcademicCredit extends EventSourcedAggregate
     private bool $recordedAwardedUnitCorrection = false;
     private ?array $earnedCeus = null;
     private array $ceuDecisions = [];
+    private ?string $latestCeuDecision = null;
     /** @var array<string,mixed>|null */
     private ?array $grade = null;
     /** @var list<array<string,mixed>> */
@@ -707,6 +708,7 @@ final class AcademicCredit extends EventSourcedAggregate
             'operation_id' => $p['decision_id'], 'first_version' => $event->playhead(),
             'last_version' => $event->playhead(), 'event_ids' => [(string) $event->eventId()],
         ]];
+        $this->latestCeuDecision = $p['decision_id'];
     }
 
     public function earnedCeus(): ?array
@@ -727,6 +729,11 @@ final class AcademicCredit extends EventSourcedAggregate
     public function ceuDecision(EntityId $operation): ?array
     {
         return $this->ceuDecisions[$operation->value] ?? null;
+    }
+
+    public function latestCeuDecision(): ?string
+    {
+        return $this->latestCeuDecision;
     }
 
     private function assertNext(array $p): void

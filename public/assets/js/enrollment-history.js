@@ -187,6 +187,17 @@ window.createEnrollmentHistory = function (ui) {
                         findCredit.setAttribute('data-archived-credit-lookup', record.enrollment_id);
                         panel.append(findCredit);
                     }
+                    if (!inline && exact && record.current_records_removed && !record.earlier_history_unknown
+                        && ui.correctArchivedCredits && ['sis:student:read', 'sis:registration:manage',
+                            'sis:registration:credits:amend', 'sis:gradebook:closed'].every(duty => ui.can(duty))) {
+                        const correct = controls(turn, t.archived_credit_correct, () => {
+                            s.dispose();
+                            return ui.correctArchivedCredits(student, record,
+                                () => history(student, back, cursor, previous, record.enrollment_id, exact, null, 'archive-correction'));
+                        });
+                        correct.setAttribute('data-archive-correction', record.enrollment_id);
+                        panel.append(correct);
+                    }
                     if (!inline && ui.reRegister && record.status === 'D' && !record.earlier_history_unknown
                         && record.items.some(item => item.action === 'early_drop') && ui.can('sis:registration:manage')) {
                         const reviewNew = controls(turn, t.open_new_registration, () => ui.reRegister(student, record,
@@ -214,6 +225,8 @@ window.createEnrollmentHistory = function (ui) {
                     const heading = s.root.querySelector(`[data-enrollment-history="${selected}"]`);
                     const target = focusLookup === 'new-registration'
                         ? s.root.querySelector(`[data-new-registration-attempt="${selected}"]`) || heading
+                        : focusLookup === 'archive-correction'
+                            ? s.root.querySelector(`[data-archive-correction="${selected}"]`) || heading
                         : focusLookup === 'archived-credit'
                             ? s.root.querySelector(`[data-archived-credit-lookup="${selected}"]`) || heading
                             : focusLookup ? s.root.querySelector(`[data-reinstatement-lookup="${selected}"]`) || heading : heading;

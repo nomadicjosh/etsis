@@ -136,7 +136,7 @@ final class IndependentCeuCompletionTest extends TestCase
         $section = $f->offering->section->id;
         $command = $f->review(0);
         $receipt = $f->confirm($command);
-        $f->confirm($f->review(null));
+        $revocation = $f->confirm($f->review(null));
         self::assertSame([], $f->service->records($f->student, removed: true)['items']);
         $f->sis->service->drop($f->student, $section);
         $before = $this->snapshot($f);
@@ -154,6 +154,27 @@ final class IndependentCeuCompletionTest extends TestCase
         self::assertNull($view['earned_ceus']['earned_milli']);
         $history = $f->service->history($f->student, $section, $f->enrollment, removed: true);
         self::assertSame([0, null], array_column(array_column($history['items'], 'after'), 'earned_milli'));
+        $decision = new EntityId($receipt['operation_id']);
+        $selected = $f->service->history($f->student, $section, $f->enrollment, removed: true, decision: $decision);
+        self::assertSame($decision->value, $selected['decision_id']);
+        self::assertSame([$history['items'][0]], $selected['items']);
+        self::assertNull($selected['next_cursor']);
+        $selectedRevocation = $f->service->history(
+            $f->student,
+            $section,
+            $f->enrollment,
+            removed: true,
+            decision: new EntityId($revocation['operation_id']),
+        );
+        self::assertSame([$history['items'][1]], $selectedRevocation['items']);
+        $missing = $f->service->history(
+            $f->student,
+            $section,
+            $f->enrollment,
+            removed: true,
+            decision: EntityId::generate(),
+        );
+        self::assertSame([], $missing['items']);
         self::assertSame($receipt, $f->confirm($command));
         self::assertSame([], $f->records()->record($f->student));
         self::assertSame($before, $this->snapshot($f));

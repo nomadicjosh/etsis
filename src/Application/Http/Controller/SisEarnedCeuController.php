@@ -104,7 +104,8 @@ final readonly class SisEarnedCeuController
             new EntityId($section),
             new EntityId($enrollment),
             $input->optionalText('cursor', 8192),
-            $input->boolean('removed')
+            $input->boolean('removed'),
+            $input->optionalId('decision_id'),
         ));
     }
 }

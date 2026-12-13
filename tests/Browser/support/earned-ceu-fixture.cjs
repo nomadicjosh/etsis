@@ -58,9 +58,10 @@ async function fixture(page, options = {}) {
                     first_version: data.command.expected_position + 1, last_version: data.command.expected_position + 1, event_ids: [id(100 + state.revision)] };
                     state.receipts.set(data.command.operation_id, result); }
                 if (state.lost) { state.lost = false; return route.abort('failed'); }
-            } else if (path.endsWith('/history/')) result = { items: data.cursor ? [{ before: null,
+            } else if (path.endsWith('/history/')) result = { items: data.cursor || data.decision_id === id(15) ? [{ before: null,
                 after: { earned_milli: 750, offered_milli: 1250, section_version_id: id(5), completed_on: '2026-08-01' }, effective_at: '2026-08-01T00:00:00-07:00', recorded_at: '2026-08-10T17:00:00Z',
-                actor_id: id(11), actor_name: 'Fictional Staff', position: 2, reason: 'Fictional earlier evidence.' }] : [], next_cursor: data.cursor ? null : 'fictional-older',
+                actor_id: id(11), actor_name: 'Fictional Staff', position: 2, reason: 'Fictional earlier evidence.' }] : [], next_cursor: data.cursor || data.decision_id ? null : 'fictional-older',
+                ...(data.decision_id ? { decision_id: data.decision_id } : {}),
                 ...(data.removed ? {removed:true,student_id:student,section_id:section,enrollment_id:enrollment,cursor:data.cursor ?? null} : {}) };
         }
         if (stage && state.damage[stage]) state.damage[stage](result, data);

@@ -879,6 +879,18 @@ return static function (Psr7Router $router): void {
     );
     foreach (['view', 'review', 'confirm', 'history'] as $method) {
         $router->post(
+            '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/archived-registered-credits/' .
+                $method . '/',
+            [\Application\Http\Controller\SisRemovedAttemptCorrectionController::class, $method],
+        );
+    }
+    $router->get(
+        '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/archived-registered-credits/' .
+            'receipts/{operation}/',
+        [\Application\Http\Controller\SisRemovedAttemptCorrectionController::class, 'receipt'],
+    );
+    foreach (['view', 'review', 'confirm', 'history'] as $method) {
+        $router->post(
             '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/earned-ceus/' . $method . '/',
             [\Application\Http\Controller\SisEarnedCeuController::class, $method],
         );
@@ -887,6 +899,13 @@ return static function (Psr7Router $router): void {
         '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/earned-ceus/receipts/{operation}/',
         [\Application\Http\Controller\SisEarnedCeuController::class, 'receipt'],
     );
+    $archivedCeu = \Application\Http\Controller\SisArchivedCeuCorrectionController::class;
+    $archivedCeuPath = '/sis/students/{student}/sections/{section}/enrollments/{enrollment}/' .
+        'earned-ceus/archived-awards/{award}/';
+    foreach (['view', 'review', 'confirm'] as $method) {
+        $router->post($archivedCeuPath . $method . '/', [$archivedCeu, $method]);
+    }
+    $router->get($archivedCeuPath . 'receipts/{operation}/', [$archivedCeu, 'receipt']);
     $router->post(
         '/sis/students/{student}/earned-ceus/records/',
         [\Application\Http\Controller\SisEarnedCeuController::class, 'records']

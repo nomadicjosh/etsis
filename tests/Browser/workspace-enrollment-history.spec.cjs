@@ -1,11 +1,15 @@
 const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 const id = (n) => String(n).padStart(26, "0");
-async function fixture(page, limited = false) {
+async function fixture(page, limited = false, archive = false) {
     const calls = [],
         errors = [],
         student = id(1),
         cursor = id(2);
+    const base = `/sis/students/${student}/sections/${id(20)}/enrollments/${cursor}/archived-registered-credits/`;
+    const removedAt = '2026-08-11T07:00:00Z';
+    const operation = id(99);
+    let saved = null;
     page.on("pageerror", (e) => errors.push(e.message));
     await page.route("**/sis/**", async (route) => {
         const req = route.request(),
@@ -38,6 +42,21 @@ async function fixture(page, limited = false) {
                 primary_program: { code: "BA", title: "Fictional program" },
                 entry_term: { code: "26/FA" },
             };
+        else if (path === base + 'view/') result = { registered_milli_at_removal: 3000,
+            archived_registered_milli: saved?.registered_milli ?? 3000, expected_version: saved?.version ?? 0,
+            removed_at: removedAt };
+        else if (path === base + 'review/') result = { expected_version: 0, operation_id: operation,
+            previous_registered_milli: 3000, registered_milli: data.registered_milli,
+            removed_at: removedAt, review_token: 'fictional-archive-proof' };
+        else if (path === base + 'confirm/') {
+            saved = { operation_id: operation, version: 1, previous_registered_milli: 3000,
+                registered_milli: data.registered_milli, effective_at: removedAt, recorded_at: '2026-08-14T12:00:00Z' };
+            return route.abort();
+        } else if (path === base + `receipts/${operation}/`) result = saved;
+        else if (path === base + 'history/') result = { items: saved ? [{
+            version: saved.version, previous_registered_milli: saved.previous_registered_milli,
+            registered_milli: saved.registered_milli, effective_at: saved.effective_at, recorded_at: saved.recorded_at,
+        }] : [], next_cursor: null };
         else if (path.endsWith("/registration-history/"))
             result = {
                 items: [
@@ -72,12 +91,12 @@ async function fixture(page, limited = false) {
             };
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });
-    await page.goto(limited ? "/admin/student-read-fixture/" : "/admin/registration-plan-fixture/");
+    await page.goto(limited ? "/admin/student-read-fixture/" : archive ? "/admin/removed-attempt-fixture/" : "/admin/registration-plan-fixture/");
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.locator('#directory-search').fill('a');
     await page.locator('#directory-search').press('Enter');
     await page.getByRole("button", { name: "Alex Example", exact: true }).click();
-    return { calls, errors, student, cursor };
+    return { calls, errors, student, cursor, base, operation };
 }
 test("registrars read paged enrollment decisions and restricted early drops without exposing raw streams", async ({
     page,
@@ -133,5 +152,36 @@ test("ordinary academic readers do not receive restricted early-drop history con
     const f = await fixture(page, true);
     await expect(page.getByRole("button", { name: "Registration history", exact: true })).toHaveCount(0);
     expect(f.calls.some((c) => c.path.endsWith("/registration-history/"))).toBe(false);
+    expect(f.errors).toEqual([]);
+});
+
+test('an early-removed attempt keeps its original quantity and recovers a saved archive correction', async ({ page }) => {
+    const f = await fixture(page, false, true);
+    const drawer = page.locator('#drawer-body');
+    await page.getByRole('button', { name: 'Registration history', exact: true }).click();
+    await expect(drawer.getByRole('button', { name: 'Correct archived registered credits', exact: true })).toHaveCount(0);
+    await drawer.getByLabel('Enrollment reference', { exact: true }).fill(f.cursor);
+    await drawer.getByRole('button', { name: 'Find enrollment in history', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Correct archived registered credits', exact: true }).click();
+    await expect(drawer).toContainText('Registered credits at removal: 3. Reviewed archive quantity: 3.');
+    await drawer.getByLabel('Corrected registered credits', { exact: true }).fill('4.5');
+    await drawer.getByLabel('Reason and institutional evidence', { exact: true }).fill('Fictional archived evidence.');
+    await drawer.getByRole('checkbox', { name: /I verified the institutional registration evidence/ }).check();
+    await drawer.getByRole('button', { name: 'Review registered-credit correction', exact: true }).click();
+    await page.setViewportSize({ width: 320, height: 840 });
+    expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze())
+        .violations.map(item => item.id)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await drawer.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Check saved registered-credit correction', exact: true }).click();
+    await expect(drawer).toContainText(f.operation);
+    await drawer.getByRole('button', { name: 'Back to removed attempt history', exact: true }).click();
+    await expect(drawer.getByRole('button', { name: 'Correct archived registered credits', exact: true })).toBeFocused();
+    await drawer.getByRole('button', { name: 'Correct archived registered credits', exact: true }).click();
+    await expect(drawer).toContainText('Registered credits at removal: 3. Reviewed archive quantity: 4.5.');
+    await drawer.getByRole('button', { name: 'Archived registered-credit correction history', exact: true }).click();
+    await expect(drawer.getByRole('heading', { name: 'Archived registered-credit correction history' })).toBeFocused();
+    await expect(drawer).toContainText('2026-08-14T12:00:00Z');
+    expect(f.calls.filter(call => call.path === f.base + 'confirm/')).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });

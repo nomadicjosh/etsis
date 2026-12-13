@@ -303,8 +303,14 @@ final class TeachingWorkflowTest extends TestCase
         $times = new \Infrastructure\Persistence\Repository\SqlTimeRepository($f->sql, $f->dropCipher);
         $employee = EntityId::generate();
         $times->addEmployee($employee, $student->personId, "Fictional assistant");
+        $entry = new \Domain\HumanResources\TimeEntry(EntityId::generate(), $employee, $slot);
+        $submission = new \Domain\HumanResources\ValueObject\TimeSubmission(
+            $f->access->actor,
+            \Domain\HumanResources\ValueObject\TimeSubmission::intent($employee, $slot, null, null),
+            $entry,
+        );
         $pdo->prepares = 0;
-        $times->add(new \Domain\HumanResources\TimeEntry(EntityId::generate(), $employee, $slot));
+        $times->add($entry, $submission);
         self::assertSame(2, $pdo->prepares);
     }
 

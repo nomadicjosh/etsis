@@ -23,6 +23,8 @@ use Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository;
 use Infrastructure\Projection\SqlRegistrationRecovery;
 use PDOException;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\PreserveGlobalState;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\WorkflowRecoveryFixture;
 
@@ -47,6 +49,8 @@ final class WorkflowRecoveryTest extends TestCase
         }
     }
 
+    #[RunInSeparateProcess]
+    #[PreserveGlobalState(false)]
     public function testPersonRecoveryRestoresVerifiedViewsIdentifiersAndAccountLinks(): void
     {
         require_once dirname(__DIR__) . '/Support/CampusFixture.php';

@@ -92,10 +92,65 @@ if (
         "The staff load review lost corrected quantities or its source handoff.",
     );
 }
+$removed = $sis->service->register($student->id, $sis->section()->id);
+$sis->service->drop($student->id, $removed->sectionId);
+$archiveBase = sprintf(
+    '/sis/students/%s/sections/%s/enrollments/%s/archived-registered-credits/',
+    $student->id->value,
+    $removed->sectionId->value,
+    $removed->id->value,
+);
+$archiveRequest = static function (
+    string $action,
+    array $data = [],
+    int $status = 200,
+) use (
+    $teachingPost,
+    $archiveBase,
+): array {
+    $response = $teachingPost($archiveBase . $action . "/", $data);
+    if (
+        $response->getStatusCode() !== $status ||
+        !str_contains($response->getHeaderLine('Cache-Control'), 'no-store')
+    ) {
+        throw new RuntimeException("Invalid archived correction response: " . $response->getStatusCode());
+    }
+    return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+};
+$archived = $archiveRequest('view');
+$archiveBody = [
+    'expected_version' => $archived['expected_version'],
+    'registered_milli' => 2100,
+    'reason' => 'Fictional enrollment evidence for the archive.',
+];
+$archiveReview = $archiveRequest('review', $archiveBody);
+$archiveCommand = $archiveBody + array_intersect_key($archiveReview, array_flip(['operation_id', 'review_token']));
+$archiveReceipt = $archiveRequest('confirm', $archiveCommand);
+$archiveHistory = $archiveRequest('history');
+$receiptResponse = $app->router->match($get->withUri(new \Laminas\Diactoros\Uri(
+    'https://campus.example.invalid' . $archiveBase . 'receipts/' . $archiveReceipt['operation_id'] . '/',
+)));
+if (
+    $archived['registered_milli_at_removal'] !== 3000 ||
+    $archiveReceipt['registered_milli'] !== 2100 ||
+    array_column($archiveHistory['items'], 'registered_milli') !== [2100] ||
+    array_key_exists('reason', $archiveHistory['items'][0]) ||
+    $archiveReceipt !== $archiveRequest('confirm', $archiveCommand) ||
+    $receiptResponse->getStatusCode() !== 200 ||
+    !str_contains($receiptResponse->getHeaderLine('Cache-Control'), 'no-store') ||
+    $receiptResponse->hasHeader('phpdebugbar-id') ||
+    json_decode((string) $receiptResponse->getBody(), true, flags: JSON_THROW_ON_ERROR) !== $archiveReceipt ||
+    $archiveRequest('view')['registered_milli_at_removal'] !== 3000
+) {
+    throw new RuntimeException('The removed attempt correction did not preserve the original quantity or receipt.');
+}
 $sis->access->staff = false;
 $sis->access->grants = ["sis:student:read", "sis:registration:manage", "sis:gradebook:amend"];
 $send("view", [], 403);
 $send("confirm", $confirm, 403);
+$sis->access->grants[] = 'sis:registration:credits:amend';
+$archiveRequest('view', status: 403);
+
 $sis->access->actor = $sis->admissions->person($student->personId)->ownerUserId;
 $sis->access->grants = [];
 $ownerResponse = $teachingPost(

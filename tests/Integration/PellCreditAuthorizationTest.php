@@ -171,6 +171,10 @@ final class PellCreditAuthorizationTest extends TestCase
             {
                 return array_replace($this->inner->find($id), ['source_hash' => $this->hash]);
             }
+            public function page(?int $year, ?EntityId $after = null): array
+            {
+                return $this->inner->page($year, $after);
+            }
             public function save(EntityId $id, array $row, int $expected): void
             {
                 throw new \LogicException('The injected projection is read-only.');
@@ -212,7 +216,14 @@ final class PellCreditAuthorizationTest extends TestCase
                     $data['payload']['intent'] = LedgerSchema::hash([$this->definition, $p['kind'],
                         $stored->context->reason, $p['basis_hash'], $p['input_hash']]);
                     $event = $registry->restore($stream, $stored->id->value, $stored->event->playhead(), $data);
-                    return new StoredEvent($stored->id, $event, $stored->context, $stored->recordedAt, $stored->hash);
+                    return new StoredEvent(
+                        $stored->id,
+                        $event,
+                        $stored->context,
+                        $stored->recordedAt,
+                        $stored->hash,
+                        $stored->operation,
+                    );
                 }, $page->events);
                 return new EventPage($events, $page->nextCursor, $page->throughVersion);
             }

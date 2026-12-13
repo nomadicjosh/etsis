@@ -360,6 +360,16 @@ final readonly class RegisteredCreditService
         ) {
             throw new CorruptHistoryException();
         }
+        if ($allowRemoved && $facts["status"] === "D") {
+            $closure = $this->enrollments->earlyRemoval(
+                $enrollment,
+                $student,
+                $section,
+                new EntityId($e["term_id"]),
+                $budget,
+            );
+            $this->credits->verifyEarlyRemoval($id, $root, $closure, $budget);
+        }
         return [$id, $root, $facts, $registration];
     }
     private function summary(AcademicCredit $root, array $facts): array

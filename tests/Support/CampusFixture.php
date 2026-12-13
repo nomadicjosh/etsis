@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 require_once __DIR__ . "/SisFixture.php";
 
-use Defuse\Crypto\Key;
 use Domain\Finance\Service\StudentAccountService;
 use Domain\Finance\ValueObject\Money;
 use Domain\Gradebook\Service\GradebookService;
@@ -22,7 +21,6 @@ use Infrastructure\Persistence\Repository\SqlGradebookRepository;
 use Infrastructure\Persistence\Repository\SqlPaymentRepository;
 use Infrastructure\Persistence\Repository\SqlPortalRepository;
 use Infrastructure\Persistence\Repository\SqlTransferRepository;
-use Qubus\Config\Collection;
 
 final class FixturePaymentGateway implements PaymentGateway
 {
@@ -192,9 +190,7 @@ final class CampusFixture
             new \Infrastructure\Portal\SymfonyContentMarkup(),
         );
         $this->payments = new SqlPaymentRepository($f->sql, $f->financeRecoveryCopies());
-        $config = Collection::factory([]);
-        $config->setConfigKey("app", ["crypto_key" => Key::createNewRandomKey()->saveToAsciiSafeString()]);
-        $this->cipher = new DefuseMessageCipher($config);
+        $this->cipher = $f->dropCipher;
         $this->gradebook = new GradebookService(
             new SqlGradebookRepository($f->sql),
             $f->registration,

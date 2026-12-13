@@ -58,7 +58,7 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                 $context,
                 $events,
             ): array {
-                [$described, $fingerprint] = $this->prepare($stream, $expectedVersion, $context, $events);
+                [$described, $fingerprint] = $this->prepare($stream, $operation, $expectedVersion, $context, $events);
                 $head = $this->current("sis_history_streams", [
                     "stream_type" => $stream->type,
                     "aggregate_id" => (string) $stream->aggregateId,
@@ -198,6 +198,7 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
      */
     private function prepare(
         StreamReference $stream,
+        EntityId $operation,
         int $expectedVersion,
         #[\SensitiveParameter] EventContext $context,
         #[\SensitiveParameter] array $events,
@@ -233,6 +234,15 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
             }
             if (isset($data["payload"]["actor_id"]) && $data["payload"]["actor_id"] !== $context->actor?->value) {
                 throw new InvalidArgumentException("Event and command actors must match.");
+            }
+            if ($stream->type === \Domain\AcademicRecord\RemovedAttemptArchive::STREAM) {
+                \Domain\AcademicRecord\RemovedAttemptArchive::validateContext($data['payload'], $context, $operation);
+            } elseif ($stream->type === \Domain\AcademicRecord\ArchivedCeuAward::STREAM) {
+                \Domain\AcademicRecord\ArchivedCeuAward::validateContext(
+                    $data['payload'],
+                    $context,
+                    $operation,
+                );
             }
             $length = strlen($canonical);
             $size += $length;
@@ -561,13 +571,28 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                 $c["source_transaction_id"],
                 $c["legacy_record"],
             );
+            $recordedOperation = new EntityId($data["operation_id"]);
+            $event = $this->schemas->restore($stream, $row["event_id"], $row["position"], $data["event"]);
+            if ($stream->type === \Domain\AcademicRecord\RemovedAttemptArchive::STREAM) {
+                \Domain\AcademicRecord\RemovedAttemptArchive::validateContext(
+                    $event->payload(),
+                    $context,
+                    $recordedOperation,
+                );
+            } elseif ($stream->type === \Domain\AcademicRecord\ArchivedCeuAward::STREAM) {
+                \Domain\AcademicRecord\ArchivedCeuAward::validateContext(
+                    $event->payload(),
+                    $context,
+                    $recordedOperation,
+                );
+            }
             return new StoredEvent(
                 new EntityId($row["id"]),
-                $this->schemas->restore($stream, $row["event_id"], $row["position"], $data["event"]),
+                $event,
                 $context,
                 $this->date($row["recorded_at"]),
                 $hash,
-                new EntityId($data["operation_id"]),
+                $recordedOperation,
             );
         } catch (CorruptHistoryException $failure) {
             throw new CorruptHistoryException($failure->kind);
@@ -653,7 +678,7 @@ final class SqlHistoricalEventStore implements HistoricalEventStore, HistoricalE
                 if ($context === null) {
                     throw new CorruptHistoryException();
                 }
-                [, $fingerprint] = $this->prepare($stream, $result["first_version"] - 1, $context, $events);
+                [, $fingerprint] = $this->prepare($stream, $operation, $result["first_version"] - 1, $context, $events);
                 if (!hash_equals($saved["fingerprint"], $fingerprint)) {
                     throw new CorruptHistoryException();
                 }

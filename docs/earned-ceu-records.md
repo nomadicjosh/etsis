@@ -82,7 +82,7 @@ Corrections to removed attempts, unresolved imported history and retrospective r
 
 ## Find retained CEU decisions after early removal
 
-In **Students → Student record → Earned CEU records**, select **Removed attempts with CEU history**. This separate worklist requires current `sis:student:read`, `sis:academic:ceus:amend`, and `sis:gradebook:closed` duties, matching the existing restricted history boundary. Ordinary current CEU readers do not see the launcher or removed records. The archive is read-only even for a registrar with all three duties.
+In **Students → Student record → Earned CEU records**, select **Removed attempts with CEU history**. This separate worklist requires current `sis:student:read`, `sis:academic:ceus:amend`, and `sis:gradebook:closed` duties, matching the existing restricted history boundary. Ordinary current CEU readers do not see the launcher or removed records. Staff with all three duties can review archived evidence and submit a correction to an eligible original award.
 
 Choose an attempt to see its verified final revocation, effective enrollment removal, and CEU
 completion date. The two dates are separate facts. To show the removal, the archive checks that the
@@ -92,6 +92,23 @@ time and drop operation. It withholds the result if the two histories do not agr
 Discovery uses existing bounded routing records, then verifies each selected attempt and its retained CEU evidence against the protected history and retained offering. A removed attempt without a recorded CEU decision is not added to this list. Corrupted or mismatched sources do not yield a partial archive result. Access loss clears private evidence. Nothing is re-awarded or restored to enrollment, billing, or either transcript. A new enrollment in
 the same section does not inherit the removed attempt’s CEU record. This reconciliation does not
 authorize amending a removed award or determine how a financial adjustment should be handled.
+
+For a disputed award, use the [registrar evidence review for early-removed attempts](registration-history.md#review-a-correction-to-an-early-removed-attempt).
+Keep the original CEU decision, revocation and paired removal available by their exact references.
+From **Earned CEU history** on the removed attempt, choose **Find archived CEU decision by
+reference**. Enter the award or revocation reference to see its recorded quantities, dates, reason,
+and attribution. The read verifies that decision against the removed attempt and its protected
+receipt. Staff with current closed-record CEU duties can review the evidence even when another
+registrar recorded the decision.
+For a numeric award, select **Correct archived CEU award**. Enter the corrected quantity and
+completion date, give the institutional reason, then review the before and after values and
+confirm. The retained offering sets the quantity limit. The completion date can be on or before
+the original award date. Keep the correction reference from the review screen. If confirmation
+loses its response, use **Check saved CEU decision** in the open workflow to verify the original
+receipt. Reopen the original award to see its current archived quantity and completion date.
+
+The correction adds an attributed event to protected history. The revocation and early removal
+remain effective, and the correction leaves current enrollment, billing, and transcripts unchanged.
 
 ## Independently completed CEUs on a withdrawn attempt
 

@@ -19,12 +19,16 @@ final class CatalogCourseTest extends TestCase
     public function testHyphenatedCourseCodeSavesAndCanBeFoundInCatalog(): void
     {
         $fixture = new SisFixture();
-        $controller = new SisRegistrationController($fixture->service, new RegistrarCatalogService(
-            $fixture->registration,
-            $fixture->access,
-            $fixture->transactions,
-            $fixture->audit
-        ));
+        $controller = new SisRegistrationController(
+            $fixture->service,
+            new RegistrarCatalogService(
+                $fixture->registration,
+                $fixture->access,
+                $fixture->transactions,
+                $fixture->audit,
+            ),
+            $fixture->registrationBatches(),
+        );
         $request = new ServerRequest([], [], '/sis/courses/', 'POST')
             ->withHeader('Content-Type', 'application/json')->withBody(new Stream('php://temp', 'w+'));
         $request->getBody()->write(json_encode(['code' => 'MATH-101', 'title' => 'College Algebra',

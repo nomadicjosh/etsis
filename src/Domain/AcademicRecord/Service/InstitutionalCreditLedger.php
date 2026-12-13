@@ -1920,6 +1920,37 @@ final readonly class InstitutionalCreditLedger
         return $this->source($enrollment, $student, $section, $budget ?? new HistoryReadBudget(), $allowRemoved);
     }
 
+    /** Verify that both protected streams record the same early removal. */
+    public function verifyEarlyRemoval(
+        EntityId $credit,
+        AcademicCredit $root,
+        \Domain\Shared\EventSourcing\StoredEvent $closure,
+        HistoryReadBudget $budget,
+    ): \DateTimeImmutable {
+        $budget->checkTime();
+        $drop = $this->history->latest($this->stream($credit));
+        $effective = $closure->context->effectiveAt;
+        if (
+            !$closure->event instanceof \Domain\Registration\Event\EnrollmentWasClosed ||
+            $closure->event->payload()['policy']['remove_current'] !== true ||
+            (string) $closure->event->aggregateId() !== ($root->credit()['source_id'] ?? null) ||
+            (string) $root->aggregateId() !== $credit->value ||
+            !$drop?->event instanceof InstitutionalCreditWasDropped ||
+            $drop->event->playhead() !== $root->playhead() ||
+            $drop->event->payload()['decision_id'] !== $root->decision() ||
+            $drop->event->payload()['outcome']['delete_records'] !== true ||
+            $effective === null || $drop->context->effectiveAt != $effective ||
+            $closure->context->actor === null ||
+            $drop->context->actor?->value !== $closure->context->actor->value ||
+            $closure->context->correlation === null ||
+            $drop->context->correlation?->value !== $closure->context->correlation->value
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $budget->checkTime();
+        return $effective;
+    }
+
     /** Select only the exact operation during verified replay. The caller owns the scope locks and authorization. */
     public function operationDecisionRecord(
         EntityId $student,
