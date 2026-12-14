@@ -7,6 +7,7 @@ namespace Domain\Graduation\Service;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\DegreeAudit\Service\DegreeProgressService;
+use Domain\DegreeAudit\Service\RecordedProgressReader;
 use Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot;
 use Domain\Graduation\Event\GraduationDecisionWasRecorded;
 use Domain\Graduation\Event\GraduationGroupWasRecorded;
@@ -58,6 +59,7 @@ final readonly class GraduationService
         private \Domain\Person\Service\ProfileLedger $profiles,
         private \Domain\Person\Repository\PersonProfileRepository $people,
         private GraduationNotifications $notifications,
+        private RecordedProgressReader $recordedProgress,
     ) {
     }
 
@@ -183,6 +185,11 @@ final readonly class GraduationService
         return $this->readRetainedDecision($student, $pursuit, $reference, 'staff');
     }
 
+    public function verifyEvaluation(EntityId $student, EntityId $pursuit, int $version): array
+    {
+        return $this->readRetainedDecision($student, $pursuit, $version, 'staff', verifyEvaluation: true);
+    }
+
     public function credentialDecisionReceipt(EntityId $student, EntityId $pursuit, EntityId $reference): array
     {
         return $this->readRetainedDecision($student, $pursuit, $reference, 'staff', credentialReceipt: true);
@@ -194,6 +201,7 @@ final readonly class GraduationService
         int|EntityId $selector,
         string $channel,
         bool $credentialReceipt = false,
+        bool $verifyEvaluation = false,
     ): array {
         $authorize = fn (?EntityId $expected): EntityId => $credentialReceipt
             ? $this->authorize($student, $pursuit, 'confer', $expected)
@@ -212,6 +220,7 @@ final readonly class GraduationService
             $actor,
             $authorize,
             $credentialReceipt,
+            $verifyEvaluation,
         ): array {
             $this->students->lock($student);
             $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
@@ -240,6 +249,16 @@ final readonly class GraduationService
                     'action' => $retained['action'],
                     'credential' => $details['credential'] ?? null,
                 ];
+            } elseif ($verifyEvaluation) {
+                $operation = new EntityId($retained['operation_id']);
+                if ($this->history->verifyOperation($operation) !== 1) {
+                    throw new CorruptHistoryException();
+                }
+                $snapshot = new DegreeProgressSnapshot($details['snapshot']);
+                if (isset($details['progress_reference'])) {
+                    $this->verifyProgressReference($details['progress_reference'], $snapshot, $budget);
+                }
+                $result['verified'] = $this->progress->verifySnapshot($snapshot);
             } else {
                 $result += [
                     'eligible' => $details['eligible'], 'proposal' => $details['proposal'],
@@ -251,11 +270,18 @@ final readonly class GraduationService
                 if ($channel === 'staff') {
                     $result['institutional_review'] = ['attested' => $details['attested'],
                         'history_acknowledged' => $details['history_acknowledged']];
+                    if (isset($details['progress_reference'])) {
+                        $result['progress_reference'] = $details['progress_reference'];
+                    }
                 }
             }
             $this->audit->record(
                 $actor,
-                $credentialReceipt ? 'graduation.credential_decision_receipt_read' : 'graduation.evaluation_read',
+                match (true) {
+                    $credentialReceipt => 'graduation.credential_decision_receipt_read',
+                    $verifyEvaluation => 'graduation.evaluation_verification_checked',
+                    default => 'graduation.evaluation_read',
+                },
                 $pursuit,
             );
             $authorize($actor);
@@ -580,6 +606,11 @@ final readonly class GraduationService
                 "snapshot" => match ($action) {
                     "eligibility" => $context["details"]["snapshot"],
                     "confer" => $state["eligibility"]["snapshot"],
+                    default => null,
+                },
+                "progress_reference" => match ($action) {
+                    "eligibility" => $context["details"]["progress_reference"] ?? null,
+                    "confer" => $state["eligibility"]["progress_reference"] ?? null,
                     default => null,
                 },
             ];
@@ -918,6 +949,9 @@ final readonly class GraduationService
                 $expected->data["as_of_date"],
             ));
             $this->same($expected->fingerprint(), $actual->fingerprint());
+            if ($check["progress_reference"] !== null) {
+                $this->verifyProgressReference($check["progress_reference"], $expected, $budget);
+            }
         }
         if ($check["action"] === "confer") {
             $credential = $state["credential"];
@@ -984,7 +1018,7 @@ final readonly class GraduationService
                         $work["completed_on"] > $proposal["awarded_on"])
                 ) {
                     self::invalid(
-                        "Verify actual completion dates on all earned work before the graduation date.",
+                        trans("Verify actual completion dates on all earned work before the graduation date."),
                     );
                 }
             }
@@ -1001,6 +1035,11 @@ final readonly class GraduationService
                         $request["history_acknowledged"],
                     ),
                 ];
+                if (isset($request["progress_reference"])) {
+                    $reference = $request["progress_reference"];
+                    $this->verifyProgressReference($reference, $snapshot, $budget);
+                    $details["progress_reference"] = $reference;
+                }
             } else {
                 $eligibility = $state["eligibility"];
                 if (
@@ -1013,8 +1052,13 @@ final readonly class GraduationService
                     )
                 ) {
                     self::invalid(
-                        "Graduation inputs changed or eligibility is incomplete. Record a fresh eligibility decision.",
+                        trans(
+                            "Eligibility is incomplete or the inputs changed. Record a new eligibility decision.",
+                        ),
                     );
+                }
+                if (isset($eligibility["progress_reference"])) {
+                    $this->verifyProgressReference($eligibility["progress_reference"], $snapshot, $budget);
                 }
                 $academic = GraduationSchema::curriculum($snapshot);
                 $details = [
@@ -1116,7 +1160,14 @@ final readonly class GraduationService
                     "proposal",
                     "attested",
                     "history_acknowledged",
+                    ...(array_key_exists("progress_reference", $request) ? ["progress_reference"] : []),
                 ]);
+                if (array_key_exists("progress_reference", $request)) {
+                    if (!is_string($request["progress_reference"])) {
+                        throw new \InvalidArgumentException();
+                    }
+                    new EntityId($request["progress_reference"]);
+                }
                 GraduationSchema::proposal($request["proposal"]);
                 if (
                     !is_bool($request["attested"]) ||
@@ -1139,6 +1190,29 @@ final readonly class GraduationService
                 "Provide valid graduation details and explicit review confirmations.",
             );
         }
+    }
+
+    private function verifyProgressReference(
+        string $reference,
+        DegreeProgressSnapshot $expected,
+        HistoryReadBudget $budget,
+    ): void {
+        $id = new EntityId($reference);
+        $source = $this->recordedProgress->read($id, $budget);
+        $data = $source?->event->payload()['snapshot'] ?? null;
+        if (
+            $data === null || $data['student_id'] !== $expected->data['student_id']
+            || $data['pursuit_id'] !== $expected->data['pursuit_id']
+        ) {
+            throw new RecordNotFoundException();
+        }
+        if ($this->history->verifyOperation($id) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        if (!hash_equals($expected->fingerprint(), new DegreeProgressSnapshot($data)->fingerprint())) {
+            self::invalid(trans('The saved progress review does not match this graduation date and current evidence.'));
+        }
+        $budget->checkTime();
     }
 
     private function reason(string $reason): void

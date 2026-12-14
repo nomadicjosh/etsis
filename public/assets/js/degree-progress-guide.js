@@ -1195,7 +1195,7 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
 };
 
 /* Shared private, summary-only recorded progress workflow. Drafts and proofs stay in page memory. */
-window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "btn-outline-primary", checkHistory = null, labels = {}, readLabels = {}, decisionLabels = {}, onDecision = () => {} }, base, allowRecording = false) {
+window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "btn-outline-primary", checkHistory = null, graduation = null, labels = {}, readLabels = {}, decisionLabels = {}, onDecision = () => {} }, base, allowRecording = false) {
     const element = node("section", { class: "record-section", "aria-label": "Recorded progress reviews" });
     const notice = node("p", { role: "status", "aria-live": "polite", tabindex: "-1" });
     const content = node("div");
@@ -1348,6 +1348,7 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
                 check.prepend(node("i", { class: "bi bi-shield-check me-1", "aria-hidden": "true" }));
                 content.append(check);
             }
+            if (graduation) content.append(button(graduation.label, () => graduation.open(data, source)));
             const heading = content.querySelector("h3");
             heading.tabIndex = -1;
             heading.focus();

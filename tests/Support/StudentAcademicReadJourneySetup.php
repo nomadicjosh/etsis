@@ -16,7 +16,7 @@ use SisFixture;
 /** Published reference sections only; native owner HTTP creates every enrollment and academic result. */
 final class StudentAcademicReadJourneySetup
 {
-    public static function create(SisFixture $sis, bool $placement = false, bool $unbound = false): array
+    public static function create(SisFixture $sis, string $placement = ''): array
     {
         require_once __DIR__ . '/StudentSpecializationRequirementJourneySetup.php';
         $sis->gradeScale([
@@ -37,7 +37,12 @@ final class StudentAcademicReadJourneySetup
             'Fictional explicitly approved academic-reader registration policy.'
         );
         $sis->windowPolicies()->publish($sis->term, $window['review_token']);
-        $result = StudentSpecializationRequirementJourneySetup::create($sis, degree: true);
+        $result = StudentSpecializationRequirementJourneySetup::create(
+            $sis,
+            degree: true,
+            completionWindow: $placement === 'completion',
+            cardGrade: $placement === 'card-grade' ? 3500 : null,
+        );
         $bindings = new SectionCourseBindingService(
             new SqlCatalogRevisionRepository($sis->sql),
             $sis->coursePublications(),
@@ -65,18 +70,39 @@ final class StudentAcademicReadJourneySetup
                 );
                 $sis->registration->addSection($section);
                 $version = new EntityId($result['degree_course_version']);
+                if ($placement === 'different') {
+                    $sis->sql->update(
+                        'sis_courses',
+                        ['title' => 'Fictional later course title'],
+                        ['id' => $section->courseId->value]
+                    );
+                    $publications = $sis->coursePublications();
+                    $review = $publications->review($section->courseId, 'Fictional revised course publication.');
+                    $published = $publications->publish($section->courseId, $review['review_token']);
+                    $version = new EntityId($published['operation_id']);
+                    $result['placement_version'] = $version->value;
+                }
             } else {
                 $section = $sis->section(fee: 0);
                 $version = $sis->publishCourse($section->courseId);
             }
-            if (!$unbound || $n !== 0) {
+            if ($placement !== 'unbound' || $n !== 0) {
                 $review = $bindings->review($section->id, $version, 'Fictional academic-read offering.');
                 $bindings->commit($section->id, $review['review_token']);
             }
             $sections[] = $section->id->value;
         }
         $access = new SqlAccessRepository($sis->sql);
-        $permissions = $unbound ? ['sis:gradebook:manage', 'sis:gradebook:amend'] : ['sis:gradebook:manage'];
+        $permissions = ['sis:gradebook:manage'];
+        if (in_array($placement, ['unbound', 'completion', 'card-grade'], true)) {
+            $permissions[] = 'sis:gradebook:amend';
+        }
+        if ($placement === 'different') {
+            $permissions[] = 'sis:degree-audit:adjust';
+        }
+        if (in_array($placement, ['completion', 'card-grade'], true)) {
+            $permissions[] = 'sis:degree-audit:record';
+        }
         foreach ($permissions as $name) {
             $permission = $sis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
             $access->assign(GrantKind::UserPermission, $sis->access->actor, new EntityId($permission['id']), true);

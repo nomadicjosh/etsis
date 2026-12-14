@@ -1,6 +1,6 @@
 # Workflow recovery qualification
 
-Implemented November 24, 2026. The focused recovery suite exercises real registration, publication, academic, waitlist, billing, drop and recorded-refund services across separate PHP processes. It terminates a worker with a POSIX kill signal before commit or after commit but before its reply. The default tests use disposable fictional SQLite databases. The original ten recovery/contention cases passed on isolated MariaDB; the [native PostgreSQL runner](native-workflow-qualification.md) records 79 selected cases across separate qualification runs, including admissions, matriculation, academic approvals, transfer recovery and coordinated FIFO waitlists. It copies installed schema definitions and seeds only fictional rows. Neither mode uses configured application records as fixtures.
+Implemented November 24, 2026. The focused recovery suite exercises real registration, publication, academic, waitlist, billing, drop and recorded-refund services across separate PHP processes. It terminates a worker with a POSIX kill signal before commit or after commit but before its reply. The default tests use disposable fictional SQLite databases. The original ten recovery and contention cases passed on isolated MariaDB. The [native PostgreSQL runner](native-workflow-qualification.md) records qualification for 197 selected cases across separate runs, including admissions, matriculation, academic approvals, transfer recovery, coordinated FIFO waitlists and archived academic corrections. It copies installed schema definitions and seeds only fictional rows. Neither mode uses configured application records as fixtures.
 
 The separate [independent journal checkpoint workflow](history-checkpoint-recovery.md) now detects an older valid restored journal inventory and qualifies mixed event-key recovery. It supplements these process-loss checks; full database, projection and encrypted-artifact backup/restore acceptance remains open.
 
@@ -71,3 +71,33 @@ The existing 25-student registration check exercises the current synchronous sel
 When the original confirmation is still available, repeat that same operation and proof. An accepted retry returns its original receipt; a pending command whose inputs have changed needs a new review. After leaving or reloading the screen, reopen the current registration/account record and inspect its accepted outcome before starting another action. Current enrollment and balance are separate from the historical receipt returned for an older operation.
 
 Registration and drop recovery must preserve the original enrollment/charge lineage. Refund recovery must preserve the payment allocation and current refundable allowance. The workflow checks do not rebuild projections, clear receipts, change protected events or resend external effects.
+
+For an archived correction, keep the enrollment reference and the correction reference. Reopen the
+original attempt even when the student has registered for the section again. Use the saved receipt
+lookup for [archived registered credits](registration-history.md#review-a-correction-to-an-early-removed-attempt)
+or [archived CEU awards](earned-ceu-records.md#find-retained-ceu-decisions-after-early-removal).
+Connected browser tests verify that the original submitting account can recover the receipt with
+current duties and that lookup leaves the later enrollment and balance intact. Integration tests
+verify that a failed mandatory audit rolls back the archive correction and its receipt together.
+Successful receipt and correction-history reads are audited against the original enrollment.
+The audit identifies the staff account and action. The receipt details and supporting reason
+stay in the protected record.
+The SQLite and PostgreSQL checks also verify that losing a required duty or changing staff
+accounts during the audit withholds the result and rolls back the read audit.
+
+On SQLite and isolated PostgreSQL, the registered-credit archive check withholds the receipt
+when the original academic route is missing. During maintenance, the coupled registration
+routing repair restores the original attempt's academic and registration indexes from verified
+history. The same correction receipt, correction history and drop receipt then reopen. The
+replacement enrollment, current academic credits, balance and financial journal head are preserved.
+The archived CEU check also restores the original academic route and offering link after a
+replacement enrollment. Staff can reopen the same CEU correction receipt and chronology, while
+the student record and current enrollment retain their prior state. The correction continues to
+use the CEU ceiling from the removed attempt's original offering after a future offering amendment
+raises the ceiling for the replacement enrollment.
+
+Both archives require the original enrollment closure and academic drop operation receipts.
+Missing source receipts stop archive reads and corrections even when the event rows survive.
+On SQLite and PostgreSQL, the confirmation tests also remove source receipts during the final
+audit. The transaction restores the source receipt and rolls back the new correction, receipt
+and audit together. Retrying the same reviewed correction then succeeds.

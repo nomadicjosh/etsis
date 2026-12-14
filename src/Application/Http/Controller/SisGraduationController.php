@@ -92,6 +92,15 @@ final readonly class SisGraduationController
         ), 200, ['Cache-Control' => 'private, no-store']);
     }
 
+    public function verifyEvaluation(ServerRequest $request, string $student, string $assignment): ResponseInterface
+    {
+        return new JsonResponse($this->service->verifyEvaluation(
+            new EntityId($student),
+            new EntityId($assignment),
+            FormInput::from($request)->integer('version', 1, 2000),
+        ), 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function credentialDecisionReceipt(string $student, string $assignment, string $reference): ResponseInterface
     {
         return new JsonResponse($this->service->credentialDecisionReceipt(

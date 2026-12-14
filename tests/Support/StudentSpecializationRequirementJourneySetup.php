@@ -9,14 +9,19 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\DegreeAudit\Service\CourseGroupService;
 use Domain\DegreeAudit\Service\RequirementsService;
 use Domain\DegreeAudit\ValueObject\CourseGroupDefinition;
+use Domain\DegreeAudit\ValueObject\CourseGroupDefinitionV2;
 use EventStoreFixture;
 use SisFixture;
 
 /** Reference publications only; every student assignment is made by the native HTTP journey. */
 final class StudentSpecializationRequirementJourneySetup
 {
-    public static function create(SisFixture $sis, bool $degree = false): array
-    {
+    public static function create(
+        SisFixture $sis,
+        bool $degree = false,
+        bool $completionWindow = false,
+        ?int $cardGrade = null,
+    ): array {
         require_once __DIR__ . '/StudentSpecializationJourneySetup.php';
         $result = StudentSpecializationJourneySetup::create($sis);
         $history = EventStoreFixture::history($sis->connection->queryBuilder());
@@ -63,12 +68,24 @@ final class StudentSpecializationRequirementJourneySetup
         $course = $sis->section()->courseId;
         $version = $sis->publishCourse($course);
         $group = EntityId::generate();
-        $definition = CourseGroupDefinition::blank('Fictional ART reference group')->definition;
+        $modernGroup = $completionWindow || $cardGrade !== null;
+        $groupDefinition = $modernGroup ? CourseGroupDefinitionV2::class : CourseGroupDefinition::class;
+        $definition = $groupDefinition::blank('Fictional ART reference group')->definition;
         $definition['min_credits_milli'] = 3000;
         $definition['courses'] = [['course_id' => $course->value, 'version_id' => $version->value]];
         $definition['rules'] = [['id' => EntityId::generate()->value, 'mode' => 'all',
             'minimum_courses' => 1, 'course_ids' => [$course->value]]];
-        $groups->create($group, new CourseGroupDefinition($definition));
+        if ($cardGrade !== null) {
+            $definition['rules'][0]['min_course_grade_points_milli'] = $cardGrade;
+        }
+        if ($completionWindow) {
+            $definition['work_eligibility'] = [
+                'credit_origin' => 'institutional',
+                'completed_from' => '2026-08-08',
+                'completed_through' => '2026-08-10',
+            ];
+        }
+        $groups->create($group, new $groupDefinition($definition));
         $approval = $groups->review($group, 'Fictional group reference approval.');
         $groupVersion = $groups->publish($group, $approval['review_token'])['operation_id'];
         $catalog = $sis->sql->rows('sis_program_catalogs', ['id' => $result['specialization_catalog']], 1)[0];

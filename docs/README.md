@@ -91,7 +91,8 @@ After migrations and first-administrator sign-in work, capture a [first encrypte
 
 ### 6. Test, update and give feedback
 
-Run the PHP checks with a bounded memory limit:
+Run the PHP checks with a bounded memory limit. The profile-photo integration tests require
+Imagick in the PHP CLI runtime, including the child processes it starts.
 
 ```sh
 ddev exec php -d memory_limit=192M vendor/bin/phpunit

@@ -58,7 +58,7 @@ final class AdmissionNotificationSqlTest extends TestCase
         self::assertSame([], $repository->page($owner, true, $at, $notice));
         self::assertNull($repository->owned($owner, $notice));
         self::assertTrue($repository->delete($owner, $notice, 3));
-        self::assertCount(3, $captured);
+        self::assertCount(4, $captured);
         [$page, $parameters] = $captured[0];
         self::assertSame([$owner->value, $owner->value, $at, $at, $notice->value], $parameters);
         self::assertStringContainsString(match ($driver) {
@@ -77,5 +77,11 @@ final class AdmissionNotificationSqlTest extends TestCase
             $captured[2][0]
         );
         self::assertSame([$notice->value, $owner->value, 3], $captured[2][1]);
+        self::assertSame(
+            'DELETE FROM "sis_notification_emails" WHERE "source_kind" = ? AND "notice_id" = ?'
+                . ' AND "notice_revision" <= ?',
+            $captured[3][0],
+        );
+        self::assertSame(['admissions', $notice->value, 3], $captured[3][1]);
     }
 }

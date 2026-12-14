@@ -3035,18 +3035,32 @@ window.createWorkspaceDegreeAudit = function (ui) {
         });
         body.append(form, button("Back to work attribution", back));
     }
-    function recordedProgress(base, back, recordId = null, source = undefined) {
+    function recordedProgress(student, pursuit, back, recordId = null, source = undefined) {
+        const base = `/sis/students/${student}/programs/${pursuit}/degree-requirements/`;
         const target = screen("Recorded progress reviews");
         const canCheck = ['sis:history:verify', 'sis:audit:read', 'sis:student:read', 'sis:degree-audit:record']
             .every(permission => ui.can?.(permission));
+        const reopen = (id, originalPage) => studentEntry(student, () =>
+            recordedProgress(student, pursuit, back, id, originalPage));
         const records = window.createRecordedDegreeProgress({
             node, request, labels: ui.historyCheckLabels, decisionLabels: exceptionLabels,
             readLabels: ui.recordedProgressReadLabels,
             onDecision: (root, controls) => { exceptionDecision = { root, controls }; },
             checkHistory: canCheck ? (id, originalPage) => {
                 close();
-                return ui.historyChecks().open('progress', id, () => recordedProgress(base, back, id, originalPage));
+                return ui.historyChecks().open('progress', id, () => reopen(id, originalPage));
             } : null,
+            graduation: ui.can?.('sis:student:read') && ui.can?.('sis:graduation:review') && ui.graduationFromProgress
+                ? {
+                    label: ui.graduationLabels.use_recorded_progress,
+                    open: (saved, originalPage) => {
+                        if (decisionPending()) return;
+                        close();
+                        return ui.graduationFromProgress(student, pursuit, saved, () =>
+                            reopen(saved.id, originalPage));
+                    },
+                }
+                : null,
         }, base + "records/", true);
         target.append(button("Back to requirements", back), records.element);
         return records.start(recordId, source);
@@ -3107,7 +3121,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         body.append(
             actions(
                 sourceButton("Degree progress", () => degreeProgress(base, restore), "btn-primary"),
-                sourceButton("Recorded progress reviews", () => recordedProgress(base, restore)),
+                sourceButton("Recorded progress reviews", () => recordedProgress(studentId, assignmentId, restore)),
                 ui.can?.("sis:student:read")
                     ? sourceButton("Combined curriculum progress", () => combinedProgress(base, restore))
                     : null,

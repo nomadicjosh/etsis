@@ -52,6 +52,9 @@ final readonly class RemovedAttemptCorrectionService
             [$source, $effectiveAt, $archive] = $this->state($student, $section, $enrollment, $this->budget());
             $this->authorize($actor);
             return [
+                'student_id' => $source['student_id'],
+                'section_id' => $source['section_id'],
+                'enrollment_id' => $source['enrollment_id'],
                 'registered_milli_at_removal' => $source['registered_milli_at_removal'],
                 'archived_registered_milli' => $archive->registeredMilli() ?? $source['registered_milli_at_removal'],
                 'removed_at' => $effectiveAt->format(DATE_ATOM),
@@ -74,6 +77,9 @@ final readonly class RemovedAttemptCorrectionService
             $page = $budget->page($this->history, $this->stream($enrollment), $cursor, 20);
             $items = [];
             foreach ($page->events as $record) {
+                if ($record->operation === null || $this->history->verifyOperation($record->operation) !== 1) {
+                    throw new CorruptHistoryException();
+                }
                 $payload = $record->event->payload();
                 $items[] = [
                     'version' => $record->event->playhead(),
@@ -83,8 +89,16 @@ final readonly class RemovedAttemptCorrectionService
                     'recorded_at' => $record->recordedAt->format(DATE_ATOM),
                 ];
             }
+            $this->audit->record($actor, 'registration.archived_credits_history_read', $enrollment);
             $this->authorize($actor);
-            return ['items' => $items, 'next_cursor' => $page->nextCursor];
+            return [
+                'student_id' => $student->value,
+                'section_id' => $section->value,
+                'enrollment_id' => $enrollment->value,
+                'cursor' => $cursor,
+                'items' => $items,
+                'next_cursor' => $page->nextCursor,
+            ];
         });
     }
 
@@ -115,6 +129,9 @@ final readonly class RemovedAttemptCorrectionService
             $this->authorize($actor);
             return [
                 'operation_id' => $operation->value,
+                'student_id' => $source['student_id'],
+                'section_id' => $source['section_id'],
+                'enrollment_id' => $source['enrollment_id'],
                 'expected_version' => $version,
                 'previous_registered_milli' => $before,
                 'registered_milli' => $milli,
@@ -226,7 +243,10 @@ final readonly class RemovedAttemptCorrectionService
         return $this->transactions->run(function () use ($student, $section, $enrollment, $operation, $actor): array {
             $this->lock($student, $section, $actor);
             [, , , $accepted] = $this->state($student, $section, $enrollment, $this->budget(), $operation);
-            return $this->receiptFor($accepted ?? throw new RecordNotFoundException(), $actor, $operation);
+            $receipt = $this->receiptFor($accepted ?? throw new RecordNotFoundException(), $actor, $operation);
+            $this->audit->record($actor, 'registration.archived_credits_receipt_read', $enrollment);
+            $this->authorize($actor);
+            return $receipt;
         });
     }
 
@@ -309,6 +329,9 @@ final readonly class RemovedAttemptCorrectionService
         $payload = $saved->event->payload();
         return [
             'operation_id' => $operation->value,
+            'student_id' => $payload['source']['student_id'],
+            'section_id' => $payload['source']['section_id'],
+            'enrollment_id' => $payload['source']['enrollment_id'],
             'version' => $saved->event->playhead(),
             'previous_registered_milli' => $payload['previous_registered_milli'],
             'registered_milli' => $payload['registered_milli'],

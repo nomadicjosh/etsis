@@ -14,7 +14,7 @@ async function json(page, path, data, headers = staff, status = 200) {
     expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
     expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
 }
-async function setup(page, paging = false) {
+async function setup(page, paging = false, linkedProgress = false) {
     const ids = await start(page, '?group_graduation=1' + (paging ? '&conferral_paging=1' : '')); await register(page);
     const other = await page.context().newPage(); await other.setExtraHTTPHeaders(peer); await register(other);
     const extra = [], candidatePage = paging ? await page.context().newPage() : null;
@@ -42,8 +42,19 @@ async function setup(page, paging = false) {
             enrollment_id: choices.enrollment_id, completed_on: '2027-12-15', version: 1, reason });
         await json(office, gradeBase + `students/${student}/completion-date/commit/`, { review_token: completion.review_token });
         const base = programBase + 'graduation/';
-        const review = await json(office, base + 'review/', { action: 'eligibility', request: {
-            proposal: { title, awarded_on: '2027-12-20', term_id: ids.term, honors: '' }, attested: true, history_acknowledged: true }, reason });
+        const request = { proposal: { title, awarded_on: '2027-12-20', term_id: ids.term, honors: '' },
+            attested: true, history_acknowledged: true };
+        if (linkedProgress && candidates.length === 0) {
+            const progressPath = programBase + 'degree-requirements/records/';
+            const progress = await json(office, progressPath + 'review/', { reason: 'Fictional final coursework review.' });
+            await json(office, progressPath + 'confirm/', progress);
+            request.progress_reference = progress.operation_id;
+        } else if (linkedProgress) {
+            await json(office, base + 'review/', { action: 'eligibility', request: {
+                ...request, progress_reference: candidates[0].eligibility.request.progress_reference,
+            }, reason }, staff, 404);
+        }
+        const review = await json(office, base + 'review/', { action: 'eligibility', request, reason });
         const receipt = await json(office, base + 'confirm/', review);
         const me = await json(owner, '/portal/api/me/', undefined, headers);
         expect(me.students).toHaveLength(1); expect(me.students[0].id).toBe(student);
@@ -113,16 +124,22 @@ async function artifacts(s, path) {
 }
 
 test('two owners retain separate credentials and academic accounts through recovered group conferral, wording correction and revocation', async ({ page }) => {
-    test.setTimeout(180000); const s = await setup(page), { office, candidates } = s;
+    test.setTimeout(180000); const s = await setup(page, false, true), { office, candidates } = s;
     await group(s); await office.setViewportSize({ width: 320, height: 1000 });
     expect((await new AxeBuilder({ page: office }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await body(office).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     const conferred = await recover(s, '/sis/graduation-conferral/confirm/', 'Confer selected group', '/sis/graduation-conferral/page/', true, true);
     expect(conferred.command.reviews).toHaveLength(2); expect(conferred.receipt.items).toHaveLength(2); await unchanged(s, page);
+    const linked = candidates[0], progressReference = linked.eligibility.request.progress_reference;
+    const saved = await json(office, linked.base + 'evaluation/', { version: 1 });
+    expect(saved.progress_reference).toBe(progressReference);
+    expect(await json(office, linked.base + 'verify-evaluation/', { version: 1 })).toMatchObject({ verified: true });
     const awards = [];
     for (const c of candidates) {
         const current = await json(c.owner, c.base.replace('/sis/', '/portal/api/'), undefined, c.headers);
         expect(current.credential.proposal.title).toBe(c.title); awards.push(current.credential.id);
+        const evaluation = await json(c.owner, c.base.replace('/sis/', '/portal/api/') + 'evaluation/', { version: 1 }, c.headers);
+        expect(evaluation).not.toHaveProperty('progress_reference');
         expect((await json(office, `/sis/students/${c.student}/programs/`, {})).items[0].status).toBe('closed');
     }
     expect(new Set(awards).size).toBe(2);

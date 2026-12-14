@@ -53,7 +53,7 @@ final class ReconcileApplicationArtifactsCommand extends ConsoleCommand
                 'follow-up' => $this->getOptions('follow-up'),
             ], static fn ($value): bool => $value !== null);
             $scope = array_key_first($selectors);
-            $value = $selectors[$scope] ?? null;
+            $value = $scope === null ? null : $selectors[$scope];
             $rebuildCopy = $this->getOptions('rebuild-casework-copy') === true;
             $repairVersion = $this->getOptions('repair-casework-version') === true;
             $rebuildWithdrawal = $this->getOptions('rebuild-withdrawal-copy') === true;

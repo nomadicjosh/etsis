@@ -470,7 +470,9 @@ final class StudentGroupAllocationTest extends TestCase
         $f->version = new EntityId($f->f->publishDegree()["operation_id"]);
         $f->assign();
         $service = $this->service($f);
-        self::assertSame("needs_review", $service->preview($f->student, $f->assignment)["outcome"]);
+        $unresolved = $service->preview($f->student, $f->assignment);
+        self::assertSame("needs_review", $unresolved["outcome"]);
+        self::assertContains("course_version_differs", $unresolved["issues"]);
         $academic = $f->f->digest("sis_academic_credits");
         $finance = $s->financialEvents();
         $approvals = $this->adjustments($f);
@@ -484,6 +486,7 @@ final class StudentGroupAllocationTest extends TestCase
         $receipt = $approvals->commit($f->student, $f->assignment, $review["review_token"]);
         $result = $service->preview($f->student, $f->assignment);
         self::assertSame("feasible", $result["outcome"]);
+        self::assertNotContains("course_version_differs", $result["issues"]);
         $p = $result["groups"][0]["placements"][0];
         self::assertTrue($p["via_substitution"]);
         self::assertSame(4000, $p["credits_milli"]);
@@ -512,10 +515,14 @@ final class StudentGroupAllocationTest extends TestCase
             "Fictional revoke first allowance",
         );
         $approvals->commit($f->student, $f->assignment, $revoke["review_token"]);
-        self::assertSame("needs_review", $service->preview($f->student, $f->assignment)["outcome"]);
+        $unresolved = $service->preview($f->student, $f->assignment);
+        self::assertSame("needs_review", $unresolved["outcome"]);
+        self::assertContains("course_version_differs", $unresolved["issues"]);
         $s->clock->time = $s->clock->time->modify("+21 minutes");
         self::assertSame($receipt, $approvals->commit($f->student, $f->assignment, $review["review_token"]));
-        self::assertSame("needs_review", $service->preview($f->student, $f->assignment)["outcome"]);
+        $unresolved = $service->preview($f->student, $f->assignment);
+        self::assertSame("needs_review", $unresolved["outcome"]);
+        self::assertContains("course_version_differs", $unresolved["issues"]);
         self::assertSame($academic, $f->f->digest("sis_academic_credits"));
         self::assertSame($finance, $s->financialEvents());
         $expired = $approvals->reviewGrant(

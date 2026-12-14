@@ -82,7 +82,10 @@ final class GraduationCase extends EventSourcedAggregate
         $details = $p['details'];
         $request = match ($p['action']) {
             'eligibility' => ['proposal' => $details['proposal'], 'attested' => $details['attested'],
-                'history_acknowledged' => $details['history_acknowledged']],
+                'history_acknowledged' => $details['history_acknowledged'],
+                ...(isset($details['progress_reference'])
+                    ? ['progress_reference' => $details['progress_reference']] : []),
+            ],
             'correct' => ['title' => $details['credential']['proposal']['title'],
                 'honors' => $details['credential']['proposal']['honors']],
             default => [],

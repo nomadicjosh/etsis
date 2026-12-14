@@ -13,6 +13,7 @@ use Domain\Registration\Service\EnrollmentHistoryService;
 use Domain\Registration\ValueObject\DropWindows;
 use Domain\Registration\ValueObject\EnrollmentHistoryId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
@@ -20,6 +21,7 @@ use Infrastructure\Persistence\Repository\SqlEnrollmentHistoryRepository;
 use Domain\Audit\Repository\AuditTrail;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Tests\Support\OfferingCreditFixture;
 
 final class EnrollmentHistoryTest extends TestCase
 {
@@ -277,6 +279,27 @@ final class EnrollmentHistoryTest extends TestCase
         self::assertTrue($record["earlier_history_unknown"]);
         self::assertSame(["observed_existing", "early_drop"], array_column($record["items"], "action"));
         self::assertStringStartsWith("2026-08-10", $record["items"][0]["effective_at"]);
+
+        require_once dirname(__DIR__) . '/Support/OfferingCreditFixture.php';
+        $offering = new OfferingCreditFixture($f, section: $section);
+        $offering->bind();
+        $publication = $offering->publish();
+        $offering->select($publication);
+        $replacement = $f->service->register($student->id, $section->id);
+        $history = $this->history($f);
+        self::assertSame([$record], $history->student($student->id, enrollment: $id)['items']);
+        self::assertNull($record['section_version_id']);
+        $replacementRecord = $history->student($student->id, enrollment: $replacement->id)['items'][0];
+        self::assertFalse($replacementRecord['earlier_history_unknown']);
+        self::assertSame($publication->value, $replacementRecord['section_version_id']);
+
+        $journal = $f->sql->rows('sis_history_events');
+        try {
+            $f->enrollmentLedger()->earlyRemoval($id, $student->id, $section->id, $f->term, new HistoryReadBudget());
+            self::fail('The later publication qualified the observed attempt for protected correction.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($journal, $f->sql->rows('sis_history_events'));
+        }
     }
     public function testBillingFailureAndDropAuditFailureRollbackBothJournalsAndSeatIndices(): void
     {

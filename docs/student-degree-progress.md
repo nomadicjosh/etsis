@@ -128,7 +128,30 @@ confirm the reviewed acceptance. A new progress review uses the accepted referen
 grade, enrollment, and financial decisions remain recorded. If the evidence cannot establish
 the earlier publication, the work remains unresolved.
 
+When the work already identifies a different publication of the same course, authorized staff
+can open **Degree requirements → Student exceptions → Approve an exception → Accept course
+publication** for the selected pursuit. Choose the curriculum course and the exact publication
+recorded for the student. Document the evidence, review the exception and approve it. If the
+confirmation is lost, use **Retry original request** to recover the decision.
+
+Refresh degree progress to check placement. The exception applies to this pursuit and leaves
+the recorded work and charges unchanged. To withdraw it, choose **Review revocation**, enter
+the reason, then prepare and confirm the revocation. If no other approval covers the publication,
+the next progress review flags the difference again.
+
 Earlier unknown history and a changed matriculation cohort have explicit notices. The review checks available surviving sources, not absolute completeness of the historical archive. Missing historical equivalence, unsupported group rules and incomplete search results remain visible. A group search limit can leave independent minimum comparisons available, while returning no speculative group placement.
+
+### Review a missing completion date
+
+When a course group requires work completed during a specified window, the progress guide can
+show **Review actual completion dates**. Ask the registrar to verify when the work was completed.
+The retained course-group rule uses that date. A posting term alone cannot establish it.
+
+With verified evidence, authorized staff can open the student's transcript, choose **Review final
+grade** for the affected work, then **Review academic dates**. Enter the completion date and reason,
+review the change, and confirm. Refresh degree progress to evaluate the retained window again.
+The review continues to use the original grade and awarded credits, and the staff reason stays
+private.
 
 ## Find sections for a missing named course
 

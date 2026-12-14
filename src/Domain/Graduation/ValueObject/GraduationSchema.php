@@ -69,7 +69,14 @@ final class GraduationSchema
                     "attested",
                     "history_acknowledged",
                     "eligible",
+                    ...(array_key_exists("progress_reference", $d) ? ["progress_reference"] : []),
                 ]);
+                if (array_key_exists("progress_reference", $d)) {
+                    if (!is_string($d["progress_reference"])) {
+                        throw new CorruptHistoryException();
+                    }
+                    new EntityId($d["progress_reference"]);
+                }
                 self::proposal($d["proposal"]);
                 $snapshot = new DegreeProgressSnapshot($d["snapshot"]);
                 if (

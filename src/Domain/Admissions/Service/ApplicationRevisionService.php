@@ -516,11 +516,8 @@ final readonly class ApplicationRevisionService
             new EntityId($birth["source"]["submission"]["form_id"]),
         );
         $refs = $state["revisions"];
-        $selected = $original
-        ? null
-        : ($revision === null
-                ? $refs[array_key_last($refs)] ?? null
-                : null);
+        $last = array_key_last($refs);
+        $selected = !$original && $revision === null && $last !== null ? $refs[$last] : null;
         foreach ($refs as $ref) {
             if ($revision?->value === $ref["id"]) {
                 $selected = $ref;

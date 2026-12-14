@@ -154,9 +154,14 @@ if ($app->router->match($get->withUri(new \Laminas\Diactoros\Uri($profilePath)))
 }
 $sis->access->actor = $owner; // Another account cannot select the original person through an owner query.
 $otherIdentity = $app->router->match($identityRoute->withQueryParams(['person_id' => $identityPerson->id->value]));
+$otherPerson = $sis->admissions->person($person);
 if (
     $otherIdentity->getStatusCode() !== 200
-    || str_contains((string) $otherIdentity->getBody(), $identityPerson->institutionalId->value)
+    || json_decode((string) $otherIdentity->getBody(), true, flags: JSON_THROW_ON_ERROR) !== [
+        'given_name' => $otherPerson->givenName,
+        'family_name' => $otherPerson->familyName,
+        'institutional_id' => $otherPerson->institutionalId->value,
+    ]
 ) {
     throw new RuntimeException('An owner identity query selected another person.');
 }

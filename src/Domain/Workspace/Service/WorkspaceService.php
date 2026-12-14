@@ -6,6 +6,7 @@ namespace Domain\Workspace\Service;
 
 use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Service\AdmissionsService;
+use Domain\Graduation\Service\GraduationService;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Workspace\Repository\WorkspaceRepository;
@@ -91,6 +92,7 @@ final readonly class WorkspaceService
         "sis:admissions:offers",
         "sis:admissions:policy",
         "sis:student:read",
+        GraduationService::REVIEW,
         "sis:catalog:manage",
         "sis:registration:reinstate",
         "sis:gradebook:closed",

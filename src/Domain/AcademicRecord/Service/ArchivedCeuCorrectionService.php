@@ -190,7 +190,10 @@ final readonly class ArchivedCeuCorrectionService
     ): array {
         return $this->transactions->run(function () use ($student, $section, $enrollment, $award, $operation): array {
             [$basis, , $accepted] = $this->state($student, $section, $enrollment, $award, $this->budget(), $operation);
-            return $this->accepted($accepted ?? throw new RecordNotFoundException(), $operation, $basis['actor']);
+            $receipt = $this->accepted($accepted ?? throw new RecordNotFoundException(), $operation, $basis['actor']);
+            $this->audit->record($basis['actor'], 'academic.archived_ceu_receipt_read', $enrollment);
+            $this->ceus->verifyArchiveActor($basis['actor']);
+            return $receipt;
         });
     }
 
@@ -218,8 +221,12 @@ final readonly class ArchivedCeuCorrectionService
                     'recorded_at' => $record->recordedAt->format(DATE_ATOM),
                 ];
             }
+            $this->audit->record($basis['actor'], 'academic.archived_ceu_history_read', $enrollment);
             $this->ceus->verifyArchiveActor($basis['actor']);
             return [
+                'student_id' => $student->value,
+                'section_id' => $section->value,
+                'enrollment_id' => $enrollment->value,
                 'award_decision_id' => $award->value,
                 'cursor' => $cursor,
                 'items' => $items,
@@ -265,6 +272,9 @@ final readonly class ArchivedCeuCorrectionService
     private function comparison(array $basis, ArchivedCeuAward $archive): array
     {
         return [
+            'student_id' => $basis['source']['student_id'],
+            'section_id' => $basis['source']['section_id'],
+            'enrollment_id' => $basis['source']['enrollment_id'],
             'award_decision_id' => $basis['source']['award_decision_id'],
             'original' => $basis['source']['award'],
             'current' => $archive->award() ?? $basis['source']['award'],
@@ -277,12 +287,16 @@ final readonly class ArchivedCeuCorrectionService
     {
         SectionDefinitionV1::assertDate($completion);
         $award = $basis['source']['award'];
-        if ($amount < 0 || $amount > $award['offered_milli'] || $completion > $basis['effective_at']->format('Y-m-d')) {
+        if ($amount < 0 || $amount > $award['offered_milli']) {
             throw new ValidationException([[
                 'field' => 'earned_milli',
-                'message' => trans(
-                    'Use a quantity within the original offering and a completion date by the award date.',
-                ),
+                'message' => trans('Use a quantity within the original offering.'),
+            ]]);
+        }
+        if ($completion > $basis['effective_at']->format('Y-m-d')) {
+            throw new ValidationException([[
+                'field' => 'completed_on',
+                'message' => trans('Use a completion date on or before the original award date.'),
             ]]);
         }
         return array_replace($award, ['earned_milli' => $amount, 'completed_on' => $completion]);
@@ -312,11 +326,16 @@ final readonly class ArchivedCeuCorrectionService
             throw new CorruptHistoryException();
         }
         $this->ceus->verifyArchiveActor($actor);
+        $payload = $record->event->payload();
         return [
             'operation_id' => $operation->value,
+            'student_id' => $payload['source']['student_id'],
+            'section_id' => $payload['source']['section_id'],
+            'enrollment_id' => $payload['source']['enrollment_id'],
+            'award_decision_id' => $payload['source']['award_decision_id'],
             'version' => $record->event->playhead(),
-            'before' => $record->event->payload()['before'],
-            'after' => $record->event->payload()['after'],
+            'before' => $payload['before'],
+            'after' => $payload['after'],
             'effective_at' => $record->context->effectiveAt?->format(DATE_ATOM),
             'recorded_at' => $record->recordedAt->format(DATE_ATOM),
         ];

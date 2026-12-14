@@ -7,6 +7,7 @@ namespace Tests\Integration;
 use Codefy\Framework\Support\Password;
 use Domain\Admissions\Service\ApplicationFormService;
 use Domain\DegreeAudit\Service\PublishedRequirementsReader;
+use Domain\DegreeAudit\Service\RecordedProgressReader;
 use Domain\DegreeAudit\Service\StudentRequirementsService;
 use Domain\DegreeAudit\ValueObject\CourseGroupDefinitionV2;
 use Domain\DegreeAudit\ValueObject\PursuitStart;
@@ -27,6 +28,7 @@ use Domain\User\ValueObject\PublicRegistrationPolicy;
 use Infrastructure\Identity\RandomInstitutionalIdGenerator;
 use Infrastructure\Persistence\Repository\SqlApplicationFormRepository;
 use Infrastructure\Persistence\Repository\SqlCatalogYearRepository;
+use Infrastructure\Persistence\Repository\SqlDegreeProgressRecordRepository;
 use Infrastructure\Persistence\Repository\SqlGraduationRepository;
 use Infrastructure\Persistence\Repository\SqlPersonAccountRepository;
 use Infrastructure\Persistence\Repository\SqlPersonProfileRepository;
@@ -284,7 +286,11 @@ final class StudentLifecycleJourneyTest extends TestCase
                 $s->admissions,
                 new SqlStudentRecordRepository($s->sql),
                 $s->clock,
-            )
+            ),
+            new RecordedProgressReader(
+                new SqlDegreeProgressRecordRepository($s->sql),
+                $j['catalog']->history,
+            ),
         );
         $eligibility = $graduation->review(
             $j['student']->id,

@@ -177,6 +177,11 @@ and uses current pricing. The original drop and any charge reversal remain intac
 removed academic facts, unknown earlier history and historical financial adjustments remain
 separate workflows.
 
+For an older enrollment first observed during a reviewed closure, the history shows that
+earlier evidence is unknown. A later registration can carry a verified offering publication
+for the same section. The older attempt keeps its unknown publication and does not qualify
+as a verified source for an archived correction on that basis.
+
 ### Verify the original charge decision after an early drop
 
 In the exact **Registration history** for a tracked removed attempt, staff with registration
@@ -204,9 +209,9 @@ The review can reach three outcomes.
 
 - **Evidence supports an archive correction.** A proposed archive-only decision should retain the
   original and corrected values, their effective dates, the reviewer and reason, and the exact
-  evidence and prior decision references. Its effect is limited to the restricted archive. A future
-  writer must verify those references and versions again at acceptance and make the decision
-  recoverable by its own operation reference.
+  evidence and prior decision references. Its effect is limited to the restricted archive. The
+  registered-credit and numeric CEU award workflows recheck the original sources and archive version
+  at confirmation. Each confirmed correction has its own receipt reference.
 - **The requested outcome requires a separate decision.** Restoring a seat, active load, transcript
   entry, grade or CEU award changes the student's current academic record. Refer the case for
   independent academic review with both the original and later decisions available. An ordinary
@@ -234,6 +239,10 @@ registration management, registered-credit amendment and closed-record access. E
 corrected quantity and the reason, review the two values, and keep the correction reference before
 confirming. The correction is effective at the recorded removal. The journal also retains the actual
 time and actor of the correction. Keep supporting evidence in the institution's restricted records process.
+
+If a competing correction makes the review stale, choose **Revise correction** to read the latest
+archive quantity. Your draft quantity and reason stay in the open workflow. Verify the updated
+comparison, acknowledge the evidence again, and prepare a new review.
 
 The protected archive stream is keyed by enrollment and stored in the existing journal. It binds
 each correction to the verified enrollment closure and academic drop, the quantity at removal, and
@@ -1071,6 +1080,13 @@ An unrelated claim on the same enrollment or decision slot, an unexpected decisi
 This procedure uses a shared replay limit of 500 events by default, at most 2,000 with `--events`, up to four MiB of decoded replay, and five cooperative seconds. A selected enrollment must have fewer than 1,000 indexed decisions. Set database statement and lock timeouts. The operator must verify the affected authorized readers before reopening.
 
 The isolated PostgreSQL run passed four routing and coupled-projection cases with 58 assertions. It restored missing and misrouted rows, refused a mismatched pair, an occupied decision slot and a missing original receipt, and rolled back an injected decision-insert failure. It also verified that routing repair can run before a separate current-view repair, that an early drop remains removed, and that a recorded CEU award remains available after rebuilding its lookup row.
+
+For an early-removed enrollment with a saved archived correction, reopen the original
+[registered-credit receipt](#review-a-correction-to-an-early-removed-attempt) or
+[CEU correction receipt](earned-ceu-records.md#find-retained-ceu-decisions-after-early-removal)
+by reference after repair. The SQLite and PostgreSQL recovery checks verify that the original
+receipt and correction history reopen after a later registration. They also verify that the
+replacement enrollment, the current academic record and the original charge outcome remain intact.
 
 ## Recover a section waitlist view
 

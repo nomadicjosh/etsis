@@ -252,6 +252,13 @@ Use [institutional awarded-course recovery](academic-credit-history.md#restore-a
 
 Use [earned CEU view recovery](earned-ceu-records.md#restore-a-recorded-earned-ceu-view) for a damaged completion award or revocation on a verified existing academic-credit route. The repair preserves a recorded zero and can restore restricted archive visibility without reinstating an early-removed attempt.
 
+If an archived CEU or registered-credit correction receipt fails to open because the original
+academic route or offering link is missing, inspect the [paired routing indexes](registration-history.md#recover-registration-and-academic-credit-routing-indexes)
+using the removed enrollment and its original academic credit. After a verified repair, reopen the
+same correction reference from the original attempt and compare the correction history. If a source
+operation receipt fails verification, preserve the affected journal evidence for investigation.
+Reopen the existing correction once the source verifies.
+
 Use [missing ungraded-credit recovery](academic-credit-history.md#restore-a-missing-ungraded-institutional-credit) when an active credit is absent before first grading and the original registration and journal route verify.
 
 Use [withdrawn-credit recovery](academic-credit-history.md#restore-a-missing-withdrawn-credit-with-an-unknown-grade) for a missing late-withdrawal credit with a recorded unknown grade. This path checks the original paired withdrawal decisions.

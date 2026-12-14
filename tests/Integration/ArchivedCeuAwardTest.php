@@ -8,25 +8,57 @@ use Domain\AcademicRecord\ArchivedCeuAward;
 use Domain\AcademicRecord\Event\ArchivedCeuAwardWasCorrected;
 use Domain\AcademicRecord\Service\ArchivedCeuCorrectionService;
 use Domain\AcademicRecord\ValueObject\ArchivedCeuAwardId;
+use Domain\Audit\Repository\AuditTrail;
+use Domain\Registration\ValueObject\OfferingCeuChoice;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\Operations\MaintenanceMode;
+use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\Service\ReviewProof;
 use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
+use Infrastructure\Persistence\Repository\SqlSectionVersionRepository;
+use Infrastructure\Projection\SqlRegistrationRoutingRecovery;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\EarnedCeuFixture;
 
 final class ArchivedCeuAwardTest extends TestCase
 {
-    public function testCorrectedHistoryPreservesVerifiedRevocationAndRemoval(): void
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
+    private function fixture(): EarnedCeuFixture
     {
         require_once dirname(__DIR__) . '/Support/EarnedCeuFixture.php';
-        $f = new EarnedCeuFixture(complete: false);
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        }
+        return new EarnedCeuFixture(complete: false, sis: $this->native?->sis);
+    }
+
+    public function testCorrectedHistoryPreservesVerifiedRevocationAndRemoval(): void
+    {
+        $f = $this->fixture();
         $sis = $f->sis;
         $original = new EntityId($f->confirm($f->review(0))['operation_id']);
         $revocation = $f->confirm($f->review(null));
         $section = $f->offering->section->id;
         $sis->service->drop($f->student, $section);
+        $f->offering->editor->continuingEducation(
+            'sections',
+            $section,
+            new OfferingCeuChoice('fixed', 9000),
+            $f->offering->editor->continuingEducationSettings('sections', $section)['revision'],
+        );
+        $f->offering->amend($f->offering->publish());
         $basis = $sis->transactions->run(fn (): array => $f->service->removedAwardEvidence(
             $f->student,
             $section,
@@ -51,13 +83,121 @@ final class ArchivedCeuAwardTest extends TestCase
         self::assertSame(0, $before['expected_version']);
         $reason = 'Fictional correction.';
         $completed = $basis['source']['award']['completed_on'];
+        self::assertSame(1250, $before['original']['offered_milli']);
+        try {
+            $service->review(...[...$record, 0, 9000, $completed, $reason]);
+            self::fail('The archived review used the replacement offering ceiling.');
+        } catch (ValidationException $exception) {
+            self::assertSame('earned_milli', $exception->errors[0]['field']);
+        }
         $review = $service->review(...[...$record, 0, 750, $completed, $reason]);
         $operation = new EntityId($review['operation_id']);
         $confirmation = [...$record, $operation, 0, 750, $completed, $reason, $review['review_token']];
+        $audit = $this->createStub(AuditTrail::class);
+        $audit->method('record')->willThrowException(new \RuntimeException('Fictional audit failure.'));
+        $broken = new ArchivedCeuCorrectionService(
+            $f->service,
+            $history,
+            $sis->transactions,
+            $audit,
+            new ReviewProof($sis->dropCipher, $sis->clock),
+        );
+        $tables = ['sis_history_events', 'sis_history_streams', 'sis_history_operations', 'sis_audit'];
+        $beforeFailure = array_map($sis->sql->rows(...), $tables);
+        try {
+            $broken->confirm(...$confirmation);
+            self::fail('The archived CEU correction survived its failed audit.');
+        } catch (\RuntimeException $exception) {
+            self::assertSame('Fictional audit failure.', $exception->getMessage());
+        }
+        self::assertSame($beforeFailure, array_map($sis->sql->rows(...), $tables));
+        $changedSource = $this->createStub(AuditTrail::class);
+        $changedSource->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($sis, $revocation): void {
+                $sis->audit->record($actor, $action, $subject);
+                $sis->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$revocation['operation_id']]);
+            },
+        );
+        $unverifiable = new ArchivedCeuCorrectionService(
+            $f->service,
+            $history,
+            $sis->transactions,
+            $changedSource,
+            new ReviewProof($sis->dropCipher, $sis->clock),
+        );
+        try {
+            $unverifiable->confirm(...$confirmation);
+            self::fail('The correction survived the loss of the revocation receipt during the final audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($beforeFailure, array_map($sis->sql->rows(...), $tables));
+        }
         $receipt = $service->confirm(...$confirmation);
+        self::assertSame($f->student->value, $receipt['student_id']);
+        self::assertSame($section->value, $receipt['section_id']);
+        self::assertSame($f->enrollment->value, $receipt['enrollment_id']);
+        self::assertSame($original->value, $receipt['award_decision_id']);
         self::assertSame($receipt, $service->confirm(...$confirmation));
         self::assertSame($receipt, $service->receipt(...[...$record, $operation]));
         $chronology = $service->history(...$record);
+        $registrar = $sis->access->actor;
+        $sis->access->actor = $sis->user();
+        try {
+            self::assertSame($chronology, $service->history(...$record));
+            try {
+                $service->receipt(...[...$record, $operation]);
+                self::fail('A different registrar retrieved the original confirmation receipt.');
+            } catch (RecordNotFoundException) {
+                self::assertNotSame($registrar->value, $sis->access->actor->value);
+            }
+        } finally {
+            $sis->access->actor = $registrar;
+        }
+        $receiptReads = $sis->sql->rows('sis_audit', ['action' => 'academic.archived_ceu_receipt_read']);
+        self::assertSame([$f->enrollment->value], array_column($receiptReads, 'subject_id'));
+        $historyReads = $sis->sql->rows('sis_audit', ['action' => 'academic.archived_ceu_history_read']);
+        self::assertSame(array_fill(0, 2, $f->enrollment->value), array_column($historyReads, 'subject_id'));
+        $beforeFailedReads = array_map($sis->sql->rows(...), $tables);
+        $reads = [
+            fn () => $broken->receipt(...[...$record, $operation]),
+            fn () => $broken->history(...$record),
+        ];
+        foreach ($reads as $read) {
+            try {
+                $read();
+                self::fail('Private archive details were returned after a failed read audit.');
+            } catch (\RuntimeException $exception) {
+                self::assertSame('Fictional audit failure.', $exception->getMessage());
+            }
+        }
+        self::assertSame($beforeFailedReads, array_map($sis->sql->rows(...), $tables));
+        $revokedAccess = $this->createStub(AuditTrail::class);
+        $revokedAccess->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($sis): void {
+                $sis->audit->record($actor, $action, $subject);
+                $sis->access->staff = false;
+            },
+        );
+        $unavailable = new ArchivedCeuCorrectionService(
+            $f->service,
+            $history,
+            $sis->transactions,
+            $revokedAccess,
+            new ReviewProof($sis->dropCipher, $sis->clock),
+        );
+        $readsAfterRevocation = [
+            fn () => $unavailable->receipt(...[...$record, $operation]),
+            fn () => $unavailable->history(...$record),
+        ];
+        foreach ($readsAfterRevocation as $read) {
+            try {
+                $read();
+                self::fail('The archive returned private details after staff authority was revoked.');
+            } catch (AccessDeniedException) {
+                self::assertSame($beforeFailedReads, array_map($sis->sql->rows(...), $tables));
+            } finally {
+                $sis->access->staff = true;
+            }
+        }
         self::assertSame($original->value, $chronology['award_decision_id']);
         self::assertNull($chronology['next_cursor']);
         self::assertSame([[
@@ -82,6 +222,44 @@ final class ArchivedCeuAwardTest extends TestCase
         self::assertNull($f->service->view($f->student, $section, $f->enrollment, true)['earned_ceus']['earned_milli']);
         self::assertSame([], $f->records()->record($f->student));
 
+        $replacement = $sis->service->register($f->student, $section);
+        self::assertSame(9000, $f->service->view($f->student, $section, $replacement->id)['offered_milli']);
+        $currentRecord = $f->records()->record($f->student);
+        $credit = new EntityId($basis['source']['credit_id']);
+        $route = $sis->sql->one('sis_academic_credit_streams', ['id' => $credit->value]);
+        $offeringLink = $sis->sql->one('sis_enrollment_section_versions', ['id' => $f->enrollment->value]);
+        self::assertNotNull($offeringLink);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $sis->clock->now()));
+        $repair = new SqlRegistrationRoutingRecovery(
+            $sis->sql,
+            $history,
+            $sis->registration,
+            new SqlSectionVersionRepository($sis->sql),
+            $sis->enrollmentLedger(),
+            $sis->academicCredits(),
+            $mode,
+            $sis->transactions,
+        );
+        $sis->sql->execute('DELETE FROM sis_academic_credit_streams WHERE id = ?', [$credit->value]);
+        $sis->sql->execute('DELETE FROM sis_enrollment_section_versions WHERE id = ?', [$f->enrollment->value]);
+        try {
+            $service->receipt(...[...$record, $operation]);
+            self::fail('The archived CEU receipt was returned without the original academic route.');
+        } catch (RecordNotFoundException) {
+            self::assertSame('needs_reconciliation', $repair->run($f->enrollment, $credit, false, 500));
+        }
+        self::assertSame('applied', $repair->run($f->enrollment, $credit, true, 500));
+        self::assertSame('ready', $repair->run($f->enrollment, $credit, false, 500));
+        self::assertSame($route, $sis->sql->one('sis_academic_credit_streams', ['id' => $credit->value]));
+        self::assertSame($offeringLink, $sis->sql->one('sis_enrollment_section_versions', [
+            'id' => $f->enrollment->value,
+        ]));
+        self::assertSame($receipt, $service->receipt(...[...$record, $operation]));
+        self::assertSame($chronology, $service->history(...$record));
+        self::assertSame($currentRecord, $f->records()->record($f->student));
+        self::assertSame($replacement->id->value, $sis->registration->enrollment($f->student, $section)?->id->value);
+
         $this->expectException(CorruptHistoryException::class);
         $archive->acceptHistorical(ArchivedCeuAwardWasCorrected::occur(
             $id,
@@ -95,8 +273,7 @@ final class ArchivedCeuAwardTest extends TestCase
 
     public function testCorrectionHistoryRetainsTheOriginalPageBoundaryAfterAConcurrentCorrection(): void
     {
-        require_once dirname(__DIR__) . '/Support/EarnedCeuFixture.php';
-        $fixture = new EarnedCeuFixture(complete: false);
+        $fixture = $this->fixture();
         $sis = $fixture->sis;
         $award = new EntityId($fixture->confirm($fixture->review(0))['operation_id']);
         $fixture->confirm($fixture->review(null));
@@ -112,6 +289,7 @@ final class ArchivedCeuAwardTest extends TestCase
         $scope = [$fixture->student, $section, $fixture->enrollment, $award];
         self::assertSame([], $service->history(...$scope)['items']);
         $completion = $service->view(...$scope)['original']['completed_on'];
+        $earlier = (new \DateTimeImmutable($completion))->modify('-1 day')->format('Y-m-d');
         $record = static function (int $version) use ($scope, $service, $completion): void {
             $amount = $version + 1;
             $reason = 'Fictional correction for the archive.';
@@ -126,7 +304,22 @@ final class ArchivedCeuAwardTest extends TestCase
                 $plan['review_token'],
             ]);
         };
-        for ($version = 0; $version < 21; $version++) {
+        $reason = 'Fictional evidence of an earlier completion date.';
+        $dateReview = $service->review(...[...$scope, 0, 0, $earlier, $reason]);
+        $dateReceipt = $service->confirm(...[
+            ...$scope,
+            new EntityId($dateReview['operation_id']),
+            0,
+            0,
+            $earlier,
+            $reason,
+            $dateReview['review_token'],
+        ]);
+        self::assertSame($completion, $dateReceipt['before']['completed_on']);
+        self::assertSame($earlier, $dateReceipt['after']['completed_on']);
+        self::assertSame(0, $dateReceipt['after']['earned_milli']);
+        self::assertSame([], $fixture->records()->record($fixture->student));
+        for ($version = 1; $version < 21; $version++) {
             $record($version);
         }
         $first = $service->history(...$scope);

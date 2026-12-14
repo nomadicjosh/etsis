@@ -10,6 +10,7 @@ use ReusableGroupFixture;
 use DegreeProgressFixture;
 use Domain\Graduation\Service\GraduationService;
 use Domain\Graduation\Service\GraduationUpdatesService;
+use Domain\DegreeAudit\Service\DegreeProgressService;
 use Domain\Shared\ValueObject\EntityId;
 
 final class GraduationFixture
@@ -271,6 +272,18 @@ final class GraduationFixture
         return $result;
     }
 
+    public function progress(): DegreeProgressService
+    {
+        $f = $this->curriculum;
+        return DegreeProgressFixture::service(
+            $this->sis,
+            $f->r->history,
+            $f->requirements(),
+            $f->r->catalog->fixture->cipher,
+            specializations: $f->service,
+        );
+    }
+
     public function service(
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
         ?\Domain\Graduation\Repository\GraduationRepository $records = null,
@@ -285,13 +298,7 @@ final class GraduationFixture
                 $s->graduationReporting(),
             ),
             $f->r->history,
-            DegreeProgressFixture::service(
-                $s,
-                $f->r->history,
-                $f->requirements(),
-                $f->r->catalog->fixture->cipher,
-                specializations: $f->service,
-            ),
+            $this->progress(),
             new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository(
                 $s->sql,
             ),
@@ -312,6 +319,10 @@ final class GraduationFixture
                 $s->admissions,
                 new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($s->sql),
                 $s->clock,
+            ),
+            new \Domain\DegreeAudit\Service\RecordedProgressReader(
+                new \Infrastructure\Persistence\Repository\SqlDegreeProgressRecordRepository($s->sql),
+                $f->r->history,
             ),
         );
     }

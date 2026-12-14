@@ -173,7 +173,8 @@ final readonly class AdmissionDecisionLedger
     public function answerReview(AdmissionApplication $a): ?array
     {
         $refs = $this->load($a)['root']->answerRevisions();
-        $reference = $refs[array_key_last($refs)] ?? null;
+        $last = array_key_last($refs);
+        $reference = $last === null ? null : $refs[$last];
         return $reference === null ? null : $this->context->revisionReview($a, $reference);
     }
     public function revisionState(AdmissionApplication $a): array

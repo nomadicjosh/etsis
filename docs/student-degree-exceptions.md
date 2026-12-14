@@ -41,6 +41,11 @@ Edits while a review is pending invalidate its reply. Denied reads/reviews/confi
 
 The [connected exception and retained-review bundle](student-browser-qualification.md#degree-exceptions-progress-and-retained-evaluations-bundle) verifies a waiver independently of a credit minimum, a separate minimum reduction, recorded progress, retained graduation eligibility and later revocation. Fresh progress and conferral readiness use current approvals; original observations/evaluations remain their own facts. Wider requirement grammar, historical equivalence and institutional final-evaluation policy remain open.
 
+The connected workflow also links the saved progress review to the separate graduation
+eligibility decision. When the waiver is revoked, staff can still verify the earlier calculation
+with its saved reduction and waiver. The older progress reference is refused for a new
+eligibility review because it no longer matches the current evidence.
+
 ## Group course-count and grade-point reductions
 
 A registrar can reduce **Required courses** for one published group in this student's selected degree. Enter the new whole-number total, including zero when explicitly approved. The required course lists and choose-count rules remain in force: reducing the group's total does not itself waive a named required course or change a card's rule. A separate course waiver still has its own pursuit-wide meaning.

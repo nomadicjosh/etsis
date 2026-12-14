@@ -37,6 +37,7 @@ final class StudentGraduationJourneySetup
         $dates->commit($student, $section, $review['review_token']);
         StudentJourneyStaffSetup::grant($sis, [
             'admin:dashboard', 'sis:student:read', 'sis:graduation:review', 'sis:graduation:confer',
+            'sis:degree-audit:record',
         ]);
         return ['checked_authority' => true, 'pursuit' => $pursuit->value] + $academic;
     }

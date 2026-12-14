@@ -16,6 +16,8 @@
             <file>tests/Integration/VariableCreditRecoveryTest.php</file>
             <file>tests/Integration/ImportWorkflowRecoveryTest.php</file>
             <file>tests/Integration/PrivacyAgreementRecoveryTest.php</file>
+            <file>tests/Integration/RemovedAttemptArchiveTest.php</file>
+            <file>tests/Integration/ArchivedCeuAwardTest.php</file>
         </testsuite>
     </testsuites>
 </phpunit>

@@ -55,11 +55,10 @@ async function register(page, section, assignment = null) {
     await expect(page.getByRole('dialog')).toBeHidden();
     return { command, receipt: await response.json() };
 }
-async function setup(page, placement = false, unbound = false) {
+async function setup(page, placement = '') {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    const ids = await start(page, '?hiatus=1&academic_read_recovery=1' + (placement ? '&course_placement_recovery=1' : '')
-        + (unbound ? '&course_placement_unbound=1' : '')),
+    const ids = await start(page, '?hiatus=1&academic_read_recovery=1' + '&course_placement=' + placement),
         registration = await register(page, ids.section),
         office = await page.context().newPage();
     office.on('pageerror', (error) => errors.push(error.message));
@@ -76,8 +75,8 @@ async function setup(page, placement = false, unbound = false) {
 }
 
 const raw = '  Fictional protected selection reason. <img src=x>\n';
-async function prepare(page, placement = false, unbound = false) {
-    const state = await setup(page, placement, unbound),
+async function prepare(page, placement = '') {
+    const state = await setup(page, placement),
         { office, ids } = state;
     const programs = await json(
         office,
@@ -128,8 +127,8 @@ function stable(value) {
     const { events, history_digest, ...rest } = value;
     return rest;
 }
-async function ready(page, placement = false, unbound = false) {
-    const state = await prepare(page, placement, unbound);
+async function ready(page, placement = '') {
+    const state = await prepare(page, placement);
     state.degree = `/sis/students/${state.ids.student}/programs/${state.assignment}/degree-requirements/`;
     return state;
 }
@@ -165,8 +164,8 @@ async function openRequirements(state) {
 }
 const decision = (page, n) =>
     page.getByRole('heading', { name: `Decision ${n}`, exact: true });
-async function startWork(page, placement = false, unbound = false) {
-    const state = await ready(page, placement, unbound);
+async function startWork(page, placement = '') {
+    const state = await ready(page, placement);
     state.assigned = await assign(
         state,
         state.ids.degree_requirements_1,
@@ -180,7 +179,7 @@ async function openWork(state) {
     await b(state.office, 'Academic work').click();
     await expect(b(state.office, 'Refresh academic work')).toBeEnabled();
 }
-async function initialGrade(state, section = state.ids.section) {
+async function initialGrade(state, section = state.ids.section, code = 'A') {
     const { office, ids } = state,
         base = `/sis/sections/${section}/`,
         choices = await json(
@@ -191,7 +190,7 @@ async function initialGrade(state, section = state.ids.section) {
         review = await json(office, base + 'final-grades/review/', {
             student_id: ids.student,
             enrollment_id: choices.enrollment_id,
-            grade_id: choices.items.find((item) => item.code === 'A').id,
+            grade_id: choices.items.find((item) => item.code === code).id,
             version: 0,
             initial_only: true,
         }),
@@ -413,7 +412,7 @@ test('actual read-duty loss clears academic comparisons and retires an earlier s
 
 test('course placement recovers a lost verified read and keeps local group returns separate from later grades and billed work', async ({ page }) => {
     test.setTimeout(240000);
-    const state = await startWork(page, true), { office, ids, work } = state;
+    const state = await startWork(page, 'matching'), { office, ids, work } = state;
     for (const section of ids.academic_read_sections) await register(page, section);
     const before = await facts(page), path = work + 'allocation/';
     const original = await json(office, path, {});
@@ -466,7 +465,7 @@ test('course placement recovers a lost verified read and keeps local group retur
 
 test('real placement read-duty loss clears the selected pursuit and rejects an older successful placement response', async ({ page }) => {
     test.setTimeout(180000);
-    const state = await startWork(page, true), { office, ids, work } = state;
+    const state = await startWork(page, 'matching'), { office, ids, work } = state;
     await register(page, ids.placement_section);
     await initialGrade(state, ids.placement_section); await openRequirements(state);
     const before = await facts(page), path = work + 'allocation/';
@@ -494,7 +493,7 @@ test('real placement read-duty loss clears the selected pursuit and rejects an o
 });
 
 test('student resolves an unknown course publication through reviewed registrar evidence', async ({ page }) => {
-    const state = await startWork(page, true, true);
+    const state = await startWork(page, 'unbound');
     const { office, ids, assignment, work } = state;
     await register(page, ids.placement_section);
     await initialGrade(state, ids.placement_section);
@@ -543,4 +542,213 @@ test('student resolves an unknown course publication through reviewed registrar 
     expect(ownerAfter.allocation.outcome).toBe('feasible');
     expect(ownerAfter.allocation.eligibility_issues).not.toContain('course_version_unknown');
     expect(JSON.stringify(ownerAfter)).not.toContain('Fictional retained academic evidence');
+});
+
+test('different course publication needs a reviewed student exception and returns to review after revocation', async ({ page }) => {
+    const state = await startWork(page, 'different');
+    const { office, ids, assignment, work } = state;
+    await register(page, ids.placement_section);
+    await initialGrade(state, ids.placement_section);
+    const before = await facts(page);
+    expect(before.academic_digest).toMatch(/^[a-f0-9]{64}$/);
+    const adjustments = `/sis/students/${ids.student}/programs/${assignment}/degree-adjustments/`;
+    const progress = `/portal/api/students/${ids.student}/programs/${assignment}/degree-progress/`;
+    const evidence = 'Fictional confidential individual equivalence decision.';
+    async function verify(accepted) {
+        const placement = await json(office, work + 'allocation/', {});
+        const owner = await json(page, progress, {}, {});
+        expect(placement.outcome).toBe(accepted ? 'feasible' : 'needs_review');
+        expect(owner.allocation.outcome).toBe(placement.outcome);
+        expect(owner.allocation.eligibility_issues.includes('course_version_differs')).toBe(!accepted);
+        expect(JSON.stringify(owner)).not.toContain(evidence);
+        await page.goto('/portal/student/progress/');
+        await page.getByRole('button', { name: /^Review progress ·/ }).click();
+        await b(page, 'Open degree progress guide').click();
+        await b(page, 'What should I review next?').click();
+        const guide = page.getByRole('complementary', { name: 'Degree progress guide', exact: true });
+        await expect(guide).toBeVisible();
+        if (accepted) await expect(guide).not.toContainText('Review course publication equivalence');
+        else await expect(guide).toContainText('Review course publication equivalence');
+        expect(stable(await facts(page))).toEqual(stable(before));
+    }
+    await verify(false);
+    await openRequirements(state);
+    await b(office, 'Student exceptions').click();
+    const view = await json(office, adjustments);
+    const required = view.courses.find(row => row.course_id === ids.degree_course);
+    await b(office, 'Approve an exception').click();
+    await b(office, 'Accept course publication').click();
+    const versions = office.waitForResponse(r => r.url().endsWith(`/replacement-courses/${required.course_id}/versions/`));
+    await b(office, `${required.code} · ${required.title}`).click();
+    const publication = (await (await versions).json()).items.find(row => row.version_id === ids.placement_version);
+    await b(office, `Accept publication version ${publication.version}`).click();
+    await office.getByLabel('Reason for student exception', { exact: true }).fill(evidence);
+    await b(office, 'Review exception').click();
+    const path = '**/degree-adjustments/commit/';
+    let original;
+    await office.route(path, async route => {
+        original = payload(route.request());
+        expect((await route.fetch()).status()).toBe(200);
+        await route.abort('failed');
+    }, { times: 1 });
+    await b(office, 'Approve reviewed exception').click();
+    const retry = office.waitForRequest(path);
+    await b(office, 'Retry original request').click();
+    expect(payload(await retry)).toEqual(original);
+    await expect(b(office, 'Review revocation')).toBeVisible();
+    await verify(true);
+    await b(office, 'Review revocation').click();
+    await office.getByLabel('Reason for revocation', { exact: true }).fill('Fictional review restores original requirement.');
+    await b(office, 'Prepare revocation').click();
+    const committed = office.waitForResponse(path);
+    await b(office, 'Revoke reviewed exception').click();
+    expect((await committed).status()).toBe(200);
+    await verify(false);
+    expect(state.errors).toEqual([]);
+});
+
+test('a verified completion date resolves a retained course placement window', async ({ page }) => {
+    const state = await startWork(page, 'completion');
+    const { office, ids, assignment, work } = state;
+    await register(page, ids.placement_section);
+    await initialGrade(state, ids.placement_section);
+    const before = await facts(page);
+    const progress = `/portal/api/students/${ids.student}/programs/${assignment}/degree-progress/`;
+    const initial = await json(page, progress, {}, {});
+    expect(initial.allocation.eligibility_issues).toContain('completion_date_unknown');
+    const initialWork = initial.records.find(value => value.retained_grade?.code === 'A');
+    expect(initialWork).toMatchObject({ completed_on: null, recorded_earned_milli: 3000 });
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await b(page, 'Open degree progress guide').click();
+    await b(page, 'What should I review next?').click();
+    await expect(page.getByRole('complementary', { name: 'Degree progress guide', exact: true }))
+        .toContainText('Review actual completion dates');
+
+    async function recordCompletion(date) {
+        await student(state);
+        await b(office, 'View transcript').click();
+        const drawer = office.locator('#drawer-body');
+        await drawer.getByRole('row').filter({ has: office.getByRole('cell', { name: 'A', exact: true }) })
+            .getByRole('button', { name: 'Review final grade', exact: true }).click();
+        await b(office, 'Review academic dates').click();
+        await drawer.getByLabel('Actual completion date (blank marks unknown)', { exact: true }).fill(date);
+        await drawer.getByLabel('Reason for date change').fill('Fictional verified completion evidence.');
+        await b(office, 'Review dates').click();
+        const committed = office.waitForResponse(response => response.url().endsWith('/academic-dates/commit/'));
+        await b(office, 'Confirm dates').click();
+        const response = await committed;
+        expect(response.status()).toBe(200);
+        await expect(b(office, 'Confirm dates')).toBeHidden();
+        return response.json();
+    }
+    const earlier = await recordCompletion('2026-08-07');
+    const outside = await json(page, progress, {}, {});
+    expect(outside.allocation.outcome).toBe('infeasible');
+    expect(outside.allocation.eligibility_issues).not.toContain('completion_date_unknown');
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await page.locator('summary').filter({ hasText: 'Course-group details' }).click();
+    await page.locator('summary').filter({ hasText: 'Named-course review' }).click();
+    const namedCourses = page.getByRole('region', { name: 'Named-course review table' });
+    await namedCourses.locator('summary').filter({ hasText: '1 matching attempt' }).click();
+    await expect(namedCourses)
+        .toContainText("Completed before this group's permitted window.");
+    const records = `/sis/students/${ids.student}/programs/${assignment}/degree-requirements/records/`;
+    const review = await json(office, records + 'review/', { reason: 'Fictional retained placement observation.' });
+    await json(office, records + 'confirm/', review);
+    const recordedPath = progress.replace('degree-progress/', `degree-progress-records/${review.operation_id}/`);
+    const originalReview = await json(page, recordedPath, undefined, {});
+    expect(originalReview.summary.outcome).toBe('infeasible');
+    await recordCompletion('2026-08-09');
+    const gradePath = `/sis/sections/${ids.placement_section}/students/${ids.student}/`;
+    const grade = await json(office, gradePath + 'grade-choices/', {});
+    const receiptPath = gradePath + `academic-dates/${grade.enrollment_id}/receipts/${earlier.operation_id}/`;
+    const saved = await json(office, receiptPath);
+    expect(saved.changes.completed_on.after).toBe('2026-08-07');
+    expect((await json(office, work + 'allocation/', {})).outcome).toBe('feasible');
+    const refreshed = await json(page, progress, {}, {});
+    expect(refreshed.allocation.outcome).toBe('feasible');
+    expect(refreshed.allocation.eligibility_issues).not.toContain('completion_date_unknown');
+    expect(refreshed.records.find(value => value.retained_grade?.code === 'A')).toMatchObject({
+        completed_on: '2026-08-09',
+        retained_grade: initialWork.retained_grade,
+        attempted_milli: initialWork.attempted_milli,
+        recorded_earned_milli: initialWork.recorded_earned_milli,
+    });
+    expect(JSON.stringify(refreshed)).not.toContain('Fictional verified completion evidence.');
+    expect(await json(page, recordedPath, undefined, {})).toEqual(originalReview);
+    expect(JSON.stringify(originalReview)).not.toContain('Fictional retained placement observation.');
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Recorded reviews ·/ }).click();
+    const recordsPanel = page.getByRole('region', { name: 'Recorded progress reviews', exact: true });
+    await recordsPanel.getByRole('button', { name: /^Open review ·/ }).click();
+    const summary = recordsPanel.getByRole('region', { name: 'Recorded progress summary', exact: true });
+    await expect(summary).toContainText('A complete course-group placement was not found.');
+    await expect(summary).not.toContainText('Fictional retained placement observation.');
+    const after = await facts(page);
+    expect(stable(after)).toEqual(stable(before));
+    expect(after.events).toBe(before.events + 3);
+    expect(state.errors).toEqual([]);
+});
+
+test('a retained requirement-card grade floor excludes lower passing work until a verified correction', async ({ page }) => {
+    const state = await startWork(page, 'card-grade');
+    const { office, ids, assignment, work } = state;
+    await register(page, ids.placement_section);
+    const { base } = await initialGrade(state, ids.placement_section, 'B');
+    const before = await facts(page);
+    const progress = `/portal/api/students/${ids.student}/programs/${assignment}/degree-progress/`;
+    const lower = await json(page, progress, {}, {});
+    expect(lower.allocation.outcome).toBe('infeasible');
+    const originalWork = lower.records.find(value => value.retained_grade?.code === 'B');
+    expect(originalWork.recorded_earned_milli).toBe(3000);
+
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await page.locator('summary').filter({ hasText: 'Course-group details' }).click();
+    await expect(page.getByText('Requirement 1: Per-course minimum 3.5 grade points.')).toBeVisible();
+    await page.locator('summary').filter({ hasText: 'Named-course review' }).click();
+    const namedCourses = page.getByRole('region', { name: 'Named-course review table' });
+    await namedCourses.locator('summary').filter({ hasText: '1 matching attempt' }).click();
+    await expect(namedCourses).toContainText('This retained grade does not meet any applicable requirement card’s minimum.');
+
+    const records = `/sis/students/${ids.student}/programs/${assignment}/degree-requirements/records/`;
+    const recorded = await json(office, records + 'review/', { reason: 'Fictional private grade placement review.' });
+    await json(office, records + 'confirm/', recorded);
+    const recordedPath = progress.replace('degree-progress/', `degree-progress-records/${recorded.operation_id}/`);
+    const original = await json(page, recordedPath, undefined, {});
+    expect(original.summary.outcome).toBe('infeasible');
+
+    const choices = await json(office, base + `students/${ids.student}/grade-choices/`, {});
+    const correction = await json(office, base + 'final-grades/review/', {
+        student_id: ids.student,
+        enrollment_id: choices.enrollment_id,
+        grade_id: choices.items.find(item => item.code === 'A').id,
+        version: 1,
+        reason: 'Fictional verified correction to the recorded grade.',
+    });
+    await json(office, base + 'final-grades/commit/', {
+        student_id: ids.student,
+        review_token: correction.review_token,
+    });
+    expect((await json(office, work + 'allocation/', {})).outcome).toBe('feasible');
+    const updated = await json(page, progress, {}, {});
+    expect(updated.allocation.outcome).toBe('feasible');
+    expect(updated.records.find(value => value.retained_grade?.code === 'A')).toMatchObject({
+        attempted_milli: originalWork.attempted_milli,
+        recorded_earned_milli: originalWork.recorded_earned_milli,
+    });
+    expect(await json(page, recordedPath, undefined, {})).toEqual(original);
+    expect(JSON.stringify(original)).not.toContain('Fictional private grade placement review.');
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Recorded reviews ·/ }).click();
+    const saved = page.getByRole('region', { name: 'Recorded progress reviews', exact: true });
+    await saved.getByRole('button', { name: /^Open review ·/ }).click();
+    const summary = saved.getByRole('region', { name: 'Recorded progress summary', exact: true });
+    await expect(summary).toContainText('Per-course minimum 3.5 grade points.');
+    await expect(summary).toContainText('A complete course-group placement was not found.');
+    await expect(summary).not.toContainText('Fictional private grade placement review.');
+    expect(stable(await facts(page))).toEqual(stable(before));
+    expect(state.errors).toEqual([]);
 });

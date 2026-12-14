@@ -16,9 +16,6 @@ window.createRegisteredCreditCorrection = function (ui) {
     const savedReceipt = (receipt, reference) => receipt && receipt.operation_id === reference
         && integer(receipt.first_version) && receipt.first_version > 0 && receipt.last_version === receipt.first_version
         && Array.isArray(receipt.event_ids) && receipt.event_ids.length === 1 && id(receipt.event_ids[0]);
-    const archiveReceipt = (receipt, reference) => receipt && receipt.operation_id === reference
-        && integer(receipt.version) && receipt.version > 0 && integer(receipt.previous_registered_milli)
-        && integer(receipt.registered_milli) && date(receipt.effective_at) && date(receipt.recorded_at);
     const date = value => text(value) && Number.isFinite(Date.parse(value));
     const trim = value => value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '');
     let session = null;
@@ -60,6 +57,12 @@ window.createRegisteredCreditCorrection = function (ui) {
         }
         const attemptReference = () => paragraph(t('credit_enrollment_reference', { reference: item.enrollment_id }));
         const receiptPath = reference => base + `receipts/${reference}/`;
+        const matchesAttempt = data => data?.student_id === student && data.section_id === item.section_id
+            && data.enrollment_id === item.enrollment_id;
+        const archiveReceipt = (receipt, reference) => receipt && receipt.operation_id === reference
+            && matchesAttempt(receipt)
+            && integer(receipt.version) && receipt.version > 0 && integer(receipt.previous_registered_milli)
+            && integer(receipt.registered_milli) && date(receipt.effective_at) && date(receipt.recorded_at);
         const validReceipt = archiveCorrection ? archiveReceipt : savedReceipt;
         const historyLabel = archiveCorrection ? 'credit_archive_history' : 'credit_history';
         const goBack = (archived || archiveCorrection) ? 'credit_back_archived' : 'credit_back';
@@ -117,9 +120,12 @@ window.createRegisteredCreditCorrection = function (ui) {
         }
         function load(focusLookup = false) {
             if (archiveCorrection) {
-                return read('view/', {}, data => data && integer(data.registered_milli_at_removal)
+                return read('view/', {}, data => matchesAttempt(data) && integer(data.registered_milli_at_removal)
                     && integer(data.archived_registered_milli) && integer(data.expected_version) && date(data.removed_at),
                 data => {
+                    if (draft && evidence && data.expected_version !== evidence.expected_version) {
+                        draft.acknowledged = false;
+                    }
                     evidence = { ...data, current_registered_milli: data.archived_registered_milli, can_correct: true };
                     draft ??= { credits: String(data.archived_registered_milli / 1000), reason: '', acknowledged: false };
                     edit(focusLookup);
@@ -213,7 +219,7 @@ window.createRegisteredCreditCorrection = function (ui) {
             const instruction = { expected_version, registered_milli, reason };
             return s.review({
                 read: () => request(base + 'review/', 'POST', instruction),
-                valid: plan => plan && id(plan.operation_id) && plan.expected_version === expected_version
+                valid: plan => matchesAttempt(plan) && id(plan.operation_id) && plan.expected_version === expected_version
                     && plan.previous_registered_milli === data.archived_registered_milli
                     && plan.registered_milli === registered_milli && plan.removed_at === data.removed_at
                     && typeof plan.review_token === 'string' && plan.review_token.length > 0 && plan.review_token.length <= 8192,
@@ -231,7 +237,7 @@ window.createRegisteredCreditCorrection = function (ui) {
                     paragraph(t('credit_history_comparison', { before: quantity(plan.previous_registered_milli), after: quantity(plan.registered_milli) })),
                     node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, reason), paragraph(t('credit_archive_effect')),
                     attemptReference(), paragraph(t('credit_reference_value', { reference: plan.operation_id })), paragraph(t('credit_archive_reference_keep'))],
-                returns: [['credit_revise', edit], ['credit_reload', load], [goBack, leave]].map(([key, run]) => [t(key), run]),
+                returns: [['credit_revise', load], [goBack, leave]].map(([key, run]) => [t(key), run]),
                 done: receipt => showSaved(receipt),
             });
         }
@@ -241,6 +247,7 @@ window.createRegisteredCreditCorrection = function (ui) {
             const snapshot = { cursor: source.cursor, previous: [...source.previous] };
             historyView = snapshot;
             const valid = page => page && Array.isArray(page.items) && page.items.length <= 20
+                && (!archiveCorrection || matchesAttempt(page) && page.cursor === snapshot.cursor)
                 && page.items.every(entry => entry && integer(entry.previous_registered_milli) && integer(entry.registered_milli)
                     && integer(entry.version) && entry.version > 0 && text(entry.recorded_at) && Number.isFinite(Date.parse(entry.recorded_at))
                     && text(entry.effective_at) && Number.isFinite(Date.parse(entry.effective_at)))

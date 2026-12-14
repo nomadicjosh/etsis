@@ -12,6 +12,15 @@ Open **Students → student record → Student programs → More → Graduation 
 4. Enter a reason, review the decision, and confirm it. Incomplete eligibility can be recorded for follow-up. An eligibility decision creates no credential.
 5. With conferral authority, choose **Review conferral**, verify the credential details and confirm separately. Changed inputs require a fresh eligibility decision first.
 
+To use a saved degree-progress review, open it in **Recorded progress reviews** and choose
+**Use this review for graduation eligibility**. The eligibility form carries the saved
+reference and evaluation date. Staff can also enter the reference in **Saved degree progress
+reference** when preparing eligibility. The saved review must belong to the same student and
+pursuit and match the graduation date, retained requirements, calculation and current academic evidence.
+The system verifies the progress receipt and saves its reference with the separate eligibility
+decision. Staff can see the reference in the recorded evaluation and verify the calculation
+again from that evaluation. Conferral checks the evidence again before recording the credential.
+
 The graduation date cannot be in the future. Earned coursework requires an actual, verified completion date on or before graduation. Earlier dates also require dated evidence for graded work; an undated withdrawal cannot establish a backdated GPA. Recency requirements are evaluated at the graduation date. This workflow uses the supported current academic inventory; it does not reconstruct an unrecorded historical transcript or silently backfill an old credential.
 
 ## Confer a group
@@ -127,6 +136,19 @@ is scoped to the selected student and pursuit. A missing or failed read lets the
 same selection again. **Back to the history page** reads that page again and focuses the lookup.
 
 Staff need student-record access plus either graduation review or conferral authority. Staff additionally see the original institutional-clearance and history-gap confirmations. The actual student owner receives the curated academic summary without these staff confirmations. Individual historical coursework, protected reasons, actor identities, proof tokens and raw frozen inputs are withheld. Loading the selected result is audited and bounded; it adds no graduation or academic event. The browser loads it only on request, provides close/retry controls, clears private graduation context after denied access and ignores responses after closure or navigation.
+
+If an academic correction marks a required completion date unknown, resolve the missing evidence
+before preparing a new eligibility review. The student can still open the earlier saved evaluation.
+Once a registrar verifies and records the completion date, a new review can be confirmed under
+its own reference. Each saved evaluation keeps the result and proposal recorded at that decision.
+Conferral after the correction links to the new verified eligibility decision.
+
+From the staff **Credential decision history**, open an evaluation from the timeline or find it by
+version or saved reference. Choose **Verify recorded calculation** to verify the original
+eligibility receipt and rerun the calculation from its protected inputs. The system audits the
+check and returns whether the result matches.
+Conferral still requires current eligibility and separate confirmation. Opening an earlier
+evaluation in the student portal displays the saved summary.
 
 New official academic transcripts retain currently conferred credentials, their graduation dates/terms, honors and curriculum labels. Their preparation fingerprint includes the verified credential revisions. A correction or revocation invalidates an unaccepted preparation review; it does not rewrite an earlier prepared document. Earlier protected HTML/PDF documents retain their original content. CEU transcript layouts continue to represent continuing education and do not receive academic degree credentials.
 

@@ -1,6 +1,12 @@
 const { test, expect } = require("@playwright/test");
 const AxeBuilder = require("@axe-core/playwright").default;
 const id = (n) => String(n).padStart(26, "0");
+async function openStudent(page) {
+    await page.locator('.workspace-nav-link[data-workspace="students"]').click();
+    await page.locator('#directory-search').fill('a');
+    await page.locator('#directory-search').press('Enter');
+    await page.getByRole("button", { name: "Alex Example", exact: true }).click();
+}
 async function fixture(page, limited = false, archive = false) {
     const calls = [],
         errors = [],
@@ -42,18 +48,22 @@ async function fixture(page, limited = false, archive = false) {
                 primary_program: { code: "BA", title: "Fictional program" },
                 entry_term: { code: "26/FA" },
             };
-        else if (path === base + 'view/') result = { registered_milli_at_removal: 3000,
+        else if (path === base + 'view/') result = { student_id: student, section_id: id(20), enrollment_id: cursor,
+            registered_milli_at_removal: 3000,
             archived_registered_milli: saved?.registered_milli ?? 3000, expected_version: saved?.version ?? 0,
             removed_at: removedAt };
-        else if (path === base + 'review/') result = { expected_version: 0, operation_id: operation,
+        else if (path === base + 'review/') result = { student_id: student, section_id: id(20), enrollment_id: cursor,
+            expected_version: 0, operation_id: operation,
             previous_registered_milli: 3000, registered_milli: data.registered_milli,
             removed_at: removedAt, review_token: 'fictional-archive-proof' };
         else if (path === base + 'confirm/') {
-            saved = { operation_id: operation, version: 1, previous_registered_milli: 3000,
+            saved = { operation_id: operation, student_id: student, section_id: id(20), enrollment_id: cursor,
+                version: 1, previous_registered_milli: 3000,
                 registered_milli: data.registered_milli, effective_at: removedAt, recorded_at: '2026-08-14T12:00:00Z' };
             return route.abort();
         } else if (path === base + `receipts/${operation}/`) result = saved;
-        else if (path === base + 'history/') result = { items: saved ? [{
+        else if (path === base + 'history/') result = {
+            student_id: student, section_id: id(20), enrollment_id: cursor, cursor: data.cursor, items: saved ? [{
             version: saved.version, previous_registered_milli: saved.previous_registered_milli,
             registered_milli: saved.registered_milli, effective_at: saved.effective_at, recorded_at: saved.recorded_at,
         }] : [], next_cursor: null };
@@ -92,10 +102,7 @@ async function fixture(page, limited = false, archive = false) {
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });
     await page.goto(limited ? "/admin/student-read-fixture/" : archive ? "/admin/removed-attempt-fixture/" : "/admin/registration-plan-fixture/");
-    await page.locator('.workspace-nav-link[data-workspace="students"]').click();
-    await page.locator('#directory-search').fill('a');
-    await page.locator('#directory-search').press('Enter');
-    await page.getByRole("button", { name: "Alex Example", exact: true }).click();
+    await openStudent(page);
     return { calls, errors, student, cursor, base, operation };
 }
 test("registrars read paged enrollment decisions and restricted early drops without exposing raw streams", async ({
@@ -182,6 +189,18 @@ test('an early-removed attempt keeps its original quantity and recovers a saved 
     await drawer.getByRole('button', { name: 'Archived registered-credit correction history', exact: true }).click();
     await expect(drawer.getByRole('heading', { name: 'Archived registered-credit correction history' })).toBeFocused();
     await expect(drawer).toContainText('2026-08-14T12:00:00Z');
+    await page.setViewportSize({ width: 1280, height: 840 });
+    await page.goto("/admin/removed-attempt-fixture/");
+    await openStudent(page);
+    await page.getByRole('button', { name: 'Registration history', exact: true }).click();
+    await drawer.getByLabel('Enrollment reference', { exact: true }).fill(f.cursor);
+    await drawer.getByRole('button', { name: 'Find enrollment in history', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Correct archived registered credits', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Find saved registered-credit correction', exact: true }).click();
+    await drawer.getByLabel('Registered-credit correction reference', { exact: true }).fill(f.operation);
+    await drawer.getByRole('button', { name: 'Check saved registered-credit correction', exact: true }).click();
+    await expect(drawer).toContainText(f.operation);
+    await expect(drawer).toContainText('4.5');
     expect(f.calls.filter(call => call.path === f.base + 'confirm/')).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });

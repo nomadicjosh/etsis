@@ -90,8 +90,8 @@ protected enrollment closure and academic-credit drop refer to the same attempt,
 time and drop operation. It withholds the result if the two histories do not agree. **Earned CEU history** shows the original decisions, including an explicit zero, later revocation, and attributed reasons. A failed read retries the same selected attempt or history page. **Back to CEU records** rereads the originating removed-attempt page and restores focus to the selected row when it remains present. **View current CEU records** switches back to the separate current list.
 
 Discovery uses existing bounded routing records, then verifies each selected attempt and its retained CEU evidence against the protected history and retained offering. A removed attempt without a recorded CEU decision is not added to this list. Corrupted or mismatched sources do not yield a partial archive result. Access loss clears private evidence. Nothing is re-awarded or restored to enrollment, billing, or either transcript. A new enrollment in
-the same section does not inherit the removed attempt’s CEU record. This reconciliation does not
-authorize amending a removed award or determine how a financial adjustment should be handled.
+the same section has its own CEU record. Staff review a disputed archive value through the separate
+correction workflow below. Any financial adjustment requires its own review.
 
 For a disputed award, use the [registrar evidence review for early-removed attempts](registration-history.md#review-a-correction-to-an-early-removed-attempt).
 Keep the original CEU decision, revocation and paired removal available by their exact references.
@@ -103,7 +103,9 @@ registrar recorded the decision.
 For a numeric award, select **Correct archived CEU award**. Enter the corrected quantity and
 completion date, give the institutional reason, then review the before and after values and
 confirm. The retained offering sets the quantity limit. The completion date can be on or before
-the original award date. Keep the correction reference from the review screen. If confirmation
+the original award date. If another correction changes the archive before confirmation, select
+**Change CEU decision** to refresh the evidence and review again. The open workflow keeps your
+draft quantity, date, and reason until you leave it. Keep the correction reference from the review screen. If confirmation
 loses its response, use **Check saved CEU decision** in the open workflow to verify the original
 receipt. After closing the drawer or tab, reopen the original award, select **Correct archived
 CEU award**, then select **Find saved archived CEU correction**. Enter the correction reference

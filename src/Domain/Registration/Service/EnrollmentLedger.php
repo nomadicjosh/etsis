@@ -654,6 +654,9 @@ final readonly class EnrollmentLedger
     ): StoredEvent {
         $root = $this->load($enrollment, $budget);
         $facts = $root->facts();
+        if ($root->provenance() === 'observed_existing') {
+            throw new RecordNotFoundException();
+        }
         if (
             $root->provenance() !== 'registered' ||
             ($facts['status'] ?? null) !== 'D' ||

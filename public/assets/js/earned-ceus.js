@@ -240,16 +240,19 @@ window.createEarnedCeus = function (ui) {
                         completion: evidence.earned_ceus?.completed_on || evidence.completed_on || '', effective: evidence.today, reason: '', acknowledged: false }; edit(true); },
             });
         }
-        function correctArchived(decision, original) {
+        function correctArchived(decision, original, draft = null) {
             const path = base + `archived-awards/${decision}/`;
             const back = () => history(null, [], decision);
             const label = L.earned_archive_correct;
             const validComparison = value => value?.award_decision_id === decision
+                && value.student_id === student && value.section_id === section && value.enrollment_id === enrollment
                 && sameAward(value.original, original) && award(value.current) && milli(value.current.earned_milli)
                 && value.current.section_version_id === original.section_version_id
                 && value.current.offered_milli === original.offered_milli
                 && timestamp(value.effective_at) && integer(value.expected_version);
             const validCorrectionReceipt = (result, operation) => result?.operation_id === operation
+                && result.student_id === student && result.section_id === section && result.enrollment_id === enrollment
+                && result.award_decision_id === decision
                 && integer(result.version) && result.version > 0 && timestamp(result.effective_at) && timestamp(result.recorded_at)
                 && [result.before, result.after].every(entry => award(entry) && milli(entry.earned_milli)
                     && entry.section_version_id === original.section_version_id && entry.offered_milli === original.offered_milli);
@@ -261,7 +264,9 @@ window.createEarnedCeus = function (ui) {
                 const retry = () => correctionHistory(cursor, previous);
                 if (previous.length >= 50) { s.announce(L.earned_page_limit, true); return; }
                 return read(s, path + 'history/', cursor ? { cursor } : {}, result =>
-                    result?.award_decision_id === decision && result.cursor === cursor && Array.isArray(result.items)
+                    result?.award_decision_id === decision && result.student_id === student
+                    && result.section_id === section && result.enrollment_id === enrollment
+                    && result.cursor === cursor && Array.isArray(result.items)
                     && result.items.length <= 20 && result.items.every((entry, index) =>
                         integer(entry?.version) && entry.version > 0
                         && (!index || entry.version > result.items[index - 1].version)
@@ -292,9 +297,14 @@ window.createEarnedCeus = function (ui) {
                 const title = heading(label);
                 const input = (id, attributes) => node('input', { id, class: 'form-control', required: true, ...attributes });
                 const amount = input('archived-ceu-amount', { type: 'number', min: '0', step: '0.001',
-                    max: String(original.offered_milli / 1000), value: String(value.current.earned_milli / 1000) });
-                const completion = input('archived-ceu-completion', { type: 'date', value: value.current.completed_on });
+                    max: String(original.offered_milli / 1000),
+                    value: String((draft?.earned_milli ?? value.current.earned_milli) / 1000) });
+                const completion = input('archived-ceu-completion', {
+                    type: 'date', max: value.effective_at.slice(0, 10),
+                    value: draft?.completed_on ?? value.current.completed_on,
+                });
                 const reason = node('textarea', { id: 'archived-ceu-reason', class: 'form-control', required: true, maxlength: 1000 });
+                reason.value = draft?.reason ?? '';
                 const field = (label, control) => node('div', { class: 'mb-3' },
                     node('label', { for: control.id, class: 'form-label' }, label), control);
                 const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.earned_review);
@@ -328,7 +338,7 @@ window.createEarnedCeus = function (ui) {
                             [L.earned_effective_at, time(plan.effective_at)], [L.earned_reason, input.reason],
                             [L.earned_receipt_reference, plan.operation_id],
                         ]), paragraph(L.earned_receipt_keep)],
-                        returns: [[L.earned_edit, () => correctArchived(decision, original)], [L.earned_archived_decision, back]],
+                        returns: [[L.earned_edit, () => correctArchived(decision, original, input)], [L.earned_archived_decision, back]],
                         label: L.earned_confirm,
                         submit: command => request(path + 'confirm/', 'POST', command),
                         checkReceipt: command => request(path + `receipts/${command.operation_id}/`),
@@ -341,7 +351,7 @@ window.createEarnedCeus = function (ui) {
                 });
             };
             return read(s, path + 'view/', {}, validComparison, show,
-                () => correctArchived(decision, original), [[L.earned_archived_decision, back]]);
+                () => correctArchived(decision, original, draft), [[L.earned_archived_decision, back]]);
         }
         function findArchivedDecision(reference = '') {
             const turn = s.next(); if (turn === null || !s.live()) return;

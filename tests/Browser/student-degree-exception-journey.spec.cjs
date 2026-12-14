@@ -17,6 +17,7 @@ async function setup(page) {
     const ids = await start(page, '?degree_exceptions=1'); await page.clock.setFixedTime(new Date('2027-08-20T17:00:00Z'));
     await page.goto('/portal/student/');
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
+    await office.clock.setFixedTime(new Date('2027-08-20T17:00:00Z'));
     const pursuit = (await json(office, `/sis/students/${ids.student}/programs/`, {})).items[0].id;
     const base = `/sis/students/${ids.student}/programs/${pursuit}/`, records = base + 'degree-requirements/records/';
     const assigned = await json(office, base + 'degree-requirements/review/', { template_id: ids.degree,
@@ -127,11 +128,33 @@ test('separate waiver and minimum decisions reach current progress and retained 
     await studio(office).getByRole('button', { name: 'Check saved progress review', exact: true }).press('Enter');
     await expect(studio(office)).toContainText(reference);
     await expect(studio(office)).not.toContainText('Fictional confidential retained progress basis');
-    await studio(office).getByRole('button', { name: 'Back to recorded reviews', exact: true }).press('Enter');
-    await expect(finder).toBeFocused();
+    const useReview = studio(office).getByRole('button', { name: 'Use this review for graduation eligibility', exact: true });
+    await useReview.press('Enter');
+    await expect(office.getByRole('button', { name: 'Review eligibility', exact: true })).toBeVisible();
+    const privacyPath = `/sis/students/${state.ids.student}/directory-privacy/`;
+    const privacyReloaded = office.waitForResponse(response => response.url().endsWith(privacyPath));
+    await office.getByRole('button', { name: 'Back to the saved degree progress review', exact: true }).press('Enter');
+    await expect(studio(office)).toContainText(reference);
+    expect((await privacyReloaded).status()).toBe(200);
+    await useReview.press('Enter');
+    await office.getByRole('button', { name: 'Review eligibility', exact: true }).click();
     const proposal = { title: 'Fictional supported completion certificate', awarded_on: '2027-08-20', term_id: state.ids.term, honors: '' };
-    const eligibility = await json(office, base + 'graduation/review/', { action: 'eligibility', request: { proposal,
-        attested: true, history_acknowledged: true }, reason: 'Fictional confidential separate graduation clearances.' });
+    const eligibilityInput = { action: 'eligibility', request: { proposal, progress_reference: reference,
+        attested: true, history_acknowledged: true }, reason: 'Fictional confidential separate graduation clearances.' };
+    const drawer = office.locator('#drawer-body');
+    await expect(drawer.getByLabel('Saved degree progress reference (optional)', { exact: true })).toHaveValue(reference);
+    await expect(drawer.getByLabel('Graduation date', { exact: false })).toHaveValue(proposal.awarded_on);
+    await drawer.getByLabel('Credential title', { exact: false }).fill(proposal.title);
+    await drawer.getByLabel('Graduation term', { exact: false }).selectOption(proposal.term_id);
+    await drawer.getByLabel('I verified the institution’s other graduation requirements and release clearances.').check();
+    await drawer.getByLabel('I reviewed any earlier-history gaps and verified the supporting records.').check();
+    await drawer.getByLabel('Reason and supporting evidence').fill(eligibilityInput.reason);
+    const checkedEligibility = office.waitForResponse(response => response.url().endsWith(base + 'graduation/review/'));
+    await drawer.getByRole('button', { name: 'Review decision', exact: true }).click();
+    const eligibilityResponse = await checkedEligibility;
+    expect(eligibilityResponse.status()).toBe(200);
+    const eligibility = await eligibilityResponse.json();
+    expect(eligibility.request).toEqual(eligibilityInput.request);
     await json(office, base + 'graduation/confirm/', eligibility);
     expect(eligibility.summary.eligible).toBe(true);
     await exceptions(state);
@@ -143,18 +166,26 @@ test('separate waiver and minimum decisions reach current progress and retained 
     const current = await facts(page); expect(preserved(current)).toEqual(preserved(before));
     expect((await json(office, base + 'degree-requirements/combined/', {})).outcome).toBe('infeasible');
     expect(await json(office, records + recorded.operation_id + '/')).toEqual(saved);
+    const retainedEligibility = await json(office, base + 'graduation/evaluation/', { version: 1 });
+    expect(retainedEligibility.progress_reference).toBe(reference);
+    expect(await json(office, base + 'graduation/verify-evaluation/', { version: 1 })).toMatchObject({ verified: true });
+    const staleEligibility = await post(office, base + 'graduation/review/', eligibilityInput, staff);
+    expect(staleEligibility.status()).toBe(422);
+    expect(await staleEligibility.text()).toContain('The saved progress review does not match');
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: /^Recorded reviews ·/ }).click();
     await page.getByRole('button', { name: /^Open review ·/ }).click();
     await expect(page.getByRole('region', { name: 'Recorded progress summary', exact: true })).toContainText('A complete course-group placement was found.');
+    await expect(page.getByRole('button', { name: 'Use this review for graduation eligibility' })).toHaveCount(0);
     expect(await page.locator('main').innerText()).not.toContain('confidential');
     const originalEvaluation = await json(page, `/portal/api/students/${state.ids.student}/programs/${state.pursuit}/graduation/evaluation/`, { version: 1 }, {});
     expect(originalEvaluation.eligible).toBe(true);
+    expect(originalEvaluation).not.toHaveProperty('progress_reference');
     expect(JSON.stringify(originalEvaluation)).not.toContain('confidential');
     const refused = await post(office, base + 'graduation/review/', { action: 'confer', request: {},
         reason: 'Fictional changed-source conferral must be refused.' }, staff);
     expect(refused.status()).toBe(422);
-    expect(await refused.text()).toContain('Record a fresh eligibility decision');
+    expect(await refused.text()).toContain('Record a new eligibility decision');
     await json(office, adjustments + 'commit/', waiver); await json(office, adjustments + 'commit/', reduced); await json(office, records + 'confirm/', recorded);
     expect(await facts(page)).toEqual(current);
     const history = await json(office, adjustments + 'history/', {});

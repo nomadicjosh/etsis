@@ -9,20 +9,44 @@ use Domain\AcademicRecord\RemovedAttemptArchive;
 use Domain\AcademicRecord\Service\RemovedAttemptCorrectionService;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Service\ReviewProof;
 use Infrastructure\Persistence\Repository\SqlAcademicCreditRepository;
 use Domain\AcademicRecord\ValueObject\RemovedAttemptArchiveId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
+use Domain\Shared\Operations\MaintenanceMode;
+use Domain\Shared\Operations\MaintenanceState;
 use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
+use Infrastructure\Persistence\Repository\SqlSectionVersionRepository;
+use Infrastructure\Projection\SqlRegistrationRoutingRecovery;
 use PHPUnit\Framework\TestCase;
 use SisFixture;
 
 final class RemovedAttemptArchiveTest extends TestCase
 {
+    private ?\Tests\Support\WorkflowRecoveryFixture $native = null;
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
+    private function fixture(): SisFixture
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') !== '1') {
+            return new SisFixture();
+        }
+        require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+        $this->native = new \Tests\Support\WorkflowRecoveryFixture();
+        return $this->native->sis;
+    }
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/SisFixture.php';
@@ -30,7 +54,7 @@ final class RemovedAttemptArchiveTest extends TestCase
 
     public function testReviewedCorrectionAndRetryDoNotChangeALaterRegistration(): void
     {
-        $sis = new SisFixture();
+        $sis = $this->fixture();
         $student = $sis->student()->id;
         $section = $sis->section()->id;
         $enrollment = $sis->service->register($student, $section)->id;
@@ -56,8 +80,9 @@ final class RemovedAttemptArchiveTest extends TestCase
         self::assertNotNull($financialHead);
         self::assertSame('reversed', $dropReceipt['course_charge']);
         $corrections = $this->corrections($sis);
-        $tables = ['sis_academic_credits', 'sis_enrollments', 'sis_student_accounts', 'sis_registration_streams'];
+        $tables = ['sis_academic_credits', 'sis_enrollments', 'sis_student_accounts'];
         $before = array_map($sis->sql->rows(...), $tables);
+        $routes = $sis->sql->rows('sis_registration_streams');
         $view = $corrections->view($student, $section, $enrollment);
         $reason = 'Fictional archived registration evidence.';
         $review = $corrections->review($student, $section, $enrollment, $view['expected_version'], 4500, $reason);
@@ -73,9 +98,14 @@ final class RemovedAttemptArchiveTest extends TestCase
             $review['review_token'],
         );
         $saved = $confirm();
+        self::assertSame($student->value, $saved['student_id']);
+        self::assertSame($section->value, $saved['section_id']);
+        self::assertSame($enrollment->value, $saved['enrollment_id']);
         self::assertSame(4500, $saved['registered_milli']);
         self::assertSame($saved, $confirm());
         self::assertSame($saved, $corrections->receipt($student, $section, $enrollment, $operation));
+        $receiptReads = $sis->sql->rows('sis_audit', ['action' => 'registration.archived_credits_receipt_read']);
+        self::assertSame([$enrollment->value], array_column($receiptReads, 'subject_id'));
         $next = $corrections->review($student, $section, $enrollment, 1, 4200, $reason);
         $nextReceipt = $corrections->confirm(
             $student,
@@ -90,6 +120,7 @@ final class RemovedAttemptArchiveTest extends TestCase
         self::assertSame(4500, $nextReceipt['previous_registered_milli']);
         self::assertSame($saved, $confirm());
         self::assertSame($before, array_map($sis->sql->rows(...), $tables));
+        self::assertSame($routes, $sis->sql->rows('sis_registration_streams'));
         self::assertSame($financialHead->hash, $history->latest($financialStream)?->hash);
         self::assertSame($dropReceipt, $sis->drops->receipt($dropOperation, $student));
         $balance = $sis->accounts->get($account);
@@ -97,16 +128,75 @@ final class RemovedAttemptArchiveTest extends TestCase
         self::assertTrue($balance->entry($enrollment)['reversed']);
         self::assertFalse($balance->entry($replacement->id)['reversed']);
         self::assertSame(4200, $corrections->view($student, $section, $enrollment)['archived_registered_milli']);
-        $history = $corrections->history($student, $section, $enrollment);
-        self::assertNull($history['next_cursor']);
-        self::assertSame([3000, 4500], array_column($history['items'], 'previous_registered_milli'));
-        self::assertSame([4500, 4200], array_column($history['items'], 'registered_milli'));
-        self::assertArrayNotHasKey('reason', $history['items'][0]);
+        $chronology = $corrections->history($student, $section, $enrollment);
+        self::assertNull($chronology['next_cursor']);
+        self::assertSame([3000, 4500], array_column($chronology['items'], 'previous_registered_milli'));
+        self::assertSame([4500, 4200], array_column($chronology['items'], 'registered_milli'));
+        self::assertArrayNotHasKey('reason', $chronology['items'][0]);
+
+        $creditRoute = $sis->sql->one('sis_academic_credit_streams', ['enrollment_id' => $enrollment->value]);
+        $credit = new EntityId($creditRoute['id']);
+        $mode = $this->createStub(MaintenanceMode::class);
+        $mode->method('status')->willReturn(MaintenanceState::down(300, $sis->clock->now()));
+        $repair = new SqlRegistrationRoutingRecovery(
+            $sis->sql,
+            $history,
+            $sis->registration,
+            new SqlSectionVersionRepository($sis->sql),
+            $sis->enrollmentLedger(),
+            $sis->academicCredits(),
+            $mode,
+            $sis->transactions,
+        );
+        $removedRoute = $sis->sql->one('sis_registration_streams', ['id' => $enrollment->value]);
+        $replacementRoute = $sis->sql->one('sis_registration_streams', ['id' => $replacement->id->value]);
+        $sis->sql->execute('DELETE FROM sis_academic_credit_streams WHERE id = ?', [$credit->value]);
+        $sis->sql->update('sis_registration_streams', ['last_sequence' => 99], ['id' => $enrollment->value]);
+        try {
+            $corrections->receipt($student, $section, $enrollment, $operation);
+            self::fail('The correction receipt was returned without verified academic routing.');
+        } catch (RecordNotFoundException) {
+            self::assertSame('needs_reconciliation', $repair->run($enrollment, $credit, false, 500));
+        }
+        self::assertSame('applied', $repair->run($enrollment, $credit, true, 500));
+        self::assertSame('ready', $repair->run($enrollment, $credit, false, 500));
+        self::assertSame($saved, $corrections->receipt($student, $section, $enrollment, $operation));
+        self::assertSame($chronology, $corrections->history($student, $section, $enrollment));
+        self::assertSame($dropReceipt, $sis->drops->receipt($dropOperation, $student));
+        self::assertSame($creditRoute, $sis->sql->one('sis_academic_credit_streams', ['id' => $credit->value]));
+        self::assertSame($removedRoute, $sis->sql->one('sis_registration_streams', [
+            'id' => $enrollment->value,
+        ]));
+        self::assertSame($replacementRoute, $sis->sql->one('sis_registration_streams', [
+            'id' => $replacement->id->value,
+        ]));
+        self::assertSame($before, array_map($sis->sql->rows(...), $tables));
+        self::assertSame($financialHead->hash, $history->latest($financialStream)?->hash);
+
+        $budget = new HistoryReadBudget();
+        $closure = $sis->enrollmentLedger()->earlyRemoval($enrollment, $student, $section, $sis->term, $budget);
+        [, $academic] = $sis->academicCredits()->decisionRecord($student, $section, $enrollment, true, $budget);
+        foreach ([$closure->operation->value, $academic->decision()] as $sourceOperation) {
+            $sourceReceipt = $sis->sql->one('sis_history_operations', ['id' => $sourceOperation]);
+            $sis->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$sourceOperation]);
+            $auditBefore = $sis->sql->rows('sis_audit', ['action' => 'registration.archived_credits_receipt_read']);
+            try {
+                $corrections->receipt($student, $section, $enrollment, $operation);
+                self::fail('The archive receipt was returned without a source operation receipt.');
+            } catch (CorruptHistoryException) {
+                self::assertSame($auditBefore, $sis->sql->rows('sis_audit', [
+                    'action' => 'registration.archived_credits_receipt_read',
+                ]));
+            } finally {
+                $sis->sql->insert('sis_history_operations', $sourceReceipt);
+            }
+        }
+        self::assertSame($saved, $corrections->receipt($student, $section, $enrollment, $operation));
     }
 
     public function testFailedAuditLeavesNoArchiveAndACompetingReviewBecomesStale(): void
     {
-        $sis = new SisFixture();
+        $sis = $this->fixture();
         $student = $sis->student()->id;
         $section = $sis->section()->id;
         $enrollment = $sis->service->register($student, $section)->id;
@@ -137,21 +227,81 @@ final class RemovedAttemptArchiveTest extends TestCase
             self::assertSame('Fictional audit failure.', $exception->getMessage());
         }
         self::assertSame($before, array_map($sis->sql->rows(...), $tables));
+        $closure = $sis->enrollmentLedger()->earlyRemoval(
+            $enrollment,
+            $student,
+            $section,
+            $sis->term,
+            new HistoryReadBudget(),
+        );
+        $changedSource = $this->createStub(AuditTrail::class);
+        $changedSource->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($sis, $closure): void {
+                $sis->audit->record($actor, $action, $subject);
+                $sis->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$closure->operation->value]);
+            },
+        );
+        try {
+            $confirm($this->corrections($sis, $changedSource), $review);
+            self::fail('The correction survived the loss of its source receipt during the final audit.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, array_map($sis->sql->rows(...), $tables));
+        }
         self::assertSame(4500, $confirm($corrections, $review)['registered_milli']);
+        $operation = new EntityId($review['operation_id']);
+        $beforeFailedReads = array_map($sis->sql->rows(...), $tables);
+        $reads = [
+            fn () => $broken->receipt($student, $section, $enrollment, $operation),
+            fn () => $broken->history($student, $section, $enrollment),
+        ];
+        foreach ($reads as $read) {
+            try {
+                $read();
+                self::fail('Private archive details were returned after a failed read audit.');
+            } catch (\RuntimeException $exception) {
+                self::assertSame('Fictional audit failure.', $exception->getMessage());
+            }
+        }
+        self::assertSame($beforeFailedReads, array_map($sis->sql->rows(...), $tables));
+        $actor = $sis->access->actor;
+        $differentActor = $sis->user();
+        $actorChange = $this->createStub(AuditTrail::class);
+        $actorChange->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($sis, $differentActor): void {
+                $sis->audit->record($actor, $action, $subject);
+                $sis->access->actor = $differentActor;
+            },
+        );
+        $unavailable = $this->corrections($sis, $actorChange);
+        $readsAfterActorChange = [
+            fn () => $unavailable->receipt($student, $section, $enrollment, $operation),
+            fn () => $unavailable->history($student, $section, $enrollment),
+        ];
+        $expected = array_map($sis->sql->rows(...), $tables);
+        foreach ($readsAfterActorChange as $read) {
+            try {
+                $read();
+                self::fail('The archive returned private details after the staff account changed.');
+            } catch (AccessDeniedException) {
+                self::assertSame($expected, array_map($sis->sql->rows(...), $tables));
+            } finally {
+                $sis->access->actor = $actor;
+            }
+        }
         $this->expectException(ConcurrentModificationException::class);
         $confirm($corrections, $competing);
     }
 
     public function testHistoryCursorKeepsItsOriginalHeadAfterAnotherCorrection(): void
     {
-        $sis = new SisFixture();
+        $sis = $this->fixture();
         $student = $sis->student()->id;
         $section = $sis->section()->id;
         $enrollment = $sis->service->register($student, $section)->id;
         $sis->service->drop($student, $section);
         $corrections = $this->corrections($sis);
         $reason = 'Fictional historical quantity evidence.';
-        $record = static function (int $version) use ($corrections, $student, $section, $enrollment, $reason): void {
+        $record = static function (int $version) use ($corrections, $student, $section, $enrollment, $reason): string {
             $milli = 3100 + $version;
             $review = $corrections->review($student, $section, $enrollment, $version, $milli, $reason);
             $corrections->confirm(
@@ -164,6 +314,7 @@ final class RemovedAttemptArchiveTest extends TestCase
                 $reason,
                 $review['review_token'],
             );
+            return $review['operation_id'];
         };
         for ($version = 0; $version < 21; ++$version) {
             $record($version);
@@ -171,7 +322,7 @@ final class RemovedAttemptArchiveTest extends TestCase
         $first = $corrections->history($student, $section, $enrollment);
         self::assertSame(range(1, 20), array_column($first['items'], 'version'));
         self::assertNotNull($first['next_cursor']);
-        $record(21);
+        $lastOperation = $record(21);
 
         $continued = $corrections->history($student, $section, $enrollment, $first['next_cursor']);
         self::assertSame([21], array_column($continued['items'], 'version'));
@@ -179,11 +330,14 @@ final class RemovedAttemptArchiveTest extends TestCase
         $fresh = $corrections->history($student, $section, $enrollment);
         $tail = $corrections->history($student, $section, $enrollment, $fresh['next_cursor']);
         self::assertSame([21, 22], array_column($tail['items'], 'version'));
+        $sis->sql->update('sis_history_operations', ['sealed_receipt' => 'corrupt'], ['id' => $lastOperation]);
+        $this->expectException(CorruptHistoryException::class);
+        $corrections->history($student, $section, $enrollment, $fresh['next_cursor']);
     }
 
     public function testProtectedArchiveReplayPreservesRemovedAcademicAndRegistrationFacts(): void
     {
-        $sis = new SisFixture();
+        $sis = $this->fixture();
         $student = $sis->student()->id;
         $section = $sis->section()->id;
         $enrollment = $sis->service->register($student, $section)->id;

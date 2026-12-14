@@ -1233,3 +1233,109 @@ test('owner reopens a waitlist change after tab loss and still reads the origina
     expect(await facts(page)).toEqual(later);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
+
+test('staff reopen a protected archived registered-credit correction after a later registration', async ({ page }) => {
+    const ids = await start(page, '?ceus=1');
+    await register(page);
+    const original = await facts(page);
+    await drop(page);
+    const removed = await facts(page);
+    await page.request.post('/fixture/registered-credit-authority/?restore=1');
+
+    const openArchive = async office => {
+        await office.setExtraHTTPHeaders(staff);
+        await openHistoryOnly(office);
+        await office.getByLabel('Enrollment reference', { exact: true }).fill(original.enrollment_id);
+        await office.getByRole('button', { name: 'Find enrollment in history', exact: true }).click();
+        await office.getByRole('button', { name: 'Correct archived registered credits', exact: true }).click();
+        return office.locator('#drawer-body');
+    };
+    const office = await page.context().newPage();
+    const drawer = await openArchive(office);
+    await drawer.getByLabel('Corrected registered credits', { exact: true }).fill('4.5');
+    await drawer.getByLabel('Reason and institutional evidence', { exact: true }).fill('Fictional retained registration evidence.');
+    await drawer.getByRole('checkbox', { name: /I verified the institutional registration evidence/ }).check();
+    await drawer.getByRole('button', { name: 'Review registered-credit correction', exact: true }).click();
+    const archive = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/`
+        + `${original.enrollment_id}/archived-registered-credits/`;
+    const competing = { expected_version: 0, registered_milli: 4000, reason: 'Fictional separate registration evidence.' };
+    const competingReview = await json(office, archive + 'review/', competing, staff);
+    await json(office, archive + 'confirm/', {
+        ...competing,
+        operation_id: competingReview.operation_id,
+        review_token: competingReview.review_token,
+    }, staff);
+    const stale = office.waitForResponse(response => response.url().endsWith(archive + 'confirm/'));
+    await drawer.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click();
+    expect((await stale).status()).toBe(409);
+    await expect(drawer.getByRole('button', { name: 'Confirm registered-credit correction', exact: true })).toBeDisabled();
+    await drawer.getByRole('button', { name: 'Revise correction', exact: true }).click();
+    await expect(drawer).toContainText('Reviewed archive quantity: 4.');
+    await expect(drawer.getByLabel('Corrected registered credits', { exact: true })).toHaveValue('4.5');
+    await expect(drawer.getByLabel('Reason and institutional evidence', { exact: true }))
+        .toHaveValue('Fictional retained registration evidence.');
+    const acknowledgement = drawer.getByRole('checkbox', { name: /I verified the institutional registration evidence/ });
+    await expect(acknowledgement).not.toBeChecked();
+    await acknowledgement.check();
+    await drawer.getByRole('button', { name: 'Review registered-credit correction', exact: true }).click();
+    const reference = await drawer.getByText(/^Registered-credit correction reference: /).textContent();
+    const operation = reference.split(' ').at(-1);
+    const confirmed = office.waitForResponse(response => response.url().endsWith('/archived-registered-credits/confirm/'));
+    await drawer.getByRole('button', { name: 'Confirm registered-credit correction', exact: true }).click();
+    expect((await confirmed).status()).toBe(200);
+    await expect(drawer.getByRole('button', { name: 'Back to removed attempt history', exact: true })).toBeVisible();
+    const corrected = await facts(page);
+    expect(corrected).toMatchObject({
+        enrollment_id: removed.enrollment_id,
+        credit_id: removed.credit_id,
+        financial_digest: removed.financial_digest,
+        events: removed.events + 2,
+    });
+    await office.close();
+
+    await register(page);
+    const replacement = await facts(page);
+    expect(replacement.enrollment_id).not.toBe(original.enrollment_id);
+    const fresh = await page.context().newPage();
+    const reopened = await openArchive(fresh);
+    const replacementReceipt = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/`
+        + `${replacement.enrollment_id}/archived-registered-credits/receipts/${operation}/`;
+    await json(fresh, replacementReceipt, undefined, staff, 404);
+    await reopened.getByRole('button', { name: 'Find saved registered-credit correction', exact: true }).click();
+    await reopened.getByLabel('Registered-credit correction reference', { exact: true }).fill(operation.toLowerCase());
+    await reopened.getByRole('button', { name: 'Check saved registered-credit correction', exact: true }).click();
+    await expect(reopened).toContainText('4.5');
+    await expect(reopened).toContainText(operation);
+    await reopened.getByRole('button', { name: 'Back to removed attempt history', exact: true }).click();
+    await reopened.getByRole('button', { name: 'Correct archived registered credits', exact: true }).click();
+    await reopened.getByRole('button', { name: 'Archived registered-credit correction history', exact: true }).click();
+    await expect(reopened.getByRole('heading', { name: 'Archived registered-credit correction history', exact: true }))
+        .toBeFocused();
+    await expect(reopened.getByRole('article').last()).toContainText('4.5');
+    await reopened.getByRole('button', { name: 'Back to correction', exact: true }).click();
+    await reopened.getByRole('button', { name: 'Find saved registered-credit correction', exact: true }).click();
+    await reopened.getByLabel('Registered-credit correction reference', { exact: true }).fill(operation);
+    expect((await page.request.post('/fixture/registered-credit-authority/')).ok()).toBe(true);
+    const denied = fresh.waitForResponse(response => response.url().endsWith(`/receipts/${operation}/`));
+    await reopened.getByRole('button', { name: 'Check saved registered-credit correction', exact: true }).click();
+    expect((await denied).status()).toBe(403);
+    await expect(reopened).toContainText('Private workflow details have been cleared');
+    await expect(reopened).not.toContainText('4.5');
+    expect((await page.request.post('/fixture/registered-credit-authority/?restore=1')).ok()).toBe(true);
+    const verification = await openArchive(await page.context().newPage());
+    const verificationPage = verification.page();
+    await verification.getByLabel('Corrected registered credits', { exact: true }).fill('5');
+    await verification.getByLabel('Reason and institutional evidence', { exact: true })
+        .fill('Fictional evidence for a mismatched review response.');
+    await verification.getByRole('checkbox', { name: /I verified the institutional registration evidence/ }).check();
+    await verificationPage.route(`**${archive}review/`, async route => {
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        const plan = await response.json();
+        await route.fulfill({ response, json: { ...plan, enrollment_id: replacement.enrollment_id } });
+    }, { times: 1 });
+    await verification.getByRole('button', { name: 'Review registered-credit correction', exact: true }).click();
+    await expect(verification).toContainText('Private workflow details have been cleared');
+    await expect(verification.getByRole('button', { name: 'Confirm registered-credit correction', exact: true })).toHaveCount(0);
+    expect(await facts(page)).toEqual(replacement);
+});

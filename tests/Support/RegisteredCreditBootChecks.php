@@ -127,6 +127,16 @@ $archiveReview = $archiveRequest('review', $archiveBody);
 $archiveCommand = $archiveBody + array_intersect_key($archiveReview, array_flip(['operation_id', 'review_token']));
 $archiveReceipt = $archiveRequest('confirm', $archiveCommand);
 $archiveHistory = $archiveRequest('history');
+$archiveScope = [
+    'student_id' => $student->id->value,
+    'section_id' => $removed->sectionId->value,
+    'enrollment_id' => $removed->id->value,
+];
+foreach ([$archived, $archiveReview, $archiveReceipt, $archiveHistory] as $response) {
+    if (array_intersect_key($response, $archiveScope) != $archiveScope) {
+        throw new RuntimeException('The archived correction response lost its original attempt scope.');
+    }
+}
 $receiptResponse = $app->router->match($get->withUri(new \Laminas\Diactoros\Uri(
     'https://campus.example.invalid' . $archiveBase . 'receipts/' . $archiveReceipt['operation_id'] . '/',
 )));

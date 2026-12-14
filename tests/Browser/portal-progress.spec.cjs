@@ -46,6 +46,7 @@ async function fixture(page,options={}) {
         if (options.evaluationUnknown && data.allocation) data.allocation.eligibility_issues = ['evaluation_date_unknown'];
         if (options.recencyContext && data.allocation) data.allocation.groups[0].work_eligibility_context = options.recencyContext;
         if (options.sourceUnknown && data.allocation) data.allocation.eligibility_issues = ['transfer_institution_unknown'];
+        if (options.completionUnknown && data.allocation) data.allocation.eligibility_issues = ['completion_date_unknown'];
         if (options.recencyUnknown && data.allocation) data.allocation.eligibility_issues = ['pursuit_start_unknown'];
         if (options.evidence && data.allocation) {
             data.records.forEach((record,i)=>Object.assign(record,{
@@ -698,6 +699,25 @@ for (const unknown of [false, true]) test(`student course-age explanation uses $
     expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);
 });
 
+
+test('student progress explains how to resolve missing completion evidence', async ({ page }) => {
+    const fixtureState = await fixture(page, {
+        completionUnknown: true,
+        groupEligibility: {
+            credit_origin: 'institutional',
+            completed_from: '2026-08-08',
+            completed_through: '2026-08-10',
+        },
+    });
+    await page.getByRole('button', { name: 'Review progress · BSCS · 26/FA', exact: true }).click();
+    await page.getByRole('button', { name: 'Open degree progress guide', exact: true }).click();
+    const guide = page.getByRole('complementary', { name: 'Degree progress guide', exact: true });
+    await expect(guide).toContainText('Review actual completion dates');
+    await expect(guide).toContainText('Ask the registrar to verify actual completion dates');
+    await page.setViewportSize({ width: 320, height: 1000 });
+    await accessible(page);
+    expect(fixtureState.errors).toEqual([]);
+});
 
 test('student sending-institution rule explains exclusions and missing retained evidence', async ({page}) => {
     const f = await fixture(page, {sourceUnknown:true, groupEligibility:{credit_origin:'any',

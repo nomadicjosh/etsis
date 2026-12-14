@@ -51,6 +51,7 @@ final class StudentGroupGraduationJourneySetup
             'admin:dashboard', 'sis:student:read', 'sis:person:manage', 'sis:degree-audit:assign',
             'sis:gradebook:manage', 'sis:gradebook:amend', 'sis:graduation:review',
             'sis:graduation:confer', 'sis:transcript:manage',
+            'sis:degree-audit:record',
         ]);
         $sis->fees()->savePolicy('transcript', 1, 0, 'USD', true);
         return ['checked_authority' => true, 'second_graduate_owner' => $second->ownerUserId->value,

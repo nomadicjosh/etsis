@@ -28,6 +28,15 @@ async function recoverCredentialByReading(page, base, reference, action) {
 const credentialReference = async page =>
     (await page.getByText(/^Credential decision reference: /).textContent()).split(' ').at(-1);
 
+async function recordProgress(page, ids) {
+    const path = `/sis/students/${ids.student}/programs/${ids.pursuit}/degree-requirements/records/`;
+    const review = await post(page, path + 'review/', { reason: 'Fictional final degree progress evidence.' }, staff);
+    expect(review.status()).toBe(200);
+    const progress = await review.json();
+    expect((await post(page, path + 'confirm/', progress, staff)).status()).toBe(200);
+    return progress.operation_id;
+}
+
 test('registrar graduation survives a lost response and owners retain original evidence after correction and revocation', async ({ page }) => {
     test.setTimeout(90000);
     const errors = [];
@@ -42,6 +51,7 @@ test('registrar graduation survives a lost response and owners retain original e
     const before = await facts(page);
     await page.setExtraHTTPHeaders(staff);
     await page.goto('/admin/');
+    const progressReference = await recordProgress(page, ids);
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.locator('#directory-search').fill('Fictional');
     await page.locator('#directory-search').press('Enter');
@@ -51,11 +61,14 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.getByLabel('Credential title', { exact: false }).fill('Fictional completion certificate');
     await page.getByLabel('Graduation date', { exact: false }).fill('2027-12-20');
     await page.getByLabel('Graduation term', { exact: false }).selectOption(ids.term);
+    await page.getByLabel('Saved degree progress reference (optional)', { exact: true })
+        .fill(progressReference.toLowerCase());
     await page.getByLabel('I verified the institution’s other graduation requirements and release clearances.', { exact: true }).check();
     await page.getByLabel('I reviewed any earlier-history gaps and verified the supporting records.', { exact: true }).check();
     await page.getByLabel('Reason and supporting evidence', { exact: false }).fill('Fictional verified academic and office clearances.');
     await page.getByRole('button', { name: 'Review decision', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('all supported academic minimums are satisfied');
+    await expect(page.locator('#drawer-body')).toContainText(`Saved degree progress reference: ${progressReference}`);
     const evaluationReviewText = await page.getByText(/^Evaluation reference: /).textContent();
     const reference = evaluationReviewText.split(' ').at(-1);
     const receiptPath = `${base}evaluation-receipts/${reference}/`;
@@ -76,6 +89,7 @@ test('registrar graduation survives a lost response and owners retain original e
     await expect(retryOriginal).toBeEnabled();
     await check.click();
     await expect(page.getByRole('heading', { name: 'Recorded graduation evaluation', exact: true })).toBeFocused();
+    await expect(page.locator('#drawer-body')).toContainText(`Saved degree progress reference: ${progressReference}`);
     expect(eligibilityPosts).toBe(1);
     await page.unroute(`**${base}confirm/`);
     await page.getByRole('button', { name: 'Back to current graduation record', exact: true }).press('Enter');
@@ -157,6 +171,7 @@ test('registrar graduation survives a lost response and owners retain original e
     await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
     await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
     await expect(page.locator('main')).toContainText(`Credential title: ${original.proposal.title}`);
+    await expect(page.locator('main')).not.toContainText(progressReference);
     await expect(page.locator('main')).not.toContainText('Fictional verified academic and office clearances.');
     const denied = await post(page, `${base}confirm/`, reviewed);
     expect(denied.status()).toBe(403);
@@ -192,8 +207,18 @@ test('registrar graduation survives a lost response and owners retain original e
     await staffHistory.locator('form').getByRole('button', { name: 'Find recorded evaluation', exact: true }).press('Enter');
     await expect(staffHistory).toContainText('Evaluation version: 1');
     await expect(staffHistory).toContainText(reference);
-    await staffHistory.getByRole('button', { name: 'Back to the history page', exact: true }).press('Enter');
-    await expect(staffFinder).toBeFocused();
+    const verifyCalculation = staffHistory.getByRole('button', { name: 'Verify recorded calculation', exact: true });
+    await page.route('**/graduation/verify-evaluation/', async route => {
+        const accepted = await route.fetch();
+        expect(accepted.status()).toBe(200);
+        await route.fulfill({ response: accepted, json: { ...await accepted.json(), version: 2 } });
+    }, { times: 1 });
+    await verifyCalculation.press('Enter');
+    await expect(page.getByText('This graduation record is no longer available to you. Reopen it from your authorized records.', {
+        exact: true,
+    }))
+        .toBeFocused();
+    await expect(verifyCalculation).toHaveCount(0);
     const fresh = await page.context().newPage();
     await fresh.setExtraHTTPHeaders(staff);
     await fresh.goto('/admin/workspace/students/');
@@ -202,6 +227,15 @@ test('registrar graduation survives a lost response and owners retain original e
     await recordAction(fresh, 'Graduation & credentials');
     await fresh.getByRole('button', { name: 'Credential decision history', exact: true }).click();
     const newHistory = fresh.locator('[data-graduation-history]');
+    const findEvaluation = newHistory.getByRole('button', { name: 'Find recorded evaluation', exact: true });
+    await findEvaluation.press('Enter');
+    await newHistory.getByLabel('Evaluation version or your saved reference', { exact: true }).fill(reference);
+    await newHistory.locator('form').getByRole('button', { name: 'Find recorded evaluation', exact: true }).press('Enter');
+    await newHistory.getByRole('button', { name: 'Verify recorded calculation', exact: true }).press('Enter');
+    await expect(newHistory.getByText('The original inputs reproduce the recorded calculation.', { exact: true }))
+        .toBeFocused();
+    await newHistory.getByRole('button', { name: 'Back to the history page', exact: true }).press('Enter');
+    await expect(findEvaluation).toBeFocused();
     const findDecision = newHistory.getByRole('button', { name: 'Find saved credential decision', exact: true });
     for (const [key, wording] of [[conferralReference, original.proposal.title],
         [correctionReference, 'Fictional corrected certificate'], [revocationReference, 'Credential revoked']]) {
@@ -236,6 +270,7 @@ test('registrar graduation survives a lost response and owners retain original e
     await expect(ownerHistory).toContainText(`Credential title: ${original.proposal.title}`);
     await expect(ownerHistory).toContainText('Evaluation version: 1');
     await expect(ownerHistory).not.toContainText(reference);
+    await expect(ownerHistory.getByRole('button', { name: 'Verify recorded calculation', exact: true })).toHaveCount(0);
     const beforeNotice = await facts(page);
     const reads = [];
     await page.route('**/portal/api/graduation-updates/*/read/', async route => {
@@ -293,4 +328,133 @@ test('registrar graduation survives a lost response and owners retain original e
     expect(await facts(page)).toEqual(beforeNotice);
     expect(errors).toEqual([]);
     expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
+});
+
+test('an owner reopens recorded graduation eligibility after completion evidence changes', async ({ page }) => {
+    const ids = await start(page, '?graduation=1');
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    await office.goto('/admin/');
+    const before = await facts(page);
+    const base = `/sis/students/${ids.student}/programs/${ids.pursuit}/graduation/`;
+    const progressReference = await recordProgress(office, ids);
+    const input = {
+        action: 'eligibility',
+        request: {
+            proposal: { title: 'Fictional saved certificate', awarded_on: '2027-12-20', term_id: ids.term, honors: '' },
+            attested: true,
+            history_acknowledged: true,
+            progress_reference: progressReference,
+        },
+        reason: 'Fictional confidential graduation evidence.',
+    };
+    const review = await post(office, base + 'review/', input, staff);
+    expect(review.status()).toBe(200);
+    const confirmation = await post(office, base + 'confirm/', await review.json(), staff);
+    expect(confirmation.status()).toBe(200);
+    const conferralInput = { action: 'confer', request: [], reason: 'Fictional authorized conferral review.' };
+    const conferralReview = await post(office, base + 'review/', conferralInput, staff);
+    expect(conferralReview.status()).toBe(200);
+    const staleConferral = await conferralReview.json();
+    await office.close();
+
+    expect((await page.request.post('/fixture/academic-source-authority/?kind=amend&restore=1')).ok()).toBe(true);
+    const registrar = await page.context().newPage();
+    await registrar.setExtraHTTPHeaders(staff);
+    await registrar.goto('/admin/');
+    const date = `/sis/sections/${ids.section}/students/${ids.student}/completion-date/`;
+    const correction = await post(registrar, date + 'review/', {
+        enrollment_id: before.enrollment_id,
+        version: 2,
+        completed_on: null,
+        reason: 'Fictional newer review found no verified completion date.',
+    }, staff);
+    expect(correction.status()).toBe(200);
+    const { review_token } = await correction.json();
+    expect((await post(registrar, date + 'commit/', { review_token }, staff)).status()).toBe(200);
+    const missingCompletion = await post(registrar, base + 'review/', input, staff);
+    expect(missingCompletion.status()).toBe(422);
+    expect(await missingCompletion.text()).toContain('Verify actual completion dates');
+    expect((await post(registrar, base + 'confirm/', staleConferral, staff)).status()).toBe(422);
+    expect((await post(registrar, base + 'review/', conferralInput, staff)).status()).toBe(422);
+
+    const retained = `/portal/student/${ids.student}/programs/${ids.pursuit}/graduation/?evaluation=1`;
+    await page.goto(retained);
+    const main = page.locator('main');
+    await expect(main).toContainText('Fictional saved certificate');
+    await expect(main).toContainText('This is the original eligibility evaluation, not a current credential or a new review.');
+    await expect(main).not.toContainText('Fictional confidential graduation evidence.');
+    await expect(main.getByRole('button', { name: 'Verify recorded calculation', exact: true })).toHaveCount(0);
+    expect((await post(page, base + 'verify-evaluation/', { version: 1 })).status()).toBe(403);
+
+    await registrar.goto('/admin/workspace/students/');
+    await registrar.locator('#directory-search').fill('Fictional');
+    await registrar.locator('#directory-search').press('Enter');
+    await registrar.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(registrar, 'Graduation & credentials');
+    await registrar.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await registrar.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    const verified = registrar.waitForResponse(response => response.url().endsWith(base + 'verify-evaluation/'));
+    await registrar.getByRole('button', { name: 'Verify recorded calculation', exact: true }).press('Enter');
+    const verification = await verified;
+    expect(verification.status()).toBe(200);
+    expect(verification.headers()['cache-control']).toContain('no-store');
+    expect(verification.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await verification.json()).toMatchObject({ version: 1, verified: true });
+    await expect(registrar.getByText('The original inputs reproduce the recorded calculation.', { exact: true }))
+        .toBeFocused();
+
+    const restored = await post(registrar, date + 'review/', {
+        enrollment_id: before.enrollment_id,
+        version: 3,
+        completed_on: '2027-12-16',
+        reason: 'Fictional verified completion evidence is now available.',
+    }, staff);
+    expect(restored.status()).toBe(200);
+    const restoreProof = await restored.json();
+    expect((await post(registrar, date + 'commit/', { review_token: restoreProof.review_token }, staff)).status()).toBe(200);
+    const staleProgress = await post(registrar, base + 'review/', input, staff);
+    expect(staleProgress.status()).toBe(422);
+    expect(await staleProgress.text()).toContain('The saved progress review does not match');
+    const refreshedProgressReference = await recordProgress(registrar, ids);
+    expect(refreshedProgressReference).not.toBe(progressReference);
+    await registrar.goto('/admin/workspace/students/');
+    await registrar.locator('#directory-search').fill('Fictional');
+    await registrar.locator('#directory-search').press('Enter');
+    await registrar.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await recordAction(registrar, 'Graduation & credentials');
+    await registrar.getByRole('button', { name: 'Review conferral', exact: true }).click();
+    await registrar.getByLabel('Reason and supporting evidence').fill(conferralInput.reason);
+    const outdatedReview = registrar.waitForResponse(response => response.url().endsWith(base + 'review/'));
+    await registrar.getByRole('button', { name: 'Review decision', exact: true }).click();
+    expect((await outdatedReview).status()).toBe(422);
+    await expect(registrar.getByText('Eligibility is incomplete or the inputs changed. Record a new eligibility decision.'))
+        .toBeVisible();
+    await expect(registrar.getByRole('button', { name: 'Confirm decision', exact: true })).toHaveCount(0);
+    const nextReview = await post(registrar, base + 'review/', {
+        ...input,
+        request: { ...input.request, progress_reference: refreshedProgressReference,
+            proposal: { ...input.request.proposal, title: 'Fictional refreshed certificate' } },
+    }, staff);
+    expect(nextReview.status()).toBe(200);
+    expect((await post(registrar, base + 'confirm/', await nextReview.json(), staff)).status()).toBe(200);
+    const freshConferral = await post(registrar, base + 'review/', conferralInput, staff);
+    expect(freshConferral.status()).toBe(200);
+    const conferred = await post(registrar, base + 'confirm/', await freshConferral.json(), staff);
+    expect(conferred.status()).toBe(200);
+    expect((await conferred.json()).action).toBe('confer');
+    await page.goto(retained.replace('evaluation=1', 'evaluation=2'));
+    await expect(main).toContainText('Fictional refreshed certificate');
+    await page.goto(retained);
+    await expect(main).toContainText('Fictional saved certificate');
+    await expect(main).not.toContainText('Fictional refreshed certificate');
+    await page.goto(retained.split('?')[0]);
+    await expect(main.getByRole('heading', { name: 'Fictional refreshed certificate', level: 3 })).toBeVisible();
+    await expect(main.getByRole('heading', { name: 'Fictional saved certificate', level: 3 })).toHaveCount(0);
+    const after = await facts(page);
+    expect(after).toMatchObject({
+        enrollment_id: before.enrollment_id,
+        credit_id: before.credit_id,
+        financial_digest: before.financial_digest,
+    });
 });

@@ -1793,3 +1793,18 @@ The connected journey records a genuine correction on a billed enrollment, early
 The active-attempt receipt journey still passes independently. PHP coverage verifies that another registrar cannot retrieve the original receipt and that the read leaves the removed projections and retained business facts unchanged.
 
 Passed **two connected journeys**, **33 focused browser checks** and **82 PHP tests / 541 assertions**. The connected archived finder also passed keyboard, 320-pixel reflow and automated accessibility checks. No schema, institutional data or protected writers changed. Policy and authorization for making a new correction to a removed attempt remain open.
+
+## Protected corrections after early removal
+
+The connected registration and CEU journeys use the SIS routes with fictional students and
+separately granted registrar duties. Staff record corrections for archived registered credits and
+for a numeric CEU award that was revoked before removal. Both journeys close the original tab,
+register the student again for the same section, and open the original attempt's receipt and
+correction history. The replacement registration, course charge and student-facing award records
+retain their own facts.
+
+The receipt checks cover the exact original scope, a lookup against the wrong attempt, and revoked
+staff authority. The CEU journey also refuses a completion date after the original award date,
+recovers a lost confirmation response, and clears the drawer when the response names a
+different enrollment. The PHP archive tests verify transactional rollback with a failed audit,
+stable paged history, and rejection of an unreadable saved operation receipt.

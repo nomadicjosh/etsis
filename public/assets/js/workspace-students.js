@@ -616,5 +616,5 @@ window.createWorkspaceStudents = function (ui) {
             exceptions: (path, resume) => ui.degreeAudit().specializationExceptions(path, resume) });
         return specializationRequirementsStudio.open(base, choice, back);
     }
-    return { student, specializations };
+    return { student, specializations, graduationFromProgress: graduation.fromRecordedProgress };
 };

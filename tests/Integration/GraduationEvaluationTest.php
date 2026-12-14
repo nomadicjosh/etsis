@@ -6,9 +6,12 @@ namespace Tests\Integration;
 
 use PHPUnit\Framework\TestCase;
 use Tests\Support\GraduationFixture;
+use Tests\Support\WorkflowRecoveryFixture;
 use Domain\Graduation\ValueObject\GraduationSchema;
 use Domain\Graduation\Service\GraduationService;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\DegreeAudit\Service\DegreeProgressRecordService;
+use Domain\DegreeAudit\Service\RecordedProgressReader;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -16,12 +19,115 @@ use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
+use Infrastructure\Persistence\Repository\SqlDegreeProgressRecordRepository;
+use Infrastructure\Persistence\Repository\SqlStudentRecordRepository;
+use Domain\Shared\Service\ReviewProof;
 
 final class GraduationEvaluationTest extends TestCase
 {
+    private ?WorkflowRecoveryFixture $native = null;
+
     public static function setUpBeforeClass(): void
     {
         require_once dirname(__DIR__) . '/Support/GraduationFixture.php';
+    }
+
+    protected function tearDown(): void
+    {
+        $this->native?->close();
+    }
+
+    public function testSavedProgressSupportsASeparateEligibilityDecisionOnlyForMatchingEvidence(): void
+    {
+        if (getenv('ETSIS_WORKFLOW_NATIVE_QUALIFICATION') === '1') {
+            require_once dirname(__DIR__) . '/Support/WorkflowRecoveryFixture.php';
+            $this->native = new WorkflowRecoveryFixture();
+        }
+        $f = new GraduationFixture(sis: $this->native?->sis);
+        $s = $f->sis;
+        $curriculum = $f->curriculum;
+        $records = new SqlDegreeProgressRecordRepository($s->sql);
+        $history = $curriculum->r->history;
+        $service = new DegreeProgressRecordService(
+            $f->progress(),
+            $records,
+            new SqlStudentRecordRepository($s->sql),
+            $curriculum->service,
+            $s->admissions,
+            $history,
+            $s->access,
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+            new ReviewProof($s->dropCipher, $s->clock),
+            new RecordedProgressReader($records, $history),
+        );
+        $progress = $service->review($curriculum->student, $curriculum->assignment, 'Fictional final progress review.');
+        $reference = new EntityId($progress['operation_id']);
+        $service->confirm(
+            $curriculum->student,
+            $curriculum->assignment,
+            $reference,
+            $progress['revision'],
+            $progress['reason'],
+            $progress['review_token'],
+        );
+        $request = ['proposal' => $f->proposal, 'attested' => true, 'history_acknowledged' => true,
+            'progress_reference' => $reference->value];
+        $eligibility = $f->review(request: $request);
+        self::assertNotSame($reference->value, $eligibility['operation_id']);
+        self::assertTrue($eligibility['summary']['eligible']);
+        $saved = $f->confirm($eligibility);
+        self::assertSame($reference->value, $this->read($f)['progress_reference']);
+        self::assertTrue($f->service->verifyEvaluation($curriculum->student, $curriculum->assignment, 1)['verified']);
+
+        $s->clock->time = $s->clock->time->modify('+1 day');
+        $request['proposal']['awarded_on'] = $s->clock->now()->format('Y-m-d');
+        try {
+            $f->review(request: $request);
+            self::fail('A saved progress review was reused for a different graduation date.');
+        } catch (ValidationException) {
+            self::assertTrue(
+                $f->service->verifyEvaluation($curriculum->student, $curriculum->assignment, 1)['verified'],
+            );
+        }
+        self::assertSame($saved, $f->confirm($eligibility));
+        $other = $f->anotherCandidate();
+        $other->confirm($other->review());
+        $group = $f->service->reviewGroup([
+            ['student_id' => $curriculum->student->value, 'pursuit_id' => $curriculum->assignment->value],
+            ['student_id' => $other->curriculum->student->value, 'pursuit_id' => $other->curriculum->assignment->value],
+        ], 'Fictional ceremony approval.');
+        $writes = 0;
+        $duringConferral = $f->afterSave(static function () use ($s, $reference, &$writes): void {
+            if (++$writes === 2) {
+                $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$reference->value]);
+            }
+        });
+        $beforeGroup = $f->facts();
+        try {
+            $f->service(records: $duringConferral)->confirmGroup($group['reviews']);
+            self::fail('The group conferred a credential after its linked progress receipt was lost.');
+        } catch (CorruptHistoryException) {
+            self::assertSame(2, $writes);
+            self::assertSame($beforeGroup, $f->facts());
+        }
+        self::assertCount(2, $f->service->confirmGroup($group['reviews'])['items']);
+
+        $progressReceipt = $s->sql->one('sis_history_operations', ['id' => $reference->value]);
+        self::assertNotNull($progressReceipt);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$reference->value]);
+        $before = $f->facts();
+        try {
+            $f->service->verifyEvaluation($curriculum->student, $curriculum->assignment, 1);
+            self::fail('Reproduction accepted the linked observation without its operation receipt.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, $f->facts());
+        } finally {
+            $s->sql->insert('sis_history_operations', $progressReceipt);
+        }
+        self::assertSame($reference->value, $this->read($f)['progress_reference']);
+        self::assertTrue($f->service->verifyEvaluation($curriculum->student, $curriculum->assignment, 1)['verified']);
     }
 
     public function testOriginalEvaluationRemainsAvailableAfterConferralAndNeverRecalculatesOrChangesFacts(): void
@@ -104,6 +210,58 @@ final class GraduationEvaluationTest extends TestCase
             GraduationSchema::hash($result['summary']),
         );
         self::assertTrue($result['eligible']);
+        $journal = $f->sis->sql->rows('sis_history_events');
+        $checked = $f->service->verifyEvaluation($f->curriculum->student, $f->curriculum->assignment, 1);
+        self::assertSame([
+            'student_id' => $result['student_id'],
+            'pursuit_id' => $result['pursuit_id'],
+            'channel' => 'staff',
+            'version' => 1,
+            'recorded_at' => $result['recorded_at'],
+            'verified' => true,
+        ], $checked);
+        $audit = $f->sis->sql->rows('sis_audit', ['action' => 'graduation.evaluation_verification_checked']);
+        self::assertSame([$f->curriculum->assignment->value], array_column($audit, 'subject_id'));
+        self::assertSame($journal, $f->sis->sql->rows('sis_history_events'));
+        $restored = $f->sis->academicDates()->review(
+            $f->curriculum->student,
+            $section,
+            new EntityId($row['source_id']),
+            '2026-08-02',
+            3,
+            'Fictional verified replacement completion evidence.'
+        );
+        $f->sis->academicDates()->commit($f->curriculum->student, $section, $restored['review_token']);
+        $fresh = $f->review();
+        $f->confirm($fresh);
+        $f->confirm($f->review('confer'));
+        $conferral = $f->sis->graduationReader()->load(
+            $f->curriculum->student,
+            $f->curriculum->assignment,
+            new HistoryReadBudget(),
+            3,
+        )->selectedDecision();
+        self::assertSame($fresh['operation_id'], $conferral['details']['eligibility_id']);
+        self::assertNotSame($review['operation_id'], $conferral['details']['eligibility_id']);
+        self::assertSame($result, $this->read($f));
+
+        $criteria = ['id' => $review['operation_id']];
+        $originalReceipt = $f->sis->sql->one('sis_history_operations', $criteria);
+        self::assertNotNull($originalReceipt);
+        $f->sis->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$review['operation_id']]);
+        $before = $f->facts();
+        try {
+            $f->service->verifyEvaluation($f->curriculum->student, $f->curriculum->assignment, 1);
+            self::fail('The original calculation was verified without its eligibility receipt.');
+        } catch (CorruptHistoryException) {
+            self::assertSame($before, $f->facts());
+        } finally {
+            $f->sis->sql->insert('sis_history_operations', $originalReceipt);
+        }
+        self::assertSame(
+            $checked,
+            $f->service->verifyEvaluation($f->curriculum->student, $f->curriculum->assignment, 1),
+        );
     }
 
     public function testActualOwnerGetsOnlyCuratedOriginalSummaryAndStaffCannotUseOwnershipBypass(): void
@@ -205,7 +363,7 @@ final class GraduationEvaluationTest extends TestCase
             };
             $before = $f->facts();
             try {
-                $f->service($audit)->evaluation($f->curriculum->student, $f->curriculum->assignment, 1, 'staff');
+                $f->service($audit)->verifyEvaluation($f->curriculum->student, $f->curriculum->assignment, 1);
                 self::fail('Failed final verification must return no private result.');
             } catch (\RuntimeException $exception) {
                 self::assertSame(match ($mode) {

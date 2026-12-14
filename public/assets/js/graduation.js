@@ -162,6 +162,7 @@ window.createGraduation = function (ui) {
         return bound(data,path) && data.version === version && typeof data.eligible === 'boolean' && proposal(data.proposal)
             && typeof data.recorded_at === 'string' && /^\d{4}-\d\d-\d\dT/.test(data.recorded_at)
             && Number.isFinite(Date.parse(data.recorded_at))
+            && (data.progress_reference === undefined || path.startsWith('/sis/') && id(data.progress_reference))
             && (!path.startsWith('/portal/') || data.institutional_review === undefined);
     }
 
@@ -199,6 +200,7 @@ window.createGraduation = function (ui) {
         const result = card(heading, text(`${t.recorded}: ${data.recorded_at}`),
             text(format('evaluation_version', { version: data.version })),
             data.evaluation_reference ? text(format('evaluation_reference', { reference: data.evaluation_reference })) : null,
+            data.progress_reference ? text(format('progress_reference', { reference: data.progress_reference })) : null,
             text(`${t.credential_title}: ${data.proposal.title}`), text(`${t.awarded_on}: ${data.proposal.awarded_on}`),
             text(data.eligible ? t.eligible : t.deferred));
         if (data.institutional_review) result.append(
@@ -206,6 +208,32 @@ window.createGraduation = function (ui) {
             text(`${t.history_acknowledged}: ${data.institutional_review.history_acknowledged ? t.confirmed : t.unconfirmed}`));
         result.append(window.renderRecordedDegreeProgress({ node, labels: t.evaluation_summary }, data.summary));
         return { result, heading };
+    }
+
+    function addEvaluationVerification(result, data, path, scope) {
+        const verification = node('p', { role: 'status', tabindex: -1 });
+        const verify = btn(t.verify_evaluation, async () => {
+            const live = () => active(scope) && scope.contains(result);
+            if (!live() || verify.disabled) return;
+            verify.disabled = true;
+            verification.textContent = t.verifying_evaluation;
+            try {
+                const checked = await request(path + 'verify-evaluation/', 'POST', { version: data.version });
+                if (!live()) return;
+                if (!bound(checked, path) || checked.version !== data.version
+                    || checked.recorded_at !== data.recorded_at || typeof checked.verified !== 'boolean') invalid();
+                verification.textContent = checked.verified ? t.evaluation_verified : t.evaluation_mismatch;
+            } catch (error) {
+                if (!live() || denied(error, scope, result)) return;
+                verification.textContent = t.evaluation_verification_failed;
+            } finally {
+                if (live()) {
+                    verify.disabled = false;
+                    verification.focus();
+                }
+            }
+        });
+        result.append(verify, verification);
     }
 
     function evaluation(item, path, scope) {
@@ -237,6 +265,7 @@ window.createGraduation = function (ui) {
                 if (!valid()) return;
                 if (!validEvaluation(data,path,item.evaluation_version)) invalid();
                 const {result,heading} = evaluationCard(data);
+                if (path.startsWith('/sis/')) addEvaluationVerification(result, data, path, scope);
                 panel.replaceChildren(result, dismiss);
                 heading.focus();
             } catch (error) {
@@ -359,6 +388,7 @@ window.createGraduation = function (ui) {
                         if (!live()) return;
                         if (version !== null && !validEvaluation(data,path,version)) invalid();
                         const {result,heading} = credentialLookup ? credentialDecisionCard(data) : evaluationCard(data);
+                        if (staff && !credentialLookup) addEvaluationVerification(result, data, path, scope);
                         content.replaceChildren(result);
                         notice.textContent = '';
                         focusRead(heading);
@@ -462,7 +492,7 @@ window.createGraduation = function (ui) {
         });
     }
 
-    async function open(student, pursuit, back, returnLabel = t.back, observed = null) {
+    async function open(student, pursuit, back, returnLabel = t.back, observed = null, progressSource = null) {
         const body = ui.openDrawer(t.title,t.details,{ record:null,studentId:student,pendingPrivacy:true });
         const returnControl = btn(returnLabel,() => active(body)
             && returnControl.closest('.offcanvas') === body.closest('.offcanvas') && back()); body.append(returnControl);
@@ -471,8 +501,15 @@ window.createGraduation = function (ui) {
             ui.bindPrivacy?.(body,student);
             root.append(card(node('h3',{class:'h5'},data.identity.name),text(data.identity.institutional_id)),text(t.help),status(data));
             const actions = node('div',{class:'inline-actions mb-3'});
-            if (data.can_review && !data.credential)
-                actions.append(btn(t.review_eligibility,guarded(() => edit(student,pursuit,data,'eligibility',back,null,returnLabel))));
+            if (data.can_review && !data.credential) {
+                const preset = progressSource ? {
+                    ...data.eligibility?.proposal,
+                    awarded_on: progressSource.summary.as_of_date,
+                    progress_reference: progressSource.id,
+                } : null;
+                actions.append(btn(t.review_eligibility, guarded(() =>
+                    edit(student, pursuit, data, 'eligibility', back, preset, returnLabel, progressSource))));
+            }
             if (data.can_confer) {
                 if (data.eligibility?.eligible) actions.append(btn(t.confer,guarded(() => edit(student,pursuit,data,'confer',back,null,returnLabel)),true));
                 if (data.credential) actions.append(btn(t.correct,guarded(() => edit(student,pursuit,data,'correct',back,null,returnLabel))),
@@ -492,21 +529,25 @@ window.createGraduation = function (ui) {
             s.term ? text(`${t.term}: ${s.term.code}`) : null,
             s.proposal?.honors ? text(`${t.honors}: ${s.proposal.honors}`) : null,
             s.eligible === null ? null : text(s.eligible ? t.eligible_summary : t.deferred_summary),
+            review.request?.progress_reference
+                ? text(format('progress_reference', { reference: review.request.progress_reference })) : null,
             s.progress ? node('ul', {}, ...s.progress.components.map(c => node('li', {},
                 c.context.name))) : null,
             s.closes_pursuit ? text(t.close_help) : null,
             review.action === 'revoke' ? text(t.revoke_help) : null);
     }
 
-    async function edit(student, pursuit, data, action, back, preset = null, returnLabel = t.back) {
+    async function edit(student, pursuit, data, action, back, preset = null, returnLabel = t.back, progressSource = null) {
         const names = { eligibility: t.review_eligibility, confer: t.confer, correct: t.correct, revoke: t.revoke };
         const body = ui.openDrawer(names[action], t.title);
-        body.append(btn(t.back, () => open(student, pursuit, back, returnLabel)), text(t.academic_help));
+        const reopen = () => open(student, pursuit, back, returnLabel, null, progressSource);
+        body.append(btn(t.back, reopen), text(t.academic_help));
         const existing = data.credential?.proposal || data.eligibility?.proposal || {};
         const fields = action === 'eligibility' ? [
             ['title', t.credential_title], ['awarded_on', t.awarded_on, 'date'], ['term_id', t.term, 'lookup', 'terms'],
             ['honors', t.honors, 'text', '', false], ['attested', t.attested, 'checkbox'],
             ['history_acknowledged', t.history_acknowledged, 'checkbox'],
+            ['progress_reference', t.progress_reference_label, 'text', '', false],
         ] : action === 'correct' ? [['title', t.credential_title], ['honors', t.honors, 'text', '', false]] : [];
         fields.push(['reason', t.reason, 'textarea']);
         const form = await ui.buildForm(fields, preset || { ...existing, awarded_on: existing.awarded_on || new Date().toLocaleDateString('en-CA') });
@@ -514,6 +555,7 @@ window.createGraduation = function (ui) {
         form.elements.reason.maxLength = 1000;
         for (const key of ['title', 'honors']) if (form.elements[key]) form.elements[key].maxLength = 200;
         if (form.elements.awarded_on) form.elements.awarded_on.max = new Date().toLocaleDateString('en-CA');
+        if (form.elements.progress_reference) form.elements.progress_reference.maxLength = 26;
         const content = card(action === 'eligibility' ? text(t.date_help) : null,
             action === 'correct' ? text(t.correct_help) : null, action === 'revoke' ? text(t.revoke_help) : null);
         while (form.firstChild) content.append(form.firstChild);
@@ -534,10 +576,14 @@ window.createGraduation = function (ui) {
                         awarded_on: values.awarded_on, term_id: values.term_id, honors: values.honors.trim() },
                         attested: values.attested, history_acknowledged: values.history_acknowledged }
                         : action === 'correct' ? { title: values.title.trim(), honors: values.honors.trim() } : {};
+                    if (action === 'eligibility' && values.progress_reference.trim()) {
+                        command.progress_reference = values.progress_reference.trim().toUpperCase();
+                    }
                     const ticket = ++revision;
                     const reviewed = await controls(body).guard(async () => {
                         const result = await request(base(student, pursuit) + 'review/', 'POST', { action, request: command, reason: values.reason });
-                        if (result.student_id !== student || result.pursuit_id !== pursuit)
+                        if (result.student_id !== student || result.pursuit_id !== pursuit
+                            || result.request?.progress_reference !== command.progress_reference)
                             throw Object.assign(new Error(controls(body).labels.denied), { status: 403 });
                         return result;
                     });
@@ -545,7 +591,7 @@ window.createGraduation = function (ui) {
                     const confirm = ui.openDrawer(t.review, t.title);
                     const inspect = async host => {
                         const fresh = await currentRecord(host, student, pursuit);
-                        if (active(host)) return open(student, pursuit, back, returnLabel, fresh);
+                        if (active(host)) return open(student, pursuit, back, returnLabel, fresh, progressSource);
                     };
                     confirmation(confirm, base(student, pursuit) + 'confirm/', reviewed,
                         [summary(reviewed), text(reviewed.reason), ...(action === 'eligibility' ? [
@@ -561,12 +607,17 @@ window.createGraduation = function (ui) {
                                         throw Object.assign(new Error(controls(host).labels.denied), { status: 403 });
                                     return current;
                                 });
-                                if (active(host)) return edit(student, pursuit, fresh, action, back, values, returnLabel);
+                                if (active(host))
+                                    return edit(student, pursuit, fresh, action, back, values, returnLabel, progressSource);
                             }, inspect,
                             verify: host => currentRecord(host, student, pursuit),
                             checkSaved: action === 'eligibility' ? {
                                 label: t.check_saved_evaluation, failed: t.check_saved_evaluation_failed,
-                                read: async () => ({evaluation:await readEvaluationReference(base(student,pursuit),reviewed.operation_id)}),
+                                read: async () => {
+                                    const evaluation = await readEvaluationReference(base(student, pursuit), reviewed.operation_id);
+                                    if (evaluation.progress_reference !== reviewed.request.progress_reference) invalid();
+                                    return { evaluation };
+                                },
                             } : {
                                 label: t.check_saved_credential_decision, failed: t.check_saved_credential_failed,
                                 read: async () => ({decision:await readCredentialDecision(base(student,pursuit),reviewed.operation_id,action)}),
@@ -831,6 +882,10 @@ window.createGraduation = function (ui) {
         });
         await load({after:saved.after,trail:[...saved.trail]},Boolean(saved.focus),observed);
     }
-    return { open, queue, owner, ownerEvaluation };
+    function fromRecordedProgress(student, pursuit, source, back) {
+        if (!id(source?.id) || !date(source?.summary?.as_of_date)) invalid();
+        return open(student, pursuit, back, t.back_recorded_progress, null, source);
+    }
+    return { open, queue, owner, ownerEvaluation, fromRecordedProgress };
 };
 window.graduationEvaluationSequence = 0;

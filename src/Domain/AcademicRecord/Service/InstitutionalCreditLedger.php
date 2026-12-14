@@ -829,7 +829,8 @@ final readonly class InstitutionalCreditLedger
             }
             if ($root->playhead() >= 2000) {
                 throw new ValidationException([[
-                    'field' => 'mode', 'message' => trans('The grade-change policy reached its retained history limit.'),
+                    'field' => 'mode',
+                    'message' => trans('The grade-change policy reached its retained history limit.'),
                 ]]);
             }
             $this->changes->savePolicy($mode, $revision);
@@ -1933,11 +1934,14 @@ final readonly class InstitutionalCreditLedger
         if (
             !$closure->event instanceof \Domain\Registration\Event\EnrollmentWasClosed ||
             $closure->event->payload()['policy']['remove_current'] !== true ||
+            $closure->operation === null ||
+            $closure->operation->value !== $closure->event->payload()['decision_id'] ||
             (string) $closure->event->aggregateId() !== ($root->credit()['source_id'] ?? null) ||
             (string) $root->aggregateId() !== $credit->value ||
             !$drop?->event instanceof InstitutionalCreditWasDropped ||
             $drop->event->playhead() !== $root->playhead() ||
             $drop->event->payload()['decision_id'] !== $root->decision() ||
+            $drop->operation === null || $drop->operation->value !== $root->decision() ||
             $drop->event->payload()['outcome']['delete_records'] !== true ||
             $effective === null || $drop->context->effectiveAt != $effective ||
             $closure->context->actor === null ||
@@ -1946,6 +1950,12 @@ final readonly class InstitutionalCreditLedger
             $drop->context->correlation?->value !== $closure->context->correlation->value
         ) {
             throw new CorruptHistoryException();
+        }
+        foreach ([$closure->operation, $drop->operation] as $operation) {
+            $budget->checkTime();
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
         }
         $budget->checkTime();
         return $effective;
