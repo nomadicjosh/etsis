@@ -55,10 +55,11 @@ async function register(page, section, assignment = null) {
     await expect(page.getByRole('dialog')).toBeHidden();
     return { command, receipt: await response.json() };
 }
-async function setup(page, placement = false) {
+async function setup(page, placement = false, unbound = false) {
     const errors = [];
     page.on('pageerror', (error) => errors.push(error.message));
-    const ids = await start(page, '?hiatus=1&academic_read_recovery=1' + (placement ? '&course_placement_recovery=1' : '')),
+    const ids = await start(page, '?hiatus=1&academic_read_recovery=1' + (placement ? '&course_placement_recovery=1' : '')
+        + (unbound ? '&course_placement_unbound=1' : '')),
         registration = await register(page, ids.section),
         office = await page.context().newPage();
     office.on('pageerror', (error) => errors.push(error.message));
@@ -75,8 +76,8 @@ async function setup(page, placement = false) {
 }
 
 const raw = '  Fictional protected selection reason. <img src=x>\n';
-async function prepare(page, placement = false) {
-    const state = await setup(page, placement),
+async function prepare(page, placement = false, unbound = false) {
+    const state = await setup(page, placement, unbound),
         { office, ids } = state;
     const programs = await json(
         office,
@@ -127,8 +128,8 @@ function stable(value) {
     const { events, history_digest, ...rest } = value;
     return rest;
 }
-async function ready(page, placement = false) {
-    const state = await prepare(page, placement);
+async function ready(page, placement = false, unbound = false) {
+    const state = await prepare(page, placement, unbound);
     state.degree = `/sis/students/${state.ids.student}/programs/${state.assignment}/degree-requirements/`;
     return state;
 }
@@ -164,8 +165,8 @@ async function openRequirements(state) {
 }
 const decision = (page, n) =>
     page.getByRole('heading', { name: `Decision ${n}`, exact: true });
-async function startWork(page, placement = false) {
-    const state = await ready(page, placement);
+async function startWork(page, placement = false, unbound = false) {
+    const state = await ready(page, placement, unbound);
     state.assigned = await assign(
         state,
         state.ids.degree_requirements_1,
@@ -490,4 +491,56 @@ test('real placement read-duty loss clears the selected pursuit and rejects an o
     expect(owner).toMatchObject({ student_id: ids.student, assignment_id: state.assignment,
         read_mode: 'course_group_placement', outcome: 'feasible' });
     expect(await facts(page)).toEqual(before); expect(state.errors).toEqual([]);
+});
+
+test('student resolves an unknown course publication through reviewed registrar evidence', async ({ page }) => {
+    const state = await startWork(page, true, true);
+    const { office, ids, assignment, work } = state;
+    await register(page, ids.placement_section);
+    await initialGrade(state, ids.placement_section);
+    const before = await facts(page);
+    const original = await json(office, work + 'allocation/', {});
+    expect(original.outcome).toBe('needs_review');
+    expect(original.issues).toContain('course_version_unknown');
+
+    const progress = `/portal/api/students/${ids.student}/programs/${assignment}/degree-progress/`;
+    const ownerBefore = await json(page, progress, {}, {});
+    expect(ownerBefore.allocation.eligibility_issues).toContain('course_version_unknown');
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await b(page, 'Open degree progress guide').click();
+    await b(page, 'What should I review next?').click();
+    const guide = page.getByRole('complementary', { name: 'Degree progress guide', exact: true });
+    await expect(guide).toContainText('Review the missing course publication');
+    await expect(guide).toContainText("Today's catalog cannot establish the earlier course publication.");
+    expect(await facts(page)).toEqual(before);
+
+    await student(state);
+    await b(office, 'View transcript').click();
+    const drawer = office.locator('#drawer-body');
+    const grade = drawer.getByRole('row').filter({ has: office.getByRole('cell', { name: 'A', exact: true }) })
+        .getByRole('button', { name: 'Review final grade', exact: true });
+    await grade.click();
+    const choices = office.waitForResponse(response => response.url().endsWith('/course-publication/choices/'));
+    await b(office, 'Review course publication').click();
+    const available = await choices;
+    expect(available.status()).toBe(200);
+    expect((await available.json()).items.map(item => item.version_id)).toContain(ids.degree_course_version);
+    await drawer.getByRole('combobox', { name: 'Accepted course publication', exact: true })
+        .selectOption(ids.degree_course_version);
+    await drawer.getByLabel('Reason and course-publication evidence')
+        .fill('Fictional retained academic evidence identifies this publication.');
+    await b(office, 'Review course publication acceptance').click();
+    const committed = office.waitForResponse(response => response.url().endsWith('/course-publication/commit/'));
+    await b(office, 'Confirm course publication acceptance').click();
+    expect((await committed).status()).toBe(200);
+
+    const after = await facts(page);
+    expect(stable(after)).toEqual(stable(before));
+    expect(after.events).toBe(before.events + 1);
+    expect((await json(office, work + 'allocation/', {})).outcome).toBe('feasible');
+    const ownerAfter = await json(page, progress, {}, {});
+    expect(ownerAfter.allocation.outcome).toBe('feasible');
+    expect(ownerAfter.allocation.eligibility_issues).not.toContain('course_version_unknown');
+    expect(JSON.stringify(ownerAfter)).not.toContain('Fictional retained academic evidence');
 });

@@ -16,7 +16,7 @@ use SisFixture;
 /** Published reference sections only; native owner HTTP creates every enrollment and academic result. */
 final class StudentAcademicReadJourneySetup
 {
-    public static function create(SisFixture $sis, bool $placement = false): array
+    public static function create(SisFixture $sis, bool $placement = false, bool $unbound = false): array
     {
         require_once __DIR__ . '/StudentSpecializationRequirementJourneySetup.php';
         $sis->gradeScale([
@@ -69,17 +69,18 @@ final class StudentAcademicReadJourneySetup
                 $section = $sis->section(fee: 0);
                 $version = $sis->publishCourse($section->courseId);
             }
-            $review = $bindings->review($section->id, $version, 'Fictional academic-read offering.');
-            $bindings->commit($section->id, $review['review_token']);
+            if (!$unbound || $n !== 0) {
+                $review = $bindings->review($section->id, $version, 'Fictional academic-read offering.');
+                $bindings->commit($section->id, $review['review_token']);
+            }
             $sections[] = $section->id->value;
         }
-        $permission = $sis->sql->rows('sis_access_permissions', ['name' => 'sis:gradebook:manage'], 1)[0];
-        new SqlAccessRepository($sis->sql)->assign(
-            GrantKind::UserPermission,
-            $sis->access->actor,
-            new EntityId($permission['id']),
-            true
-        );
+        $access = new SqlAccessRepository($sis->sql);
+        $permissions = $unbound ? ['sis:gradebook:manage', 'sis:gradebook:amend'] : ['sis:gradebook:manage'];
+        foreach ($permissions as $name) {
+            $permission = $sis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];
+            $access->assign(GrantKind::UserPermission, $sis->access->actor, new EntityId($permission['id']), true);
+        }
         return $result + ['academic_read_sections' => $sections, 'placement_section' => $sections[0]];
     }
 }

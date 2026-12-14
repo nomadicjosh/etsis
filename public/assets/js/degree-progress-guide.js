@@ -328,15 +328,26 @@ window.createDegreeProgressNextSteps = function (node, data) {
                 "Review course-group placement",
                 "Open course-group details to review shortages, competing uses or unavailable evidence. A search limit or unsupported rule does not prove that completion is impossible.",
             );
-        if ([...(data.allocation?.issues || []), ...(data.allocation?.eligibility_issues || [])].includes("completion_date_unknown"))
+        const placementEvidence = new Set([...(data.allocation?.issues || []), ...(data.allocation?.eligibility_issues || [])]);
+        if (placementEvidence.has("course_version_unknown"))
+            add(
+                "Review the missing course publication",
+                "Ask the registrar to verify which published course applies to the recorded work. Today's catalog cannot establish the earlier course publication.",
+            );
+        if (placementEvidence.has("course_version_differs"))
+            add(
+                "Review course publication equivalence",
+                "Ask the registrar whether the publication recorded for this work meets the selected requirement. A matching course code alone does not establish equivalence.",
+            );
+        if (placementEvidence.has("completion_date_unknown"))
             add("Review actual completion dates", "Ask the registrar to verify actual completion dates for this group's retained date or course-age rule. Posting terms and catalog dates cannot replace missing completion evidence.");
-        if ([...(data.allocation?.issues || []), ...(data.allocation?.eligibility_issues || [])].includes("evaluation_date_unknown"))
+        if (placementEvidence.has("evaluation_date_unknown"))
             add("Refresh the dated progress review", "Ask the registrar to refresh progress with its explicit review date. A recorded review keeps its original date; today's date cannot replace missing historical context.");
-        if ([...(data.allocation?.issues || []), ...(data.allocation?.eligibility_issues || [])].includes("pursuit_start_unknown"))
+        if (placementEvidence.has("pursuit_start_unknown"))
             add("Review the recorded pursuit start", "Ask the registrar to review the actual pursuit start selected with degree requirements. Today's date, term starts and anticipated completion cannot replace it. Temporary tests use that same recorded date.");
-        if ([...(data.allocation?.issues || []), ...(data.allocation?.eligibility_issues || [])].includes("transfer_institution_unknown"))
+        if (placementEvidence.has("transfer_institution_unknown"))
             add("Review retained transfer-source evidence", "Ask the registrar to review the award's recorded sending institution. Today's catalog or equivalency labels cannot replace missing retained evidence.");
-        if ([...(data.allocation?.issues || []), ...(data.allocation?.eligibility_issues || [])].includes("origin_unknown"))
+        if (placementEvidence.has("origin_unknown"))
             add("Review coursework origin", "Ask the registrar to verify the recorded institutional or transfer origin before applying this group's restriction.");
         if ((data.work_summary?.awaiting_grade_count || 0) > 0)
             add(
@@ -1219,7 +1230,7 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         }
         finally { if (control?.isConnected) control.disabled = false; }
     }
-    const reference = value => node("p", { class: "text-break" }, readLabels.reference, " ", node("code", {}, value));
+    const reference = value => node("p", { class: "text-break" }, readLabels.reference, " ", node("code", { class: "text-reset" }, value));
     function validateRecord(data, key) {
         if (data?.id !== key || typeof data.recorded_at !== "string" || !Number.isFinite(Date.parse(data.recorded_at))
             || !Array.isArray(data.summary?.components)) {

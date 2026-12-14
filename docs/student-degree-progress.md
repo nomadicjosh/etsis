@@ -115,6 +115,19 @@ The placement review also [explains clear shortfalls](student-course-placement.m
 
 **Refresh degree progress** requests a fresh review after registration, grade or approval changes. A grade correction changes refreshed current calculations; it does not mutate a previously returned snapshot. The snapshots are not retained audit evidence and must not be reused for a later command as if the student were still locked.
 
+### Review a missing or different course publication
+
+In the student portal, open **Degree progress guide → What should I review next?**. The guide
+distinguishes an unavailable course publication from a recorded publication that differs from
+the selected requirement. Ask the registrar to review the retained evidence for the affected work.
+
+When that evidence identifies a missing publication, authorized staff can open the student's
+transcript, select **Review final grade** for the affected work, then choose **Review course
+publication**. Select the verified publication, enter the reason and supporting evidence, and
+confirm the reviewed acceptance. A new progress review uses the accepted reference. The earlier
+grade, enrollment, and financial decisions remain recorded. If the evidence cannot establish
+the earlier publication, the work remains unresolved.
+
 Earlier unknown history and a changed matriculation cohort have explicit notices. The review checks available surviving sources, not absolute completeness of the historical archive. Missing historical equivalence, unsupported group rules and incomplete search results remain visible. A group search limit can leave independent minimum comparisons available, while returning no speculative group placement.
 
 ## Find sections for a missing named course

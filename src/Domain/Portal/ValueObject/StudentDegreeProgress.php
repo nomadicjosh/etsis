@@ -162,6 +162,8 @@ final readonly class StudentDegreeProgress
             "eligibility_issues" => array_values(
                 array_intersect($review["allocation"]["issues"] ?? [], [
                     "origin_unknown",
+                    "course_version_unknown",
+                    "course_version_differs",
                     "evaluation_date_unknown",
                     'transfer_institution_unknown',
                     "completion_date_unknown",

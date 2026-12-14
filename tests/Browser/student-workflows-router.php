@@ -574,7 +574,8 @@ try {
             require_once $root . '/tests/Support/StudentAcademicReadJourneySetup.php';
             $academic = Tests\Support\StudentAcademicReadJourneySetup::create(
                 $sis,
-                placement: ($_GET['course_placement_recovery'] ?? '') === '1'
+                placement: ($_GET['course_placement_recovery'] ?? '') === '1',
+                unbound: ($_GET['course_placement_unbound'] ?? '') === '1'
             ) + $academic;
         }
         if (($_GET['cohort_recovery'] ?? '') === '1') {
@@ -714,7 +715,7 @@ try {
                 'specialization_a', 'specialization_b', 'specialization_catalog', 'specialization_template',
                 'specialization_requirements_1', 'specialization_requirements_2', 'prior_credits', 'advisor_person',
                 'degree_template', 'degree_requirements_1', 'degree_requirements_2', 'academic_read_sections',
-                'placement_section',
+                'placement_section', 'degree_course_version',
                 'next_section', 'next_course_code', 'follow_sections', 'substitute_section',
                 'substitute_course', 'substitute_version', 'substitute_code',
                 'replacement_course', 'replacement_version', 'replacement_code', 'posting_term',
