@@ -19,6 +19,19 @@ The reason field is required and identified as such in the editor. A rejected re
 
 Score boundaries are inclusive, support three decimal places, and must lie between 0 and 100. Ranges cannot overlap, including shared endpoints. For adjacent continuous ranges use boundaries such as 93.000–96.999 and 97.000–100.000. Gaps are allowed and stay unmatched; there is no implicit rounding or guessed grade. The pure lookup returns a matching grade definition or an unknown result, without writing an award. A complete nonempty scale is required for approval. For example, D at 65–66% and F at 0–65% conflict at 65%. If 65% earns D, set F’s maximum to 64.999%; if 65% earns F, move D’s minimum above 65%. The institution chooses the boundary; the system never changes it automatically.
 
+## Verify a saved grading approval
+
+The review shows the grades, ranges, points, GPA and credit treatment, plus a **Grading approval reference**. Keep the reference in the authorized case record. A review alone does not publish the scale.
+
+- If the reply is interrupted, choose **Check saved grading approval**. This checks the original operation without submitting another decision. **Retry original request** sends the same reviewed request when the original result remains uncertain.
+- After closing the editor, reopen **Academic catalog → Curriculum → Grading scales** for an institutional approval. For a program override or a return to inheritance, open **Programs → the selected program → Program grading scale**. Enter the reference and choose **Find saved grading approval**.
+- Compare the reference, original version and number of definitions or the recorded return to the global scale. **Close grading receipt** clears it and returns focus to the reference field. The editor may show a newer scale. Looking up a receipt leaves an unsaved draft intact.
+- Only the original approver with current catalog management permission can check a receipt. A reference from a different scope or user returns no confirmation. A failed check does not establish that a submission failed.
+
+If a scale changes while you edit or review it, choose **Reload current grading scale**. Reloading replaces the draft. Review the new definitions before submitting. In particular, a program return to inheritance requires checking the actual global definitions. Another global publication after that review invalidates the pending approval. Once the program inherits the global scale, future global changes apply to new registrations.
+
+Registration keeps the applicable grading publication for the accepted attempt. For example, an enrollment registered with a program-specific NC keeps that choice after the program returns to a global scale with NP. A separate registration after an early drop uses the newly applicable scale. Neither receipt recovery nor changing the scale alters the earlier enrollment or its charges.
+
 ## Preservation and staged academic integration
 
 `GradingScaleWasChanged` schema 1 records global/program scale approvals and program returns to inheritance, with trusted actor, reason, expected stream version and retained predecessor. The current projection is verified against bounded replay. Review/commit uses private browser routes with CSRF, encrypted review tokens, same-actor checks, concurrency, exact-retry receipts and atomic journal/projection/audit writes. Authoring requires `sis:catalog:manage`. Corrupt/missing projections fail closed; reads do not automatically rebuild them.

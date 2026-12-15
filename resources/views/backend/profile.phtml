@@ -125,7 +125,9 @@ $flashMarkup = $flashMarkup ?? Codefy::$PHP->flash->display(print: false);
                         JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_THROW_ON_ERROR
                     ) ?>
                 </script>
-                <div id="profile-photo" class="mt-4"></div>
+                <?php if (isset($photoOwner)) : ?>
+                    <div id="profile-photo" class="mt-4" data-owner="<?= $this->esc($photoOwner) ?>"></div>
+                <?php endif; ?>
             </main>
         </div>
     </body>

@@ -552,13 +552,8 @@ final readonly class EnrollmentLedger
         EntityId $id,
         ?HistoryReadBudget $budget = null,
     ): array {
-        $budget ??= new HistoryReadBudget();
-        $root = $this->load($id, $budget);
-        $f = $root->facts() ?? throw new CorruptHistoryException();
-        $s = $root->source() ?? throw new CorruptHistoryException();
-        $page = $budget->page($this->history, $this->stream($id));
         $items = [];
-        foreach ($page->events as $stored) {
+        $collect = function (StoredEvent $stored) use (&$items): void {
             $e = $stored->event;
             $p = $e->payload();
             $items[] = [
@@ -580,7 +575,10 @@ final readonly class EnrollmentLedger
                         )->summary(),
                     ] : [],
             ];
-        }
+        };
+        $root = $this->load($id, $budget, observe: $collect);
+        $f = $root->facts() ?? throw new CorruptHistoryException();
+        $s = $root->source() ?? throw new CorruptHistoryException();
         return [
             "enrollment_id" => $id->value,
             "section_version_id" => $root->sectionVersion(),
@@ -680,6 +678,31 @@ final readonly class EnrollmentLedger
         return $stored;
     }
 
+    /** Caller has authorized the student and holds the enrollment's registration locks. */
+    public function currentClosure(EntityId $enrollment, EntityId $student, HistoryReadBudget $budget): StoredEvent
+    {
+        $root = $this->load($enrollment, $budget);
+        $facts = $root->facts();
+        if (
+            $root->provenance() !== 'registered' ||
+            ($facts['student_id'] ?? null) !== $student->value ||
+            !in_array($facts['status'], ['D', 'W'], true)
+        ) {
+            throw new RecordNotFoundException();
+        }
+        $budget->checkTime();
+        $stored = $this->history->latest($this->stream($enrollment));
+        $budget->checkTime();
+        if (
+            !$stored?->event instanceof EnrollmentWasClosed ||
+            $stored->event->playhead() !== $root->playhead() ||
+            $stored->event->payload()['decision_id'] !== $root->decision()
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return $stored;
+    }
+
     /** Caller verifies the tracked enrollment and holds its student lock before selecting a historical closure. */
     public function withdrawalAtSequence(
         EntityId $enrollment,
@@ -722,7 +745,23 @@ final readonly class EnrollmentLedger
     public function ownerOutcomeFacts(EntityId $id, EntityId $student, HistoryReadBudget $budget): array
     {
         $outcome = $this->recordedOutcome($id, $student, $budget, true) ?? throw new RecordNotFoundException();
-        return $outcome + ['term_code' => $this->records->termCode(new EntityId($outcome['facts']['term_id']))];
+        $source = $outcome['source'] ?? throw new CorruptHistoryException();
+        unset($outcome['source']);
+        $published = null;
+        if ($source['course_version_id'] !== null) {
+            $published = new \Domain\Catalog\Service\PublishedCourseReader($this->history)->version(
+                new EntityId($source['course_id']),
+                new EntityId($source['course_version_id']),
+                $budget,
+            )->definition;
+        }
+        return $outcome + [
+            'term_code' => $source['term_code'],
+            'section_code' => $source['section_code'],
+            'course_id' => $source['course_id'],
+            'course_code' => $published?->code,
+            'course_title' => $published?->title,
+        ];
     }
 
     private function recordedOutcome(
@@ -744,7 +783,7 @@ final readonly class EnrollmentLedger
             'decision_id' => $root->decision(),
             'revision' => $root->playhead(),
             'status' => $root->notificationStatus(),
-        ] + ($includeProvenance ? ['provenance' => $root->provenance()] : []);
+        ] + ($includeProvenance ? ['provenance' => $root->provenance(), 'source' => $root->source()] : []);
     }
 
     /** Internal recovery read. Retained routes, decisions and publications still have to verify. */

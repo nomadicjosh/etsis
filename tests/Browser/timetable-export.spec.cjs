@@ -33,7 +33,7 @@ for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) {
         expect(contents).not.toContain('Never render protected evidence');
         expect(state.calls.filter(call => call.path.endsWith('/export/'))).toEqual([{
             path: '/portal/api/timetable/export/',
-            data: { term_id: '00000000000000000000000001', date: '2026-08-01', view: 'month' },
+            data: { term_id: '00000000000000000000000001', date: '2026-08-01', view: 'month', revision: 'a'.repeat(64) },
             csrf: 'fictional-test-token',
         }]);
         await expect(card).toContainText('Calendar download started.');
@@ -84,7 +84,7 @@ test('a stalled calendar preparation times out and leaves the current view ready
 });
 
 for (const denied of [false, true]) {
-    test(`${denied ? 'access loss clears' : 'failed preparation preserves'} the private timetable without exposing error details`, async ({ page }) => {
+    test(`${denied ? 'access loss' : 'changed publication'} clears the private timetable without exposing error details`, async ({ page }) => {
         await trackBlobs(page);
         const state = await fixture(page);
         state.exportMode = denied ? 'denied' : 'failed';
@@ -95,8 +95,11 @@ for (const denied of [false, true]) {
             await expect(page.getByLabel('Academic term', { exact: true })).toHaveCount(0);
         } else {
             await expect(page.locator('.academic-timetable')).toContainText('The class calendar could not be prepared.');
-            await expect(page.getByRole('button', { name: 'Download class calendar (.ics)', exact: true })).toBeEnabled();
+            const download = page.getByRole('button', { name: 'Download class calendar (.ics)', exact: true });
+            await expect(download).toHaveCount(0);
             await expect(page.getByLabel('Academic term', { exact: true })).toBeVisible();
+            await page.getByRole('button', { name: 'Retry timetable view', exact: true }).press('Enter');
+            await expect(download).toBeEnabled();
         }
         await expect(page.locator('body')).not.toContainText('PRIVATE');
         expect(await page.evaluate(() => calendarBlobs.created)).toBe(0);

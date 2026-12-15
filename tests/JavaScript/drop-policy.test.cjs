@@ -1,26 +1,29 @@
 'use strict';
 const test = require('node:test'), assert = require('node:assert/strict');
-const fs = require('node:fs'), vm = require('node:vm');
 const { node, walk } = require('./support/elements.cjs');
 async function fixture({ changed = false, interrupted = false, legacy = false, reviewGate = null } = {}) {
     const window = {};
-    vm.runInNewContext(fs.readFileSync('public/assets/js/workspace-course-drops.js', 'utf8'), { window }, { timeout: 500 });
-    vm.runInNewContext(fs.readFileSync('public/assets/js/registration-drops.js', 'utf8'), { window }, { timeout: 500 });
+    const { workflows, messages: labels } = require('./support/workflows.cjs');
+    const context = workflows(window, ['registration-policy-receipts', 'registration-drops', 'workspace-course-drops']);
+    const lookup = context.document.getElementById;
+    context.document.getElementById = id => id === 'workspace-config'
+        ? { textContent: JSON.stringify({ notification_labels: labels('notification-labels') }) } : lookup(id);
+    const publication_id = '01K00000000000000000000091';
     const body = node('div');
     Object.defineProperty(body, 'childNodes', { get: () => body.children });
     const sent = [], messages = []; let backs = 0, commits = 0;
     const windows = [{ through: null, grade_code: 'W' }];
-    const definition = { grace_ends_on: '2026-08-15', timezone: 'America/Los_Angeles', windows };
+    const definition = { term_id: 'term', grace_ends_on: '2026-08-15', timezone: 'America/Los_Angeles', windows };
     const catalog = { term: { code: '26/FA', add_drop_ends_on: '2026-08-16' }, version: 0, windows,
         calendar_changed: changed, published: legacy ? null : definition, default_policy: false };
     const ui = window.createWorkspaceCourseDrops({ node: (...args) => { const e = node(...args); Object.defineProperty(e, "childNodes", { get: () => e.children }); return e; },
         request: async (path, method, data) => {
             sent.push({ path, method, data });
             if (path.endsWith('review/') && reviewGate) await reviewGate;
-            if (path.endsWith('review/')) return { definition, review_token: 'fictional-opaque-review' };
+            if (path.endsWith('review/')) return { definition, publication_id, version: 1, review_token: 'fictional-opaque-review' };
             if (path.endsWith('commit/')) {
                 if (interrupted && ++commits === 1) throw Error('Fictional connection interruption');
-                return { publication_id: 'fictional', version: 1 };
+                return { publication_id, version: 1 };
             }
             if (path.includes('history/')) return { items: [{ definition, version: 0, recorded_at: '2026-08-10',
                 observed_previous_policy: { windows: [{ through: null, grade_code: '<img>' }] } }], next_cursor: null };
@@ -45,9 +48,12 @@ test('publishing requires a separate review and keeps the opaque token for an un
     assert.match(f.body.textContent, /Completed drops/);
     assert.equal(f.sent.some(r => r.path.endsWith('commit/')), false);
     const publish = f.findButton('Publish policy');
-    await assert.rejects(publish.attributes.onclick({ currentTarget: publish }), /interruption/);
-    await publish.attributes.onclick({ currentTarget: publish });
-    assert.equal(f.backs(), 1);
+    await publish.events.click();
+    assert.equal(f.findButton('Revise').disabled, true);
+    assert.equal(f.findButton('Check saved publication').hidden, false);
+    await publish.events.click();
+    assert.equal(f.backs(), 0);
+    assert.match(f.body.textContent, /Saved policy publication/);
     const commands = f.sent.filter(r => r.path.endsWith('commit/'));
     assert.deepEqual(commands[0].data, commands[1].data);
     assert.equal(commands[0].data.review_token, 'fictional-opaque-review');

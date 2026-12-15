@@ -77,7 +77,7 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             if (state.evaluationGate) await state.evaluationGate;
             if (state.evaluationStatus) return route.fulfill({ status: state.evaluationStatus, json: { error: 'Fictional unavailable evaluation.' } });
             result = { student_id: path.split('/').at(-6), pursuit_id: path.split('/').at(-4),
-                channel: path.startsWith('/sis/') ? 'staff' : 'owner', version: 1, eligible: true, recorded_at: '2026-08-10T11:00:00Z', proposal, summary: retainedSummary,
+                channel: path.startsWith('/sis/') ? 'staff' : 'owner', version: 1, eligible: true, recorded_at: '2026-08-10T11:00:00Z', proposal, summary: structuredClone(retainedSummary),
                 ...(path.startsWith('/sis/') ? { institutional_review: { attested: true, history_acknowledged: true } } : {}) };
         }
         else if (path === '/sis/graduation-conferral/page/') {
@@ -96,7 +96,7 @@ async function fixture(page, { eligible = true, awarded = false, stale = false }
             if (state.confirmStatus) return route.fulfill({ status: state.confirmStatus, json: { error: 'Fictional unavailable confirmation.' } });
             if (state.stale) return route.fulfill({ status: 409, json: { error: 'Fictional candidate changed. Review again.' } });
             state.awarded = true; result = { items: data.reviews.map(r => ({ operation_id: r.operation_id })) };
-        } else if (path === '/portal/api/me/') result = { person: { id: id(5), given_name: 'Fictional', family_name: 'Learner' },
+        } else if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(5), given_name: 'Fictional', family_name: 'Learner' },
             students: [{ id: student, primary_program_id: program }], applications: [], accounts: [], news: [], restrictions: [], transcript_requests: [] };
         else if (path.endsWith('/degree-programs/')) result = { items: [{ id: pursuit, program_code: 'ARTS.UG', program_title: 'Fictional arts', term_code: '26/FA', status: 'closed' }], next_after: null };
         if (path.endsWith('/graduation/') && state.alterCurrent) state.alterCurrent(result);

@@ -9,6 +9,7 @@ use Domain\DegreeAudit\ValueObject\PursuitStart;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use StudentRequirementsFixture;
@@ -65,6 +66,35 @@ final class StudentRequirementsConfirmationTest extends TestCase
             $f->service->view($f->student, $f->assignment)['selection']['pursuit_started_on']
         );
         self::assertSame($later, $this->snapshot($f));
+    }
+
+    public function testReceiptKeepsTheOriginalAssignmentAndChecksCurrentReviewerAuthority(): void
+    {
+        $f = new StudentRequirementsFixture();
+        $first = $f->review();
+        $id = new EntityId($first['operation_id']);
+        $lookup = fn () => $f->service->receipt($f->student, $f->assignment, $id);
+        self::assertNull($lookup());
+        $f->service->assign($f->student, $f->assignment, $first['review_token']);
+        $original = $lookup();
+        self::assertSame(1, $original['version']);
+        ksort($first['selection']);
+        self::assertSame($first['selection'], $original['selection']);
+        self::assertSame($first['requirements']['version_id'], $original['requirements']['version_id']);
+        self::assertArrayNotHasKey('reason', $original);
+        self::assertArrayNotHasKey('actor_id', $original);
+        self::assertArrayNotHasKey('review_token', $original);
+        $later = $f->review('2026-02-01');
+        $f->service->assign($f->student, $f->assignment, $later['review_token']);
+        $sis = $f->f->sis;
+        $sis->clock->time = $sis->clock->time->modify('+1 day');
+        self::assertSame($original, $lookup());
+        $sis->access->actor = $sis->user();
+        self::assertNull($lookup());
+        $sis->access->staff = false;
+        $sis->access->grants = ['sis:student:read'];
+        $this->expectException(AccessDeniedException::class);
+        $lookup();
     }
 
     public static function lateChanges(): array

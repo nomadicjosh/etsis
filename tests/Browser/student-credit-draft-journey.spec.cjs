@@ -34,6 +34,44 @@ async function save(state,kind,value,selectable=false) {
         :{revision:source.revision,use_default:false,offering_credits_milli:value,student_selectable:selectable});
 }
 
+test('retrying an interrupted registration review preserves the selected credits and requires fresh confirmation', async ({ page }) => {
+    const ids = await start(page, '?credit_drafts=1');
+    await page.goto('/portal/student/registration/');
+    await button(page, 'Review & register').click();
+    const dialog = page.getByRole('dialog');
+    const credits = dialog.getByRole('group', { name: 'Academic credits for this registration' }).getByRole('spinbutton');
+    const checks = dialog.locator('details[data-checks-attention]');
+    const confirm = dialog.getByRole('button', { name: 'Confirm registration', exact: true });
+    const refresh = dialog.getByRole('button', { name: 'Refresh review', exact: true });
+    await checks.getByText('Registration checks', { exact: true }).press('Enter');
+    await credits.fill('1.5');
+    const before = await facts(page);
+    const attempts = [];
+    await page.route('**/portal/api/registration/review/', async route => {
+        attempts.push(payload(route.request()));
+        if (attempts.length === 1) return route.abort('failed');
+        await route.continue();
+    });
+    await refresh.press('Enter');
+    await expect(dialog.getByRole('alert')).toHaveText('The eligibility review could not be loaded. Choose Refresh review to try again.');
+    await expect(credits).toHaveValue('1.5');
+    await expect(confirm).toBeDisabled();
+    expect(await facts(page)).toEqual(before);
+
+    await refresh.press('Enter');
+    await expect(confirm).toBeEnabled();
+    await expect(credits).toHaveValue('1.5');
+    await expect(checks).toHaveAttribute('open', '');
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0]).toMatchObject({ student_id: ids.student, section_id: ids.section, credits_milli: 1500 });
+    expect(attempts[1]).toEqual(attempts[0]);
+    const accepted = page.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/register/');
+    await confirm.press('Enter');
+    expect((await accepted).status()).toBe(200);
+    await expect(dialog).toBeHidden();
+    await owner(page, { ids }, 1500);
+});
+
 test('offering credit uncertainty preserves a later draft and original student choice through genuine future publication and re-registration',async({page})=>{
     test.setTimeout(180000);const state=await setup(page),{office,section,ids,before}=state;await open(state);
     await office.getByLabel('Use the retained course default',{exact:true}).uncheck();await office.getByLabel('Default credits for this offering',{exact:true}).fill('4.500');

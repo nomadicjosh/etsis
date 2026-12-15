@@ -112,7 +112,7 @@ test('the registration screen selects only a current configured term from the no
     await notificationPerson(page, { portal: true });
     const terms = [], errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('**/portal/api/me/', route => route.fulfill({ json: { person: { id: '01K00000000000000000000004' },
+    await page.route('**/portal/api/registration-context/', route => route.fulfill({ json: { person: { id: '01K00000000000000000000004' },
         students: [{ id: '01K00000000000000000000003', primary_program_id: '01K00000000000000000000001', enrollments: [] }],
         applications: [], accounts: [], contact: {}, news: [] } }));
     await page.route('**/portal/api/courses/**', route => {

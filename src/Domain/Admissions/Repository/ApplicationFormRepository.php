@@ -25,6 +25,7 @@ interface ApplicationFormRepository
     public function submission(EntityId $id): ?array;
     /** @return array<string, mixed>|null */
     public function submissionForApplication(EntityId $application): ?array;
+    public function submissionId(EntityId $application): ?EntityId;
     /** @return array<string, mixed> */
     public function applicationLabels(EntityId $application): array;
     public function storeSubmission(

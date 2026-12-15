@@ -110,11 +110,11 @@ test('private enrollment lists identify accepted offered CEUs without claiming e
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/portal/api/**', route => {
         const path = new URL(route.request().url()).pathname;
-        const json = path === '/portal/api/me/' ? {
+        const json = ['/portal/api/me/', '/portal/api/registration-context/'].includes(path) ? {
             person: { id: id(1), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' },
             contact: { preferred_name: 'Alex', phone: '', address: '', version: 0 },
             students: [{ id: id(2), primary_program_id: id(3), entry_term_id: id(4), active: 1, enrollments: [{
-                section_id: id(5), term_id: id(4), section_code: 'CE.101.A', course_code: 'CE.101',
+                id: id(7), section_id: id(5), term_id: id(4), section_code: 'CE.101.A', course_code: 'CE.101',
                 title: 'Fictional workshop', status: 'C', credits_milli: 0, continuing_education: { ceu_milli: 1250 },
             }] }], applications: [], restrictions: [], accounts: [], news: [], transcript_requests: [],
         } : { items: [], next_after: null };

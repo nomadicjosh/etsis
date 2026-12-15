@@ -3,7 +3,7 @@
     'use strict';
     let sequence = 0;
     window.createAdvisingCheckIns = ({ node, request }) => ({
-        mount(container, endpoint, { owner = false, portal = false, selectedCheckIn = null, onDenied = null } = {}) {
+        mount(container, endpoint, { student, pursuit, owner = false, portal = false, selectedCheckIn = null, onDenied = null } = {}) {
             const L = JSON.parse(document.getElementById('advising-checkin-labels').textContent);
             const text = (key, values = {}) => L[key].replace(/\{([a-z_]+)\}/g, (_, key) => String(values[key] ?? ''));
             const root = node('section', { class: 'advising-checkins', 'aria-label': L.title });
@@ -28,9 +28,12 @@
                 }); return control;
             };
             const refresh = button(L.refresh, () => load(view));
-            const switcher = button(L.finished, () => load({ finished: !view.finished, after: null, stack: [], selected: null }));
-            const older = button(L.older, () => load({ ...view, after: next, stack: [...view.stack, view.after] }));
-            const previous = button(L.previous, () => load({ ...view, after: view.stack.at(-1), stack: view.stack.slice(0, -1) }));
+            let failedPage = null;
+            const changePage = target => load(target, null, true);
+            const switcher = button(L.finished, () => changePage({ finished: !view.finished, after: null, stack: [], selected: null }));
+            const older = button(L.older, () => changePage({ ...view, after: next, stack: [...view.stack, view.after] }));
+            const previous = button(L.previous, () => changePage({ ...view, after: view.stack.at(-1), stack: view.stack.slice(0, -1) }));
+            const retryPage = button(L.retry_page, () => failedPage && changePage(failedPage));
             const add = button(L.record, () => {
                 if (busy || pending || needsRefresh || !packet?.can_record) return;
                 recording ||= { id: packet.new_id, held_on: packet.today, due_on: '', next_step: '', private_note: '', obsolete: false };
@@ -58,7 +61,7 @@
             });
             find.append(finder);
             const retry = button(L.retry, () => send());
-            header.append(refresh, switcher, previous, older, add);
+            header.append(refresh, switcher, previous, older, retryPage, add);
             root.append(node('h3', {}, L.title), node('p', { class: 'form-text' }, L.help), header, find, status, check, retry, receiptBox, fields); container.append(root);
             function sync() {
                 if (!live()) return;
@@ -68,6 +71,7 @@
                 switcher.textContent = view.finished ? L.active : L.finished;
                 previous.hidden = !view.stack.length; older.hidden = !next;
                 previous.disabled = older.disabled = busy || !!pending || needsRefresh;
+                retryPage.hidden = failedPage === null; retryPage.disabled = older.disabled;
                 add.hidden = owner || !!recording || !packet?.can_record;
                 add.disabled = busy || !!pending || needsRefresh;
                 retry.hidden = !pending || !!pending.verified; retry.disabled = busy;
@@ -93,7 +97,9 @@
                 try { onDenied?.(Object.assign(new Error(L.denied), { status: error?.status || 403 })); } catch { /* The private panel is already cleared. */ }
             }
             function valid(data, target) {
-                return data && Array.isArray(data.items) && data.items.length <= 10 && typeof data.new_id === 'string' &&
+                return data && typeof student === 'string' && typeof pursuit === 'string'
+                    && data.student_id === student && data.pursuit_id === pursuit
+                    && Array.isArray(data.items) && data.items.length <= 10 && typeof data.new_id === 'string' &&
                     typeof data.today === 'string' && (data.next_after === null || typeof data.next_after === 'string') && typeof data.can_record === 'boolean' && (!owner || !data.can_record) &&
                     (!target.selected || (data.items.length === 1 && data.items[0].id === target.selected)) &&
                     new Set(data.items.map(item => item.id)).size === data.items.length &&
@@ -104,8 +110,9 @@
                         typeof item.created_at === 'string' && (owner ? !Object.hasOwn(item, 'private_note') :
                             typeof item.private_note === 'string' && typeof item.owner_changed === 'boolean'));
             }
-            async function load(target = view, accepted = null) {
+            async function load(target = view, accepted = null, pageChange = false) {
                 if (!live() || busy || (pending && pending !== accepted)) return;
+                failedPage = null;
                 const ticket = ++generation; busy = true; sync(); status.setAttribute('role', 'status'); status.textContent = L.loading;
                 try {
                     const data = await request(endpoint + 'list/', 'POST', { finished: target.finished, after: target.after,
@@ -125,16 +132,26 @@
                     packet = data; view = { ...target, stack: [...target.stack] }; next = data.next_after; needsRefresh = false; draw();
                     if (accepted) announce(accepted.kind === 'record' ? 'recorded' : owner ? 'responded' : 'resolved', false);
                     else if (refused) announce('retained');
+                    else if (pageChange) announce('page_loaded', false);
                     else status.textContent = '';
                     return true;
                 } catch (error) {
                     if (!current(ticket)) return;
                     if ([401, 403, 404].includes(error.status)) deny(error);
-                    else announce(accepted ? 'refresh_pending' : 'load_failed');
+                    else if (pageChange) {
+                        failedPage = target;
+                        announce('page_failed');
+                    } else announce(accepted ? 'refresh_pending' : 'load_failed');
                 } finally { busy = false; if (current(ticket)) sync(); }
             }
             const referenceText = (id, action) => node('p', {}, L.receipt_reference + ' ',
                 node('code', { class: 'text-body' }, id), node('br'), L.receipt_action + ' ', L.receipt_actions[action]);
+            const outcomes = { record: 'open', respond: 'responded', close: 'closed', cancel: 'cancelled' };
+            function matchesResult(data, body) {
+                const action = body.action ?? 'record';
+                return data?.id === body.checkin_id && data.status === outcomes[action]
+                    && data.version === (action === 'record' ? 0 : body.version + 1);
+            }
             async function readReceipt(id, action, command = null) {
                 const ticket = ++generation;
                 let found = false;
@@ -144,10 +161,10 @@
                     const data = await request(endpoint + `${id}/receipts/${action}/`,
                         command ? 'POST' : 'GET', command?.body);
                     if (!current(ticket)) return;
-                    const expected = { record: 'open', respond: 'responded', close: 'closed', cancel: 'cancelled' };
-                    if (data?.id !== id || data.action !== action || data.status !== expected[action] ||
+                    if (data?.id !== id || data.action !== action || data.status !== outcomes[action] ||
                         !Number.isInteger(data.version) || data.version < 0 || data.version > 2 ||
-                        (command && data.version !== (action === 'record' ? 0 : command.body.version + 1)) ||
+                        (action === 'record') !== (data.version === 0) || (action === 'respond' && data.version !== 1) ||
+                        (command && !matchesResult(data, command.body)) ||
                         typeof data.recorded_at !== 'string') {
                         deny(); return;
                     }
@@ -170,8 +187,9 @@
                 const command = pending, ticket = generation; busy = true; sync(); status.setAttribute('role', 'status'); status.textContent = L.saving;
                 let accepted = false;
                 try {
-                    await request(endpoint + command.path, 'POST', command.body);
+                    const result = await request(endpoint + command.path, 'POST', command.body);
                     if (!current(ticket)) return;
+                    if (!matchesResult(result, command.body)) { announce('uncertain'); return; }
                     accepted = true;
                 } catch (error) {
                     if (!current(ticket)) return;

@@ -75,7 +75,13 @@ final class ScoreExcusalMigrationTest extends TestCase
             200,
         );
         $repository->addAssignment($assignment);
-        $repository->score(new AssignmentScore($assignment->id, $f->student()->id, 1100, 1000, 200, true), 0);
+        $student = $f->student();
+        $enrollment = $f->service->register($student->id, $section->id, true);
+        $repository->score(
+            new AssignmentScore($assignment->id, $student->id, 1100, 1000, 200, true),
+            $enrollment->id,
+            0,
+        );
         $tables = [
             "sis_assignments",
             "sis_scores",

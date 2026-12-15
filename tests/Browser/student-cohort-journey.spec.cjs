@@ -1,5 +1,6 @@
 const {
     recordAction,
+    revealRecordAction,
     chooseAction,
 } = require('./support/workspace-actions.cjs');
 const { test, expect } = require('@playwright/test');
@@ -328,9 +329,10 @@ test('frozen protected cohort pages and sparse original receipts recover indepen
     });
     await b(office, 'Refresh cohort').click();
     await requested;
-    await office.request.post('/fixture/hiatus-authority/');
     await b(office, 'Back to student programs').click();
-    await recordAction(office, 'Matriculation cohort');
+    const reopen = await revealRecordAction(office, 'Matriculation cohort');
+    expect((await office.request.post('/fixture/hiatus-authority/')).ok()).toBeTruthy();
+    await reopen.click();
     await expect(office.locator('#drawer-body')).toContainText(
         'Private workflow details have been cleared',
     );
@@ -353,5 +355,55 @@ test('frozen protected cohort pages and sparse original receipts recover indepen
     ).toBe(403);
     expect(await facts(page)).toEqual(later);
     expect(stable(later)).toEqual(stable(before));
+    expect(state.errors).toEqual([]);
+});
+
+test('cohort receipt lookup preserves the original curriculum after a later change and tab closure', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await prepare(page), { office, ids, base } = state;
+    const root = office.locator('#drawer-body');
+    await open(state);
+    await b(office, 'Review cohort change').click();
+    await office.locator('#cohort-' + ids.cohort_a).check();
+    await office.getByLabel('Reason for cohort change', { exact: true }).fill(raw);
+    await b(office, 'Review change').click();
+    const operation = await root.locator('code').last().textContent(), data = { operation_id: operation };
+    expect(await json(office, base + 'receipt/', data)).toEqual({ receipt: null });
+    let writes = 0;
+    await office.route('**' + base + 'commit/', async route => {
+        writes++;
+        expect((await route.fetch()).status()).toBe(200);
+        await route.abort('failed');
+    });
+    await b(office, 'Confirm change').press('Enter');
+    const check = b(office, 'Check saved cohort decision');
+    await expect(check).toBeVisible();
+    await decide(state, ids.cohort_b);
+    const final = await facts(page);
+    await office.route('**' + base + 'receipt/', route => route.abort('failed'), { times: 1 });
+    await check.press('Enter');
+    await expect(root.getByText(/cohort decision could not be confirmed/)).toBeFocused();
+    await check.press('Enter');
+    const saved = office.getByRole('region', { name: 'Accepted cohort decision' });
+    await expect(saved).toContainText(state.a.year_code);
+    await expect(saved).toContainText(operation);
+    await expect(office.getByRole('region', { name: 'Current matriculation cohort' })).toContainText('2032-2033');
+    const { receipt } = await json(office, base + 'receipt/', data);
+    expect(receipt.catalog.catalog_id).toBe(ids.cohort_a);
+    for (const key of ['note', 'actor_id', 'review_revision', 'reason']) expect(receipt).not.toHaveProperty(key);
+    await open(state);
+    await root.locator('summary').filter({ hasText: 'Find cohort decision receipt' }).click();
+    const input = root.getByLabel('Cohort decision reference');
+    await input.fill(operation.toLowerCase());
+    await input.press('Enter');
+    await expect(saved).toContainText(operation);
+    await expect(saved).toContainText(state.a.year_code);
+    expect((await post(page, base + 'receipt/', data)).status()).toBe(403);
+    expect((await post(office, base + 'receipt/', data, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    await office.request.post('/fixture/hiatus-authority/');
+    expect((await post(office, base + 'receipt/', data, staff)).status()).toBe(403);
+    await office.request.post('/fixture/hiatus-authority/?restore=1');
+    expect(await facts(page)).toEqual(final);
+    expect(writes).toBe(1);
     expect(state.errors).toEqual([]);
 });

@@ -116,3 +116,35 @@ test('ordinary refresh preserves proposed wording and time while using the curre
     await save(page,'reschedule').click();
     expect(await page.evaluate(() => appointmentState.calls.find(call => call.stage === 'write').body.version)).toBe(4);
 });
+
+for (const field of ['foreignStudent', 'foreignPursuit']) {
+    test('appointment list refuses a different context before displaying private details ' + field, async ({page}) => {
+        const f = await fixture(page, 'cancel', true, true);
+        await page.evaluate(key => { window.appointmentState[key] = true; }, field);
+        await refresh(page).click();
+        await expect(message(page)).toHaveCount(0);
+        await expect(page.locator('.advising-appointments')).toContainText('Appointment access is unavailable');
+        expect(await page.evaluate(() => appointmentState.calls.filter(call => call.stage === 'write'))).toEqual([]);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const [field, value] of [['id', 'other'], ['version', 9], ['status', 'held']]) {
+    test('appointment save with an unexpected ' + field + ' requires recovery of the same action', async ({page}) => {
+        const f = await fixture(page, 'reschedule');
+        await page.evaluate(([key, replacement]) => {
+            appointmentState.replyOverride = { [key]: replacement };
+        }, [field, value]);
+        await save(page, 'reschedule').press('Enter');
+        await expect(retry(page)).toBeEnabled();
+        await expect(message(page)).toBeDisabled();
+        await page.evaluate(() => { delete appointmentState.replyOverride; });
+        await retry(page).press('Enter');
+        await expect(retry(page)).toBeHidden();
+        const writes = await page.evaluate(() => appointmentState.calls.filter(call => call.stage === 'write'));
+        expect(writes).toHaveLength(2);
+        expect(writes[1].body).toEqual(writes[0].body);
+        expect(await page.evaluate(() => Object.keys(appointmentState.receipts))).toHaveLength(1);
+        expect(f.errors).toEqual([]);
+    });
+}

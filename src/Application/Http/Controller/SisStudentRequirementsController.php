@@ -55,6 +55,17 @@ final readonly class SisStudentRequirementsController
             ),
         );
     }
+    public function receipt(ServerRequest $request, string $student, string $assignment): ResponseInterface
+    {
+        return new JsonResponse([
+            'receipt' => $this->service->receipt(
+                new EntityId($student),
+                new EntityId($assignment),
+                FormInput::from($request)->id('operation_id'),
+            ),
+        ]);
+    }
+
     public function history(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         return new JsonResponse(

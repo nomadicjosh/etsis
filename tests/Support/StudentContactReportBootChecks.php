@@ -49,7 +49,7 @@ if (
 $report = \Domain\Shared\ValueObject\EntityId::generate()->value;
 $saved = $teachingPost('/sis/report-studio/save/', ['report_id' => $report, 'operation_id' => $report,
     'version' => -1, 'name' => 'Fictional student contacts', 'definition' => $definition]);
-$csv = $teachingPost('/sis/report-studio/' . $report . '/export/', ['offset' => 0]);
+$csv = $exportStudioPage($report);
 if (
     $saved->getStatusCode() !== 201 || $csv->getStatusCode() !== 200 ||
     !str_contains((string) $csv->getBody(), 'fictional-contact@example.invalid') ||

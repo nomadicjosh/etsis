@@ -11,7 +11,7 @@ async function fixture(page, options = {}) {
     await page.route('**/portal/api/**', async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
         let data = {};
-        if (path === '/portal/api/me/') data = {
+        if (path === '/portal/api/profile-context/') data = {
             person: { id: person, given_name: 'Fictional', family_name: 'Student', institutional_id: 'F-ONLY' },
             contact: { preferred_name: '', phone: '', address: '', version: 0 },
             students: options.prospect ? [] : [{ id: student, enrollments: [], active: 1 }],
@@ -48,7 +48,8 @@ async function fixture(page, options = {}) {
                     choice: state.choice, effective_at: state.version ? '2026-12-02T12:00:00-08:00' : null,
                     can_request: state.choice !== 'requested', can_rescind: state.choice === 'requested',
                     external_status: state.external || 'none_recorded',
-                    legacy_status: state.legacy, directory_sharing_restricted: true };
+                    legacy_status: state.legacy, legacy_review_required: options.unverified ?? state.legacy === 'needs_review',
+                    directory_sharing_restricted: true };
             }
         }
         await route.fulfill({ json: data, headers: { 'Cache-Control': 'private, no-store' } });
@@ -94,12 +95,12 @@ test('the actual profile supports deliberate request and rescission with private
 
 test('an online rescission retains the notice for a separate registrar restriction', async ({ page }) => {
     const state = await fixture(page, { legacy: 'needs_review' });
-    await expect(region(page)).toContainText('A separate FERPA-coded record also exists');
+    await expect(region(page)).toContainText('An earlier directory record needs review');
     await (await choose(page)).click();
     await expect(region(page)).toContainText('restriction is recorded');
     await (await choose(page, true)).click();
     await expect(region(page)).toContainText('You rescinded your online');
-    await expect(region(page)).toContainText('does not remove that record');
+    await expect(region(page)).toContainText('will not change that earlier record');
     expect(state.errors).toEqual([]);
 });
 
@@ -266,4 +267,12 @@ test('saved online choice is keyboard readable at narrow width and a mismatched 
     await expect(input).toHaveCount(0);
     await expect(region(page)).not.toContainText(reference);
     expect(state.writes).toHaveLength(1);
+});
+
+test('a verified separate restriction and missing earlier evidence remain visible together', async ({ page }) => {
+    const state = await fixture(page, { legacy: 'restricted', unverified: true });
+    await expect(region(page)).toContainText('A separate directory restriction is active');
+    await expect(region(page)).toContainText('An earlier directory record needs review');
+    expect(state.writes).toEqual([]);
+    expect(state.errors).toEqual([]);
 });

@@ -42,6 +42,7 @@ async function ownerAudit(page, state, code = 'AU') {
     expect(record.items).toHaveLength(1); expect(record.items[0]).toMatchObject({ grade_code: code, attempted_milli: 0, completed_milli: 0, counts_gpa: false });
     const ceus = await json(page, `/portal/api/students/${state.ids.student}/transcript/?purpose=continuing_education`, undefined, {}); expect(ceus.items).toEqual([]);
     await page.goto('/portal/student/grades/'); await expect(page.getByRole('table', { name: 'Your unofficial academic record', exact: true })).toContainText(code);
+    await expect(page.getByRole('link', { name: /View current grade details/ })).toHaveCount(0);
 }
 async function drop(page) {
     await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
@@ -117,7 +118,7 @@ test('stale audit-rule save retains its proposal while actual catalog-duty loss 
 test('a withdrawn audit retains AU/W, charge and zero-credit exclusions while current published rules permit genuine restoration', async ({ page }) => {
     test.setTimeout(180000);
     const state = await setup(page), { office, ids, before } = state;
-    const choices = await json(office, `/sis/sections/${ids.section}/students/${ids.student}/grade-choices/`, {}); expect(choices.auditing).toBe(true); expect(choices.items).toEqual([]);
+    const choices = await json(office, `/sis/sections/${ids.section}/students/${ids.student}/grade-choices/`, { enrollment_id: before.enrollment_id }); expect(choices.auditing).toBe(true); expect(choices.items).toEqual([]);
     const ceuBase = `/sis/students/${ids.student}/sections/${ids.section}/enrollments/${before.enrollment_id}/earned-ceus/`;
     const ceus = await json(office, ceuBase + 'view/', {}); expect(ceus.can_record).toBe(false);
     const certification = await json(office, `/sis/sections/${ids.section}/grade-certification/`, undefined); expect(certification).toMatchObject({ ready: false, rows: [] });

@@ -6,6 +6,7 @@ namespace Domain\Portal\ValueObject;
 
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\DegreeAudit\ValueObject\GroupWorkEligibility;
+use Domain\DegreeAudit\ValueObject\RequirementAdjustmentDefinition;
 
 /** Student snapshot: no personal academic IDs or protected evidence; optional public course navigation. */
 final readonly class StudentDegreeProgress
@@ -168,9 +169,11 @@ final readonly class StudentDegreeProgress
                     'transfer_institution_unknown',
                     "completion_date_unknown",
                     'pursuit_start_unknown',
+                    'rule_facts_unknown',
                 ]),
             ),
         ];
+        $ruleChecks = self::savedRuleChecks($review, $indices);
         foreach ($review["allocation"]["groups"] as $value) {
             $group = $pick($value, [
                 "name",
@@ -178,7 +181,29 @@ final readonly class StudentDegreeProgress
                 "required_credits_milli",
                 "required_courses",
                 "minimum_grade_points_milli",
+                "minimum_average_gpa_milli",
             ]);
+            if (isset($value['minimum_reductions'])) {
+                $seen = [];
+                if (!is_array($value['minimum_reductions'])) {
+                    throw new CorruptHistoryException();
+                }
+                foreach ($value['minimum_reductions'] as $change) {
+                    $key = $change['key'] ?? null;
+                    if (
+                        !in_array($key, RequirementAdjustmentDefinition::GROUP_MINIMUMS, true)
+                        || isset($seen[$key])
+                        || !is_int($change['published_milli'] ?? null)
+                        || !is_int($change['required_milli'] ?? null)
+                        || $change['required_milli'] < 0
+                        || $change['required_milli'] >= $change['published_milli']
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
+                    $seen[$key] = true;
+                    $group['minimum_reductions'][] = $pick($change, ['key', 'published_milli', 'required_milli']);
+                }
+            }
             if (array_key_exists("work_eligibility", $value)) {
                 if (!is_array($value["work_eligibility"])) {
                     throw new CorruptHistoryException();
@@ -275,6 +300,9 @@ final readonly class StudentDegreeProgress
             if ($gradeFloors !== []) {
                 $group['requirement_grade_floors'] = $gradeFloors;
             }
+            if (isset($ruleChecks[$value['id'] ?? ''])) {
+                $group['course_rule_checks'] = $ruleChecks[$value['id']];
+            }
             $group["gaps"] = self::groupGaps($value, $review["allocation"]["outcome"]);
             $group["coverage"] = null;
             $group["course_review"] = self::courseReview(
@@ -283,6 +311,11 @@ final readonly class StudentDegreeProgress
                 $referenceCount,
                 $review['allocation']['outcome'] === 'feasible',
                 $courseDiscovery,
+                array_filter(
+                    $review['approved_alternatives'] ?? [],
+                    static fn(array $alternative): bool => $alternative['group_id'] === null ||
+                        $alternative['group_id'] === $value['id'],
+                ),
             );
             if ($review['allocation']['outcome'] === 'feasible' && ($value['coverage'] ?? null) !== null) {
                 $group['coverage'] = $pick($value['coverage'], ['applied_credits_milli', 'applied_courses']);
@@ -300,16 +333,67 @@ final readonly class StudentDegreeProgress
                     $group['placements'][] = $pick($placement, [
                         'course_code', 'course_title', 'target_code', 'target_title',
                         'via_substitution', 'credits_milli',
-                    ]) + ['evidence_options' => self::evidenceOptions(
-                        $placement['work_options'],
-                        $indices,
-                        $referenceCount,
-                    )];
+                    ]) + [
+                        'via_course_publication_acceptance' => $placement['via_substitution']
+                            && $placement['course_id'] === ($placement['target_course_id'] ?? null),
+                        'evidence_options' => self::evidenceOptions(
+                            $placement['work_options'],
+                            $indices,
+                            $referenceCount,
+                        ),
+                    ];
                 }
             }
             $data["allocation"]["groups"][] = $group;
         }
         $this->data = $data;
+    }
+
+    /**
+     * @param array<string,mixed> $review
+     * @param array<string,int> $recordIndices
+     * @return array<string,list<array{requirement:int,record_index:int,outcome:string}>>
+     */
+    private static function savedRuleChecks(array $review, array $recordIndices): array
+    {
+        $rows = $review['rule_eligibility'] ?? [];
+        if (!is_array($rows) || !array_is_list($rows) || count($rows) > 5000) {
+            throw new CorruptHistoryException();
+        }
+        if ($rows === [] || $review['allocation']['groups'] === []) {
+            return [];
+        }
+        $ordinals = [];
+        foreach ($review['allocation']['groups'] as $group) {
+            foreach (array_values($group['rules'] ?? []) as $index => $rule) {
+                if (isset($rule['eligibility'])) {
+                    $ordinals[$group['id']][$rule['id']] = $index + 1;
+                }
+            }
+        }
+        $checks = [];
+        $seen = [];
+        foreach ($rows as $row) {
+            $group = $row['group_id'] ?? null;
+            $requirement = $row['requirement_id'] ?? null;
+            $record = $row['work_id'] ?? null;
+            $outcome = $row['outcome'] ?? null;
+            if (
+                !is_string($group) || !is_string($requirement) || !is_string($record) ||
+                !isset($ordinals[$group][$requirement], $recordIndices[$record]) ||
+                isset($seen[$group][$requirement][$record]) ||
+                !in_array($outcome, ['matches', 'does_not_match', 'unknown'], true)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $seen[$group][$requirement][$record] = true;
+            $checks[$group][] = [
+                'requirement' => $ordinals[$group][$requirement],
+                'record_index' => $recordIndices[$record],
+                'outcome' => $outcome,
+            ];
+        }
+        return $checks;
     }
 
     /** Numeric requirement bounds in retained card order, without identities or rule grammar.
@@ -500,6 +584,9 @@ final readonly class StudentDegreeProgress
      * Named-course evidence uses only this response's work positions, including incomplete plans.
      * @param list<array<string,mixed>>|null $rows
      * @param array<string,int> $indices
+     * @param array<string,array{
+     *     course_id:string,code:string,title:string,has_work:bool,group_id:?string
+     * }> $alternatives
      * @return list<array<string,mixed>>|null */
     private static function courseReview(
         #[\SensitiveParameter] ?array $rows,
@@ -507,6 +594,7 @@ final readonly class StudentDegreeProgress
         int &$count,
         bool $established,
         bool $courseDiscovery,
+        array $alternatives,
     ): ?array {
         if ($rows === null) {
             return null;
@@ -552,6 +640,8 @@ final readonly class StudentDegreeProgress
                     'selected' => $attempt['selected'],
                 ];
             }
+            $alternative = $alternatives[$id] ?? null;
+            $discovery = $courseDiscovery && !$row['waived'] && $attempts === [];
             $out[] = [
                 'course_code' => $row['course_code'],
                 'course_title' => $row['course_title'],
@@ -559,14 +649,22 @@ final readonly class StudentDegreeProgress
                 'waived' => $row['waived'],
                 'placement' => $placement,
                 'attempts' => $attempts,
-                ...$courseDiscovery && !$row['waived'] && $attempts === []
-                    ? ['catalog_url' => '/portal/courses/?course=' . rawurlencode(
-                        new \Domain\Shared\ValueObject\EntityId($id)->value,
-                    )] : [],
+                ...$discovery ? ['catalog_url' => self::catalogUrl($id)] : [],
+                ...$alternative !== null && !$row['waived'] ? ['approved_alternative' => [
+                    'course_code' => $alternative['code'],
+                    'course_title' => $alternative['title'],
+                    ...$courseDiscovery && !$alternative['has_work']
+                        ? ['catalog_url' => self::catalogUrl($alternative['course_id'])] : [],
+                ]] : [],
             ];
         }
         return $out;
     }
+    private static function catalogUrl(string $course): string
+    {
+        return '/portal/courses/?course=' . rawurlencode(new \Domain\Shared\ValueObject\EntityId($course)->value);
+    }
+
     /**
      * Review-local array positions are descriptive links, never database identities or command inputs.
      * @param list<list<string>> $options

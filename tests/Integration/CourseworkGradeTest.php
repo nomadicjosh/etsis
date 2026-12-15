@@ -9,6 +9,9 @@ use Domain\AcademicRecord\Event\FinalGradeWasDecided;
 use Domain\AcademicRecord\ValueObject\AcademicCreditId;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Gradebook\Assignment;
+use Domain\Gradebook\Service\ClosedAttemptMarks;
+use Domain\Shared\Exception\RecordNotFoundException;
+use Infrastructure\Persistence\Repository\SqlGradebookRepository;
 use Domain\Gradebook\ValueObject\CourseworkGradeEvidence;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -72,7 +75,11 @@ final class CourseworkGradeTest extends TestCase
         $this->evidence($f, $credit)->verifyCalculation();
         self::assertSame($finance, $f->financialEvents());
         self::assertSame($scores, $f->sql->rows('sis_scores'));
-        $history = $book->gradeHistory($student->id, $section->id)['items'];
+        $history = $book->gradeHistory(
+            $student->id,
+            $section->id,
+            $f->registration->enrollment($student->id, $section->id)->id,
+        )['items'];
         $decisions = array_values(array_filter(
             $history,
             static fn(array $row): bool => $row['action'] === 'grade_decided'
@@ -180,7 +187,11 @@ final class CourseworkGradeTest extends TestCase
         self::assertSame($facts, $this->evidence($f, $credit)->facts);
         $this->evidence($f, $credit)->verifyCalculation();
         self::assertSame($finance, $f->financialEvents());
-        $history = $book->gradeHistory($student->id, $section->id);
+        $history = $book->gradeHistory(
+            $student->id,
+            $section->id,
+            $f->registration->enrollment($student->id, $section->id)->id,
+        );
         $decisions = array_values(array_filter($history['items'], static fn(array $r): bool =>
             $r['action'] === 'grade_decided'));
         self::assertSame(
@@ -284,7 +295,11 @@ final class CourseworkGradeTest extends TestCase
         $this->evidence($f, $credit)->verifyCalculation();
         self::assertSame($finance, $f->financialEvents());
         $decisions = array_values(array_filter(
-            $book->gradeHistory($student->id, $section->id)['items'],
+            $book->gradeHistory(
+                $student->id,
+                $section->id,
+                $f->registration->enrollment($student->id, $section->id)->id,
+            )['items'],
             static fn(array $row): bool => $row['action'] === 'grade_decided'
         ));
         self::assertSame(1, $decisions[0]['coursework_summary']['category_rules']['bonus_limit_categories']);
@@ -406,6 +421,499 @@ final class CourseworkGradeTest extends TestCase
         return [$f, $book, $student, $section, $a];
     }
 
+    private function archive(SisFixture $f, ?AuditTrail $audit = null): ClosedAttemptMarks
+    {
+        return new ClosedAttemptMarks(
+            new SqlGradebookRepository($f->sql),
+            $f->registration,
+            $f->enrollmentLedger(),
+            $f->academicCredits(),
+            $f->access,
+            $f->transactions,
+            $audit ?? $f->audit,
+        );
+    }
+
+    public function testComparingTwoVerifiedRemovalsKeepsBothSeparateFromTheCurrentAttempt(): void
+    {
+        [$f, $book, $student, $section, $assignment] = $this->fixture();
+        $archive = $this->archive($f);
+        $first = $f->registration->enrollment($student->id, $section->id)->id;
+        $f->drops->drop($student->id, $section->id);
+        $f->service->register($student->id, $section->id, true);
+        $second = $f->registration->enrollment($student->id, $section->id)->id;
+        $book->score($assignment->id, $student->id, 0, 0);
+        $f->drops->drop($student->id, $section->id);
+        $f->service->register($student->id, $section->id, true);
+        $current = $f->registration->enrollment($student->id, $section->id)->id;
+        $f->sql->execute('CREATE TABLE sis_scores_unassigned AS SELECT id, assignment_id, student_id, '
+            . 'earned_hundredths, version, excused FROM sis_scores WHERE 1=0');
+        $mark = EntityId::generate();
+        $f->sql->insert('sis_scores_unassigned', [
+            'id' => $mark->value, 'assignment_id' => $assignment->id->value, 'student_id' => $student->id->value,
+            'earned_hundredths' => 8400, 'version' => 1, 'excused' => 0,
+        ]);
+        $another = $f->student($f->user());
+        $f->service->register($another->id, $section->id, true);
+        $foreign = $f->registration->enrollment($another->id, $section->id)->id;
+        $f->drops->drop($another->id, $section->id);
+        $before = $f->sql->rows('sis_scores');
+        $events = $f->sql->rows('sis_history_events');
+        $compare = fn(EntityId $other, ?EntityId $active = null): array => $archive->compare(
+            $student->id,
+            $section->id,
+            $first,
+            'unassigned_scores',
+            $mark,
+            1,
+            $active,
+            $other,
+        );
+        $result = $compare($second, $current);
+        self::assertSame(8400, $result['unassigned']['earned_hundredths']);
+        self::assertSame(9200, $result['removed']['earned_hundredths']);
+        self::assertSame($first->value, $result['removed']['enrollment_id']);
+        self::assertSame($second->value, $result['other_removed_enrollment_id']);
+        self::assertSame($second->value, $result['other_removed']['enrollment_id']);
+        self::assertSame(0, $result['other_removed']['earned_hundredths']);
+        self::assertSame($current->value, $result['current_enrollment_id']);
+        self::assertNull($result['current']);
+        self::assertSame($result['other_removed'], $compare($second)['other_removed']);
+        self::assertCount(2, $f->sql->rows('sis_audit', ['action' => 'gradebook.removed_mark_compared']));
+        $retained = $archive->compare(
+            $student->id,
+            $section->id,
+            $first,
+            'scores',
+            new EntityId($result['removed']['id']),
+            $result['removed']['version'],
+            $current,
+            $second,
+        );
+        self::assertSame('scores', $retained['kind']);
+        self::assertNull($retained['unassigned']);
+        self::assertSame($result['removed'], $retained['removed']);
+        self::assertSame($result['other_removed'], $retained['other_removed']);
+        self::assertNull($retained['current']);
+        self::assertCount(1, $f->sql->rows('sis_audit', ['action' => 'gradebook.removed_scores_compared']));
+        $afterValidReads = $f->sql->rows('sis_audit');
+        $invalidAttempts = [
+            [$first, null], [$current, $current], [$current, null], [EntityId::generate(), null],
+        ];
+        foreach ($invalidAttempts as $invalid) {
+            try {
+                $compare(...$invalid);
+                self::fail('A repeated or unverified removal reached the comparison.');
+            } catch (ConcurrentModificationException | RecordNotFoundException) {
+                self::assertSame($before, $f->sql->rows('sis_scores'));
+            }
+        }
+        try {
+            $compare($foreign);
+            self::fail('Another student’s removal was included.');
+        } catch (AccessDeniedException) {
+            self::assertSame($afterValidReads, $f->sql->rows('sis_audit'));
+        }
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::exactly(2))->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($f, $second): void {
+                $f->audit->record($actor, $action, $subject);
+                if ($subject->value === $second->value) {
+                    throw new \RuntimeException('Second audit failed.');
+                }
+            },
+        );
+        $auditBefore = $f->sql->rows('sis_audit');
+        try {
+            $this->archive($f, $audit)->compare(
+                $student->id,
+                $section->id,
+                $first,
+                'unassigned_scores',
+                $mark,
+                1,
+                otherRemoved: $second,
+            );
+            self::fail('Both audit records must be saved before returning a comparison.');
+        } catch (\RuntimeException $failure) {
+            self::assertSame('Second audit failed.', $failure->getMessage());
+            self::assertSame($auditBefore, $f->sql->rows('sis_audit'));
+        }
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        self::assertSame([$mark->value], array_column($f->sql->rows('sis_scores_unassigned'), 'id'));
+    }
+
+    public function testUnassignedRowsRemainSeparateEvenWithMatchingWorkingMarksAndLaterEnrollment(): void
+    {
+        [$f, $book, $student, $section, $assignment] = $this->fixture();
+        $archive = $this->archive($f);
+        $id = $f->registration->enrollment($student->id, $section->id)->id;
+        $f->drops->drop($student->id, $section->id);
+        $f->service->register($student->id, $section->id, true);
+        $book->score($assignment->id, $student->id, 7500, 0);
+        $review = fn(string $kind, ?EntityId $after = null) =>
+            $archive->page($student->id, $section->id, $id, 'unassigned_' . $kind, $after);
+        self::assertSame([], $review('scores')['items']);
+        $f->sql->execute('CREATE TABLE sis_scores_unassigned AS SELECT id, assignment_id, student_id, '
+            . 'earned_hundredths, version, excused FROM sis_scores WHERE 1=0');
+        $f->sql->execute('CREATE TABLE sis_attendance_unassigned AS SELECT id, section_id, student_id, '
+            . 'held_on, status, version FROM sis_attendance WHERE 1=0');
+        $score = [
+            'id' => EntityId::generate()->value, 'assignment_id' => $assignment->id->value,
+            'student_id' => $student->id->value, 'earned_hundredths' => 0, 'version' => 2, 'excused' => 1,
+        ];
+        $f->sql->insert('sis_scores_unassigned', $score);
+        $foreign = EntityId::generate();
+        $f->sql->insert('sis_scores_unassigned', [
+            'id' => $foreign->value, 'student_id' => EntityId::generate()->value,
+        ] + $score);
+        $f->sql->insert('sis_scores_unassigned', [
+            'id' => EntityId::generate()->value, 'assignment_id' => EntityId::generate()->value,
+        ] + $score);
+        for ($i = 1; $i <= 27; ++$i) {
+            $f->sql->insert('sis_attendance_unassigned', [
+                'id' => EntityId::generate()->value,
+                'section_id' => $i === 27 ? EntityId::generate()->value : $section->id->value,
+                'student_id' => $student->id->value, 'held_on' => sprintf('2026-09-%02d', $i),
+                'status' => 'late', 'version' => 2,
+            ]);
+        }
+        $before = $f->sql->rows('sis_scores');
+        $events = $f->sql->rows('sis_history_events');
+        $result = $review('scores');
+        self::assertNull($result['enrollment_id']);
+        self::assertSame($id->value, $result['review_enrollment_id']);
+        self::assertSame([$score['id']], array_column($result['items'], 'id'));
+        self::assertSame(0, $result['items'][0]['earned_hundredths']);
+        self::assertTrue($result['items'][0]['excused']);
+        $first = $review('attendance');
+        self::assertCount(25, $first['items']);
+        $last = $review('attendance', new EntityId($first['next_after']));
+        self::assertCount(1, $last['items']);
+        self::assertNull($last['next_after']);
+        $retained = $archive->page($student->id, $section->id, $id, 'scores');
+        self::assertSame(9200, $retained['items'][0]['earned_hundredths']);
+        $lookup = fn(string $kind, string $mark): array =>
+            $archive->page($student->id, $section->id, $id, $kind, mark: new EntityId($mark));
+        $reference = $retained['items'][0]['id'];
+        self::assertSame($retained['items'], $lookup('scores', $reference)['items']);
+        self::assertSame([], $lookup('unassigned_scores', $reference)['items']);
+        self::assertSame([], $lookup('scores', $score['id'])['items']);
+        self::assertSame([], $lookup('unassigned_scores', $foreign->value)['items']);
+        self::assertSame($result['items'], $lookup('unassigned_scores', $score['id'])['items']);
+        $selected = $lookup('unassigned_attendance', $last['items'][0]['id']);
+        self::assertSame($last['items'], $selected['items']);
+        self::assertSame($last['items'][0]['id'], $selected['mark_id']);
+        self::assertNull($selected['enrollment_id']);
+        self::assertNull($selected['next_after']);
+        $compare = fn(string $kind, string $mark, ?EntityId $active = null, int $version = 2): array =>
+            $archive->compare($student->id, $section->id, $id, $kind, new EntityId($mark), $version, $active);
+        $current = $f->registration->enrollment($student->id, $section->id)->id;
+        $pair = $compare('unassigned_scores', $score['id']);
+        self::assertSame($result['items'][0], $pair['unassigned']);
+        self::assertSame(['enrollment_id' => $id->value] + $retained['items'][0], $pair['removed']);
+        self::assertNull($pair['other_removed']);
+        self::assertNull($pair['other_removed_enrollment_id']);
+        self::assertNull($pair['current']);
+        self::assertNull($pair['current_enrollment_id']);
+        $all = $compare('unassigned_scores', $score['id'], $current);
+        self::assertSame($current->value, $all['current_enrollment_id']);
+        self::assertSame(7500, $all['current']['earned_hundredths']);
+        self::assertSame($assignment->id->value, $all['current']['assignment_id']);
+        $attendance = $compare('unassigned_attendance', $selected['mark_id'], $current);
+        self::assertSame($selected['items'][0], $attendance['unassigned']);
+        self::assertNull($attendance['removed']);
+        self::assertNull($attendance['current']);
+        $invalid = [
+            [$score['id'], $id, 2],
+            [$score['id'], $current, 1],
+            [$score['id'], $foreign, 2],
+            [$foreign->value, $current, 2],
+        ];
+        foreach ($invalid as [$markId, $attempt, $version]) {
+            try {
+                $compare('unassigned_scores', $markId, $attempt, $version);
+                self::fail('An unverified mark or enrollment reached comparison.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame($before, $f->sql->rows('sis_scores'));
+            }
+        }
+        try {
+            $archive->page($student->id, $section->id, $id, 'scores', $foreign, new EntityId($reference));
+            self::fail('Lookup and paging cannot be combined.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($events, $f->sql->rows('sis_history_events'));
+        }
+        try {
+            $review('scores', $foreign);
+            self::fail('A cursor for a different student was accepted.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $f->sql->rows('sis_scores'));
+            self::assertSame($events, $f->sql->rows('sis_history_events'));
+            self::assertCount(3, $f->sql->rows('sis_scores_unassigned'));
+        }
+        $f->access->staff = false;
+        $f->access->grants = ['sis:student:read', 'sis:registration:manage', 'sis:gradebook:manage'];
+        try {
+            $compare('unassigned_scores', $score['id'], $current);
+            self::fail('A comparison bypassed closed-record access.');
+        } catch (AccessDeniedException) {
+            self::assertSame($events, $f->sql->rows('sis_history_events'));
+        }
+        $this->expectException(AccessDeniedException::class);
+        $review('scores');
+    }
+
+    public function testRetainedWorkingMarksRequireTheOriginalClosedAttemptAndAllCurrentDuties(): void
+    {
+        [$f, $book, $student, $section, $assignment] = $this->fixture();
+        $archive = $this->archive($f);
+        $id = $f->registration->enrollment($student->id, $section->id)->id;
+        try {
+            $archive->page($student->id, $section->id, $id, 'scores');
+            self::fail('A live attempt cannot be opened as removed.');
+        } catch (RecordNotFoundException) {
+            self::assertCount(1, $f->sql->rows('sis_scores'));
+        }
+        for ($i = 1; $i <= 26; ++$i) {
+            $date = new DateTimeImmutable(sprintf('2026-09-%02d', $i));
+            $book->attendance($student->id, $section->id, $date, 'present');
+        }
+        $book->score($assignment->id, $student->id, 9200, 1, true);
+        $f->drops->drop($student->id, $section->id);
+        $first = $archive->page($student->id, $section->id, $id, 'attendance');
+        self::assertCount(25, $first['items']);
+        $cursor = new EntityId($first['next_after']);
+        $last = $archive->page($student->id, $section->id, $id, 'attendance', $cursor);
+        self::assertCount(1, $last['items']);
+        self::assertNull($last['next_after']);
+        self::assertNotContains($last['items'][0]['id'], array_column($first['items'], 'id'));
+        try {
+            $archive->page($student->id, $section->id, $id, 'scores', $cursor);
+            self::fail('A cursor cannot cross mark types.');
+        } catch (RecordNotFoundException) {
+            $scores = $archive->page($student->id, $section->id, $id, 'scores');
+            self::assertTrue($scores['items'][0]['excused']);
+            self::assertSame(2, $scores['items'][0]['version']);
+            self::assertArrayNotHasKey('possible_hundredths', $scores['items'][0]);
+        }
+        $f->access->staff = false;
+        $duties = ['sis:student:read', 'sis:registration:manage', 'sis:gradebook:manage', 'sis:gradebook:closed'];
+        foreach ($duties as $duty) {
+            $f->access->grants = array_values(array_diff($duties, [$duty]));
+            try {
+                $archive->page($student->id, $section->id, $id, 'scores');
+                self::fail('An incomplete set of duties must not expose working marks.');
+            } catch (AccessDeniedException) {
+                self::assertCount(1, $f->sql->rows('sis_scores'));
+            }
+        }
+        $f->access->grants = $duties;
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(static function () use ($f): void {
+            $f->access->grants = [];
+        });
+        $this->expectException(AccessDeniedException::class);
+        $this->archive($f, $audit)->page($student->id, $section->id, $id, 'attendance');
+    }
+
+    public function testRemovedMarksDistinguishZeroFromMissingAndRejectDamagedValues(): void
+    {
+        [$f, $book, $student, $section, $assignment] = $this->fixture();
+        $id = $f->registration->enrollment($student->id, $section->id)->id;
+        $book->score($assignment->id, $student->id, 0, 1);
+        $f->drops->drop($student->id, $section->id);
+        $archive = $this->archive($f);
+        $read = static fn(): array => $archive->page($student->id, $section->id, $id, 'scores')['items'];
+        self::assertSame([], $archive->page($student->id, $section->id, $id, 'attendance')['items']);
+        self::assertSame(0, $read()[0]['earned_hundredths']);
+        $scope = ['enrollment_id' => $id->value];
+        $f->sql->update('sis_scores', ['earned_hundredths' => null], $scope);
+        self::assertNull($read()[0]['earned_hundredths']);
+        foreach (['earned_hundredths', 'excused', 'version'] as $field) {
+            $f->sql->update('sis_scores', ['earned_hundredths' => 0, 'excused' => 0, $field => '1x'], $scope);
+            try {
+                $read();
+                self::fail('Malformed retained values must stop the read.');
+            } catch (\Domain\Shared\EventSourcing\CorruptHistoryException) {
+                self::assertSame('1x', $f->sql->one('sis_scores', $scope)[$field]);
+            }
+        }
+    }
+
+    public function testCompareRemovedScoresToTheExactLaterWithdrawal(): void
+    {
+        [$f, $book, $student, $section, $assignment] = $this->fixture();
+        $original = $f->sql->rows('sis_scores')[0];
+        $earlier = new EntityId($original['enrollment_id']);
+        $f->drops->drop($student->id, $section->id);
+        $current = $f->service->register($student->id, $section->id, true)->id;
+        $book->score($assignment->id, $student->id, 0, 0, enrollmentId: $current);
+        $f->publishDropPolicy($f->term, -1, new \Domain\Registration\ValueObject\DropWindows([
+            ['through' => null, 'grade_code' => 'F'],
+        ]));
+        $f->clock->time = new DateTimeImmutable('2026-08-20T10:00:00-07:00');
+        $f->drops->drop($student->id, $section->id);
+        $sequence = $f->enrollmentLedger()->summary($current)['items'][1]['section_sequence'];
+        $marks = $this->archive($f);
+        $compare = fn(?EntityId $attempt, ?int $order): array => $marks->compare(
+            $student->id,
+            $section->id,
+            $earlier,
+            'scores',
+            new EntityId($original['id']),
+            (int) $original['version'],
+            current: $attempt,
+            withdrawalSequence: $order,
+        );
+        $before = $f->sql->rows('sis_history_events');
+        $scores = $f->sql->rows('sis_scores');
+        $result = $compare($current, $sequence);
+        self::assertSame($sequence, $result['withdrawal_sequence']);
+        self::assertSame(9200, $result['removed']['earned_hundredths']);
+        self::assertSame(0, $result['current']['earned_hundredths']);
+        self::assertCount(1, $f->sql->rows('sis_audit', ['action' => 'gradebook.withdrawn_mark_compared']));
+        $audit = $f->sql->rows('sis_audit');
+        foreach ([[$current, null], [null, $sequence], [$current, $sequence - 1], [$earlier, $sequence]] as $args) {
+            try {
+                $compare(...$args);
+                self::fail('A different or stale withdrawal was compared.');
+            } catch (ConcurrentModificationException | RecordNotFoundException) {
+                self::assertSame($audit, $f->sql->rows('sis_audit'));
+            }
+        }
+        self::assertSame($before, $f->sql->rows('sis_history_events'));
+        self::assertSame($scores, $f->sql->rows('sis_scores'));
+    }
+
+    public function testWithdrawnMarksRequireTheCurrentClosureEvenAfterAnotherWithdrawal(): void
+    {
+        require_once dirname(__DIR__) . '/Support/SisFixture.php';
+        require_once dirname(__DIR__) . '/Support/EnrollmentReinstatementFixture.php';
+        $fixture = new \Tests\Support\EnrollmentReinstatementFixture();
+        $sis = $fixture->sis;
+        $student = $fixture->student->id;
+        $section = $fixture->section->id;
+        $enrollment = $fixture->enrollment->id;
+        $marks = $this->archive($sis);
+        $read = fn(int $sequence, string $kind = 'attendance'): array => $marks->page(
+            $student,
+            $section,
+            $enrollment,
+            $kind,
+            withdrawalSequence: $sequence,
+        );
+        $sequence = $sis->enrollmentLedger()->summary($enrollment)['items'][1]['section_sequence'];
+        $before = $sis->sql->rows('sis_history_events');
+        self::assertSame($sequence, $read($sequence)['withdrawal_sequence']);
+        self::assertSame([], $read($sequence, 'scores')['items']);
+        self::assertSame($before, $sis->sql->rows('sis_history_events'));
+        $missing = static function (callable $request) use ($sis): void {
+            $before = $sis->sql->rows('sis_audit');
+            try {
+                $request();
+                self::fail('A stale or unrelated withdrawal revealed working marks.');
+            } catch (RecordNotFoundException) {
+                self::assertSame($before, $sis->sql->rows('sis_audit'));
+            }
+        };
+        $missing(fn() => $read($sequence, 'unassigned_scores'));
+        $missing(fn() => $read($sequence + 1));
+        $fixture->confirm($fixture->review());
+        $missing(fn() => $read($sequence));
+        $sis->gradebook()->attendance($student, $section, new DateTimeImmutable('2026-08-11'), 'late');
+        $sis->drops->drop($student, $section);
+        $next = $sis->enrollmentLedger()->summary($enrollment)['items'][3]['section_sequence'];
+        $missing(fn() => $read($sequence));
+        self::assertSame('late', $read($next)['items'][0]['status']);
+        self::assertCount(2, $sis->sql->rows('sis_audit', ['action' => 'gradebook.withdrawn_attendance_read']));
+    }
+
+    public function testAReplacementAttemptStartsWithoutEarlierScoresOrAttendance(): void
+    {
+        [$f, $book, $student, $section, $assignment] = $this->fixture();
+        $day = new DateTimeImmutable('2026-08-11');
+        $book->attendance($student->id, $section->id, $day, 'late');
+        $score = $f->sql->rows('sis_scores')[0];
+        $mark = $f->sql->rows('sis_attendance')[0];
+        $drop = $f->drops->review($student->id, $section->id);
+        self::assertSame($drop['enrollment_id'], $score['enrollment_id']);
+        self::assertSame($drop['enrollment_id'], $mark['enrollment_id']);
+        $f->drops->commit(
+            $student->id,
+            $section->id,
+            new EntityId($drop['enrollment_id']),
+            $drop['version'],
+            new EntityId($drop['operation_id']),
+            $drop['revision'],
+            $drop['effective_on'],
+        );
+        $next = $f->service->register($student->id, $section->id, true);
+        self::assertNotSame($drop['enrollment_id'], $next->id->value);
+        try {
+            $book->gradeChoices($student->id, $section->id, expectedEnrollment: new EntityId($drop['enrollment_id']));
+            self::fail('An earlier registration read the replacement grading choices.');
+        } catch (ConcurrentModificationException) {
+            $choices = $book->gradeChoices($student->id, $section->id, expectedEnrollment: $next->id);
+            self::assertSame($next->id->value, $choices['enrollment_id']);
+            self::assertFalse($choices['coursework']['available']);
+        }
+        self::assertNull($book->scores($student->id, $section->id)[0]['earned_hundredths']);
+        self::assertSame([], $book->scoreRoster($assignment->id, state: 'scored')['items']);
+        self::assertSame(0, $book->scoreRoster($assignment->id, state: 'pending')['items'][0]['version']);
+        self::assertSame([], $book->attendanceRoster($section->id, $day, state: 'late')['items']);
+        self::assertCount(1, $book->attendanceRoster($section->id, $day, state: 'unmarked')['items']);
+        $attendance = $book->attendanceHistory($student->id, $section->id);
+        self::assertSame([], $attendance['items']);
+        self::assertSame(0, array_sum($attendance['counts']));
+
+        $book->score($assignment->id, $student->id, 8000, 0, enrollmentId: $next->id);
+        $book->attendance($student->id, $section->id, $day, 'present', enrollmentId: $next->id);
+        self::assertSame(8000, $book->scorePage($student->id, $section->id)['items'][0]['earned_hundredths']);
+        self::assertSame('present', $book->attendanceHistory($student->id, $section->id)['items'][0]['status']);
+        $archive = $this->archive($f);
+        $earlier = new EntityId($drop['enrollment_id']);
+        $saved = $archive->page($student->id, $section->id, $earlier, 'scores');
+        self::assertSame([9200], array_column($saved['items'], 'earned_hundredths'));
+        self::assertSame([$assignment->id->value], array_column($saved['items'], 'assignment_id'));
+        $days = $archive->page($student->id, $section->id, $earlier, 'attendance');
+        self::assertSame(['late'], array_column($days['items'], 'status'));
+        $compare = fn(string $kind, string $reference, int $version, ?EntityId $current): array =>
+            $archive->compare(
+                $student->id,
+                $section->id,
+                $earlier,
+                $kind,
+                new EntityId($reference),
+                $version,
+                $current,
+            );
+        $scores = $compare('scores', $score['id'], (int) $score['version'], $next->id);
+        self::assertSame(9200, $scores['removed']['earned_hundredths']);
+        self::assertSame(8000, $scores['current']['earned_hundredths']);
+        $comparison = $compare('attendance', $mark['id'], (int) $mark['version'], $next->id);
+        self::assertNull($comparison['unassigned']);
+        self::assertSame('late', $comparison['removed']['status']);
+        self::assertSame('present', $comparison['current']['status']);
+        $audits = $f->sql->rows('sis_audit');
+        $invalidMarks = [
+            ['scores', $score['id'], (int) $score['version'] + 1, $next->id],
+            ['scores', $scores['current']['id'], $scores['current']['version'], $next->id],
+            ['attendance', $score['id'], (int) $score['version'], $next->id],
+            ['attendance', $mark['id'], (int) $mark['version'], null],
+        ];
+        foreach ($invalidMarks as $invalid) {
+            try {
+                $compare(...$invalid);
+                self::fail('A stale or unrelated retained mark was compared.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame($audits, $f->sql->rows('sis_audit'));
+            }
+        }
+        self::assertSame($score, $f->sql->one('sis_scores', ['id' => $score['id']]));
+        self::assertSame($mark, $f->sql->one('sis_attendance', ['id' => $mark['id']]));
+    }
+
     private function review(array $fixture): array
     {
         [, $book, $student, $section] = $fixture;
@@ -477,7 +985,11 @@ final class CourseworkGradeTest extends TestCase
         );
         self::assertSame($credit, $f->sql->rows("sis_academic_credits")[0]);
         self::assertSame($finance, $f->financialEvents());
-        $history = $book->gradeHistory($student->id, $section->id);
+        $history = $book->gradeHistory(
+            $student->id,
+            $section->id,
+            $f->registration->enrollment($student->id, $section->id)->id,
+        );
         $decisions = array_values(
             array_filter(
                 $history["items"],
@@ -497,6 +1009,71 @@ final class CourseworkGradeTest extends TestCase
             "earned_hundredths",
             json_encode($history, JSON_THROW_ON_ERROR),
         );
+    }
+
+    public function testAcceptedScoresRequireTheExactGradeAndCurrentTeachingAccess(): void
+    {
+        $fixture = [$f, $book, $student, $section, $assignment] = $this->fixture();
+        $enrollment = $f->registration->enrollment($student->id, $section->id)->id;
+        $review = $this->review($fixture);
+        $book->commitFinalGrade($student->id, $section->id, $review['review_token']);
+        $history = $book->gradeHistory($student->id, $section->id, $enrollment);
+        self::assertSame($student->id->value, $history['student_id']);
+        self::assertSame($section->id->value, $history['section_id']);
+        self::assertSame($enrollment->value, $history['enrollment_id']);
+        self::assertTrue($history['can_review_scores']);
+        $credit = new EntityId($history['credit_id']);
+        $version = array_values(array_filter(
+            $history['items'],
+            static fn(array $item): bool => isset($item['coursework_summary']),
+        ))[0]['version'];
+        $book->score($assignment->id, $student->id, 10000, 1);
+        $before = $f->sql->rows('sis_history_events');
+        $read = fn(EntityId $id, int $decision, int $page = 1) =>
+            $book->acceptedScores($student->id, $section->id, $enrollment, $id, $decision, $page);
+        $saved = $read($credit, $version);
+        self::assertSame(1, $saved['total']);
+        self::assertSame([[
+            'assignment_id' => $assignment->id->value,
+            'possible_hundredths' => 10000,
+            'bonus_hundredths' => 0,
+            'earned_hundredths' => 9200,
+            'excused' => false,
+            'version' => 1,
+        ]], $saved['items']);
+        self::assertCount(1, $f->sql->rows('sis_audit', ['action' => 'gradebook.accepted_scores_read']));
+        foreach ([[$credit, 1], [EntityId::generate(), $version], [$credit, $version, 2]] as $invalid) {
+            try {
+                $read(...$invalid);
+                self::fail('Unrelated evidence was accepted.');
+            } catch (RecordNotFoundException) {
+                self::assertSame($before, $f->sql->rows('sis_history_events'));
+            }
+        }
+        try {
+            $book->acceptedScores($student->id, $section->id, EntityId::generate(), $credit, $version);
+            self::fail('A stale enrollment exposed scores.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, $f->sql->rows('sis_history_events'));
+        }
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(static function () use ($f): void {
+            $f->access->actor = $f->user();
+        });
+        try {
+            $f->gradebook($audit)->acceptedScores($student->id, $section->id, $enrollment, $credit, $version);
+            self::fail('Changed authority must prevent release of the recorded scores.');
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $f->sql->rows('sis_history_events'));
+        }
+        $f->access->actor = $f->user();
+        $f->access->staff = false;
+        $f->access->grants = ['sis:student:read', 'sis:gradebook:amend'];
+        $ordinary = $book->gradeHistory($student->id, $section->id, $enrollment);
+        self::assertFalse($ordinary['can_review_scores']);
+        self::assertStringNotContainsString('earned_hundredths', json_encode($ordinary, JSON_THROW_ON_ERROR));
+        $this->expectException(AccessDeniedException::class);
+        $read($credit, $version);
     }
 
     public function testScoresAndSetupAreCheckedAtReviewAndAgainAtConfirmation(): void
@@ -781,6 +1358,7 @@ final class CourseworkGradeTest extends TestCase
     public function testMaximumStandardBookRetainsOneBoundedDecision(): void
     {
         $fixture = [$f, $book, $student, $section, $a] = $this->fixture();
+        $enrollment = $f->registration->enrollment($student->id, $section->id);
         for ($i = 0; $i < 499; ++$i) {
             $id = EntityId::generate()->value;
             $f->sql->insert("sis_assignments", [
@@ -791,6 +1369,7 @@ final class CourseworkGradeTest extends TestCase
                 "due_on" => "2026-09-01",
             ]);
             $f->sql->insert("sis_scores", [
+                "enrollment_id" => $enrollment->id->value,
                 "id" => EntityId::generate()->value,
                 "assignment_id" => $id,
                 "student_id" => $student->id->value,
@@ -807,6 +1386,35 @@ final class CourseworkGradeTest extends TestCase
         self::assertCount($before + 1, $f->sql->rows("sis_history_events"));
         $evidence = $this->evidence($f, new EntityId($f->sql->rows("sis_academic_credits")[0]["id"]));
         self::assertCount(500, $evidence->facts["scores"]);
+        $history = $book->gradeHistory($student->id, $section->id, $enrollment->id);
+        $version = array_values(array_filter(
+            $history['items'],
+            static fn(array $item): bool => isset($item['coursework_summary']),
+        ))[0]['version'];
+        $last = $book->acceptedScores(
+            $student->id,
+            $section->id,
+            $enrollment->id,
+            new EntityId($history['credit_id']),
+            $version,
+            20,
+        );
+        self::assertSame(500, $last['total']);
+        self::assertCount(25, $last['items']);
+        self::assertSame($evidence->facts['scores'][499][0], $last['items'][24]['assignment_id']);
+        $find = fn(EntityId $reference) => $book->acceptedScores(
+            $student->id,
+            $section->id,
+            $enrollment->id,
+            new EntityId($history['credit_id']),
+            $version,
+            assignmentId: $reference,
+        );
+        $exact = $find(new EntityId($last['items'][24]['assignment_id']));
+        self::assertNull($exact['page']);
+        self::assertSame($last['items'][24]['assignment_id'], $exact['assignment_id']);
+        self::assertSame([$last['items'][24]], $exact['items']);
+        self::assertSame([], $find(EntityId::generate())['items']);
         $evidence->verifyCalculation();
     }
     #[DataProvider("modes")]
@@ -875,7 +1483,11 @@ final class CourseworkGradeTest extends TestCase
         self::assertSame($money, $f->financialEvents());
         $decisions = array_values(
             array_filter(
-                $book->gradeHistory($student->id, $section->id)["items"],
+                $book->gradeHistory(
+                    $student->id,
+                    $section->id,
+                    $f->registration->enrollment($student->id, $section->id)->id,
+                )["items"],
                 static fn(array $row): bool => $row["action"] === "grade_decided",
             ),
         );
@@ -911,6 +1523,18 @@ final class CourseworkGradeTest extends TestCase
         self::assertSame("110%", $suggestion["score_display"]);
         self::assertSame("100%", $suggestion["grading_display"]);
         self::assertSame("A", $suggestion["grade_code"]);
+        $review = $this->review([$f, $book, $student, $section]);
+        $book->commitFinalGrade($student->id, $section->id, $review['review_token']);
+        $credit = new EntityId($f->sql->rows('sis_academic_credits')[0]['id']);
+        $ledger = $f->academicCredits();
+        self::assertArrayNotHasKey('current_coursework', $ledger->auditFacts($credit, $student->id));
+        $facts = $ledger->auditFacts($credit, $student->id, includeCoursework: true);
+        self::assertSame($policy->facts + [
+            'mode' => 'points',
+            'assignment_count' => 1,
+            'score_display' => '110%',
+            'grading_display' => '100%',
+        ], $facts['current_coursework']);
         $f->access->staff = false;
         $f->access->grants = [];
         $f->access->actor = $f->admissions->person($student->personId)->ownerUserId;

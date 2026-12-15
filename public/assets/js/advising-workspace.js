@@ -2,7 +2,8 @@
 (() => {
     'use strict';
     let sequence = 0;
-    window.createAdvisingWorkspace = ({ node, request, labels: t, renderProgress, renderStanding, actions, afterProgress = null, mountAvailability, active = () => true }) => ({
+    window.createAdvisingWorkspace = ({ node, request, labels: t, renderProgress, renderStanding, actions,
+        privacyCheck = null, afterProgress = null, mountAvailability, active = () => true }) => ({
         mount(container, { studentLink = false } = {}) {
             const root = node('section', { class: 'advising-workspace', 'aria-label': t.title });
             const availability = node('section', { class: 'mb-4', 'aria-label': t.availability }), availabilityBody = node('div');
@@ -41,6 +42,10 @@
             const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(`${value}T12:00:00Z`))
                 && new Date(`${value}T12:00:00Z`).toISOString().slice(0, 10) === value;
             const key = item => `${item.student_id}:${item.pursuit_id}`;
+            function closeListPrivacy() {
+                const disclosure = list.querySelector('[data-advisee-privacy][open]');
+                if (disclosure) disclosure.open = false;
+            }
             function validList(data) {
                 return data && Array.isArray(data.items) && data.items.length <= 20 && (data.next_after === null || id(data.next_after))
                     && new Set(data.items.map(item => item && key(item))).size === data.items.length
@@ -87,6 +92,7 @@
             form.addEventListener('submit', event => { event.preventDefault(); if (live() && form.reportValidity()) void load({ search: input.value, after: null, stack: [] }); });
             async function load(target, focus = null) {
                 if (!live() || listJob || !canReadCurrent() || !childrenMayLeave()) return;
+                closeListPrivacy();
                 clearSelected();
                 const job = { ticket: ++listGeneration, target: { ...target, stack: [...target.stack] }, focus }; listJob = job; failedList = null;
                 announce(listStatus, t.loading); sync();
@@ -113,12 +119,14 @@
                 for (const item of packet.items) {
                     const open = button(t.open, () => show(item), true); open.dataset.adviseeKey = key(item);
                     list.append(node('article', { class: 'portal-progress-card text-break' }, node('h3', {}, item.name),
-                        node('p', { class: 'campus-muted' }, `${item.institutional_id} · ${item.program.code} · ${item.program.title} · ${item.entry_term.code}`), open));
+                        node('p', { class: 'campus-muted' }, `${item.institutional_id} · ${item.program.code} · ${item.program.title} · ${item.entry_term.code}`),
+                        open, privacyCheck?.(item, () => live() && list.contains(open) && !listJob && !failedList)));
                 }
                 if (!packet.items.length) list.append(node('p', { role: 'status' }, t.empty));
             }
             function show(item) {
                 if (!live() || listJob || failedList || !(packet?.items.includes(item) || selected?.item === item) || !canReadCurrent() || !childrenMayLeave()) return;
+                closeListPrivacy();
                 clearSelected();
                 const children = node('section'), progressBody = node('div'), standingBody = node('div'), extra = node('div');
                 const progressStatus = status(t.reviewing), standingStatus = status(t.standing_loading);
@@ -134,9 +142,10 @@
                     node('section', { class: 'mb-4', 'aria-label': t.degree }, progressStatus, context.retryProgress, progressBody, extra));
                 actions(children, item, { active: () => selectedCurrent(context), denied: () => { if (selectedCurrent(context)) deny(); } }); void readSelected(context, 'progress'); void readSelected(context, 'standing');
             }
-            function validRead(data, kind) {
-                if (kind === 'progress') return data && ['review', 'needs_selection', 'needs_review', 'limited', 'inconsistent'].includes(data.status);
-                return data && Array.isArray(data.items) && data.items.length <= 50 && date(data.as_of)
+            function validRead(data, kind, item) {
+                if (data?.student_id !== item.student_id || data.pursuit_id !== item.pursuit_id) return false;
+                if (kind === 'progress') return ['review', 'needs_selection', 'needs_review', 'limited', 'inconsistent'].includes(data.status);
+                return Array.isArray(data.items) && data.items.length <= 50 && date(data.as_of)
                     && data.items.every(item => item && text(item.code) && text(item.title) && date(item.starts_on) && (item.ends_on === null || date(item.ends_on) && item.ends_on >= item.starts_on));
             }
             async function readSelected(context, kind) {
@@ -150,7 +159,7 @@
                 try {
                     const data = await request(`/portal/api/advising/students/${context.item.student_id}/programs/${context.item.pursuit_id}/${kind}/`, 'POST', {});
                     if (!isCurrent()) return;
-                    if (!validRead(data, kind)) { deny(); return; }
+                    if (!validRead(data, kind, context.item)) { deny(); return; }
                     if (progress) {
                         renderProgress(output, data, () => { if (selectedCurrent(context)) void readSelected(context, 'progress'); });
                         afterProgress?.(context.extra, context.item, { active: () => selectedCurrent(context), refresh: () => { if (selectedCurrent(context)) show(context.item); }, denied: () => { if (selectedCurrent(context)) deny(); } });

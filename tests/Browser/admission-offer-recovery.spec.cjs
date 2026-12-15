@@ -145,3 +145,17 @@ test('uncertain owner response has keyboard recovery and 320-pixel reflow at twi
     await page.screenshot({ path: '/tmp/etsis-admission-offer-recovery.png' }); await page.evaluate(() => { window.offerState.faults = {}; }); await retry.press('Enter');
     await expect(retry).toHaveCount(0); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); expect(s.errors).toEqual([]);
 });
+
+for (const [field, value] of [['application_id', 'different-application'], ['channel', 'staff']]) {
+    test(`offer refresh clears the letter and editor on a mismatched ${field}`, async ({ page }) => {
+        const s = await fixture(page);
+        await draft(page, 'accept', 'Accept offer', false);
+        await page.evaluate(([key, different]) => { window.offerState.data[key] = different; }, [field, value]);
+        await button(page, 'Refresh admission offer').click();
+        await expect(region(page)).toContainText('Private workflow details have been cleared');
+        await expect(region(page)).not.toContainText('Fictional private offer wording.');
+        await expect(button(page, 'Review')).toHaveCount(0);
+        await expect(button(page, 'Accept offer')).toHaveCount(0);
+        expect(s.errors).toEqual([]);
+    });
+}

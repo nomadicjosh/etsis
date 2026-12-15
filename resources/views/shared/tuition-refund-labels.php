@@ -5,8 +5,19 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Refund decision reference'),
+    'receipt_help' => trans('Save this reference. To check later, open Withdrawal credits on the term bill.'),
+    'receipt_title' => trans('Refund decision receipt'),
+    'receipt_find' => trans('Find refund decision receipt'),
+    'receipt_check' => trans('Check saved refund decision'),
+    'receipt_reading' => trans('Checking the recorded refund decision…'),
+    'receipt_missing' => trans('The refund decision could not be confirmed. Check the reference or try again later.'),
+    'receipt_history' => trans('This decision concerns account credit. Any payment refund is recorded separately.'),
+    'receipt_back' => trans('Back to refund credit'),
+    'receipt_date' => trans('Recorded on'),
     "open_bill" => trans("Open term bill"),
     "open_invoice" => trans("Open original invoice"),
+    "back_credit_detail" => trans("Back to withdrawal credit details"),
     "back_bill" => trans("Back to term bill"),
     "back_credits" => trans("Back to withdrawal credits"),
     "owner_case_missing" => trans("That withdrawal credit is no longer on this page."),

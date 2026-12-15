@@ -6,11 +6,13 @@ require_once dirname(__DIR__) . '/Support/SisFixture.php';
 
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Registration\Repository\RegistrationBatchRepository;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Registration\Service\RegistrationBatchService;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlRegistrationBatchRepository;
@@ -233,6 +235,45 @@ final class RegistrationBatchTest extends TestCase
                 self::assertCount(1, $f->sql->rows('sis_enrollments'));
             }
         }
+    }
+
+    public function testReceiptRechecksTheActorAndPermissionAfterReadingTheSavedBatch(): void
+    {
+        $f = new SisFixture();
+        $selection = new RegistrationBatchSelection($f->section()->id, $f->student()->id, $f->student()->id);
+        $service = $this->service($f);
+        $review = $service->review($selection);
+        $id = new EntityId($review['operation_id']);
+        $service->commit($id, $selection, $review['revision'], $review['review_token']);
+        $owner = $f->access->actor;
+        $other = $f->user();
+        $saved = (new SqlRegistrationBatchRepository($f->sql))->receipt($id);
+        $events = $f->sql->rows('sis_history_events');
+        foreach (['actor', 'permission', 'reference', 'ambiguous'] as $change) {
+            $f->access->actor = $owner;
+            $f->access->staff = true;
+            $repository = $this->createMock(RegistrationBatchRepository::class);
+            $repository->expects(self::once())->method('receipt')->with($id)->willReturnCallback(
+                static function () use ($change, $f, $other, $saved, $id): array {
+                    match ($change) {
+                        'actor' => $f->access->actor = $other,
+                        'permission' => $f->access->staff = false,
+                        'reference' => $saved['result']['batch_id'] = EntityId::generate()->value,
+                        'ambiguous' => $saved['result']['plan_id'] = $id->value,
+                    };
+                    return $saved;
+                }
+            );
+            try {
+                $this->service($f, batches: $repository)->receipt($id);
+                self::fail('A changed receipt reader or inconsistent reference disclosed the group.');
+            } catch (AccessDeniedException) {
+                self::assertContains($change, ['actor', 'permission']);
+            } catch (RecordNotFoundException) {
+                self::assertContains($change, ['reference', 'ambiguous']);
+            }
+        }
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
     }
 
     public function testReceiptReplayAfterDropDoesNotResurrectOrRechargeAnEnrollment(): void

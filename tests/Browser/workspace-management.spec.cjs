@@ -105,7 +105,7 @@ test('person edits, linked account maintenance and bounded access controls', asy
         else if (path === `/sis/ui/people/${person}/`) result = { person: profile(), students: [], applications: [], employees: [], accounts: [] };
         else if (path === `/sis/ui/people/${person}/profile/`) {
             if (data) given = data.given_name;
-            result = data ? { status: 'saved' } : { person: profile(), revision: 'fictional-profile-revision' };
+            result = data ? { status: 'saved' } : { person: profile(), version: 1, revision: 'fictional-profile-revision' };
         } else if (path === `/sis/ui/people/${person}/account/`) result = { username: 'alex_example', email, version, minimum_password_length: 26, is_self: false, sign_in_enabled: enabled };
         else if (path.endsWith('/account/email/')) { email = data.email; version++; }
         else if (path.endsWith('/account/password/')) version++;

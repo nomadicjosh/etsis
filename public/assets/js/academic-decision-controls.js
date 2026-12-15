@@ -28,7 +28,7 @@ window.createAcademicDecisionControls = function (ui) {
             options.checkSaved.label) : null;
         const update = () => {
             confirm.disabled = busy || rejected;
-            if (check) { check.hidden = !uncertain; check.disabled = busy || rejected; }
+            if (check) { check.hidden = !uncertain || options.checkSaved.available?.() === false; check.disabled = busy || rejected; }
             for (const control of options.revise || []) control.disabled = busy || uncertain;
         };
         confirm.addEventListener('click', () => {
@@ -56,7 +56,7 @@ window.createAcademicDecisionControls = function (ui) {
             });
         });
         check?.addEventListener('click', () => {
-            if (!active(body) || !body.contains(check) || busy || rejected || !uncertain || check.disabled) return;
+            if (!active(body) || !body.contains(check) || busy || rejected || !uncertain || check.disabled || check.hidden) return;
             return task(async () => {
                 if (!active(body) || !body.contains(check) || busy || rejected || !uncertain) return;
                 busy = true; update(); status.textContent = L.decision_saving;
@@ -68,7 +68,9 @@ window.createAcademicDecisionControls = function (ui) {
                     if ([401, 403].includes(error.status)) { denied(body); return; }
                     status.className = 'alert alert-warning';
                     status.setAttribute('role', 'alert');
-                    status.textContent = options.checkSaved.failed;
+                    const recovery = options.readRecovery?.();
+                    if (recovery) confirm.textContent = recovery.label;
+                    status.textContent = recovery?.message ?? options.checkSaved.failed;
                     status.focus();
                 } finally { busy = false; if (active(body)) update(); }
             });

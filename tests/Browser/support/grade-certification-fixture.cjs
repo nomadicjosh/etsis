@@ -80,6 +80,8 @@ async function fixture(page, { stale = false, ready = true } = {}) {
         if (state.damage?.stage === stage) state.damage.change(result, data);
         if (gate) await gate;
         if (fault) return route.fulfill({ status: fault, json: { error: 'Fictional private upstream certification outage.' } });
+        if (path.includes('/context/roster/')) result.roster_scope = { section_id: path.split('/').at(-2),
+            after: data?.after || null, search: data?.search || '', grade_status: data?.grade_status || 'all' };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     return state;

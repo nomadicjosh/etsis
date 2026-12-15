@@ -77,6 +77,10 @@ final class TeachingWorkflowTest extends TestCase
         $response = $controller->page($request, 'roster', $section->id->value);
         self::assertSame(200, $response->getStatusCode());
         self::assertSame([], json_decode((string) $response->getBody(), true)['items']);
+        $page = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
+        $request = $request->withParsedBody(
+            $request->getParsedBody() + ['export_revision' => $page['export_revision']],
+        );
         self::assertSame(200, $controller->rosterCsv($request, $section->id->value)->getStatusCode());
         self::assertSame(200, $controller->page(
             $request->withParsedBody(['after' => '']),
@@ -233,7 +237,9 @@ final class TeachingWorkflowTest extends TestCase
             [],
             "/sis/ui/exports/roster/" . $section->id->value . "/",
             "POST",
-        )->withParsedBody([]);
+        )->withParsedBody([
+            "export_revision" => $this->operations($f)->page("roster", $section->id)["export_revision"],
+        ]);
         $response = $controller->rosterCsv($request, $section->id->value);
         $csv = (string) $response->getBody();
         self::assertStringContainsString("'=1+1", $csv);
@@ -244,22 +250,35 @@ final class TeachingWorkflowTest extends TestCase
         for ($i = 0; $i < 54; ++$i) {
             $f->service->register($f->student($f->user())->id, $section->id, true);
         }
+        try {
+            $controller->rosterCsv($request, $section->id->value);
+            self::fail("Downloaded a changed roster.");
+        } catch (ConcurrentModificationException) {
+            self::assertTrue(true);
+        }
         $first = $this->operations($f)->page("roster", $section->id);
+        $request = $request->withParsedBody(["export_revision" => $first["export_revision"]]);
         $reader = League\Csv\Reader::fromString(
             (string) $controller->rosterCsv($request, $section->id->value)->getBody(),
         );
         $reader->setHeaderOffset(0);
         self::assertCount(50, iterator_to_array($reader->getRecords()));
+        $second = $this->operations($f)->page("roster", $section->id, new EntityId($first["next_after"]));
+        $next = $request->withParsedBody([
+            "after" => $first["next_after"],
+            "export_revision" => $second["export_revision"],
+        ]);
         $reader = League\Csv\Reader::fromString(
-            (string) $controller
-                ->rosterCsv($request->withParsedBody(["after" => $first["next_after"]]), $section->id->value)
-                ->getBody(),
+            (string) $controller->rosterCsv($next, $section->id->value)->getBody(),
         );
         $reader->setHeaderOffset(0);
         self::assertCount(5, iterator_to_array($reader->getRecords()));
         $f->access->actor = $f->user();
         $f->access->staff = false;
         $f->access->grants = ["admin:dashboard", "sis:registration:manage"];
+        $request = $request->withParsedBody([
+            "export_revision" => $this->operations($f)->page("roster", $section->id)["export_revision"],
+        ]);
         self::assertStringNotContainsString(
             "Final grade",
             (string) $controller->rosterCsv($request, $section->id->value)->getBody(),
@@ -274,7 +293,7 @@ final class TeachingWorkflowTest extends TestCase
         $f = new SisFixture($connection);
         $student = $f->student();
         $section = $f->section(20, 0, $f->access->actor);
-        $f->service->register($student->id, $section->id, true);
+        $enrollment = $f->service->register($student->id, $section->id, true);
         $repository = new SqlGradebookRepository($f->sql);
         for ($i = 0; $i < 60; ++$i) {
             $repository->addAssignment(
@@ -289,7 +308,7 @@ final class TeachingWorkflowTest extends TestCase
         }
         $pdo = $connection->pdo;
         $pdo->prepares = 0;
-        self::assertCount(51, $repository->scores($student->id, $section->id, null, 51));
+        self::assertCount(51, $repository->scores($student->id, $section->id, $enrollment->id, null, 51));
         self::assertSame(1, $pdo->prepares);
         $bookings = new \Infrastructure\Persistence\Repository\SqlBookingRepository($f->sql);
         $room = $f->room("Fictional room", 20);

@@ -21,7 +21,7 @@ async function draft(page) {
 async function cleared(page) {
     await expect(body(page)).toContainText('Private workflow details have been cleared');
     await expect(body(page).locator('input,textarea')).toHaveCount(0);
-    expect(await body(page).innerText()).not.toMatch(/Fictional private|Fictional full time|Fictional <Good>/);
+    expect(await body(page).innerText()).not.toMatch(/Alex|Example|S-FICTIONAL|Fictional private|Fictional full time|Fictional <Good>/);
 }
 async function loadPage(page) {
     await click(page, 'Choose recorded load determination');
@@ -52,6 +52,7 @@ for (const stage of ['standing_view', 'terms', 'loads', 'calculate', 'standing_r
         await cleared(page);
         if (stage !== 'standing_view') {
             await click(page, 'Reopen academic standing');
+            await expect(body(page)).toContainText('S-FICTIONAL');
             await expect(page.getByLabel('Reason for change', { exact: true })).toHaveValue('');
             await expect(page.getByLabel('Effective from', { exact: true })).toHaveCount(0);
         }

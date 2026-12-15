@@ -58,6 +58,7 @@ final class AttendanceBudgetFixture
             $audit ?? $s->audit,
             $s->clock,
             new ReviewProof($s->dropCipher, $s->clock),
+            \EventStoreFixture::history($s->connection->queryBuilder()),
             $this->needSources(),
         );
     }

@@ -21,7 +21,7 @@ async function fixture(page, options = {}) {
         };
         const id = n => String(n).padStart(26, '0');
         const term = n => ({ id: id(n), code: n === 5 ? '26/FA' : '27/SP', starts_on: '2026-08-01', ends_on: '2026-12-31' });
-        const policy = { source: 'global', basis: 'current_policy', publication_version: 1, published_at: '2026-08-01T10:00:00Z',
+        const policy = { source: 'global', version_id: id(80), basis: 'current_policy', publication_version: 1, published_at: '2026-08-01T10:00:00Z',
             definition: { bands: [{ code: 'PART', label: 'Fictional part time', min_credits_milli: 0 }, { code: 'FULL', label: 'Fictional full time', min_credits_milli: 3000 }] } };
         const program = { code: 'FICT', title: 'Fictional computing <b>original</b>' };
         const s = window.loadState = { calls: [], faults: {}, gates: {}, release: {}, active: true, damage: null, status: 'ready',
@@ -34,16 +34,22 @@ async function fixture(page, options = {}) {
             if (stage === 'terms') data = { items: [term(body.after ? 8 : 5)], next_after: s.many === stage ? id(++s.sequence) : body.after ? null : id(6) };
             else if (stage === 'review') {
                 const incomplete = ['needs_review', 'limited'].includes(s.status), empty = s.status === 'not_registered';
-                data = { status: s.status, term: term(Number(body.term_id)), term_timing: 'current', program, policy,
+                const day = s.pastTerm ? '2027-01-01' : '2026-08-10';
+                data = { status: s.status, student_id: id(1), pursuit_id: id(2), term: term(Number(body.term_id)),
+                    term_timing: s.pastTerm ? 'past' : 'current', reviewed_at: day + 'T23:30:00-07:00', reviewed_on: day,
+                    basis: 'active_registered_credits', official: false, program, policy,
                     credits_milli: incomplete ? null : empty ? 0 : s.credits, classification: incomplete || empty ? null : { label: 'Fictional full time' },
                     items: empty || s.status === 'limited' ? [] : [{ course_code: 'FICT.101', course_title: 'Fictional course', credits_milli: incomplete ? null : s.credits }] };
-            } else if (stage === 'determinations') data = { items: [{ ...(options.staff ? { id: id(70) } : {}), term: term(Number(body.term_id)), program, policy,
-                credits_milli: 3000, classification: { label: 'Fictional retained full time' }, enrollment_count: 1, as_of_date: '2026-08-10', recorded_at: '2026-08-10T10:00:00Z' }],
+            } else if (stage === 'determinations') data = { student_id: id(1), pursuit_id: id(2),
+                term_id: body.term_id, after: body.after, items: [{ ...(options.staff ? { id: id(70) } : {}), term: term(Number(body.term_id)), program, policy,
+                credits_milli: 3000, classification: { label: 'Fictional full time' }, enrollment_count: 1, as_of_date: '2026-08-10', recorded_at: '2026-08-10T10:00:00Z' }],
                 next_after: s.many === stage ? id(++s.sequence) : body.after ? null : id(71) };
             else if (stage === 'policy-choices') data = { source: body.source, items: [{ version_id: id(80), publication_version: 1,
                 published_at: policy.published_at, definition: policy.definition }], next_cursor: s.many === stage ? `opaque+${++s.sequence}/load==` : body.cursor ? null : 'opaque+retained/load==' };
             else if (stage === 'record-review') data = { ...body, operation_id: id(++s.sequence), revision: 'a'.repeat(64), review_token: 'fictional-load-proof',
-                reason: body.reason.trim(), result: { term: term(Number(body.term_id)), program, policy, as_of_date: '2026-08-10', credits_milli: 3000,
+                reason: body.reason.trim(), result: { term: term(Number(body.term_id)), program,
+                    policy: body.policy_selection ? { ...policy, ...body.policy_selection, basis: 'selected_publication' } : policy,
+                    as_of_date: '2026-08-10', credits_milli: 3000,
                     enrollment_count: 1, classification: { label: 'Fictional full time' }, items: [{ course_code: 'FICT.101', course_title: 'Fictional course', credits_milli: 3000 }] } };
             else if (stage === 'record-confirm') {
                 if (!s.receipts[body.operation_id]) { s.accepted++; s.receipts[body.operation_id] = { status: 'recorded', operation_id: body.operation_id }; }
@@ -53,12 +59,21 @@ async function fixture(page, options = {}) {
             data = structuredClone(data);
             if (s.damage?.stage === stage) {
                 if (s.damage.key === 'cycle') data.next_after = body.after;
+                else if (s.damage.key === 'historyTerm') data.term_id = id(999);
+                else if (s.damage.key === 'historyAfter') data.after = id(999);
                 else if (s.damage.key === 'wrongTerm') data.term.id = id(999);
+                else if (s.damage.key === 'wrongPursuit') data.pursuit_id = id(999);
+                else if (s.damage.key === 'wrongTiming') data.term_timing = 'past';
                 else if (s.damage.key === 'total') data.credits_milli = 9999;
                 else if (s.damage.key === 'classifiedUnknown') data.classification = { label: 'Fictional unsafe partial' };
                 else if (s.damage.key === 'policy') data.items[0].policy.definition.bands = [];
                 else if (s.damage.key === 'scope') data.source = body.source === 'global' ? 'program' : 'global';
                 else if (s.damage.key === 'receipt') data.operation_id = id(999);
+                else if (s.damage.key === 'recordTotal') data.result.credits_milli++;
+                else if (s.damage.key === 'recordCount') data.result.enrollment_count++;
+                else if (s.damage.key === 'recordDate') data.result.as_of_date = '2026-07-31';
+                else if (s.damage.key === 'recordPolicy') data.result.policy.version_id = id(999);
+                else if (s.damage.key === 'recordClassification') data.result.classification.label = 'Fictional part time';
             }
             if (gate) await gate;
             if (fault) throw Object.assign(new Error('Fictional private upstream details.'), { status: fault });
@@ -67,7 +82,7 @@ async function fixture(page, options = {}) {
         const host = document.getElementById('load-host');
         window.loadMount = () => window.createEnrollmentLoadReview({ node, request, task: run => Promise.resolve().then(run), isCurrent: () => s.active,
             onDenied: () => { s.denied++; host.replaceChildren(node('p', { role: 'alert' }, 'Fictional parent private details cleared.')); }
-        })(host, '/fictional/students/1/programs/2/load/', { canDetermine: options.staff, canSelectPolicy: options.staff });
+        })(host, `/fictional/students/${id(1)}/programs/${id(2)}/load/`, { canDetermine: options.staff, canSelectPolicy: options.staff });
         window.loadRoot = loadMount();
     }, options);
     return { errors };

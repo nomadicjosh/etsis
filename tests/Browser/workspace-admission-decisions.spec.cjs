@@ -72,7 +72,7 @@ for (const accept of [true, false]) {
                     },
                 };
             else if (path === `/sis/applications/${app}/documents/`)
-                result = { items: [{ id: id(9), name: 'Fictional transcript.pdf', version: 3,
+                result = { application_id: app, channel: 'staff', items: [{ id: id(9), name: 'Fictional transcript.pdf', version: 3,
                     can_select_evidence: true, can_download: true }, { id: id(10), name: 'Pending scan.pdf', version: 1,
                     can_select_evidence: false, can_download: false }] };
             else if (path.endsWith("/decision/review/"))

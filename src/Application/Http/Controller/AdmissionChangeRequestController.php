@@ -38,6 +38,37 @@ final readonly class AdmissionChangeRequestController
         return $this->listing($request, $id, false);
     }
 
+    public function receipts(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->lookup($request, $id, false);
+    }
+
+    public function receiptsMine(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->lookup($request, $id, true);
+    }
+
+    private function lookup(#[\SensitiveParameter] ServerRequest $request, string $id, bool $mine): ResponseInterface
+    {
+        $input = FormInput::from($request);
+        $expected = null;
+        if ($input->has('action')) {
+            $expected = [
+                'action' => $input->text('action', 10),
+                'area' => $input->optionalText('area', 20),
+                'message' => $input->text('message', 1000),
+                'application_revision' => $input->integer('application_revision'),
+                'version' => $input->optionalInteger('version'),
+            ];
+        }
+        return new JsonResponse($this->service->receipts(
+            new EntityId($id),
+            $input->id('request_id'),
+            $mine,
+            $expected,
+        ), 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function request(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);

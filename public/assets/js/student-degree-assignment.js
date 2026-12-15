@@ -34,7 +34,7 @@ window.createStudentDegreeAssignment = function (ui) {
         value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '');
     const actions = (...items) =>
         node('div', { class: 'audit-actions' }, ...items);
-    async function open(base, source, back) {
+    async function open(base, source, back, finderHost = null) {
         const match = base.match(
             /^\/sis\/students\/([0-7][0-9A-HJKMNP-TV-Z]{25})\/programs\/([0-7][0-9A-HJKMNP-TV-Z]{25})\/degree-requirements\/$/,
         );
@@ -130,6 +130,7 @@ window.createStudentDegreeAssignment = function (ui) {
             return generation;
         }
         async function refresh() {
+            needsSource = true;
             const turn = mount('Refresh degree assignment source');
             const retry = button(T('Retry degree assignment source'), refresh);
             retry.disabled = true;
@@ -543,6 +544,31 @@ window.createStudentDegreeAssignment = function (ui) {
             update();
             await read();
         }
+        const reference = operation => node('p', { class: 'text-break' }, T('receipt_reference'), ' ',
+            node('code', { class: 'text-reset' }, operation));
+        async function receipt(operation, reviewed = null) {
+            const result = await post(base + 'receipt/', { operation_id: operation });
+            const saved = result?.receipt;
+            if (!saved) throw new Error(T('receipt_missing'));
+            if (!bound(saved) || !selection(saved.selection)) {
+                if (active(body)) denied();
+                throw Object.assign(new Error(T('receipt_missing')), { status: 403 });
+            }
+            const publication = saved.requirements;
+            if (saved.operation_id !== operation || saved.selection.decision_id !== operation
+                || !count(saved.version) || saved.version < 1
+                || !text(saved.recorded_at, 64) || !Number.isFinite(Date.parse(saved.recorded_at))
+                || !text(publication?.definition?.name) || !count(publication.version) || publication.version < 1
+                || publication.template_id !== saved.selection.template_id
+                || publication.version_id !== saved.selection.requirements_version_id
+                || (reviewed && (saved.version !== reviewed.version + 1
+                    || publication.version !== reviewed.requirements.version
+                    || publication.definition.name !== reviewed.requirements.definition.name
+                    || Object.keys(reviewed.selection).some(key => reviewed.selection[key] !== saved.selection[key])))) {
+                throw new Error(T('receipt_missing'));
+            }
+            return saved;
+        }
         function confirm(value, input) {
             const turn = mount('Confirm student requirement assignment');
             const recovery = controls(body, () => {
@@ -589,11 +615,18 @@ window.createStudentDegreeAssignment = function (ui) {
                         : T('No earlier degree requirement assignment.'),
                 ),
                 tree(value.requirements),
+                reference(value.operation_id),
+                node('p', { class: 'form-text' }, T('receipt_keep')),
                 actions(revise, cancel),
             );
             recovery.mount(body, {
                 label: T('Assign reviewed requirements'),
                 revise: [revise, cancel],
+                checkSaved: {
+                    label: T('receipt_check'),
+                    failed: T('receipt_missing'),
+                    read: () => recovery.guard(() => receipt(value.operation_id, value)),
+                },
                 commit: () =>
                     recovery.guard(async () => {
                         const receipt = await post(base + 'assign/', {
@@ -616,7 +649,13 @@ window.createStudentDegreeAssignment = function (ui) {
                     }),
                 saved: (receipt) => {
                     if (receipt && current(turn)) {
-                        acknowledged = structuredClone(value);
+                        acknowledged = {
+                            operation_id: value.operation_id,
+                            requirements: value.requirements,
+                            selection: value.selection,
+                            version: value.version + 1,
+                            recorded_at: receipt.recorded_at,
+                        };
                         draft = {
                             publication: null,
                             template: null,
@@ -637,6 +676,10 @@ window.createStudentDegreeAssignment = function (ui) {
                     class: 'border rounded p-3 my-3',
                 },
                 node('h2', { class: 'h5' }, T('Original accepted assignment')),
+                reference(acknowledged.operation_id),
+                ...(acknowledged.recorded_at ? [node('p', {}, T('receipt_date', {
+                    version: acknowledged.version, date: acknowledged.recorded_at,
+                }))] : []),
                 node(
                     'p',
                     {},
@@ -760,6 +803,18 @@ window.createStudentDegreeAssignment = function (ui) {
         if (!validSource(source)) {
             mount('Choose student degree requirements');
             return denied();
+        }
+        if (finderHost) {
+            body = finderHost;
+            finderHost.append(window.privateReceiptFinder({
+                node, task, body, labels,
+                read: operation => receipt(operation),
+                show: saved => {
+                    acknowledged = saved;
+                    return acceptedView();
+                },
+            }));
+            return;
         }
         await choose();
     }

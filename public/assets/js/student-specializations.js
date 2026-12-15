@@ -1028,6 +1028,9 @@ window.createStudentSpecializations = function (ui) {
                     });
                     return [
                         h,
+                        node('p', { class: 'text-break' }, T('receipt_reference'), ' ',
+                            node('code', { class: 'text-reset' }, value.operation_id)),
+                        node('p', { class: 'form-text' }, T('receipt_keep')),
                         summarize(value.before, T('Before')),
                         summarize(value.after, T('After')),
                         node(
@@ -1056,6 +1059,15 @@ window.createStudentSpecializations = function (ui) {
                     };
                 },
                 submit: (command) => request(base + 'commit/', 'POST', command),
+                checkLabel: T('receipt_check'),
+                checkFailed: T('receipt_missing'),
+                checkReceipt: async (_, proof) => {
+                    const result = await request(base + 'receipt/', 'POST', { operation_id: proof.operation });
+                    const saved = result?.receipt;
+                    if (!saved) throw new Error(T('receipt_missing'));
+                    if (saved.kind !== 'choices' || !equal(saved.selection, reviewed)) return null;
+                    return saved;
+                },
                 validReceipt: (value, command, proof) =>
                     bound(value) &&
                     value.operation_id === proof.operation &&
@@ -1078,6 +1090,56 @@ window.createStudentSpecializations = function (ui) {
                 },
             });
         }
+        function receiptFinder(turn, saved) {
+            return window.privateReceiptFinder({
+                node, task, labels, body: s.root,
+                read: async operation => {
+                    let result;
+                    try {
+                        result = await request(base + 'receipt/', 'POST', { operation_id: operation });
+                    } catch (error) {
+                        if (s.current(turn) && [401, 403, 404].includes(error.status)) s.deny();
+                        throw error;
+                    }
+                    const row = result?.receipt;
+                    if (!row || !s.current(turn)) throw new Error(T('receipt_missing'));
+                    if (!bound(row) || row.operation_id !== operation
+                        || !integer(row.first_version) || row.first_version < 1
+                        || row.first_version !== row.last_version || !instant(row.recorded_at)
+                        || !Array.isArray(row.event_ids) || row.event_ids.length !== 1 || !id(row.event_ids[0])
+                        || !(row.kind === 'choices' ? selection(row.selection)
+                            : row.kind === 'requirements' && choice(row.specialization)
+                                && row.specialization.id === row.specialization_id
+                                && text(row.requirements_name) && integer(row.requirements_version)
+                                && row.requirements_version > 0 && id(row.requirements_version_id))) {
+                        s.deny();
+                        throw new Error(T('receipt_missing'));
+                    }
+                    return row;
+                },
+                show: row => {
+                    if (!s.current(turn)) return;
+                    const next = s.next();
+                    if (next === null) return;
+                    const title = heading(T('receipt_heading'));
+                    s.root.replaceChildren(s.status, title,
+                        node('p', { class: 'text-break' }, T('receipt_reference'), ' ', node('code', {}, row.operation_id)),
+                        node('p', {}, T('receipt_when', { version: row.first_version, date: row.recorded_at })),
+                        row.kind === 'choices'
+                            ? summarize(row.selection, T('Recorded selection'))
+                            : node('p', { class: 'text-break' }, T('receipt_assignment', {
+                                code: row.specialization.code, title: row.specialization.title,
+                                name: row.requirements_name, version: row.requirements_version,
+                            })),
+                        node('p', {}, T('receipt_note')),
+                        button(next, T('Specialization history'), () => history(saved)),
+                        button(next, T('Refresh specialization source'), () => load(saved)),
+                    );
+                    title.focus();
+                },
+            });
+        }
+
         async function history(saved = false) {
             const turn = s.next();
             if (turn === null || !s.live()) return;
@@ -1123,6 +1185,7 @@ window.createStudentSpecializations = function (ui) {
             s.root.replaceChildren(
                 s.status,
                 heading(T('Specialization selection history')),
+                ...(source?.can_check_receipts === true ? [receiptFinder(turn, saved)] : []),
                 actions(
                     button(
                         turn,

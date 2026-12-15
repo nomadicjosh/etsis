@@ -26,6 +26,43 @@ Apply the new `20261107000000_CreateCampusPortalTables.php` migration through th
 
 Set `PORTAL_NAME` and `PORTAL_THEME` in the environment. Campus Harbor is the default. Keep the existing application encryption key: contacts, transcript recipients, application answers, and payment checkpoints depend on it. Personal information belongs to the canonical person record; sign-in credentials remain attached through its owner account. Assigned institutional IDs continue to resolve from the person identity table.
 
+## Private student workspace reads
+
+Each workspace starts with the records it uses. The server derives the person from the signed-in account and checks that the account and person still match before returning the result. An optional `X-Profile-Person` header binds a refresh to the original person. It cannot grant access.
+
+| Workspace | GET endpoint | Initial data |
+| --- | --- | --- |
+| Home | `/portal/api/me/` | Institutional identity, student references and preferred name. |
+| Personal information | `/portal/api/profile-context/` | Institutional identity, student references and current contact details. |
+| Campus updates | `/portal/api/campus-news/` | Current person reference, announcement references, titles, excerpts and the next page boundary. |
+| Degree progress and advising | `/portal/api/student-links/` | Student references for the signed-in person. Assigned advisees require separate access. |
+| Grades | `/portal/api/grade-context/` | Person reference, student program and entry term, active indicator, restriction codes and dates, and current coursework choices. |
+| Registration | `/portal/api/registration-context/` | Person reference, student and program references, and the registration rows with attempt, section, course, basis, status and CEU details. |
+| Transcripts | `/portal/api/transcript-context/` | Record identity, student and program references, the first page of official requests and a new request reference. |
+
+The alpha `/portal/api/me/` response no longer bundles contact addresses, applications, course registrations, grades, restrictions, transcript requests, balances or articles. For applications and accounts use `/portal/api/applications/` and `/portal/api/accounts/context/`. Personal information and applicant follow-up verify a contact save through `/portal/api/contact/{person}/`.
+
+Home displays the latest three campus update titles. The updates page shows up to 24 summaries at a time. Both recheck publication, audience and the original person through `/portal/api/campus-news/{code}/` before displaying an article. A withdrawn item disappears when opened. A temporary page failure keeps the earlier summaries and retries the same boundary.
+
+Registration returns up to 100 rows per student and a continuation reference. The CSRF-protected
+`POST /portal/api/registered-sections/` takes the signed-in person reference and either a student
+with an optional page boundary or an exact enrollment reference. Unknown and unowned enrollment
+references return the same empty result. A missing page boundary requires a refresh.
+
+The student list is bounded at 20. Grades filters to active registration statuses before selecting up to 100 choices per student per page.
+**Older coursework**, **Newer coursework** and **Return to latest coursework** use the private,
+CSRF-protected `POST /portal/api/coursework-choices/` with the signed-in person, student and page
+boundary. If the boundary enrollment is no longer active, use **Refresh grades and coursework**.
+Each score read checks the selected enrollment. Dropping and registering again creates a different attempt, so an earlier tab cannot show the replacement attempt’s scores. The unofficial academic record, including earlier attempts, loads separately.
+
+The Grades and Registration score dialogs verify the section and selected enrollment in each
+response. Grades also checks the student reference. Both use the same limited assignment and
+calculation fields. They omit institutional IDs, assignment and category keys, score versions
+and internal policy references. The timetable link resolves current access for the section
+and its GET response omits student and enrollment references.
+
+A temporary failure can be retried from the affected grades, registration, advising or progress page. Denied reads clear the affected private view. A missing recovery receipt requires a separate ownership check before the browser offers another attempt.
+
 ## Degree progress
 
 **Degree progress** is an on-demand, owner-only view of retained program requirements and verified work. Pursuit choices are paged; selecting one reuses the staff calculation engine, with a separate minimized student response and the same local guide. Unknown/limited results remain explicit. The Grades screen links to this policy-based review instead of calculating GPA from transcript rows in the browser. See [scope, privacy and limits](student-degree-progress.md#student-portal).

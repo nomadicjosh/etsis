@@ -5,6 +5,15 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'Check recorded placement' => trans(
+        'Check recorded placement',
+    ),
+    'Checking the original hold placement…' => trans(
+        'Checking the original hold placement…',
+    ),
+    'The placement could not be verified. Check again or retry the original request.' => trans(
+        'The placement could not be verified. Check again or retry the original request.',
+    ),
     'active' => trans('active'),
     'scheduled' => trans('scheduled'),
     'ended' => trans('ended'),

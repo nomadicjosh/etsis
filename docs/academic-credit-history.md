@@ -6,6 +6,94 @@ Transcripts display AU or AU/W from that basis; no final grade or completion is 
 
 Institutional credits have a replayable history from accepted registration through final-grade decisions and reviewed early/late drops. These events use the existing **`sis_history_events`** journal. There is no additional event store. [Transfer awards and corrections](transfer-credit-history.md) also use the shared journal. [Accepted enrollment/seat decisions](registration-history.md) retain their own replayable history and committed section order. [Section publication](section-publication.md) and [student-program decisions](student-program-assignments.md) use their separate reviewed workflows; grading does not replace those decisions.
 
+## Scores and attendance after re-registration
+
+Each score belongs to one assignment and enrollment. Each attendance mark belongs to one enrollment and class date. Individual forms and class worksheets send the selected enrollment ID with every save. Score entry also requires the assignment revision shown when the form opened. If the title, points, bonus or due date changes, reopen the assignment and review the new details before saving. If the student drops and registers again, reopen the roster before entering marks. Reopening the new attempt starts with ungraded coursework and unmarked attendance, including on dates that already have marks on the earlier attempt.
+
+The student’s assignment scores, coursework suggestions, attendance totals, class worksheets and live attendance reports use the selected attempt. A saved static report retains the rows captured when staff created it. Original marks remain stored when an early drop removes the current enrollment. They do not appear on the new registration. A reinstatement of the same enrollment retains its own marks.
+
+Staff request final-grade choices, attendance, the running average and each score page by CSRF-protected POST with the roster’s `enrollment_id`. A missing ID returns HTTP 422. If the registration is gone or has changed, HTTP 409 closes the gradebook and focuses an alert. Choose **Back to roster** to select the current registration.
+
+Students opening assignment scores from **Grades** or **Registration** send the selected enrollment in a private, CSRF-protected POST. A retry uses the same enrollment. If the student has registered again, close the dialog and refresh the page to select the new registration. A direct timetable coursework link opens the current active registration for that section. The server verifies ownership and the same enrollment before returning the scores.
+
+### Review retained marks after an early drop
+
+In the student’s registration history, enter the original **Enrollment reference** and choose **Find enrollment in history**. Open **View retained assignment scores** or **View retained attendance**. Each request checks the student, section and original enrollment against the recorded registration and academic removal decisions. Staff need all four permissions on every page — `sis:student:read`, `sis:registration:manage`, `sis:gradebook:manage` and `sis:gradebook:closed`. The system audits each read.
+
+Scores identify the assignment by reference and show the recorded points, excusal and mark version. A zero is distinct from missing points. Current titles, point limits and percentages could misrepresent the earlier work, so this view omits them. Attendance shows the date, status and version. These working records do not change the transcript, restore an enrollment or affect a later attempt.
+
+Pages hold up to 25 records. **Retry this page** keeps the same enrollment and position. **Close retained marks** removes the displayed values and returns focus to the control that opened them. Switching views clears the previous values. Loss of access closes the private history. Marks without an enrollment reference remain outside this review.
+
+### Review marks on a current withdrawal
+
+Find the exact enrollment in **Registration history** and open **View retained assignment scores**
+or **View retained attendance**. The same four permissions apply. Search by mark reference or
+page through the marks for this enrollment. A recorded zero remains visible. This view excludes
+unassigned rows. To compare with an earlier removal, [start from the removed enrollment](#compare-a-retained-mark-across-attempts).
+
+Every read checks the latest withdrawal in the section seat history against the corresponding
+academic withdrawal and verifies both operation receipts. These are the current working marks
+on the withdrawn enrollment. They do not describe the marks at a previous withdrawal. Reinstatement
+keeps the marks with that enrollment. If a student later withdraws again, reopen registration history
+to select the current withdrawal. Retrying the earlier read cannot reveal marks from the new one.
+
+### Upgrading earlier gradebooks
+
+Migration `20261214000001_AddSisGradebookEnrollmentScope` preserves earlier tables without an enrollment reference under `sis_scores_unassigned` and `sis_attendance_unassigned`. Keep these tables private and include them in institutional backup and retention controls. An earlier student and section pair cannot identify the original enrollment reliably. No existing mark is assigned from today's roster. Fresh installations create the scoped tables directly.
+
+Before upgrading an installation with working marks, plan for academic review of the unassigned rows. They are excluded from current gradebook calculations, attendance reports and student views. The migration does not supply a reconciliation interface or change posted grades, registration events or charges.
+
+### Compare earlier marks without an enrollment reference
+
+From an exact tracked early removal in registration history, choose **Review unassigned scores** or **Review unassigned attendance**. This requires student read, registration management, gradebook management and closed-gradebook access. Only the selected student and section are searched. Scores require a matching assignment in that section. A missing assignment or missing archive can leave the result empty.
+
+The enrollment reference opens the review. It does not establish which attempt owns an earlier mark. Compare the mark reference, version, assignment or attendance date, and recorded value with independent evidence. A matching student, date, section or score alone is insufficient. **Close unassigned marks** clears the values and returns focus. A retry reads the same page. A different view replaces the previous values.
+
+This read records access and leaves grades, registration, billing and archive rows unchanged. No score or attendance row moves into a current or removed attempt. Keep unresolved records private and excluded from calculations.
+
+### Find one working mark by reference
+
+In **Registration history**, find the removed enrollment. Under **Which records should be checked?**, choose retained scores, retained attendance, unassigned scores or unassigned attendance. Enter the **Mark reference** from the earlier review and select **Find a mark by reference**. The mark reference differs from the assignment and enrollment references.
+
+The lookup checks only the chosen records. For example, an unassigned score reference returns no match in retained scores. A missing result says nothing about other students, sections or attempts. **Retry mark lookup** repeats the same read. Check the returned version before comparing independent evidence. Editing the reference or changing the source clears the result. Closing it clears the reference and returns keyboard focus.
+
+This read neither assigns a mark nor restores the enrollment. Unassigned entries stay outside grade and attendance calculations.
+
+### Compare a retained mark across attempts
+
+Find a **retained** assignment score or attendance record by reference on the removed enrollment.
+Enter another removed enrollment reference, the current enrollment reference, or both. Choose
+**Compare working marks**. The review uses the same assignment or class date and checks the selected
+mark's reference, version and recorded value. It shows each enrollment separately, including
+a missing mark, a recorded zero or an excusal. No earlier unassigned mark is required or shown.
+
+If the current enrollment is withdrawn, enter both its reference and the **Section order** from
+its latest withdrawal. Leave the order empty for an active enrollment. The comparison verifies
+the selected withdrawal against registration and academic history. A stale order after reinstatement
+or a second withdrawal cannot retrieve marks. The displayed marks belong to the enrollment and may
+have changed during a reinstatement. They are not a snapshot as of the withdrawal date.
+
+### Compare one unassigned mark across attempts
+
+Find an **unassigned** score or attendance mark by reference in the exact removed attempt.
+Choose **Compare working marks**. The comparison checks the same assignment or class date
+on that removed enrollment. If the student left and rejoined the same section more than once,
+enter **Another removed enrollment reference (optional)** to check a second early removal.
+You may also enter the **Current enrollment reference (optional)**. Use distinct references.
+For a currently withdrawn enrollment, also enter the latest withdrawal’s section order.
+Leave all three fields empty to review only the original removal.
+
+Staff need access to the closed gradebook and both student and registration records.
+The comparison verifies both requested removals against protected academic and enrollment history
+for the same student and section. It checks any current enrollment separately and confirms
+that the earlier mark still has its reviewed version. Each selected attempt is audited.
+Changing either reference or the section order clears the earlier result.
+
+Read each enrollment reference, mark reference, version and recorded value separately. A blank
+score, zero, excusal and missing record have different meanings. The comparison does not infer
+ownership from a date, matching values or a missing record. The earlier mark stays unassigned.
+If the earlier mark or enrollment changed, look it up again. Close the panel to clear the comparison.
+
 ## Staff workflow
 
 Opening a section loads its bounded roster with no search required. Empty search values are accepted for roster viewing and CSV export, including the first drawer load and clearing filters; malformed or oversized searches remain rejected. Private authorization and CSRF checks apply to both requests.
@@ -16,11 +104,33 @@ Authorized records officers use **Students → Student record → View transcrip
 
 The review shows the before/after grade, grade-point units, effective date and reason. New reviews expire after **20 minutes**. **Change review** preserves the selected grade, effective date and reason, including after a rejected confirmation; review again to obtain a fresh confirmation. Confirmation rechecks actor, authority, enrollment scope, protected history, current projection, retained policy and expected stream version inside the transaction, and rechecks actor/authority before returning success. A competing decision requires a new review. Exact completed retries return the original receipt, including after expiry or a later correction, without overwriting the newer grade. Earlier accepted tokens without an expiry keep their original event/receipt contract; unaccepted earlier tokens require a fresh review. An expired new confirmation rolls back its grade event, any observation, projection, audit and receipt together. The [optional second-person approval workflow](#second-person-grade-correction-approval) can require a different registrar to approve a posted-grade correction. Corrections cover active institutional enrollments and the narrowly scoped [withdrawn-grade correction](#correct-a-withdrawn-grade) below. Posted institutional credit units now share the explicit correction below. Reopening an enrollment or changing its awarded course or posting term requires a separate reasoned replacement workflow.
 
+Grade review follows the registration selected on the roster or institutional transcript. If the student drops and registers again while staff review CEUs, return to the roster or transcript and select the new registration. The earlier grade draft cannot follow the student to the new attempt.
+
+Every **Grade history** page request includes the selected `enrollment_id`, including requests with a cursor. A missing reference returns HTTP 422. If another enrollment has replaced it, the server returns HTTP 409 before reading the replacement credit history. Reopen the record to select the current attempt.
+
 **Grade history** provides bounded pages of curated decisions with effective/recorded timestamps. Student owners, assigned faculty and staff with academic-read authority can read the authorized record. Reasons and actor identifiers are withheld from this ordinary history view; raw protected streams have no browser/reporting endpoint. An early-dropped current record is not resurrected through this view.
 
 ### Check a selected record's integrity
 
 In **Grade history**, authorized support staff can choose **Check selected academic history** to compare this credit and its registration/source projections with available protected history. This requires `sis:history:verify`, `sis:audit:read` and `sis:student:read`, independently of ordinary history access. The shared drawer runs only on request, records a minimal restricted support receipt and returns to the captured record. Earlier gaps, changes, damaged sources and exhausted limits remain distinct. See [selected academic integrity checks](event-history-foundation.md#selected-institutional-and-transfer-academic-checks) for scope, retained early-drop references and the read-only operator command. This does not correct a grade or certify degree completion.
+
+### Review saved coursework inputs
+
+In **Grade & attendance**, select the student and open **Grade history**. You can also open the course’s **Grade history** from the student’s transcript. Assigned instructors and staff with gradebook management access can choose **View saved scores for decision {n}** on a coursework-based decision. Check the decision number before comparing records.
+
+Each page shows up to 25 saved assignments. Compare the assignment reference, recorded points, possible points, bonus allowance, excusal and score version. Zero and no recorded points are different. An assignment can appear in the saved inputs even when an excusal or a drop rule excluded it from the average. The list omits current titles because those can change. **Close saved scores** returns keyboard focus to the decision. A change of registration requires reopening the record.
+
+To check one assignment without paging through the calculation, enter its **Saved assignment
+reference** and choose **Find saved assignment**. A retry keeps the same decision and assignment.
+Return to the saved scores page to continue browsing. An empty result means this decision has
+no saved input for that assignment. The lookup does not query the current gradebook or establish
+which enrollment owns a working mark without an enrollment reference.
+
+### Check your posted grade
+
+In **Grades and coursework**, find the course and term in **Your unofficial academic record**. **Current label** means the term name comes from today’s listing because the original label was unavailable. Choose the linked course code for the posted institutional grade. An audit code or a withdrawal without a posted grade has no grade link. You can also open the academic record from a grade notification. If the current grade used a coursework suggestion, compare **Coursework average at posting** with **Percentage used for grade comparison**. The record shows the rounding rule, any decimal places and any 100% cap applied before rounding. For example, a saved average of 89.995% rounds to 90% when the rule uses two decimal places and rounds ties up. The assignment count covers the saved inputs, including work excluded by grading rules.
+
+Later score edits can change your working average. **Refresh academic record** checks the posted result again. A pending correction leaves the posted calculation visible. Once an approved correction replaces that grade, the earlier calculation disappears from this view. Choose **Open Grades & academic status** to return to the course.
 
 ### Use a coursework suggestion
 
@@ -114,7 +224,7 @@ Calculation and setup reads are limited to 500 assignments per selected section,
 
 Use **My teaching → Section → Assignments → Grade assignment**. The worksheet keeps student names, current institutional IDs, earned points and excusals together, so faculty can grade an assignment without opening each student record. **Find student** accepts a name or institutional ID; score filters distinguish **Awaiting score**, **Scored** and **Excused**. A recorded zero is scored, and an excused mark is shown only under the excused filter. Search matches name/ID tokens and treats SQL wildcard characters as ordinary text.
 
-Only active registrations appear. Results are paged at 50 students using enrollment identities, with one additional row to detect another page. Reads use the existing section/enrollment and assignment/student indexes; they neither load the full class into the browser nor calculate every student's average or replay academic history. Another section's assignment scores cannot enter this worksheet. Assigned faculty need no general student-directory grant; an explicit gradebook manager can also use it. Student ownership alone never grants access to classmates' scores.
+Only active registrations appear. Results are paged at 50 students using enrollment identities, with one additional row to detect another page. Reads use the existing section/enrollment and assignment/enrollment indexes; they neither load the full class into the browser nor calculate every student's average or replay academic history. Another section's assignment scores cannot enter this worksheet. Assigned faculty need no general student-directory grant; an explicit gradebook manager can also use it. Student ownership alone never grants access to classmates' scores.
 
 1. Enter points, leave a recorded zero as **0**, or clear the input to explicitly clear a mark. The displayed base, bonus limit, combined maximum and due date describe the assignment being graded. **Excused** retains the entered mark while omitting that work from the student's average.
 2. Choose **Save changes**. Only changed rows are submitted, sequentially, with a progress bar and per-student results. Each row uses the existing atomic score save and required audit. This is an interactive foreground save, not a queued background operation; wait for its result before leaving.
@@ -351,6 +461,21 @@ A definite command refusal disables that obsolete confirmation. **Change review*
 
 These controls reuse the existing academic writers, expiring proofs, independent duties and original receipts. They create no new event, schema, permission grant or automatic student-account adjustment. See the [connected grading qualification](student-browser-qualification.md#final-grading-correction-and-independent-approval-bundle) for the actual owner/officer continuations and remaining acceptance limits.
 
+### Verify a final grade submission
+
+Keep the **Grade submission reference** from review. If confirmation is interrupted, choose
+**Check saved grade submission**. When the receipt opens, use **Continue grading**. If the
+check cannot find a receipt, keep the review open. A missing receipt does not prove failure.
+
+After closing the tab, open the same student's **Grade history**, choose **Find saved final grade
+or request** and enter the reference. The original submitter needs current grading access for
+that action, including any additional permission for a credit change or withdrawn enrollment.
+The check records an audit entry and leaves grades, charges and notifications unchanged.
+
+A saved request shows the proposed grade and any submitted credit change, even after approval,
+rejection or cancellation. Check the current record for the posted grade. Use the separate
+decision lookup below to verify what happened to the request.
+
 ### Find the original grade correction decision
 
 Keep the **Grade correction request reference** and **Grade correction decision reference** shown
@@ -463,6 +588,10 @@ Validation uses fictional fixtures: focused PHP tests cover roster access, gradi
 ### Review final grades across a class
 
 Open **My teaching → a section → Final-grade worksheet**. Authorized staff can also open it from a section roster. It starts with the roster's applied name/ID search and active ungraded registrations. Pages show at most twenty students. Initial page reads use the roster projection; they do not replay every student's academic history. **Load grade choices** prepares this page sequentially, or **Load choices** prepares one student on demand.
+
+The worksheet and **Review ungraded** queue verify the returned section, search, grade filter and cursor before showing students or loading grade choices. A mismatched roster clears the private grading view.
+
+If a worksheet page read fails, **Retry page** uses the original search and cursor. The earlier page stays visible with editing and posting paused. **Keep current page** resumes that page. Unposted grade selections must be resolved before paging, and the selected page changes only after a successful read.
 
 Choose each student's grade from that record's applicable retained scale. Nothing is selected automatically. When the grading context needs a program pursuit, choose it for that student and load its choices; the selection is not carried to another student. A missing scale, already posted grade or changed enrollment is identified without turning the row into a correction. **Use coursework suggestion** is optional and explicit; a later manual grade selection removes the coursework evidence claim. The existing server calculation and its protected evidence remain authoritative.
 
@@ -636,9 +765,22 @@ A final-grade decision based on a coursework suggestion retains the applied poin
 
 The existing protected journal is authoritative. The singleton `sis_grade_comparison_policy_state` row is a reconstructible concurrency/projection counter, not another event store. Current reads compare its version with bounded protected history; inconsistencies or replay limits stop the calculation without inventing an observed policy. Publication, counter, required audit and operation receipt commit together, with final authority/source/expiry checks. Existing section-policy JSON values remain unchanged; null continues to mean no explicit section override. No historical backfill, automatic grade posting, report, notification or score conversion is added. Live multi-engine, long-history and institutional release qualification remain separate acceptance work.
 
+### Return a section to institutional comparison rules
+
+In the section’s **Gradebook setup**, choose **Use institutional policy** and save.
+Future coursework comparisons use the current institutional rounding and cap rules.
+An already posted grade keeps the rules and coursework recorded in its original
+decision. Open **Grade history** to review those saved inputs after changing the
+section’s setting. The connected journey checks this after an institutional
+publication, a section override and a return to institutional inheritance.
+
 ### Recover an institutional comparison policy publication
 
 The publication editor keeps unfinished rounding, precision, cap and raw reason values in the active private drawer. Zero decimal places, an unchecked cap and an empty reason remain distinct values. Switching temporarily to no rounding retains the inactive precision. **Refresh policy source** reads the current publication while retaining those desired values; **Replace draft with current policy** explicitly replaces them and clears the reason. An unavailable read offers **Retry policy read**. An unavailable review offers **Retry policy review** for the same instruction. A stale or refused instruction requires a fresh source and review; it cannot silently acquire a new proof.
+
+Keep the **Comparison publication reference** from the review. If the publish reply is interrupted, **Check saved comparison policy** verifies the original decision without repeating the publication. Compare the version, rounding, decimal places and cap. An unsuccessful lookup alone cannot establish whether the publication succeeded.
+
+After closing the drawer, reopen **Students → Comparison policy**. Choose **Find a saved comparison policy**, enter the reference and select **Check saved comparison policy**. Only the original publisher with both current duties can see the receipt. The receipt omits staff reasons and review proofs. **Return to policy draft** restores the unfinished draft. A lookup does not change the current policy, section overrides or posted grades.
 
 While publication is pending or its reply is uncertain, native close, workspace navigation and revision remain locked. **Retry original request** repeats the exact reviewed command. The original publication receipt identifies its own version even when a later publication exists. **Open current policy** reads today's source separately; failure offers a read retry and **Show original publication receipt**, without repeating the known accepted write. A successful publication consumes the unfinished draft. Opening a new policy starts with an empty reason.
 
@@ -674,7 +816,9 @@ On **Course registration**, select the assignment-scores button on a currently r
 
 Choose **Assignment scores for …** from a class you are taking. The saved route identifies the section, not the student or enrollment. Each visit and refresh verifies the signed-in owner’s active enrollment before and after reading just that section’s working scores. A drop or withdrawal removes access. Teaching duties alone do not grant this owner view. A failed read offers **Retry assignment scores** for the same section; a denied or mismatched read clears earlier results rather than showing another class. The page uses the same coursework calculation explanations as Grades and coursework. It does not calculate, modify or certify an official final grade or expose a student identifier, gradebook revision or staff evidence.
 
-After a verified read, **Back to My timetable** restores the selected day and week or month view when the original term is still available in the current term choices. It focuses the class’s coursework link. If the class or term is no longer available, it explains that the class could not be selected and does not choose a replacement. The browser-only hint does not grant access or change academic records.
+A timetable shortcut keeps the enrollment from the reviewed timetable in its URL fragment and checks it on the first read. A section-only link selects the current enrollment on its first successful read. Refreshes and retries check the same enrollment afterward. If a drop and re-registration replaced it, return to current courses and open the coursework again. The new enrollment does not inherit the earlier scores.
+
+After a verified read or a registration-change response, **Back to My timetable** restores the selected day and week or month view when the original term remains available. It focuses the coursework link only if the original enrollment still appears. If that enrollment or the term is unavailable, it explains that the class could not be selected. The return hint stays in the browser and grants no access.
 
 ## Restore institutional grade-change request views
 

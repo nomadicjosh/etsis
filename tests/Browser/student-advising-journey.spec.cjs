@@ -13,8 +13,9 @@ async function student(page) {
     await page.locator('#directory-search').press('Enter');
     await page.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
 }
-async function setup(page, interrupted = false) {
-    const ids = await start(page, '?advising=1');
+async function setup(page, interrupted = false, retainedLoad = false, directoryPrivacy = false) {
+    const ids = await start(page, '?advising=1' + (retainedLoad ? '&advisor_retained_load=1' : '')
+        + (directoryPrivacy ? '&advisor_directory_privacy=1' : ''));
     await page.clock.setFixedTime(new Date('2026-08-10T17:00:00Z'));
     await student(page);
     await recordAction(page, 'Academic advisors');
@@ -123,7 +124,8 @@ async function recoverAppointmentByReceipt(page, saved) {
     const response = page.waitForResponse(r => r.url().includes('/appointments/') && r.url().includes('/receipts/'));
     await check.press('Enter');
     const read = await response;
-    expect(read.request().method()).toBe('GET');
+    expect(read.request().method()).toBe('POST');
+    expect(JSON.parse(new URLSearchParams(read.request().postData()).get('_workspace_json'))).toEqual(saved.command);
     expect(read.status()).toBe(200);
     expect(read.headers()['cache-control']).toContain('no-store');
     expect(read.headers()['phpdebugbar-id']).toBeUndefined();
@@ -209,9 +211,17 @@ async function book(page, interrupted = true, afterLost = null, expectedStatus =
 }
 
 test('assigned advising connects offered booking, rescheduling, attendance and private student follow-up', async ({ page }) => {
-    test.setTimeout(90000);
+    test.setTimeout(180000);
     const { ids, assigned } = await setup(page, true);
+    const privacyPath = `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/directory-privacy/`;
+    expect((await page.request.get(privacyPath, { headers: { ...advisor, Accept: 'application/json' } })).status()).toBe(403);
+    const links = page.waitForResponse('**/portal/api/student-links/');
     const booking = await book(page);
+    const owned = await links;
+    expect(owned.status()).toBe(200);
+    expect(owned.headers()['cache-control']).toContain('no-store');
+    expect(owned.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await owned.json()).toEqual({ students: [{ id: ids.student }] });
     const base = `/portal/api/students/${ids.student}/programs/${ids.pursuit}/appointments/`;
     const listed = await (await post(page, base + 'list/', {})).json();
     expect(listed.items).toHaveLength(1);
@@ -274,7 +284,25 @@ test('assigned advising connects offered booking, rescheduling, attendance and p
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: /^Review progress ·/ }).click();
     await page.getByRole('button', { name: 'Advising check-ins', exact: true }).click();
-    await page.getByRole('button', { name: 'Finished check-ins', exact: true }).click();
+    const finishedReads = [];
+    const checkInList = '**/portal/api/students/*/programs/*/checkins/list/';
+    await page.route(checkInList, async route => {
+        const query = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (query.finished) {
+            finishedReads.push(query);
+            if (finishedReads.length === 1) return route.abort('failed');
+        }
+        await route.continue();
+    });
+    const finished = page.getByRole('button', { name: 'Finished check-ins', exact: true });
+    await expect(finished).toBeEnabled();
+    await finished.press('Enter');
+    await expect(page.getByText('This check-in page could not be loaded. The previous page is still available.',
+        { exact: true })).toBeFocused();
+    await page.getByRole('button', { name: 'Retry check-in page', exact: true }).press('Enter');
+    await expect(page.getByText('Check-in page loaded.', { exact: true })).toBeFocused();
+    expect(finishedReads).toEqual([{ finished: true, after: null }, { finished: true, after: null }]);
+    await page.unroute(checkInList);
     await expect(page.locator('main')).toContainText('Fictional follow-up complete: next term planned.');
     await expect(page.locator('main')).not.toContainText('Fictional office-only note.');
     expect(await facts(page)).toEqual(assigned);
@@ -308,15 +336,47 @@ test('assigned advising connects offered booking, rescheduling, attendance and p
 });
 
 test('ending an advisor relationship removes scoped access while owner cancellation and original booking receipts remain safe', async ({ page }) => {
-    const { ids, assigned } = await setup(page);
+    test.setTimeout(180000);
+    const { ids, assigned } = await setup(page, false, false, true);
     const booking = await book(page);
+    await page.goto('/portal/student/profile/');
+    const privacyChoice = page.getByRole('region', { name: 'Your directory-information choice' });
+    await privacyChoice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await privacyChoice.getByRole('checkbox').check();
+    await privacyChoice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(privacyChoice).toContainText('Your online directory-information restriction is recorded.');
     const checkinBase = `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/checkins/`;
     const checkins = await (await post(page, checkinBase + 'list/', {}, advisor)).json();
     const recorded = { checkin_id: checkins.new_id, held_on: '2026-08-10', due_on: null,
         next_step: 'Fictional follow-up awaiting later review.', private_note: 'Fictional scoped private note before relationship end.' };
     expect((await post(page, checkinBase + 'record/', recorded, advisor)).status()).toBe(200);
     const advisorPage = await page.context().newPage(); await advisorPage.setExtraHTTPHeaders(advisor);
-    await advisorPage.goto('/portal/student/advising/'); await advisorPage.getByRole('button', { name: 'Program and degree progress', exact: true }).click();
+    const privacyPath = `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/directory-privacy/`;
+    const privacyReads = [];
+    advisorPage.on('request', request => {
+        if (new URL(request.url()).pathname === privacyPath) privacyReads.push(request);
+    });
+    await advisorPage.goto('/portal/student/advising/');
+    const row = advisorPage.getByRole('article').filter({
+        has: advisorPage.getByRole('heading', { name: 'Fictional Browser Student', exact: true }),
+    });
+    const rowCheck = row.getByText('Check directory privacy', { exact: true });
+    await expect(rowCheck).toBeVisible();
+    expect(privacyReads).toHaveLength(0);
+    await rowCheck.press('Enter');
+    await expect(row.getByRole('region', { name: 'Student directory privacy' })).toContainText('FERPA directory restriction recorded');
+    await advisorPage.route('**/portal/api/advising/', route => route.abort('failed'), { times: 1 });
+    await advisorPage.getByRole('button', { name: 'Refresh advisees', exact: true }).press('Enter');
+    const retry = advisorPage.getByRole('button', { name: 'Retry advisee read', exact: true });
+    await expect(retry).toBeVisible();
+    await expect(advisorPage.getByRole('region', { name: 'Student directory privacy', exact: true })).toHaveCount(0);
+    await retry.press('Enter');
+    await row.getByRole('button', { name: 'Program and degree progress', exact: true }).click();
+    const selected = advisorPage.getByRole('region', { name: 'Selected advisee', exact: true });
+    await selected.getByText('Check directory privacy', { exact: true }).press('Enter');
+    const notice = selected.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    expect(privacyReads).toHaveLength(2);
     await advisorPage.getByRole('button', { name: 'Advising check-ins', exact: true }).click();
     await advisorPage.getByLabel('Outcome visible to the student', { exact: true }).fill('Fictional unfinished advisor outcome must be refused.');
     await student(page); await recordAction(page, 'Academic advisors');
@@ -328,11 +388,15 @@ test('ending an advisor relationship removes scoped access while owner cancellat
     await expect(drawer(page)).toContainText('2026-08-09');
     const ended = await facts(page);
     expect(ended).toMatchObject({ financial_digest: assigned.financial_digest, enrollment_id: assigned.enrollment_id, credit_id: assigned.credit_id });
+    await notice.getByRole('button', { name: 'Refresh privacy status', exact: true }).press('Enter');
+    await expect(notice).toContainText('Student privacy status is no longer available to this account.');
+    await expect(notice).not.toContainText('Fictional Browser Student');
     await advisorPage.getByRole('button', { name: 'Save follow-up outcome', exact: true }).click();
     await expect(advisorPage.locator('main')).toContainText('details have been cleared');
     await expect(advisorPage.locator('main')).not.toContainText('Fictional scoped private note');
     await expect(advisorPage.locator('main')).not.toContainText('Fictional unfinished advisor outcome'); await advisorPage.close();
     await student(page); await recordAction(page, 'Advising check-ins');
+    await expect(drawer(page).getByRole('region', { name: 'Student directory privacy' })).toContainText('Fictional Browser Student');
     await page.getByLabel('Outcome type', { exact: true }).selectOption('cancel');
     await page.getByLabel('Outcome visible to the student', { exact: true }).fill('Fictional staff cancellation after ended advisor relationship.');
     const cancelledCheckin = await lose(page, '**/sis/students/*/programs/*/checkins/act/');
@@ -382,6 +446,15 @@ test('office scheduling and attendance corrections recover original commands whi
     await wording.fill('Fictional office appointment for actual attendance review.');
     const scheduled = await lose(page, '**/sis/students/*/programs/*/appointments/schedule/');
     await page.getByRole('button', { name: 'Save appointment', exact: true }).click(); await recoverAppointmentByReceipt(page, scheduled);
+    const scheduleId = scheduled.command.appointment_id;
+    const compare = `/sis/students/${ids.student}/programs/${ids.pursuit}/appointments/${scheduleId}/receipts/${scheduleId}/`;
+    const mismatch = await post(page, compare, { ...scheduled.command, message: 'Fictional changed wording.' }, staff);
+    expect(mismatch.status()).toBe(409);
+    expect(mismatch.headers()['cache-control']).toContain('no-store');
+    expect(await mismatch.text()).not.toContain(scheduled.command.message);
+    const original = await page.request.get(compare, { headers: { ...staff, Accept: 'application/json' } });
+    expect(original.status()).toBe(200);
+    expect(await original.json()).toMatchObject(scheduled.receipt);
     await page.request.post('/fixture/advance/?phase=withdrawal'); await page.clock.setFixedTime(new Date('2026-08-20T17:00:00Z'));
     await open(); const accepted = [scheduled];
     for (const [label, reason] of [
@@ -404,11 +477,18 @@ test('office scheduling and attendance corrections recover original commands whi
     await expect(proof).not.toContainText('Fictional verified attendance correction');
     await expect(drawer(page).locator('article')).toContainText('No-show');
     await page.getByRole('button', { name: 'Correct attendance to held', exact: true }).click(); await wording.fill('Fictional unfinished correction after duty revocation.');
+    const privacy = drawer(page).getByRole('region', { name: 'Student directory privacy' });
+    await expect(privacy).toContainText('Fictional Browser Student');
+    await privacy.getByRole('button', { name: 'Refresh privacy status' }).click();
+    await expect(privacy).toContainText('Fictional Browser Student');
+    await expect(wording).toHaveValue('Fictional unfinished correction after duty revocation.');
     expect((await page.request.post('/fixture/appointment-correction-authority/')).status()).toBe(200);
     const correctionReceipt = `/sis/students/${ids.student}/programs/${ids.pursuit}/appointments/${scheduled.command.appointment_id}/receipts/${accepted[2].command.operation_id}/`;
     expect((await page.request.get(correctionReceipt, { headers: { ...staff, Accept: 'application/json' } })).status()).toBe(403);
     await page.getByRole('button', { name: 'Save appointment change', exact: true }).click();
     await expect(drawer(page)).toContainText('Appointment access is unavailable'); await expect(wording).toHaveCount(0);
+    await expect(drawer(page)).not.toContainText('Fictional Browser Student');
+    await expect(drawer(page).getByRole('button', { name: 'Back to programs', exact: true })).toHaveCount(0);
     expect(await facts(page)).toEqual(assigned);
     expect((await page.request.post('/fixture/appointment-correction-authority/?restore=1')).status()).toBe(200);
     await open(); await page.getByRole('button', { name: 'Finished appointments', exact: true }).click();
@@ -454,8 +534,24 @@ test('an accepted owner booking survives offer closure and later cancellation du
         expect((await post(page, base + 'act/', cancellation)).status()).toBe(200);
         expect(await facts(page)).toEqual(assigned);
     }, 'Cancelled', base);
-    await page.getByRole('button', { name: 'Finished appointments', exact: true }).click();
+    const reads = [];
+    const appointmentList = '**' + base + 'list/';
+    await page.route(appointmentList, async route => {
+        const query = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (query.finished) {
+            reads.push(query);
+            if (reads.length === 1) return route.abort('failed');
+        }
+        await route.continue();
+    });
+    const finished = page.getByRole('button', { name: 'Finished appointments', exact: true });
+    await expect(finished).toBeEnabled();
+    await finished.press('Enter');
+    await expect(page.locator('.advising-appointments').getByRole('alert')).toBeFocused();
+    await page.getByRole('button', { name: 'Retry appointment page', exact: true }).press('Enter');
     await expect(page.locator('main')).toContainText('Fictional owner cancellation in a second authorized window.');
+    expect(reads).toEqual([{ finished: true, after: null }, { finished: true, after: null }]);
+    await page.unroute(appointmentList);
     expect((await post(page, base + 'book/', booked.command)).status()).toBe(200);
     const current = (await (await post(page, base + 'list/', { appointment_id: booked.command.appointment_id })).json()).items[0];
     expect(current.status).toBe('cancelled'); expect(current.version).toBe(1);
@@ -746,7 +842,9 @@ async function advisingCalendarDownload(page) {
     expect(plain).toContain('CLASS:PRIVATE'); expect(plain).toContain('SUMMARY:Advising appointment');
     expect(plain).not.toMatch(/Fictional|ATTENDEE:|METHOD:|student_id|pursuit_id|BEGIN:VALARM/);
     expect(plain).toContain('LOCATION:\r\n'); expect(plain).toContain('DESCRIPTION:This calendar is a snapshot. Check My timetable for appointment changes.');
-    return { file: plain, query: JSON.parse(new URLSearchParams(reply.request().postData()).get('_workspace_json')) };
+    const { revision, ...query } = JSON.parse(new URLSearchParams(reply.request().postData()).get('_workspace_json'));
+    expect(revision).toMatch(/^[a-f0-9]{64}$/);
+    return { file: plain, query, revision };
 }
 
 test('private advising calendar returns recover the exact period and export a genuine cancellation without changing charged registration', async ({ page }) => {
@@ -763,11 +861,27 @@ test('private advising calendar returns recover the exact period and export a ge
     const before = await advisingCalendarDownload(page);
     expect(before.query).toEqual({ date: '2026-08-01', view: 'month', include_cancelled: true });
     expect(before.file).toContain('STATUS:CONFIRMED');
+    const stalePage = await page.context().newPage();
+    await stalePage.goto('/portal/timetable/');
+    const staleCalendar = stalePage.locator('.advising-appointment-calendar');
+    await expect(staleCalendar.getByRole('button', { name: /View appointment · Fictional Assigned Advisor/ })).toBeVisible();
     await selected.click(); await expect(calendar).toContainText('Fictional advising room 101.');
     await page.getByRole('button', { name: 'Cancel appointment', exact: true }).click();
     await page.getByLabel('Appointment details or reason visible to the student', { exact: true }).fill('Fictional calendar cancellation after reviewing the booked time.');
     const cancelled = await lose(page, '**/portal/api/students/*/programs/*/appointments/act/');
     await page.getByRole('button', { name: 'Save appointment change', exact: true }).click(); await recoverAppointment(page, cancelled);
+    const exportPath = '/portal/api/advising-appointments/export/';
+    const stale = await post(page, exportPath, { ...before.query, revision: before.revision });
+    expect(stale.status()).toBe(409);
+    expect(await stale.text()).not.toContain('BEGIN:VCALENDAR');
+    const staleExport = staleCalendar.getByRole('button', { name: 'Download advising calendar (.ics)', exact: true });
+    await staleExport.click();
+    await expect(staleCalendar.getByRole('alert')).toContainText('Appointments changed.');
+    await expect(staleExport).toBeHidden();
+    await staleCalendar.getByRole('button', { name: 'Retry calendar read', exact: true }).press('Enter');
+    await expect(staleExport).toBeEnabled();
+    await expect(staleCalendar.getByRole('button', { name: /View appointment ·/ })).toHaveCount(0);
+    await stalePage.close();
     const pattern = '**/portal/api/advising-appointments/calendar/';
     let failedQuery;
     await page.route(pattern, route => {
@@ -783,6 +897,7 @@ test('private advising calendar returns recover the exact period and export a ge
     await expect(page.getByLabel('Appointment calendar view', { exact: true })).toHaveValue('month');
     await expect(page.getByLabel('Show cancelled appointments', { exact: true })).toBeChecked();
     const after = await advisingCalendarDownload(page);
+    expect(after.revision).not.toBe(before.revision);
     expect(after.query).toEqual(before.query); expect(after.file).toContain('STATUS:CANCELLED'); expect(after.file).toContain('TRANSP:TRANSPARENT');
     expect(after.file.match(/^UID:(.+)\r$/m)[1]).toBe(before.file.match(/^UID:(.+)\r$/m)[1]);
     expect(Number(after.file.match(/^SEQUENCE:(\d+)\r$/m)[1])).toBeGreaterThan(Number(before.file.match(/^SEQUENCE:(\d+)\r$/m)[1]));
@@ -790,7 +905,7 @@ test('private advising calendar returns recover the exact period and export a ge
     const receipt = await post(page, base + 'act/', cancelled.command); expect(await receipt.json()).toEqual(cancelled.receipt);
     const current = (await (await post(page, base + 'list/', { appointment_id: booking.command.appointment_id })).json()).items[0];
     expect(current.status).toBe('cancelled'); expect(current.version).toBe(1); expect(current.changes[0].message).toBe('Fictional advising room 101.');
-    expect((await post(page, '/portal/api/advising-appointments/export/', after.query, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, exportPath, { ...after.query, revision: after.revision }, { 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await post(page, base + 'calendar/', after.query, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
     expect(await facts(page)).toEqual(assigned);
     await page.setViewportSize({ width: 320, height: 1100 });
@@ -827,7 +942,11 @@ test('ended advisor calendar scope clears an exact private selection while owner
     expect(office.status()).toBe(200); expect((await office.json()).items).toHaveLength(1);
     const privileged = await post(page, '/portal/api/advising-appointments/calendar/', query, staff);
     expect(privileged.status()).toBe(200); expect((await privileged.json()).items).toEqual([]);
-    const outsider = await post(page, '/portal/api/advising-appointments/export/', query, { 'X-Fictional-Outsider': '1' });
+    const outsiders = { 'X-Fictional-Outsider': '1' };
+    const outsiderView = await post(page, '/portal/api/advising-appointments/calendar/', query, outsiders);
+    expect(outsiderView.status()).toBe(200);
+    const { revision } = await outsiderView.json();
+    const outsider = await post(page, '/portal/api/advising-appointments/export/', { ...query, revision }, outsiders);
     expect(outsider.status()).toBe(200); expect((await outsider.json()).calendar).not.toContain('BEGIN:VEVENT');
     await page.setExtraHTTPHeaders({}); await page.goto('/portal/timetable/');
     await expect(page.getByRole('button', { name: 'View appointment · Fictional Assigned Advisor', exact: true })).toBeVisible();
@@ -923,6 +1042,7 @@ test('revoked advisor-assignment authority clears a reviewed proposal and a comp
     expect((await page.request.post('/fixture/advisor-assignment-authority/')).status()).toBe(200);
     await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
     await expect(page.locator('.advising-assignments')).toContainText('Private academic decision details have been cleared');
+    await expect(page.locator('#record-drawer')).not.toContainText('Fictional Browser Student');
     await expect(page.locator('.advising-assignments')).not.toContainText('Fictional revoked advisor proposal.'); expect(await facts(page)).toEqual(assigned);
     expect((await page.request.post('/fixture/advisor-assignment-authority/?restore=1')).status()).toBe(200);
     await student(page); await recordAction(page, 'Academic advisors');
@@ -1149,13 +1269,38 @@ test('owner cancellation recovery precedes record switching and lost ownership r
 
 test('advisor load recovery retires an accepted delayed read after the genuine dated advising relationship ends', async ({ page }) => {
     test.setTimeout(150000);
-    const { ids, assigned } = await setup(page);
+    const { ids, assigned } = await setup(page, false, true);
+    const registrar = `/sis/students/${ids.student}/programs/${ids.pursuit}/load/`;
+    const draft = { term_id: ids.term, reason: 'Fictional private load evidence.', policy_selection: null };
+    const preview = await post(page, registrar + 'record-review/', draft, staff);
+    expect(preview.status()).toBe(200);
+    const { operation_id, revision, review_token } = await preview.json();
+    const recorded = await post(page, registrar + 'record-confirm/', { ...draft, operation_id, revision, review_token }, staff);
+    expect(recorded.status()).toBe(200);
+    const exact = `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/load/terms/${ids.term}/determinations/${operation_id}/`;
     const advisorPage = await page.context().newPage(); await advisorPage.setExtraHTTPHeaders(advisor);
     await advisorPage.goto('/portal/student/advising/');
     await advisorPage.getByRole('button', { name: 'Program and degree progress', exact: true }).click();
     await advisorPage.getByRole('button', { name: 'Review enrollment load', exact: true }).click();
     await advisorPage.getByRole('button', { name: /^2026FA ·/ }).click();
     await expect(advisorPage.getByRole('region', { name: 'Enrollment load', exact: true })).toContainText('3 registered credits');
+    await advisorPage.getByRole('button', { name: 'Recorded determinations for this term', exact: true }).click();
+    const find = advisorPage.getByRole('button', { name: 'Find saved load determination', exact: true });
+    await find.press('Enter');
+    await advisorPage.getByLabel('Load determination reference', { exact: true }).fill(operation_id);
+    const matching = advisorPage.waitForResponse(response => response.url().endsWith(exact));
+    await advisorPage.getByRole('button', { name: 'Check saved load determination', exact: true }).press('Enter');
+    const loaded = await matching;
+    expect(loaded.status()).toBe(200);
+    expect(loaded.headers()['cache-control']).toContain('no-store');
+    const evidence = await loaded.json();
+    expect(evidence).toMatchObject({ operation_id, item: { credits_milli: 3000 } });
+    expect(evidence.item).not.toHaveProperty('items');
+    expect(JSON.stringify(evidence)).not.toContain(draft.reason);
+    await advisorPage.getByRole('button', { name: 'Return to recorded determinations', exact: true }).press('Enter');
+    await expect(find).toBeFocused();
+    await advisorPage.getByRole('button', { name: 'Back to current load review', exact: true }).press('Enter');
+
     let release, started; const held = new Promise(resolve => { release = resolve; }), pending = new Promise(resolve => { started = resolve; });
     const pattern = '**/portal/api/advising/students/*/programs/*/load/review/';
     await advisorPage.route(pattern, async route => {
@@ -1177,6 +1322,7 @@ test('advisor load recovery retires an accepted delayed read after the genuine d
     await expect(root).not.toContainText('3 registered credits'); await expect(root).not.toContainText('Fictional Browser Student');
     await expect(advisorPage.getByRole('button', { name: 'Refresh review', exact: true })).toHaveCount(0);
     expect((await post(page, `/portal/api/advising/students/${ids.student}/programs/${ids.pursuit}/load/review/`, { term_id: ids.term }, advisor)).status()).toBe(403);
+    expect((await advisorPage.request.get(exact)).status()).toBe(403);
     await page.setExtraHTTPHeaders({}); await page.goto('/portal/student/progress/'); await page.getByRole('button', { name: /^Review progress ·/ }).click();
     await page.getByRole('button', { name: 'Review enrollment load', exact: true }).click(); await page.getByRole('button', { name: /^2026FA ·/ }).click();
     await expect(page.getByRole('region', { name: 'Enrollment load', exact: true })).toContainText('3 registered credits');

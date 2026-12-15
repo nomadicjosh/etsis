@@ -16,6 +16,7 @@ window.createWorkspaceTeaching = function (ui) {
         recordSummary,
     } = ui;
     const calculationUi = () => window.createGradebookCalculation({ node, labels: ui.categoryRuleLabels });
+    const validReference = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     const status = (value) =>
         ({
             A: "Staff registered",
@@ -102,7 +103,10 @@ window.createWorkspaceTeaching = function (ui) {
         && window.privateWorkflowActive(gradeConfirmation.root)) && (worksheet?.canLeave() ?? true);
     const decisionControls = root => window.createPrivateDecisionControls({
         node, task, root, status: node("p", { role: "status", tabindex: "-1", "aria-live": "polite" }),
-        onDenied: () => ui.studentPrivacy.invalidate(root),
+        onDenied: () => {
+            rosterFilters.clear();
+            ui.studentPrivacy.invalidate(root, { retiredTitle: gradeLabels.record_unavailable });
+        },
     });
     function protectGradeConfirmation(root) {
         const controls = decisionControls(root);
@@ -118,23 +122,17 @@ window.createWorkspaceTeaching = function (ui) {
             throw error;
         }
     }
-    const gradeAssignment = (id, row, back) => {
-        worksheet ??= window.createTeachingWorksheet(ui);
-        return worksheet.assignment(id, row, back);
-    };
-    const takeAttendance = (row, back) => {
-        worksheet ??= window.createTeachingWorksheet(ui);
-        return worksheet.attendance(row, back);
-    };
-    const finalGradeSheet = (row, back, search) => {
-        worksheet ??= window.createTeachingWorksheet(ui);
-        return worksheet.finalGrades(row, back, search);
-    };
+    const classWorksheet = () => worksheet ??= window.createTeachingWorksheet({
+        ...ui,
+        onAccessLost: () => rosterFilters.clear(),
+    });
+    const gradeAssignment = (id, row, back) => classWorksheet().assignment(id, row, back);
+    const takeAttendance = (row, back) => classWorksheet().attendance(row, back);
+    const finalGradeSheet = (row, back, search) => classWorksheet().finalGrades(row, back, search);
 
     async function pages(container, fetchPage, render) {
-        let after = "";
-        const previousCursors = [];
-        let version = 0;
+        let source = { after: "", previous: [] }, currentPage = null, pending = false, failed = null;
+        const labels = ui.gradeDecisionLabels;
         const information = node("p", {
             class: "form-text",
             role: "status",
@@ -142,34 +140,74 @@ window.createWorkspaceTeaching = function (ui) {
             tabindex: "-1",
         });
         const content = node("div");
-        const previous = button("Previous page", async () => {
-            after = previousCursors.pop() || "";
-            await load();
+        const action = (label, run) => node("button", {
+            type: "button", class: "btn btn-outline-primary", onclick: () => task(run),
+        }, label);
+        const previous = action("Previous page", () =>
+            load({ after: source.previous.at(-1), previous: source.previous.slice(0, -1) }));
+        const next = action("Next page", () =>
+            load({ after: currentPage.next_after, previous: [...source.previous, source.after] }));
+        const retry = action(labels.page_retry, () => load(failed));
+        const keep = action(labels.page_keep, () => {
+            failed = null;
+            showPageCount();
+            sync();
+            information.focus();
         });
-        const next = button("Next page", async () => {
-            previousCursors.push(after);
-            after = next.dataset.after;
-            await load();
-        });
-        container.append(information, content, node("div", { class: "inline-actions mt-3" }, previous, next));
-        async function load() {
-            const current = ++version;
-            content.setAttribute("aria-busy", "true");
-            let page;
-            try {
-                page = await fetchPage(after);
-            } finally {
-                if (version === current) content.removeAttribute("aria-busy");
-            }
-            if (current !== version || !container.isConnected) return page;
-            information.textContent = `${page.items.length} records on this page.${page.next_after ? " More are available." : ""}`;
-            content.replaceChildren(await render(page, after));
-            previous.disabled = previousCursors.length === 0;
-            next.disabled = !page.next_after;
-            next.dataset.after = page.next_after || "";
-            return page;
+        container.append(information, content, node("div", { class: "inline-actions mt-3" }, previous, next, retry, keep));
+        function sync() {
+            previous.disabled = pending || !!failed || !source.previous.length;
+            next.disabled = pending || !!failed || !currentPage?.next_after;
+            retry.hidden = !failed;
+            keep.hidden = !failed || !currentPage;
+            content.inert = pending || !!failed;
         }
-        return load();
+        function showPageCount() {
+            information.setAttribute("role", "status");
+            information.textContent = `${currentPage.items.length} records on this page.${currentPage.next_after ? " More are available." : ""}`;
+        }
+        async function load(target) {
+            if (pending || !target || !window.privateWorkflowActive(container)) return null;
+            const focusPage = [previous, next, retry].includes(document.activeElement);
+            pending = true;
+            failed = null;
+            sync();
+            content.setAttribute("aria-busy", "true");
+            try {
+                const page = await fetchPage(target.after);
+                if (!page || !window.privateWorkflowActive(container)) return null;
+                const nextContent = await render(page, target.after);
+                if (!window.privateWorkflowActive(container)) return null;
+                source = target;
+                currentPage = page;
+                content.replaceChildren(nextContent);
+                showPageCount();
+                if (focusPage && (container.contains(document.activeElement) || document.activeElement === document.body)) {
+                    information.focus();
+                }
+                return page;
+            } catch (error) {
+                if (!window.privateWorkflowActive(container)) return null;
+                if ([401, 403, 404].includes(error.status)) {
+                    currentPage = null;
+                    source = { after: "", previous: [] };
+                    content.replaceChildren();
+                    information.textContent = labels.page_read_denied;
+                } else {
+                    if (!currentPage) throw error;
+                    failed = target;
+                    information.textContent = labels.page_read_failed;
+                }
+                information.setAttribute("role", "alert");
+                information.focus();
+                return null;
+            } finally {
+                pending = false;
+                content.removeAttribute("aria-busy");
+                sync();
+            }
+        }
+        return load(source);
     }
     async function section(body, row, sectionName) {
         const back = () => openRecord(sectionName, row);
@@ -224,9 +262,83 @@ window.createWorkspaceTeaching = function (ui) {
         panel.append(controls);
         const results = node("div");
         panel.append(results);
+        const assignments = area("Assignments");
+        let gradingAccess;
+        function retireRoster() {
+            if (!window.privateWorkflowActive(panel)) return;
+            const message = node("p", { role: "alert", tabindex: "-1" }, ui.privacyLabels.denied);
+            const retry = ["needs_grade", "graded"].includes(filters.grade_status);
+            filters.search = "";
+            rosterFilters.delete(row.id);
+            panel.replaceChildren(message);
+            assignments.remove();
+            if (retry) panel.append(button("Show all registrations", back));
+            message.focus();
+        }
+        async function sectionPage(context, data, source) {
+            try {
+                const result = await request(`/sis/ui/context/${context}/${row.id}/`, "POST", data);
+                if (!window.privateWorkflowActive(source)) return null;
+                if (context === "roster") {
+                    if (!window.matchesTeachingRoster(result, row.id, data)) {
+                        retireRoster();
+                        return null;
+                    }
+                    gradingAccess ??= result.can_grade;
+                    if (gradingAccess !== result.can_grade) {
+                        retireRoster();
+                        return null;
+                    }
+                }
+                return result;
+            } catch (error) {
+                if (!window.privateWorkflowActive(source)) return null;
+                if (![401, 403, 404].includes(error.status)) throw error;
+                retireRoster();
+                return null;
+            }
+        }
+        function rosterActions(student, grading, privacy) {
+            const actions = node("div", { class: "inline-actions" });
+            if (grading && ["A", "N"].includes(student.status)) {
+                actions.append(button("Grade & attendance", () => studentRecord(row, student, back)));
+            }
+            if (privacy) actions.append(privacy.button(student.student_id, `${student.given_name} ${student.family_name}`));
+            return actions.children.length ? actions : "—";
+        }
         async function loadRoster() {
             const selected = { ...filters };
             const listing = node("div");
+            const privacy = window.createStudentPrivacyChecks(ui, listing, source =>
+                window.privateWorkflowActive(source) && !source.querySelector("[inert]"));
+            if (privacy) listing.append(privacy.panel);
+            let rosterGeneration = 0;
+            async function exportRoster(page, after, active) {
+                if (!active()) return;
+                try {
+                    await requestFile(`/sis/ui/exports/roster/${row.id}/`, {
+                        after, ...selected, export_revision: page.export_revision,
+                    }, "section-roster.csv", { active });
+                } catch (error) {
+                    if (!active()) return;
+                    if ([401, 403, 404].includes(error.status)) return retireRoster();
+                    if (error.status !== 409) throw error;
+                    privacy?.clear();
+                    const message = node("p", { role: "alert", tabindex: "-1" }, gradeLabels.roster_changed);
+                    listing.replaceChildren(message, button(gradeLabels.roster_reload, loadRoster));
+                    message.focus();
+                }
+            }
+            function downloadButton(page, after) {
+                const trigger = button("Export roster page", () => {
+                    const generation = rosterGeneration;
+                    const active = () => generation === rosterGeneration && window.privateWorkflowActive(trigger)
+                        && !trigger.closest("[inert]");
+                    return exportRoster(page, after, active);
+                },
+                    "btn-outline-secondary btn-sm");
+                return trigger;
+            }
             const viewLabels = {
                 all: "All registrations",
                 active: "Active registrations",
@@ -243,11 +355,11 @@ window.createWorkspaceTeaching = function (ui) {
             );
             return pages(
                 listing,
-                (after) =>
-                    request(`/sis/ui/context/roster/${row.id}/`, "POST", {
-                        after,
-                        ...selected,
-                    }),
+                (after) => {
+                    rosterGeneration++;
+                    privacy?.clear();
+                    return sectionPage("roster", { after, ...selected }, listing);
+                },
                 (page, after) =>
                     node(
                         "div",
@@ -255,13 +367,9 @@ window.createWorkspaceTeaching = function (ui) {
                         node(
                             "div",
                             { class: "record-list-actions" },
-                            button(
-                                "Export roster page",
-                                () =>
-                                    requestFile(`/sis/ui/exports/roster/${row.id}/`, { after, ...selected }),
-                                "btn-outline-secondary btn-sm",
-                            ),
+                            downloadButton(page, after),
                         ),
+                        node("p", { class: "form-text" }, gradeLabels.roster_private),
                         page.items.length
                             ? grid(
                                   ["Student", "Institutional ID", "Registration", "Final grade", "Action"],
@@ -272,11 +380,7 @@ window.createWorkspaceTeaching = function (ui) {
                                       student.basis === 'audit'
                                           ? JSON.parse(document.getElementById('workspace-config').textContent).course_auditing_labels.auditor
                                           : student.grade_code || "—",
-                                      page.can_grade && ["A", "N"].includes(student.status)
-                                          ? button("Grade & attendance", () =>
-                                                studentRecord(row, student, back),
-                                            )
-                                          : "—",
+                                      rosterActions(student, page.can_grade, privacy),
                                   ]),
                                   "Section roster",
                               )
@@ -295,38 +399,16 @@ window.createWorkspaceTeaching = function (ui) {
             filters.grade_status = gradeStatus.value;
             task(loadRoster, apply);
         });
-        let first;
-        try {
-            first = await loadRoster();
-            if (!body.isConnected) return;
-            if (first.can_grade) {
-                controls.append(
-                    node("p", { class: "form-text" }, "Grade views include active registrations."),
-                );
-                gradeStatus.append(
-                    node("option", { value: "needs_grade" }, "Not yet graded"),
-                    node("option", { value: "graded" }, "Graded"),
-                );
-            }
-            gradeStatus.value = filters.grade_status;
-        } catch (error) {
-            if (error.status !== 403) throw error;
-            panel.replaceChildren(
-                node("h3", {}, "Section roster"),
-                ["needs_grade", "graded"].includes(filters.grade_status)
-                    ? button("Show all registrations", async () => {
-                          filters.grade_status = "all";
-                          await openRecord(sectionName, row);
-                      })
-                    : null,
-                node(
-                    "p",
-                    {},
-                    "Roster access requires registration privileges or an assignment to this section.",
-                ),
+        const first = await loadRoster();
+        if (!first || !body.isConnected) return;
+        if (first.can_grade) {
+            controls.append(node("p", { class: "form-text" }, "Grade views include active registrations."));
+            gradeStatus.append(
+                node("option", { value: "needs_grade" }, "Not yet graded"),
+                node("option", { value: "graded" }, "Graded"),
             );
-            return;
         }
+        gradeStatus.value = filters.grade_status;
         if (!first.can_grade) return;
         panel.querySelector("h3").after(
             node(
@@ -347,7 +429,6 @@ window.createWorkspaceTeaching = function (ui) {
                 ], {context:"More class actions",icon:"sliders"}),
             ),
         );
-        const assignments = area("Assignments");
         body.append(assignments);
         assignments.append(node("div", {class:"inline-actions",role:"group","aria-label":"Assignment tasks"},
             button("Add assignment", () => assignmentForm(null, row, back), "btn-primary"),
@@ -355,10 +436,7 @@ window.createWorkspaceTeaching = function (ui) {
         ));
         await pages(
             assignments,
-            (after) =>
-                request(`/sis/ui/context/assignments/${row.id}/`, "POST", {
-                    after,
-                }),
+            (after) => sectionPage("assignments", { after }, assignments),
             (page) =>
                 page.items.length
                     ? grid(
@@ -597,18 +675,27 @@ window.createWorkspaceTeaching = function (ui) {
     }
 
     async function gradeQueue(sectionRow, back, search = "", after = null) {
-        const body = openDrawer("Final-grade queue", "INDIVIDUAL ACADEMIC REVIEWS");
+        const body = openDrawer("Final-grade queue", "INDIVIDUAL ACADEMIC REVIEWS", { skipPrivacy: true });
         body.append(
             button("Back to roster", back, "btn-link"),
             node("p", { role: "status" }, "Finding the next active registration without a final grade…"),
         );
-        const page = await request(`/sis/ui/context/roster/${sectionRow.id}/`, "POST", {
-            search,
-            grade_status: "needs_grade",
-            after,
-        });
-        if (!body.isConnected) return;
-        if (!page.can_grade) throw new Error("Grading access is required for this queue.");
+        const filter = { search, grade_status: "needs_grade", after };
+        let page;
+        try {
+            page = await request(`/sis/ui/context/roster/${sectionRow.id}/`, "POST", filter);
+            if (!window.privateWorkflowActive(body)) return;
+            if (!window.matchesTeachingRoster(page, sectionRow.id, filter) || !page.can_grade) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+        } catch (error) {
+            if (!window.privateWorkflowActive(body)) return;
+            if (![401, 403, 404].includes(error.status)) throw error;
+            const unavailable = node("p", { role: "alert", tabindex: "-1" }, gradeLabels.worksheet_denied);
+            body.replaceChildren(unavailable, button("Back to roster", back, "btn-link"));
+            unavailable.focus();
+            return;
+        }
         const student = page.items[0];
         if (!student) {
             body.replaceChildren(
@@ -669,25 +756,31 @@ window.createWorkspaceTeaching = function (ui) {
                 );
             container.append(button(queue ? "Back to roster" : "Back to record", back, "btn-link"));
         }
-        const loading = openDrawer("Review final grade", "ACADEMIC RECORD");
+        const loading = openDrawer("Review final grade", "ACADEMIC RECORD", { studentId: student.student_id });
         appendContext(loading);
         loading.append(node("p", { role: "status" }, "Loading grading context…"));
         const choicesPath = `/sis/sections/${sectionRow.id}/students/${student.student_id}/grade-choices/`;
-        const choices = observedChoices ?? await decisionControls(loading).guard(() => request(
-            choicesPath, "POST", assignment ? { assignment_id: assignment } : {},
-        ));
+        const requestChoices = () => request(choicesPath, "POST", {
+            enrollment_id: student.id,
+            ...(assignment ? { assignment_id: assignment } : {}),
+        });
+        const readChoices = async () => {
+            try { return await requestChoices(); }
+            catch (error) {
+                if (error.status === 409) return { enrollment_id: null };
+                throw error;
+            }
+        };
+        const choices = observedChoices ?? await decisionControls(loading).guard(readChoices);
         if (!window.privateWorkflowActive(loading)) return;
-        if (queue && choices.enrollment_id !== student.id) {
+        if (!student.id || choices.enrollment_id !== student.id) {
+            const notice = node("p", { role: "alert", tabindex: "-1" }, gradeLabels.registration_changed);
             loading.replaceChildren(
-                identity(),
-                node(
-                    "p",
-                    { role: "status" },
-                    "This registration changed. Refresh the roster before grading this student.",
-                ),
-                button("Skip student", queue.next),
-                button("Back to roster", back, "btn-link"),
+                identity(), notice,
+                ...(queue ? [button("Skip student", queue.next)] : []),
+                button(queue ? "Back to roster" : "Back to record", back, "btn-link"),
             );
+            notice.focus();
             return;
         }
         if (choices.auditing) {
@@ -710,7 +803,7 @@ window.createWorkspaceTeaching = function (ui) {
             return;
         }
         if (choices.needs_assignment) {
-            const body = openDrawer("Choose grading program", "STUDENT PROGRAM CONTEXT");
+            const body = openDrawer("Choose grading program", "STUDENT PROGRAM CONTEXT", { studentId: student.student_id });
             body.append(identity());
             if (queue) body.append(button("Skip student", queue.next));
             const key = "grade-pursuit-choice";
@@ -757,6 +850,7 @@ window.createWorkspaceTeaching = function (ui) {
                   ? "Correct final grade"
                   : "Record final grade",
             "ACADEMIC RECORD",
+            { studentId: student.student_id },
         );
         appendContext(body);
         body.append(
@@ -781,7 +875,7 @@ window.createWorkspaceTeaching = function (ui) {
         });
         if (ui.can('sis:student:read')) related.append(button(ui.ceuLabels?.earned_title || 'Earned CEUs',
             () => window.createEarnedCeus({ node, request, task, openDrawer, invalidate: ui.studentPrivacy.invalidate, labels: ui.ceuLabels })
-                .open(student, sectionRow.id, choices.enrollment_id,
+                .open(student.student_id, sectionRow.id, choices.enrollment_id,
                     () => recordFinalGrade(sectionRow, student, back, assignment, null, queue))));
         if (choices.can_accept_course || choices.can_correct_course)
             related.append(
@@ -1056,6 +1150,7 @@ window.createWorkspaceTeaching = function (ui) {
                 const confirmation = openDrawer(
                     review.requires_approval ? "Submit grade correction" : "Confirm final grade",
                     "REVIEW ACADEMIC DECISION",
+                    { studentId: student.student_id },
                 );
                 confirmation.append(
                     ...[
@@ -1115,12 +1210,16 @@ window.createWorkspaceTeaching = function (ui) {
                             : null,
                     ].filter(Boolean),
                 );
+                const receipts = finalGradeReceipts(confirmation, sectionRow.id, student, review.credit_id);
+                const canCheck = gradeDecisionReference(review.operation_id) && gradeDecisionReference(review.credit_id);
+                if (canCheck) confirmation.append(
+                    node('p', { class: 'text-break' }, gradeLabels.posting_reference + ' ', node('code', {}, review.operation_id)),
+                    node('p', { class: 'form-text' }, gradeLabels.posting_help),
+                );
                 const confirmationControls = protectGradeConfirmation(confirmation);
                 const revise = button(gradeLabels.change_review, async () => {
                     if (confirmationControls.pending || !window.privateWorkflowActive(confirmation)) return;
-                    const current = await confirmationControls.guard(() => request(
-                        choicesPath, "POST", assignment ? { assignment_id: assignment } : {},
-                    ));
+                    const current = await confirmationControls.guard(readChoices);
                     if (!window.privateWorkflowActive(confirmation)) return;
                     return recordFinalGrade(sectionRow, student, back, assignment, {
                         ...formData(form, descriptors),
@@ -1136,21 +1235,33 @@ window.createWorkspaceTeaching = function (ui) {
                             student_id: student.student_id, review_token: review.review_token,
                         });
                         if (!window.privateWorkflowActive(confirmation)) return null;
-                        await readAfterGrade(() => request(
-                            choicesPath, "POST", assignment ? { assignment_id: assignment } : {},
-                        ));
+                        await readAfterGrade(requestChoices);
                         return result;
                     }),
-                    saved: async () => {
+                    checkSaved: canCheck ? {
+                        label: gradeLabels.posting_check,
+                        failed: gradeLabels.posting_failed,
+                        read: async () => ({ submission: await receipts.read(review.operation_id, review) }),
+                    } : null,
+                    saved: async result => {
                         if (!window.privateWorkflowActive(confirmation)) return;
-                        if (queue) await queue.next();
-                        else await back();
+                        const resume = () => queue ? queue.next() : back();
+                        if (result?.submission) {
+                            receipts.show(confirmation, result.submission, resume, gradeLabels.posting_continue);
+                        } else await resume();
                     },
                 });
             }, reviewButton);
         });
     }
     const gradeDecisionReference = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+
+    function finalGradeReceipts(root, section, student, credit) {
+        return window.createFinalGradeReceipts({
+            root, section, student: student.student_id, enrollment: student.id, credit,
+            node, button, request, recordSummary, labels: gradeLabels, guard: decisionControls(root).guard,
+        });
+    }
 
     async function savedGradeResolution(id, reference, expected = null) {
         const result = await request(`/sis/grade-changes/${id}/receipts/${reference}/`);
@@ -1230,11 +1341,17 @@ window.createWorkspaceTeaching = function (ui) {
             ),
         );
         if (ui.can?.("sis:gradebook:policy")) body.append(button("Grade policy", () => gradeChangePolicy()));
+        const privacy = window.createStudentPrivacyChecks(ui, body, window.privateWorkflowActive);
+        if (privacy) body.append(privacy.panel);
         await pages(
             body,
-            (after) => request("/sis/grade-changes/", "POST", { after }),
-            (page) =>
-                page.items.length
+            (after) => {
+                privacy?.clear();
+                return request("/sis/grade-changes/", "POST", { after });
+            },
+            (page) => {
+                privacy?.clear();
+                return page.items.length
                     ? grid(
                           ["Student ID", "Course", "Requested change", "Action"],
                           page.items.map((row) => [
@@ -1245,11 +1362,17 @@ window.createWorkspaceTeaching = function (ui) {
                                       ? ` · Credits ${row.credit_unit_correction.previous_attempted_milli / 1000} → ${row.credit_unit_correction.attempted_milli / 1000}`
                                       : ""
                               }`,
-                              button("Review request", () => gradeChangeRecord(row.id, gradeChanges)),
+                              node("div", { class: "inline-actions" },
+                                  button("Review request", () => gradeChangeRecord(row.id, gradeChanges)),
+                                  ...(privacy && validReference(row.student_id) && row.institutional_id
+                                      ? [privacy.button(row.student_id, row.institutional_id)]
+                                      : []),
+                              ),
                           ]),
                           "Pending grade corrections",
                       )
-                    : node("p", {}, "No grade corrections are awaiting review."),
+                    : node("p", {}, "No grade corrections are awaiting review.");
+            },
         );
     }
     async function gradeChangePolicy() {
@@ -1465,21 +1588,23 @@ window.createWorkspaceTeaching = function (ui) {
             }, review);
         });
     }
-    async function academicSource(root, sectionRow, student, enrollment = null) {
+    async function academicSource(root, sectionRow, student, enrollment = student.id) {
         return decisionControls(root).guard(async () => {
-            const choices = await request(`/sis/sections/${sectionRow.id}/students/${student.student_id}/grade-choices/`, "POST", {});
-            if (!choices.can_amend || (enrollment && choices.enrollment_id !== enrollment))
+            const choices = await request(`/sis/sections/${sectionRow.id}/students/${student.student_id}/grade-choices/`, "POST", {
+                enrollment_id: enrollment,
+            });
+            if (!choices.can_amend || !enrollment || choices.enrollment_id !== enrollment)
                 throw Object.assign(new Error(decisionControls(root).labels.denied), { status: 403 });
             return choices;
         });
     }
     async function reviewCoursePublication(sectionRow, student, back) {
-        const pendingView = openDrawer("Review course publication", "CONNECTED WORKSPACE");
+        const pendingView = openDrawer("Review course publication", "CONNECTED WORKSPACE", { studentId: student.student_id });
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
         const choices = await academicSource(pendingView, sectionRow, student);
         if (!window.privateWorkflowActive(pendingView)) return;
         if (!choices.can_accept_course && !choices.can_correct_course) {
-            const body = openDrawer("Course publication", "RETAINED ACADEMIC REFERENCE");
+            const body = openDrawer("Course publication", "RETAINED ACADEMIC REFERENCE", { studentId: student.student_id });
             body.append(
                 node(
                     "p",
@@ -1515,7 +1640,7 @@ window.createWorkspaceTeaching = function (ui) {
         const targetCourse = selectedCourse || gradeChoices.course_id;
         const title = correction ? "Correct awarded course" : "Course publication acceptance";
         const base = `/sis/sections/${sectionRow.id}/students/${student.student_id}/course-publication/`;
-        const loading = openDrawer(title, "REASONED ACADEMIC CORRECTION");
+        const loading = openDrawer(title, "REASONED ACADEMIC CORRECTION", { studentId: student.student_id });
         loading.append(node("p", { role: "status" }, "Loading course publications…"));
         const choices = observed ?? await decisionControls(loading).guard(() => request(base + "choices/", "POST", {
             enrollment_id: gradeChoices.enrollment_id,
@@ -1528,7 +1653,7 @@ window.createWorkspaceTeaching = function (ui) {
                 ["Institutional ID", student.institutional_id],
                 ["Section", sectionRow.code || sectionRow.course_code || "Selected section"],
             ]);
-        const body = openDrawer(title, "REASONED ACADEMIC CORRECTION");
+        const body = openDrawer(title, "REASONED ACADEMIC CORRECTION", { studentId: student.student_id });
         body.append(
             identity(),
             ...(gradeChoices.withdrawal_grade_correction
@@ -1697,6 +1822,7 @@ window.createWorkspaceTeaching = function (ui) {
                 const confirmation = openDrawer(
                     correction ? "Confirm course change" : "Confirm course publication acceptance",
                     "PRESERVE ORIGINAL FACTS",
+                    { studentId: student.student_id },
                 );
                 confirmation.append(
                     identity(),
@@ -1758,7 +1884,6 @@ window.createWorkspaceTeaching = function (ui) {
             L[`date_receipt_${key}`] = labelsByKind[`course_receipt_${key}`];
         const route = course ? "course-publication" : "academic-dates";
         const endpoint = `/sis/sections/${section}/students/${student}/${route}/${enrollment}/receipts/`;
-        const validReference = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
         const labels = {academic_on:L.date_receipt_start, completed_on:L.date_receipt_completion, posting_term_id:L.date_receipt_term};
         async function read(reference, expected = null) {
             if (!validReference(reference)) throw Object.assign(new Error(), {status:403});
@@ -1838,7 +1963,7 @@ window.createWorkspaceTeaching = function (ui) {
             });
         }
         return {L,read,finder,showRecovered: data => {
-            const body = openDrawer(L.date_receipt_title,L.date_receipt_help);
+            const body = openDrawer(L.date_receipt_title, L.date_receipt_help, { studentId: student });
             show(body,data);body.append(button(L.date_receipt_current,back));
         }};
     }
@@ -1849,7 +1974,7 @@ window.createWorkspaceTeaching = function (ui) {
         const receipts = academicReceiptTools(sectionRow.id, student.student_id, choices.enrollment_id, back);
         const lookup = node("div");
         const title = placement ? "Academic details" : "Academic dates";
-        const loading = openDrawer(title, "REVIEWED ACADEMIC CORRECTION");
+        const loading = openDrawer(title, "REVIEWED ACADEMIC CORRECTION", { studentId: student.student_id });
         loading.append(node("p", { role: "status" }, "Preparing academic dates…"));
         const descriptors = [
             ...(placement
@@ -1899,7 +2024,7 @@ window.createWorkspaceTeaching = function (ui) {
                 ["Section", sectionRow.code || sectionRow.course_code || "Selected section"],
             ]);
         function edit() {
-            const body = openDrawer(title, "REVIEWED ACADEMIC CORRECTION");
+            const body = openDrawer(title, "REVIEWED ACADEMIC CORRECTION", { studentId: student.student_id });
             body.append(
                 identity(),
                 ...(placement
@@ -1972,6 +2097,7 @@ window.createWorkspaceTeaching = function (ui) {
                 const confirmation = openDrawer(
                     placement ? "Confirm academic details" : "Confirm academic dates",
                     "PRESERVE THE ORIGINAL ACADEMIC FACTS",
+                    { studentId: student.student_id },
                 );
                 confirmation.append(
                     identity(),
@@ -2055,17 +2181,47 @@ window.createWorkspaceTeaching = function (ui) {
         });
     }
     async function gradeHistory(sectionRow, student, back) {
-        const body = openDrawer("Grade history", "ACADEMIC RECORD");
+        const body = openDrawer("Grade history", "ACADEMIC RECORD", { studentId: student.student_id });
         body.append(button("Back to record", back, "btn-link"));
         let selectedCheck = false;
+        let credit = null;
         await pages(
             body,
             async (cursor) => {
-                const page = await request(
-                    `/sis/sections/${sectionRow.id}/students/${student.student_id}/grade-history/`,
-                    "POST",
-                    { cursor: cursor || null },
-                );
+                let page;
+                try {
+                    page = await decisionControls(body).guard(async () => {
+                        const result = await request(
+                            `/sis/sections/${sectionRow.id}/students/${student.student_id}/grade-history/`,
+                            "POST",
+                            { enrollment_id: student.id, cursor: cursor || null },
+                        );
+                        if (result?.student_id !== student.student_id || result.section_id !== sectionRow.id
+                            || result.enrollment_id !== student.id || typeof result.credit_id !== "string"
+                            || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(result.credit_id)
+                            || credit !== null && result.credit_id !== credit) {
+                            throw Object.assign(new Error(), { status: 403 });
+                        }
+                        if (!credit && window.privateWorkflowActive(body)
+                            && (result.can_review_scores === true || ui.can('sis:gradebook:amend') && ui.can('sis:student:read'))) {
+                            body.append(finalGradeReceipts(body, sectionRow.id, student, result.credit_id).finder());
+                        }
+                        credit = result.credit_id;
+                        return result;
+                    });
+                    if (!page || !window.privateWorkflowActive(body)) return null;
+                } catch (error) {
+                    // The private decision guard already cleared the drawer and focused its alert.
+                    if ([401, 403, 404].includes(error.status)) return null;
+                    if (error.status !== 409) throw error;
+                    if (window.privateWorkflowActive(body)) {
+                        body.replaceChildren(
+                            node("p", { role: "status" }, gradeLabels.registration_changed),
+                            button("Back to record", back, "btn-link"),
+                        );
+                    }
+                    return { items: [], next_after: null };
+                }
                 if (
                     !selectedCheck && body.isConnected && page.credit_id && ui.historyChecks &&
                     ["sis:history:verify", "sis:audit:read", "sis:student:read"].every(ui.can)
@@ -2079,8 +2235,17 @@ window.createWorkspaceTeaching = function (ui) {
                 }
                 return { ...page, next_after: page.next_cursor };
             },
-            (page) =>
-                node(
+            (page) => {
+                const scores = page.can_review_scores === true ? window.createAcceptedScoreReview({
+                    root: body, node, button, request, labels: gradeLabels, guard: decisionControls(body).guard,
+                    section: sectionRow.id, student: student.student_id, enrollment: student.id, credit: page.credit_id,
+                    changed: () => {
+                        const notice = node("p", { role: "alert", tabindex: "-1" }, gradeLabels.registration_changed);
+                        body.replaceChildren(notice, button("Back to record", back, "btn-link"));
+                        notice.focus();
+                    },
+                }) : null;
+                return node(
                     "div",
                     {},
                     page.earlier_history_unknown
@@ -2142,17 +2307,37 @@ window.createWorkspaceTeaching = function (ui) {
                                   item.ceu_preservation ? node('p', { class: 'text-break mb-0' },
                                       window.reinstatementCeuText(item.ceu_preservation, ui.ceuLabels)) : null),
                                   item.effective_at,
-                                  item.recorded_at,
+                                  scores && item.action === "grade_decided" && item.coursework_summary
+                                      ? node("div", {}, item.recorded_at, scores.toggle(item.version))
+                                      : item.recorded_at,
                               ]),
                               "Academic grade decisions",
                           )
                         : node("p", {}, "No recorded decisions yet."),
-                ),
+                    scores?.panel ?? null,
+                );
+            },
         );
     }
 
     async function studentRecord(sectionRow, student, back) {
-        const body = openDrawer(`${student.given_name} ${student.family_name}`, "GRADES & ATTENDANCE");
+        const body = openDrawer(`${student.given_name} ${student.family_name}`, "GRADES & ATTENDANCE", { studentId: student.student_id });
+        const controls = decisionControls(body);
+        let changed = false;
+        async function read(path, data = {}) {
+            if (changed) return null;
+            try {
+                const page = await controls.guard(() => request(path, "POST", { ...data, enrollment_id: student.id }));
+                return changed || !window.privateWorkflowActive(body) ? null : page;
+            } catch (error) {
+                if (error.status !== 409) throw error;
+                changed = true;
+                const status = node("p", { role: "alert", tabindex: "-1" }, gradeLabels.registration_changed);
+                body.replaceChildren(status, button("Back to roster", back, "btn-link"));
+                status.focus();
+                return null;
+            }
+        }
         body.append(button("Back to roster", back, "btn-link"));
         const final = area("Final grade");
         const attendance = area("Attendance");
@@ -2209,17 +2394,18 @@ window.createWorkspaceTeaching = function (ui) {
             ),
         );
         let term = null;
-        attendance.append(
-            button("Record attendance", () => attendanceForm(sectionRow, student, back, null, term)),
-        );
+        const recordAttendance = button("Record attendance", () => attendanceForm(sectionRow, student, back, null, term));
+        recordAttendance.disabled = true;
+        attendance.append(recordAttendance);
         await pages(
             attendance,
             (after) =>
-                request(`/sis/sections/${sectionRow.id}/students/${student.student_id}/attendance/`, "POST", {
+                read(`/sis/sections/${sectionRow.id}/students/${student.student_id}/attendance/`, {
                     after,
                 }),
             (page) => {
                 term = page.term;
+                recordAttendance.disabled = !term?.starts_on || !term?.ends_on;
                 return node(
                     "div",
                     {},
@@ -2246,17 +2432,17 @@ window.createWorkspaceTeaching = function (ui) {
                 );
             },
         );
-        if (!body.isConnected) return;
+        if (changed || !window.privateWorkflowActive(body)) return;
         scoresLoading.remove();
         try {
-            const summary = await request(
+            const summary = await read(
                 `/sis/sections/${sectionRow.id}/students/${student.student_id}/gradebook-summary/`,
             );
-            if (!body.isConnected) return;
+            if (changed || !window.privateWorkflowActive(body)) return;
             scores.append(calculationUi().panel(summary));
         } catch (error) {
-            if (!body.isConnected) return;
-            if (error.status === 403 || error.status === 401) throw error;
+            if (changed || !window.privateWorkflowActive(body)) return;
+            if ([401, 403, 404].includes(error.status)) throw error;
             scores.append(
                 node(
                     "p",
@@ -2268,7 +2454,7 @@ window.createWorkspaceTeaching = function (ui) {
         await pages(
             scores,
             (after) =>
-                request(`/sis/sections/${sectionRow.id}/students/${student.student_id}/score-page/`, "POST", {
+                read(`/sis/sections/${sectionRow.id}/students/${student.student_id}/score-page/`, {
                     after,
                 }),
             (page) =>
@@ -2297,6 +2483,8 @@ window.createWorkspaceTeaching = function (ui) {
                                           ...data,
                                           earned_hundredths: data.earned_hundredths ?? null,
                                           student_id: student.student_id,
+                                          enrollment_id: student.id,
+                                          assignment_revision: item.assignment_revision,
                                           version: Number(item.version),
                                       }),
                                       () => studentRecord(sectionRow, student, back),
@@ -2307,6 +2495,8 @@ window.createWorkspaceTeaching = function (ui) {
                                                   ? ""
                                                   : Number(item.earned_hundredths) / 100,
                                       },
+                                      "",
+                                      { studentId: student.student_id },
                                   );
                                   form.elements.earned_hundredths.max =
                                       Number(item.score_limit_hundredths) / 100;
@@ -2337,6 +2527,7 @@ window.createWorkspaceTeaching = function (ui) {
             (data) => ({
                 ...data,
                 student_id: student.student_id,
+                enrollment_id: student.id,
                 ...(record ? { held_on: record.held_on, revision: record.revision } : {}),
             }),
             () => studentRecord(section, student, back),
@@ -2344,7 +2535,7 @@ window.createWorkspaceTeaching = function (ui) {
             record
                 ? "This corrects the selected mark and checks its current revision before saving."
                 : "Attendance must fall within the term. To change an existing mark, use its Correct mark action in the attendance history.",
-            { layout: "attendance_mark" },
+            { layout: "attendance_mark", studentId: student.student_id },
         );
         if (record) form.elements.held_on.readOnly = true;
         if (term) {

@@ -244,6 +244,8 @@ window.createWorkspaceRestrictions = function (ui) {
     let readRecovery = null;
     function holdReads() {
         readRecovery ??= window.createHoldReadRecovery({
+            setStudentPrivacy: ui.setStudentPrivacy,
+            invalidate: ui.invalidate,
             node,
             request,
             task,
@@ -261,6 +263,7 @@ window.createWorkspaceRestrictions = function (ui) {
             student?.person_id,
             back,
             async (body, record, guard, context) => {
+                const subject = { ...student, student_id: record.student_id };
                 const button = guard.button,
                     T = holdReads().T;
                 body.replaceChildren(
@@ -343,7 +346,7 @@ window.createWorkspaceRestrictions = function (ui) {
                     "aria-label": T("Hold tasks"),
                 });
                 const more = [
-                    button(T("Review hold history"), () => history(id, student)),
+                    button(T("Review hold history"), () => history(id, subject)),
                 ];
                 body.append(actions);
                 if (can("sis:audit:read"))
@@ -356,7 +359,7 @@ window.createWorkspaceRestrictions = function (ui) {
                     more.push(
                         button(
                             T("Hand off"),
-                            () => handoff(id, student),
+                            () => handoff(id, subject),
                             "btn-outline-primary",
                             T("Hand off to another office"),
                         ),
@@ -378,28 +381,28 @@ window.createWorkspaceRestrictions = function (ui) {
                     body.insertBefore(followUpSummary, actions);
                     actions.append(
                         button(T("Follow-up & assignment"), () =>
-                            followUp(id, student),
+                            followUp(id, subject),
                         ),
                     );
                 }
                 if (!record.office_id && can("admin:access:manage"))
                     actions.append(
                         button(T("Set owning office"), () =>
-                            initialRouting(id, record.person_id, student),
+                            initialRouting(id, record.person_id, subject),
                         ),
                     );
                 if (record.state !== "ended" && record.office_id)
                     actions.append(
                         button(
                             T("End date"),
-                            () => decision("end", id, student, record.person_id),
+                            () => decision("end", id, subject, record.person_id),
                             "btn-outline-primary",
                             T("Set or shorten end date"),
                         ),
                     );
                 actions.prepend(
                     button(T("Add staff note"), () =>
-                        decision("note", id, student, record.person_id),
+                        decision("note", id, subject, record.person_id),
                     ),
                 );
                 if (more.length > 1)
@@ -483,7 +486,73 @@ window.createWorkspaceRestrictions = function (ui) {
             },
             "detail",
             Boolean(student?.id && can("sis:student:read")),
+            student?.id ?? student?.student_id,
         );
+    }
+    function handoffFinder(id, guard) {
+        const input = node('input', {
+            class: 'form-control', type: 'text', autocomplete: 'off', autocapitalize: 'characters',
+            spellcheck: 'false', maxlength: '26',
+        });
+        const submit = node('button', { class: 'btn btn-outline-primary', type: 'submit' },
+            T('Find recorded handoff'));
+        const result = node('div', { role: 'status', 'aria-atomic': 'true', class: 'text-break' });
+        const form = node('form', { class: 'my-3', 'aria-label': T('Your recorded handoffs') },
+            node('label', { class: 'form-label d-block' }, T('Handoff decision reference'), input),
+            submit, result);
+        let serial = 0;
+        input.addEventListener('input', () => {
+            serial++;
+            submit.disabled = false;
+            result.replaceChildren();
+            input.removeAttribute('aria-invalid');
+        });
+        form.addEventListener('submit', async event => {
+            event.preventDefault();
+            if (!guard.current() || !form.isConnected || submit.disabled) return;
+            const reference = input.value.trim().toUpperCase();
+            if (!validId(reference)) {
+                result.textContent = T('Enter the 26-character handoff decision reference.');
+                input.setAttribute('aria-invalid', 'true');
+                input.focus();
+                return;
+            }
+            const turn = ++serial;
+            const current = () => guard.current() && form.isConnected && turn === serial;
+            submit.disabled = true;
+            result.textContent = T('Checking this handoff…');
+            try {
+                const value = await request(`/sis/restrictions/${id}/handoff/find/`, 'POST', {
+                    operation_id: reference,
+                });
+                if (!current()) return;
+                if (value?.id !== id || value.operation_id !== reference
+                    || !validId(value.from_office_id) || !validId(value.to_office_id)
+                    || value.from_office_id === value.to_office_id
+                    || ![value.from_office, value.to_office].every(name =>
+                        typeof name === 'string' && name.trim() && name.length <= 1000)
+                    || typeof value.recorded_at !== 'string' || !Number.isFinite(Date.parse(value.recorded_at))) {
+                    guard.deny();
+                    return;
+                }
+                result.replaceChildren(
+                    node('p', {}, T('Recorded handoff {reference}', { reference })),
+                    node('p', {}, T('At the time of this decision, {from} handed the hold to {to}.', {
+                        from: value.from_office, to: value.to_office,
+                    })),
+                    node('time', { datetime: value.recorded_at }, value.recorded_at),
+                );
+            } catch (error) {
+                if (!guard.current() || !form.isConnected) return;
+                if ([401, 403].includes(error.status)) return guard.deny();
+                if (current()) result.textContent = error.status === 404
+                    ? T('No matching handoff of yours was found for this hold.')
+                    : T('The handoff could not be read. Try the same reference again.');
+            } finally {
+                if (current()) submit.disabled = false;
+            }
+        });
+        return form;
     }
     function history(id, student) {
         return holdReads().open(
@@ -515,8 +584,13 @@ window.createWorkspaceRestrictions = function (ui) {
                         ),
                     ),
                 );
+                if (record.office_id && can('sis:restrictions:handoff')) {
+                    body.append(handoffFinder(id, guard));
+                }
+                const pages = node('div');
+                body.append(pages);
                 await holdReads().page(
-                    body,
+                    pages,
                     "history",
                     (cursor) =>
                         request(`/sis/restrictions/${id}/history/`, "POST", {
@@ -566,27 +640,33 @@ window.createWorkspaceRestrictions = function (ui) {
                 );
             },
             "history",
+            false,
+            student?.id ?? student?.student_id,
         );
     }
+    const editor = {
+        node, request, task, openDrawer,
+        invalidate: root => ui.invalidate?.(root, { retiredTitle: T('Hold details') }),
+    };
     let routingEditor = null;
     function initialRouting(id, person, student) {
-        routingEditor ??= window.createHoldInitialRouting({ node, request, task, openDrawer });
-        return routingEditor.open(id, person, () => view(id, student));
+        routingEditor ??= window.createHoldInitialRouting(editor);
+        return routingEditor.open(id, person, () => view(id, student), student.student_id);
     }
     let decisionEditor = null;
     function decision(kind, id, student, person) {
-        decisionEditor ??= window.createRestrictionDecisionEditor({ node, request, task, openDrawer });
-        return decisionEditor.open(kind, id, person, () => view(id, student));
+        decisionEditor ??= window.createRestrictionDecisionEditor(editor);
+        return decisionEditor.open(kind, id, person, () => view(id, student), student.student_id);
     }
     let followUpEditor = null;
     function followUp(id, student) {
-        followUpEditor ??= window.createRestrictionFollowUp({ node, request, task, openDrawer });
-        return followUpEditor.open(id, () => view(id, student));
+        followUpEditor ??= window.createRestrictionFollowUp(editor);
+        return followUpEditor.open(id, () => view(id, student), student.student_id);
     }
     let handoffEditor = null;
     function handoff(id, student) {
-        handoffEditor ??= window.createHoldHandoff({ node, request, task, openDrawer });
-        return handoffEditor.open(id, () => view(id, student));
+        handoffEditor ??= window.createHoldHandoff(editor);
+        return handoffEditor.open(id, () => view(id, student), student.student_id);
     }
     async function load({ returning = false } = {}) {
         const container = document.getElementById('hold-queue');
@@ -780,16 +860,21 @@ window.createWorkspaceRestrictions = function (ui) {
             const active = () => current() && queueState === state;
             available = false;
             heading.inert = true;
+            const privacy = window.createStudentPrivacyChecks(ui, results, active);
+            if (privacy) results.append(privacy.panel);
+            const pages = node('div');
+            results.append(pages);
             await holdReads().page(
-                results,
+                pages,
                 'hold',
                 (after) =>
                     request('/sis/restrictions/queue/', 'POST', {
                         ...filters,
                         after,
                     }),
-                (rows, guard) =>
-                    rows.length
+                (rows, guard) => {
+                    privacy?.clear();
+                    return rows.length
                         ? grid(
                               [
                                   T('Person'),
@@ -805,7 +890,9 @@ window.createWorkspaceRestrictions = function (ui) {
                                       T('Review hold'),
                                       () => {
                                           state.selected = row.id;
+                                          privacy?.clear();
                                           return view(row.id, {
+                                              student_id: row.student_id,
                                               person_id: row.person_id,
                                               person_name: row.person_name,
                                               institutional_id:
@@ -829,7 +916,10 @@ window.createWorkspaceRestrictions = function (ui) {
                                               row.follow_up_on || T('No date set'),
                                       }),
                                       badge(row.state),
-                                      review,
+                                      privacy && row.student_id
+                                          ? node('div', { class: 'd-flex flex-wrap gap-2' }, review,
+                                              privacy.button(row.student_id, [row.person_name, row.code].join(' · ')))
+                                          : review,
                                   ];
                               }),
                               T('Office hold worklist'),
@@ -840,7 +930,8 @@ window.createWorkspaceRestrictions = function (ui) {
                               T(
                                   'No holds match your current office access and search.',
                               ),
-                          ),
+                          );
+                },
                 {
                     state,
                     current: active,

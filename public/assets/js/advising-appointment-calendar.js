@@ -93,6 +93,7 @@
                     || data.from > data.through || Date.parse(data.through) - Date.parse(data.from) > 30 * 86400000
                     || query.date && (query.date < data.from || query.date > data.through)
                     || typeof data.timezone !== 'string' || data.timezone.length > 100
+                    || canExport && (typeof data.revision !== 'string' || !/^[a-f0-9]{64}$/.test(data.revision))
                     || !Array.isArray(data.items) || data.items.length > 100 || !Array.isArray(data.days) || data.days.length > 31) return false;
                 const first = new Date(`${query.date || data.from}T12:00:00Z`), month = data.view === 'month';
                 if (month) first.setUTCDate(1); else first.setUTCDate(first.getUTCDate() - (first.getUTCDay() + 6) % 7);
@@ -102,24 +103,52 @@
                 const last = new Date(next); last.setUTCDate(last.getUTCDate() - 1);
                 const civil = day => day.toISOString().slice(0, 10);
                 if (data.from !== civil(first) || data.through !== civil(last) || data.next !== civil(next) || data.previous !== civil(previous)) return false;
-                try { new Intl.DateTimeFormat(undefined, { timeZone: timezone(data.timezone) }).format(); } catch { return false; }
+                let dateFormat;
+                try {
+                    dateFormat = new Intl.DateTimeFormat('en', {
+                        timeZone: timezone(data.timezone), calendar: 'iso8601', numberingSystem: 'latn',
+                        year: 'numeric', month: '2-digit', day: '2-digit',
+                    });
+                } catch { return false; }
+                const localDate = instant => {
+                    const parts = Object.fromEntries(dateFormat.formatToParts(instant).map(part => [part.type, part.value]));
+                    return `${parts.year}-${parts.month}-${parts.day}`;
+                };
+                const instant = value => typeof value === 'string' && /(?:Z|[+-][0-9]{2}:[0-9]{2})$/.test(value)
+                    ? Date.parse(value) : NaN;
                 const id = value => typeof value === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(value);
                 const scope = endpoint.match(/\/students\/([^/]+)\/programs\/([^/]+)\/appointments\/calendar\/$/);
-                const items = new Set(), seen = new Set(), days = new Set();
+                const items = new Map(), seen = new Set();
                 for (const item of data.items) {
                     if (!item || !['id', 'student_id', 'pursuit_id'].every(key => id(item[key])) || items.has(item.id)
                         || scope && (item.student_id !== scope[1] || item.pursuit_id !== scope[2])
                         || !['host_name', 'program_code', 'program_title'].every(key => typeof item[key] === 'string' && item[key].length <= 2000)
-                        || !['scheduled', 'held', 'no_show', 'cancelled'].includes(item.status) || !query.include_cancelled && item.status === 'cancelled'
-                        || !['starts_at', 'ends_at'].every(key => typeof item[key] === 'string' && Number.isFinite(Date.parse(item[key])))
-                        || Date.parse(item.starts_at) >= Date.parse(item.ends_at)) return false;
-                    items.add(item.id);
+                        || !['scheduled', 'held', 'no_show', 'cancelled'].includes(item.status) || !query.include_cancelled && item.status === 'cancelled') return false;
+                    const start = instant(item.starts_at), end = instant(item.ends_at);
+                    if (!(start < end)) return false;
+                    items.set(item.id, { start, end });
                 }
+                if (data.days.length !== (next - first) / 86400000) return false;
+                const dayDate = new Date(first);
+                let previousEnd;
                 for (const day of data.days) {
-                    if (!day || !civilDate(day.date) || day.date < data.from || day.date > data.through || days.has(day.date)
-                        || !Array.isArray(day.items) || day.items.length > 100 || new Set(day.items.map(item => item?.id)).size !== day.items.length
-                        || day.items.some(item => !item || !items.has(item.id))) return false;
-                    days.add(day.date); day.items.forEach(item => seen.add(item.id));
+                    if (!day || day.date !== civil(dayDate) || !Array.isArray(day.items) || day.items.length > items.size) return false;
+                    dayDate.setUTCDate(dayDate.getUTCDate() + 1);
+                    const start = instant(day.starts_at), end = instant(day.ends_at);
+                    if (!(start < end) || (previousEnd !== undefined && start !== previousEnd)
+                        || localDate(start - 1) === day.date || localDate(end - 1) !== day.date
+                        || localDate(start) !== day.date || localDate(end) !== civil(dayDate)) return false;
+                    previousEnd = end;
+
+                    let index = 0;
+                    for (const [id, interval] of items) {
+                        if (interval.start >= end || interval.end <= start) continue;
+                        const reference = day.items[index++];
+                        if (reference?.id !== id || reference.continues_before !== (interval.start < start)
+                            || reference.continues_after !== (interval.end > end)) return false;
+                        seen.add(id);
+                    }
+                    if (index !== day.items.length) return false;
                 }
                 return seen.size === items.size;
             }
@@ -175,7 +204,7 @@
                 const details = node('section'); output.append(details);
                 const base = detailEndpoint ? detailEndpoint(item) : `/portal/api/students/${item.student_id}/programs/${item.pursuit_id}/appointments/`;
                 selectedEditor = window.createAdvisingAppointments({ node, request, labels: t }).mount(details, base, {
-                    owner, portal, selectedAppointment: item.id, onDenied: deny,
+                    student: item.student_id, pursuit: item.pursuit_id, owner, portal, selectedAppointment: item.id, onDenied: deny,
                     onBack: () => {
                         if (!live()) return;
                         selectedEditor = null; controls.hidden = navigation.hidden = false; restore = item.id; void load(query);
@@ -193,10 +222,13 @@
                 const timeout = setTimeout(() => job.controller.abort(), 15000);
                 downloadStatus.setAttribute('role', 'status'); downloadStatus.textContent = t.download_preparing;
                 try {
-                    const result = await request(exportEndpoint, 'POST', job.query, job.controller.signal);
+                    const result = await request(exportEndpoint, 'POST', {
+                        ...job.query, revision: job.source.revision,
+                    }, job.controller.signal);
                     if (!active()) return;
                     if (job.controller.signal.aborted) throw new Error();
-                    if (typeof result?.calendar !== 'string' || !result.calendar.startsWith('BEGIN:VCALENDAR\r\n')
+                    if (result?.revision !== job.source.revision || typeof result.calendar !== 'string'
+                        || !result.calendar.startsWith('BEGIN:VCALENDAR\r\n')
                         || !result.calendar.endsWith('END:VCALENDAR\r\n')) throw new Error();
                     const file = new Blob([result.calendar], { type: 'text/calendar;charset=utf-8' });
                     if (file.size > 2097152) throw new Error();
@@ -206,6 +238,10 @@
                 } catch (error) {
                     if (!active()) return;
                     if ([401, 403].includes(error.status)) deny();
+                    else if (error.status === 409) {
+                        clear(); failedQuery = job.query;
+                        announce(t.download_changed, true); sync();
+                    }
                     else {
                         downloadStatus.setAttribute('role', 'alert'); downloadStatus.textContent = t.download_failed; downloadStatus.focus({ preventScroll: true });
                     }

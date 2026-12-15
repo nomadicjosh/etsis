@@ -37,14 +37,14 @@ window.createEarnedCeus = function (ui) {
         node('div', {}, node('dt', {}, label), node('dd', { class: 'text-break' }, value))));
     const actions = (...buttons) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...buttons);
     let session = null;
-    function start(title, back, clear, returnLabel) {
+    function start(student, title, back, clear, returnLabel) {
         if (session && !session.beforeLeave()) return null;
         session?.dispose();
-        session = window.createRegistrationChangeSession({ node, request, task, open: () => openDrawer(title), clear,
+        session = window.createRegistrationChangeSession({ node, request, task, open: () => openDrawer(title, undefined, { studentId: student }), clear,
             labels: { ...common, refresh: L.earned_retry_review, loading: L.earned_loading, read_failed: L.earned_review_failed,
                 saved: L.earned_saved },
             onDenied: () => {
-                const root = session.root; ui.invalidate?.(root);
+                const root = session.root; ui.invalidate?.(root, { retiredTitle: L.earned_records });
                 const safe = node('button', { type: 'button', class: 'btn btn-outline-primary mw-100 text-wrap' }, returnLabel);
                 safe.addEventListener('click', () => { if (safe.isConnected && window.privateWorkflowActive(root)) task(back, safe); });
                 root.append(safe);
@@ -69,11 +69,85 @@ window.createEarnedCeus = function (ui) {
             else { s.announce(L.earned_read_failed, true); s.status.scrollIntoView({ block: 'nearest' }); }
         } finally { if (s.current(turn)) again.disabled = false; }
     }
+    const validChange = entry => integer(entry?.version) && entry.version > 0
+        && timestamp(entry.effective_at) && timestamp(entry.recorded_at)
+        && [entry.before, entry.after].every(value => award(value) && milli(value.earned_milli)
+            && value.completed_on <= entry.effective_at.slice(0, 10))
+        && entry.before.section_version_id === entry.after.section_version_id
+        && entry.before.offered_milli === entry.after.offered_milli && !sameAward(entry.before, entry.after);
+    const archivedReceiptDetails = receipt => details([
+        [L.earned_attempt_reference, receipt.enrollment_id],
+        [L.earned_archive_award_reference, receipt.award_decision_id],
+        [L.earned_receipt_reference, receipt.operation_id],
+        [L.earned_receipt_position, String(receipt.version)],
+        [L.earned_before, quantity(receipt.before)],
+        [L.earned_previous_completion, receipt.before.completed_on],
+        [L.earned_after, quantity(receipt.after)],
+        [L.earned_ceu_completion, receipt.after.completed_on],
+        [L.earned_effective_at, time(receipt.effective_at)],
+        [L.earned_recorded, time(receipt.recorded_at)],
+    ]);
+    function receiptForm(s, reference, options) {
+        const { enrollment, base, correction, back } = options;
+        const direct = !enrollment;
+        const turn = s.next(); if (turn === null || !s.live()) return;
+        const field = node('input', { id: 'earned-ceu-receipt-reference', class: 'form-control', maxlength: 26,
+            required: true, autocomplete: 'off', spellcheck: 'false' });
+        field.value = reference;
+        const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, L.earned_check_receipt);
+        const form = node('form', { class: 'record-section' },
+            node('label', { for: field.id, class: 'form-label' }, L.earned_receipt_reference), field, submit);
+        const lookupTitle = correction ? L.earned_archive_find_receipt : L.earned_find_receipt;
+        const returnToEvidence = correction?.back ?? back;
+        const backLabel = direct ? L.earned_back_records : L.earned_receipt_back;
+        s.root.replaceChildren(s.status, heading(lookupTitle),
+            direct ? paragraph(L.earned_archive_lookup_help) : details([[L.earned_attempt_reference, enrollment]]),
+            ...(correction?.award ? [details([[L.earned_archive_award_reference, correction.award]])] : []), form,
+            action(s, turn, backLabel, returnToEvidence));
+        s.announce('');
+        field.focus({ preventScroll: true });
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (!s.current(turn) || submit.disabled) return;
+            const operation = field.value.trim().toUpperCase();
+            if (!id(operation)) { s.announce(L.earned_receipt_invalid, true); return; }
+            field.value = operation;
+            field.disabled = submit.disabled = true;
+            s.announce(L.earned_loading);
+            void task(async () => {
+                try {
+                    const receipt = direct
+                        ? await request(base + 'archived-corrections/receipt/', 'POST', { operation_id: operation })
+                        : await request((correction?.path ?? base) + `receipts/${operation}/`);
+                    if (!s.current(turn)) return;
+                    if (!(correction ? correction.valid(receipt, operation) : savedReceipt(receipt, operation))) { s.deny(); return; }
+                    const result = s.next(); if (result === null) return;
+                    s.root.replaceChildren(s.status, heading(lookupTitle),
+                        paragraph(correction ? L.earned_archive_receipt_found : L.earned_receipt_original),
+                        correction ? archivedReceiptDetails(receipt) : details([
+                            [L.earned_attempt_reference, enrollment],
+                            [L.earned_receipt_reference, receipt.operation_id],
+                            [L.earned_receipt_position, String(receipt.first_version)],
+                        ]), actions(action(s, result, backLabel, returnToEvidence),
+                            action(s, result, lookupTitle, () => receiptForm(s, operation, options))));
+                    s.announce(correction ? L.earned_archive_receipt_found : L.earned_receipt_found);
+                    s.status.focus({ preventScroll: true });
+                } catch (error) {
+                    if (!s.current(turn)) return;
+                    if ([401, 403].includes(error.status)) s.deny();
+                    else {
+                        const missing = direct ? L.earned_archive_lookup_missing : L.earned_receipt_missing;
+                        s.announce(error.status === 404 ? missing : L.earned_receipt_failed, true);
+                    }
+                } finally { field.disabled = submit.disabled = false; }
+            }, submit);
+        });
+    }
     function open(student, section, enrollment, back, returnLabel = L.back, removed = false) {
         if (![student, section, enrollment].every(id)) return;
         let draft = null, evidence = null, historyPage = { cursor: null, stack: [] };
         const titleLabel = removed ? L.earned_removed_title : L.earned_title;
-        const s = start(titleLabel, back, () => { draft = evidence = null; historyPage = null; }, returnLabel);
+        const s = start(student, titleLabel, back, () => { draft = evidence = null; historyPage = null; }, returnLabel);
         if (!s) return;
         const base = `/sis/students/${student}/sections/${section}/enrollments/${enrollment}/earned-ceus/`;
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
@@ -92,52 +166,7 @@ window.createEarnedCeus = function (ui) {
             return button;
         };
         function lookup(reference = '', correction = null) {
-            const turn = s.next(); if (turn === null || !s.live()) return;
-            const field = node('input', { id: 'earned-ceu-receipt-reference', class: 'form-control', maxlength: 26,
-                required: true, autocomplete: 'off', spellcheck: 'false' });
-            field.value = reference;
-            const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, L.earned_check_receipt);
-            const form = node('form', { class: 'record-section' },
-                node('label', { for: field.id, class: 'form-label' }, L.earned_receipt_reference), field, submit);
-            const lookupTitle = correction ? L.earned_archive_find_receipt : L.earned_find_receipt;
-            const returnToEvidence = correction?.back ?? (() => load(false, true));
-            s.root.replaceChildren(s.status, heading(lookupTitle), attemptReference(),
-                ...(correction ? [details([[L.earned_archive_award_reference, correction.award]])] : []), form,
-                action(s, turn, L.earned_receipt_back, returnToEvidence));
-            s.announce('');
-            field.focus({ preventScroll: true });
-            form.addEventListener('submit', event => {
-                event.preventDefault();
-                if (!s.current(turn) || submit.disabled) return;
-                const operation = field.value.trim().toUpperCase();
-                if (!id(operation)) { s.announce(L.earned_receipt_invalid, true); return; }
-                field.value = operation;
-                field.disabled = submit.disabled = true;
-                s.announce(L.earned_loading);
-                void task(async () => {
-                    try {
-                        const receipt = await request((correction?.path ?? base) + `receipts/${operation}/`);
-                        if (!s.current(turn)) return;
-                        if (!(correction ? correction.valid(receipt, operation) : savedReceipt(receipt, operation))) { s.deny(); return; }
-                        const result = s.next(); if (result === null) return;
-                        s.root.replaceChildren(s.status, heading(lookupTitle),
-                            paragraph(correction ? L.earned_archive_receipt_found : L.earned_receipt_original), details([
-                                [L.earned_attempt_reference, enrollment],
-                                [L.earned_receipt_reference, receipt.operation_id],
-                                [L.earned_receipt_position, String(correction ? receipt.version : receipt.first_version)],
-                                ...(correction ? [[L.earned_after, quantity(receipt.after)],
-                                    [L.earned_ceu_completion, receipt.after.completed_on]] : []),
-                            ]), actions(action(s, result, L.earned_receipt_back, returnToEvidence),
-                                action(s, result, lookupTitle, () => lookup(operation, correction))));
-                        s.announce(correction ? L.earned_archive_receipt_found : L.earned_receipt_found);
-                        s.status.focus({ preventScroll: true });
-                    } catch (error) {
-                        if (!s.current(turn)) return;
-                        if ([401, 403].includes(error.status)) s.deny();
-                        else s.announce(error.status === 404 ? L.earned_receipt_missing : L.earned_receipt_failed, true);
-                    } finally { field.disabled = submit.disabled = false; }
-                }, submit);
-            });
+            receiptForm(s, reference, { enrollment, base, correction, back: () => load(false, true) });
         }
         function load(saved = false, focusLookup = false) {
             if (removed) return read(s, base + 'view/', { removed: true }, result => summary(result)
@@ -244,18 +273,19 @@ window.createEarnedCeus = function (ui) {
             const path = base + `archived-awards/${decision}/`;
             const back = () => history(null, [], decision);
             const label = L.earned_archive_correct;
-            const validComparison = value => value?.award_decision_id === decision
-                && value.student_id === student && value.section_id === section && value.enrollment_id === enrollment
-                && sameAward(value.original, original) && award(value.current) && milli(value.current.earned_milli)
-                && value.current.section_version_id === original.section_version_id
-                && value.current.offered_milli === original.offered_milli
-                && timestamp(value.effective_at) && integer(value.expected_version);
-            const validCorrectionReceipt = (result, operation) => result?.operation_id === operation
-                && result.student_id === student && result.section_id === section && result.enrollment_id === enrollment
-                && result.award_decision_id === decision
-                && integer(result.version) && result.version > 0 && timestamp(result.effective_at) && timestamp(result.recorded_at)
-                && [result.before, result.after].every(entry => award(entry) && milli(entry.earned_milli)
-                    && entry.section_version_id === original.section_version_id && entry.offered_milli === original.offered_milli);
+            const validAward = (value, effective) => award(value) && milli(value.earned_milli)
+                && value.section_version_id === original.section_version_id
+                && value.offered_milli === original.offered_milli
+                && value.completed_on <= effective.slice(0, 10);
+            const matchesSource = value => value?.award_decision_id === decision
+                && value.student_id === student && value.section_id === section && value.enrollment_id === enrollment;
+            const validComparison = value => matchesSource(value) && sameAward(value.original, original)
+                && timestamp(value.effective_at) && validAward(value.current, value.effective_at)
+                && integer(value.expected_version) && (value.expected_version > 0 || sameAward(value.current, original));
+            const validCorrection = entry => validChange(entry) && validAward(entry.before, entry.effective_at)
+                && (entry.version > 1 || sameAward(entry.before, original));
+            const validCorrectionReceipt = (result, operation) => matchesSource(result)
+                && result.operation_id === operation && validCorrection(result);
             const receiptLookup = { path, award: decision, valid: validCorrectionReceipt,
                 back: () => correctArchived(decision, original) };
             function correctionHistory(cursor = null, previous = []) {
@@ -264,18 +294,17 @@ window.createEarnedCeus = function (ui) {
                 const retry = () => correctionHistory(cursor, previous);
                 if (previous.length >= 50) { s.announce(L.earned_page_limit, true); return; }
                 return read(s, path + 'history/', cursor ? { cursor } : {}, result =>
-                    result?.award_decision_id === decision && result.student_id === student
-                    && result.section_id === section && result.enrollment_id === enrollment
-                    && result.cursor === cursor && Array.isArray(result.items)
-                    && result.items.length <= 20 && result.items.every((entry, index) =>
-                        integer(entry?.version) && entry.version > 0
-                        && (!index || entry.version > result.items[index - 1].version)
-                        && timestamp(entry.effective_at) && timestamp(entry.recorded_at)
-                        && [entry.before, entry.after].every(value => award(value) && milli(value.earned_milli)
-                            && value.section_version_id === original.section_version_id
-                            && value.offered_milli === original.offered_milli))
+                    matchesSource(result) && result.cursor === cursor && Array.isArray(result.items)
+                    && result.items.length <= 20 && result.items.every((entry, index, items) => {
+                        if (!validCorrection(entry)) return false;
+                        const prior = index ? items[index - 1] : previous.at(-1)?.last;
+                        if (!prior) return entry.version === 1;
+                        return entry.version === prior.version + 1 && entry.effective_at === prior.effective_at
+                            && sameAward(entry.before, prior.after);
+                    })
                     && (result.next_cursor === null || text(result.next_cursor, 8192) && result.next_cursor.length > 0
-                        && result.next_cursor !== cursor && !previous.includes(result.next_cursor)), (result, turn) => {
+                        && result.items.length > 0 && result.next_cursor !== cursor
+                        && !previous.some(page => page.cursor === result.next_cursor)), (result, turn) => {
                     const title = heading(label);
                     const entries = result.items.map(entry => node('section', { class: 'record-form-section' }, details([
                         [L.earned_receipt_position, String(entry.version)],
@@ -286,14 +315,25 @@ window.createEarnedCeus = function (ui) {
                     s.root.replaceChildren(s.status, title, details([[L.earned_archive_award_reference, decision]]),
                         ...(entries.length ? entries : [paragraph(L.earned_history_empty)]), actions(
                             ...(previous.length ? [action(s, turn, L.earned_previous,
-                                () => correctionHistory(previous.at(-1), previous.slice(0, -1)))] : []),
+                                () => correctionHistory(previous.at(-1).cursor, previous.slice(0, -1)))] : []),
                             ...(result.next_cursor ? [action(s, turn, L.earned_archive_history_next,
-                                () => correctionHistory(result.next_cursor, [...previous, cursor]))] : []),
+                                () => correctionHistory(result.next_cursor, [...previous, { cursor, last: result.items.at(-1) }]))] : []),
                             action(s, turn, L.earned_archive_correct, reopen)));
                     title.focus();
                 }, retry, [[L.earned_archive_correct, reopen]]);
             }
-            const show = (value, turn, receipt = null) => {
+            const showSaved = receipt => {
+                const turn = s.next();
+                if (turn === null || !s.live()) return;
+                const title = heading(L.earned_archive_receipt_found);
+                s.root.replaceChildren(s.status, title, archivedReceiptDetails(receipt), actions(
+                    action(s, turn, L.earned_receipt_back, receiptLookup.back),
+                    action(s, turn, L.earned_archive_history, () => correctionHistory()),
+                    action(s, turn, L.earned_archive_find_receipt, () => lookup('', receiptLookup)),
+                    action(s, turn, L.earned_archived_decision, back)));
+                title.focus();
+            };
+            const show = (value, turn) => {
                 const title = heading(label);
                 const input = (id, attributes) => node('input', { id, class: 'form-control', required: true, ...attributes });
                 const amount = input('archived-ceu-amount', { type: 'number', min: '0', step: '0.001',
@@ -314,7 +354,7 @@ window.createEarnedCeus = function (ui) {
                     details([[L.earned_before, quantity(value.original)], [L.earned_current, quantity(value.current)],
                         [L.earned_previous_completion, value.current.completed_on],
                         [L.earned_effective_at, time(value.effective_at)], [L.earned_receipt_reference, decision]]),
-                    ...(receipt ? [paragraph(L.earned_saved), details([[L.earned_receipt_reference, receipt.operation_id]])] : [form]),
+                    form,
                     actions(action(s, turn, L.earned_archive_history, () => correctionHistory()),
                         action(s, turn, L.earned_archive_find_receipt, () => lookup('', receiptLookup)),
                         action(s, turn, L.earned_archived_decision, back)));
@@ -346,7 +386,7 @@ window.createEarnedCeus = function (ui) {
                         validReceipt: (result, command) => validCorrectionReceipt(result, command.operation_id)
                             && result.version === command.expected_version + 1 && sameAward(result.before, value.current)
                             && sameAward(result.after, after) && result.effective_at === value.effective_at,
-                        done: receipt => show({ ...value, current: receipt.after }, s.next(), receipt),
+                        done: showSaved,
                     }), submit);
                 });
             };
@@ -413,7 +453,7 @@ window.createEarnedCeus = function (ui) {
     function records(student, back, after = null, stack = [], focus = null, removed = false, enrollment = null) {
         if (!id(student)) return;
         const titleLabel = removed ? L.earned_removed_records : L.earned_records;
-        const s = start(titleLabel, back, () => {}, L.back); if (!s) return;
+        const s = start(student, titleLabel, back, () => {}, L.back); if (!s) return;
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
         function listing(cursor = after, previous = stack, selected = focus, exact = null) {
             if (previous.length >= 50) { s.announce(L.earned_page_limit, true); s.status.scrollIntoView({ block: 'nearest' }); return; }
@@ -444,6 +484,17 @@ window.createEarnedCeus = function (ui) {
                         void task(() => listing(cursor, previous, null, reference), submit);
                     });
                     s.root.append(search);
+                    if (result.can_read_removed && !exact) {
+                        s.root.append(action(s, turn, L.earned_archive_find_receipt, () => receiptForm(s, '', {
+                            base: `/sis/students/${student}/earned-ceus/`,
+                            back: () => listing(cursor, previous, selected, exact),
+                            correction: {
+                                valid: (receipt, operation) => receipt?.student_id === student
+                                    && receipt.operation_id === operation && id(receipt.award_decision_id)
+                                    && id(receipt.enrollment_id) && id(receipt.section_id) && validChange(receipt),
+                            },
+                        })));
+                    }
                     for (const item of result.items) {
                         const control = action(s, turn, `${item.course_code} · ${item.course_title}`, () => open(student, item.section_id, item.enrollment_id,
                             () => records(student, back, cursor, [...previous], item.id, removed, exact),

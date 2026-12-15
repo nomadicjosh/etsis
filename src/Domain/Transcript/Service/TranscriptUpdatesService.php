@@ -10,6 +10,9 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Person;
 use Domain\Person\Repository\PersonAccountRepository;
+use Domain\ServiceFee\Service\FeeClearance;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -23,7 +26,7 @@ use InvalidArgumentException;
 
 use function Codefy\Framework\Helpers\trans_html;
 
-/** Private operational status only: no transcript, recipient, release confirmation or delivery evidence. */
+/** Private operational status and minimized verified delivery dates. */
 final readonly class TranscriptUpdatesService
 {
     public function __construct(
@@ -35,6 +38,8 @@ final readonly class TranscriptUpdatesService
         private AuditTrail $audit,
         private Clock $clock,
         private AdmissionsRepository $students,
+        private TranscriptArtifactReader $artifacts,
+        private FeeClearance $fees,
     ) {
     }
 
@@ -172,7 +177,7 @@ final readonly class TranscriptUpdatesService
         }
     }
 
-    /** A request lookup never decrypts a recipient or loads document evidence. */
+    /** Returns the verified preparation or delivery time without returning transcript contents. */
     public function ownerRequestStatus(EntityId $request): array
     {
         $actor = $this->access->authenticatedUserId();
@@ -192,16 +197,107 @@ final readonly class TranscriptUpdatesService
                     throw new AccessDeniedException();
                 }
                 $this->requireRequestOwner($actor, $person, $record);
+                $preparedAt = $record['status'] === 'ready'
+                    ? $this->verifiedPreparationTime($request, (int) $record['version'])
+                    : null;
+                $deliveredAt = $record['status'] === 'fulfilled'
+                    ? $this->verifiedDeliveryTime($request, (int) $record['version'])
+                    : null;
+                $fee = $this->ownerFeeReference($record);
+                $this->requireRequestOwner($actor, $this->person($actor), $record);
                 return [
                     "request_id" => $request->value,
+                    "version" => (int) $record["version"],
                     "requested_at" => $record["requested_at"],
                     "delivery" => $record["delivery"],
                     "status" => $record["status"],
-                ];
+                ] + ($preparedAt === null ? [] : ['prepared_at' => $preparedAt])
+                    + ($deliveredAt === null ? [] : ['delivered_at' => $deliveredAt]) + $fee;
             });
         } catch (RecordNotFoundException) {
             throw new AccessDeniedException();
         }
+    }
+
+    /** @return array{fee_id?:string,fee_unverified?:true} */
+    private function ownerFeeReference(array $record): array
+    {
+        if (($record['fee_id'] ?? null) === null) {
+            return [];
+        }
+        try {
+            $this->fees->verifyTranscript($record);
+        } catch (
+            CorruptHistoryException | HistoryReadLimitException | RecordNotFoundException | InvalidArgumentException
+        ) {
+            return ['fee_unverified' => true];
+        }
+        return ['fee_id' => $record['fee_id']];
+    }
+
+    private function verifiedPreparationTime(EntityId $request, int $version): ?string
+    {
+        $latest = $this->records->latest($request);
+        if ($latest === null) {
+            return null;
+        }
+        $document = $this->records->document(new EntityId($latest['id']));
+        if (
+            $document === null || $document['id'] !== $latest['id'] || $document['request_id'] !== $request->value
+            || (int) $document['prepared_version'] !== $version
+        ) {
+            return null;
+        }
+        try {
+            $prepared = $this->artifacts->prepared($document);
+        } catch (\Exception) {
+            return null;
+        }
+        return self::utcTimestamp($prepared['document']['issued_at']);
+    }
+
+    private function verifiedDeliveryTime(EntityId $request, int $version): ?string
+    {
+        $document = $this->records->latest($request);
+        if (
+            $document === null || $document['request_id'] !== $request->value
+            || (int) $document['prepared_version'] !== $version - 1
+        ) {
+            return null;
+        }
+        $delivery = $this->records->documentDelivery(new EntityId($document['id']));
+        if ($delivery === null || $delivery['document_id'] !== $document['id']) {
+            return null;
+        }
+        try {
+            $data = $this->artifacts->delivery($delivery);
+        } catch (\Exception) {
+            return null;
+        }
+        $value = $data['result']['delivered_at'] ?? null;
+        if (
+            ($data['request']['request_id'] ?? null) !== $request->value
+            || ($data['request']['version'] ?? null) !== $version - 1
+            || ($data['result']['request_id'] ?? null) !== $request->value
+            || ($data['result']['status'] ?? null) !== 'fulfilled'
+            || !is_string($value) || ($data['request']['delivered_at'] ?? null) !== $value
+        ) {
+            return null;
+        }
+        return self::utcTimestamp($value);
+    }
+
+    private static function utcTimestamp(mixed $value): ?string
+    {
+        if (!is_string($value)) {
+            return null;
+        }
+        try {
+            $instant = DateTimeImmutable::createFromFormat(DATE_ATOM, $value);
+        } catch (\ValueError) {
+            return null;
+        }
+        return $instant && $instant->getOffset() === 0 && $instant->format(DATE_ATOM) === $value ? $value : null;
     }
 
     public function read(EntityId $notice, int $revision): array

@@ -181,6 +181,16 @@ final readonly class ArchivedCeuCorrectionService
         });
     }
 
+    public function findReceipt(EntityId $student, EntityId $operation): array
+    {
+        return $this->transactions->run(function () use ($student, $operation): array {
+            $route = $this->ceus->archivedCorrectionRoute($student, $operation);
+            $receipt = $this->receipt($student, $route['section'], $route['enrollment'], $route['award'], $operation);
+            $this->ceus->verifyArchiveActor($route['actor']);
+            return $receipt;
+        });
+    }
+
     public function receipt(
         EntityId $student,
         EntityId $section,

@@ -30,6 +30,25 @@ final readonly class SqlWaitlistRepository implements WaitlistRepository
         ]);
         return $row === null ? null : $this->row($row);
     }
+    public function completedForEnrollment(
+        EntityId $enrollment,
+        EntityId $section,
+        EntityId $student,
+        EntityId $person,
+    ): ?array {
+        $rows = $this->sql->rows('sis_waitlist_entries', [
+            'student_id' => $student->value,
+            'person_id' => $person->value,
+            'section_id' => $section->value,
+            'status' => 'registered',
+            'enrollment_id' => $enrollment->value,
+        ], 2);
+        if (count($rows) > 1) {
+            throw new CorruptHistoryException();
+        }
+        return $rows === [] ? null : $this->row($rows[0]);
+    }
+
     public function current(EntityId $section): ?array
     {
         $row = $this->sql->current("sis_waitlist_state", $section->value, "section_id");

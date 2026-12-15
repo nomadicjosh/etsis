@@ -14,23 +14,34 @@ async function fixture(page, { history, update = false, form = false } = {}) {
     const applications = [1, 2].map(n => ({ id: id(n), person_id: id(5), program_id: id(6), entry_term_id: id(7), status: 'submitted',
         program_code: n === 1 ? 'ARTS-UG' : 'SECOND-UG', program_title: n === 1 ? 'Fictional Arts' : 'Fictional Second', term_code: '27/FA',
         submission_id: form && n === 1 ? id(8) : null }));
-    const answers = { application_id: id(1), form: { id: id(9), name: 'Fictional original form',
+    const answers = { application_id: id(1), submission_id: id(8), form: { id: id(9), name: 'Fictional original form',
         fields: [{ key: 'statement', label: 'Statement', type: 'textarea', required: true }], layout: [] },
         answers: { statement: 'Fictional original answer.' }, submitted_term_code: '26/FA', can_revise: true, versions: [], application_status: 'submitted' };
     await page.route(/\/(?:portal\/api|sis\/form-submissions)\//, async route => {
         const req = route.request(), url = new URL(req.url()), path = url.pathname;
-        reads.push(url.pathname + url.search); if (req.method() !== 'GET') writes.push(path);
+        reads.push(url.pathname + url.search);
+        if (req.method() !== 'GET' && path !== '/portal/api/service-fees/page/') writes.push(path);
         let json = {};
         if (path.endsWith('/history/')) return history(route, url, reads);
         if (path === '/portal/api/applications/') json = { person_id: id(5), items: applications };
+        else if (path === '/portal/api/notification-preferences/') json = {
+            preferences: { sound: false, sound_id: 'tone', keep_visible: false }, revision: 0, person_id: id(5), own: true,
+        };
+        else if (path === '/portal/api/service-fees/page/') json = { purpose: 'application',
+            items: [], next_after: null, person_id: id(5), after: null,
+        };
         else if (path === '/portal/api/me/') json = { person: { id: id(5) }, applications, students: [], contact: {}, accounts: [], news: [] };
         else if (path === '/portal/api/admissions-updates/') json = { items: [{ id: id(10), application_id: id(1), revision: 2,
             unread: true, program_code: 'SCI-UG', program_title: 'Fictional Science', term_code: '26/FA', updated_at: '2026-07-03T10:00:00Z' }], unread_count: 1, next: null };
+        else if (/^\/portal\/api\/(?:[a-z]+-updates|announcements|registration-open)\/$/.test(path)) {
+            json = { items: [], next: null, unread_count: 0 };
+        }
         else if (path.endsWith('/read/')) json = { unread: false };
-        else if (path.endsWith('/next-steps/')) json = { office: 'Admissions', next_step: 'Arrange your fictional transcript.', items: [] };
+        else if (path.endsWith('/next-steps/')) json = { application_id: path.split('/applications/')[1].split('/')[0],
+            application_status: 'submitted', office: 'Admissions', next_step: 'Arrange your fictional transcript.', items: [] };
         else if (path.startsWith('/portal/api/profile-update-requests/')) json = { items: [], next_after: null, areas: {} };
         else if (path === '/portal/api/education/') json = { entries: [], version: 0 };
-        else if (path.endsWith('/answers/') || path.startsWith('/sis/form-submissions/')) json = answers;
+        else if (path.endsWith('/answers/')) json = answers;
         else throw new Error(`Unexpected history fixture request: ${path}`);
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -168,4 +179,30 @@ test('opening history respects an unfinished application-answer revision', async
     await trigger(page).click();
     await expect(detail(page)).toContainText('Planned program corrected');
     expect(f.writes).toEqual([]); expect(f.errors).toEqual([]);
+});
+
+test('refresh asks once about an answer revision only after replacement data is ready', async ({ page }) => {
+    await fixture(page, { form: true, history: route => reply(route, packet()) });
+    await page.getByRole('button', { name: 'View answers for ARTS-UG · Fictional Arts · 27/FA', exact: true }).click();
+    await page.getByRole('button', { name: 'Revise answers', exact: true }).click();
+    const draft = page.getByRole('textbox', { name: 'Statement', exact: true });
+    await draft.fill('Unsaved fictional answer revision.');
+    const refresh = page.getByRole('button', { name: 'Refresh status', exact: true });
+    let prompts = 0;
+    page.on('dialog', async dialog => {
+        prompts++;
+        if (prompts === 1) await dialog.dismiss();
+        else await dialog.accept();
+    });
+    await page.route('**/portal/api/applications/', route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await refresh.click();
+    await expect(page.getByText(/Status could not be refreshed/)).toBeVisible();
+    expect(prompts).toBe(0);
+    await refresh.click();
+    await expect(page.getByText(/Your current application list and unfinished changes/)).toBeVisible();
+    await expect(draft).toHaveValue('Unsaved fictional answer revision.');
+    expect(prompts).toBe(1);
+    await refresh.click();
+    await expect(draft).toHaveCount(0);
+    expect(prompts).toBe(2);
 });

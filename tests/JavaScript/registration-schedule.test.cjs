@@ -4,8 +4,10 @@ const test = require("node:test"),
 const fs = require("node:fs"),
     vm = require("node:vm");
 const { node, walk } = require("./support/elements.cjs");
+const operation = '3'.padStart(26, '0'), revision = 'a'.repeat(64), sectionId = '4'.padStart(26, '0');
 const studentId = "00000000000000000000000002";
-const document = { getElementById: () => null, querySelector: () => null };
+const { workflows, messages } = require('./support/workflows.cjs');
+const { document } = workflows({});
 const presentation = fs.readFileSync("public/assets/js/review-guidance.js", "utf8") + "\n"
     + fs.readFileSync("public/assets/js/registration-schedule.js", "utf8") + "\n"
     + fs.readFileSync("public/assets/js/private-workflow-actions.js", "utf8") + "\n"
@@ -25,11 +27,11 @@ const conflict = (blocked) => ({
     ],
 });
 const registrationReview = (schedule) => ({
-    operation_id: "operation",
-    revision: "revision",
+    operation_id: operation,
+    revision: revision,
     review_token: "private-proof",
     section: {
-        id: "section",
+        id: sectionId,
         active: true,
         seats_remaining: 20,
         code: "A",
@@ -84,11 +86,12 @@ test("shared text distinguishes blocking, warnings, unpublished schedules and ea
 async function staff(blocked, group = false) {
     // These peripheral workflows are constructed by the registration studio, but never invoked here.
     const unused = () => { throw new Error('Unexpected peripheral workflow invocation.'); };
-    const window = { createSectionChange: () => unused, createEnrollmentReinstatement: () => ({ history: unused }) },
+    const window = { createRegisteredCreditCorrection: () => unused, createSectionChange: () => unused, createEnrollmentReinstatement: () => ({ history: unused }) },
         sent = [];
     let body, pending;
     vm.runInNewContext(presentation, { window, document });
-    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-registration.js", "utf8"), { window, document });
+    vm.runInNewContext(fs.readFileSync("public/assets/js/student-directory-privacy.js", "utf8"), { window, document });
+    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-registration.js", "utf8"), workflows(window));
     const component = window.createWorkspaceRegistration({
         node,
         can: () => false,
@@ -119,12 +122,15 @@ async function staff(blocked, group = false) {
         },
         request: async (path, method, data) => {
             sent.push({ path, method, data });
-            return path.endsWith("/review/") ? registrationReview(conflict(blocked)) : {};
+            if (path.endsWith('/review/')) return registrationReview(conflict(blocked));
+            return { batch_id: operation, section_id: sectionId, created: 1, existing: 0, registrations: [
+                { student_id: studentId, enrollment_id: '5'.padStart(26, '0'), created: true, status: 'A' },
+            ] };
         },
     });
     let returned = false;
     if (group)
-        await component.start("section", [
+        await component.start(sectionId, [
             { id: studentId, name: "Fictional Student", institutional_id: "TEST-42" },
         ]);
     else
@@ -132,11 +138,12 @@ async function staff(blocked, group = false) {
             returned = true;
         });
     const form = walk(body).find((e) => e.tag === "form");
-    form.elements.section_id.value = "section";
+    form.elements.section_id.value = sectionId;
     form.events.submit({ preventDefault() {} });
     await pending;
+    await new Promise(setImmediate);
     return {
-        body,
+        get body() { return body; },
         sent,
         returned: () => returned,
         find: (text) => walk(body).find((e) => e.tag === "button" && e.textContent === text),
@@ -152,7 +159,12 @@ test("staff single registration previews overlaps and disables only a blocked co
     const warn = await staff(false);
     const confirm = warn.find("Confirm registration");
     assert.equal(confirm.disabled, false);
-    await confirm.attributes.onclick({ currentTarget: confirm });
+    await confirm.events.click({ currentTarget: confirm });
+    assert.equal(warn.returned(), false);
+    assert.ok(warn.body.textContent.includes(messages('registration-change-labels').staff_registration_created));
+    assert.equal(walk(warn.body).find(element => element.tag === 'code').textContent, operation);
+    const back = warn.find(messages('registration-change-labels').staff_drop_back);
+    await back.attributes.onclick({ currentTarget: back });
     assert.equal(warn.returned(), true);
     assert.equal(warn.sent.find((r) => r.path === "/sis/registrations/").data.by_staff, true);
 });
@@ -173,7 +185,9 @@ async function portal({ result = conflict(true), gate = null } = {}) {
         graduateRegistration: null,
         registrationParentActive: () => true,
         registrationDenied: null,
-        registrationLabels: {},
+        enrollmentReference: value => /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value),
+        registrationLabels: {}, notificationLabels: messages('notification-labels'),
+        registrationChangeLabels: messages('registration-change-labels'),
         MutationObserver: class { observe() {} disconnect() {} },
         requestAnimationFrame: callback => queueMicrotask(callback),
         el: node,
@@ -217,11 +231,12 @@ async function portal({ result = conflict(true), gate = null } = {}) {
             return {};
         },
     };
+    workflows(window);
     vm.createContext(context);
     vm.runInContext(presentation, context);
     vm.runInContext(code, context);
     context.confirmRegistration({
-        id: "section",
+        id: sectionId,
         course_code: "TEST.101",
         title: "Fictional",
         section_code: "A",
@@ -349,10 +364,10 @@ test("staff and student confirmations send the exact reviewed operation, revisio
     const f = await staff(false);
     await f
         .find("Confirm registration")
-        .attributes.onclick({ currentTarget: f.find("Confirm registration") });
+        .events.click({ currentTarget: f.find("Confirm registration") });
     const payload = f.sent.find((entry) => entry.path === "/sis/registrations/").data;
-    assert.equal(payload.operation_id, "operation");
-    assert.equal(payload.revision, "revision");
+    assert.equal(payload.operation_id, operation);
+    assert.equal(payload.revision, revision);
     assert.equal(payload.review_token, "private-proof");
     const own = await portal({ result: { status: "clear", blocked: false } });
     await own.ready();
@@ -376,11 +391,11 @@ test("group registration lazily presents each price and carries the reviewed pro
     assert.equal(details.textContent.includes("New registration charges"), false);
     const confirm = f.find("Confirm group registration");
     assert.equal(confirm.disabled, false);
-    await confirm.attributes.onclick({ currentTarget: confirm });
+    await confirm.events.click({ currentTarget: confirm });
     const saved = f.sent.find((entry) => entry.path.endsWith("/commit/"));
     assert.equal(saved.data.review_token, "private-proof");
-    assert.equal(saved.data.operation_id, "operation");
-    assert.equal(saved.data.revision, "revision");
+    assert.equal(saved.data.operation_id, operation);
+    assert.equal(saved.data.revision, revision);
 });
 
 test("prerequisite details render lazily from captured labels and omit private support", () => {

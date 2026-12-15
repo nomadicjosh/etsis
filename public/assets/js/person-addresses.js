@@ -34,7 +34,7 @@
         }
         return { addresses, conflicts };
     }
-    window.createPersonAddresses = ({ node, request, task, notify, labels: L }) => ({
+    window.createPersonAddresses = ({ node, request, task, notify, labels: L, receipts }) => ({
         async open(container, endpoint, afterSave = () => {}) {
             if (!window.privateWorkflowActive(container)) return;
             const ticket = {};
@@ -205,11 +205,11 @@
                 event.preventDefault();
                 if (conflict || !form.reportValidity()) return;
                 const submitted = read();
-                writer.submit({ addresses: submitted, version: record.version }, save, async original => {
-                    await request(endpoint, 'POST', original);
+                writer.submit({ addresses: submitted, version: record.version }, save, async (original, checking) => {
+                    if (!checking) await request(endpoint, 'POST', original);
                     try {
                         const current = await request(endpoint);
-                        if (!validBook(current, original.version)) throw Object.assign(new Error(), { status: 403 });
+                        if (!validBook(current, original.version + (checking ? 1 : 0))) throw Object.assign(new Error(), { status: 403 });
                         return current;
                     } catch (error) {
                         if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
@@ -225,6 +225,7 @@
             form.append(node('p', { class: 'form-text' },
                 'Removing an entry removes it from this address book. Earlier recorded facts remain in protected history.'),
                 earlier, list, status, node('div', { class: 'd-flex flex-wrap gap-2' }, add, save), comparison);
+            if (receipts) writer.attachReceipts(receipts, 'addresses', () => record.version);
             container.replaceChildren(form); draw();
             (list.querySelector('select') || add).focus();
         },

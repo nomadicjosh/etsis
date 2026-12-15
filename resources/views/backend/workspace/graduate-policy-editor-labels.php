@@ -5,6 +5,15 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Graduate policy publication reference'),
+    'receipt_find' => trans('Find graduate policy receipt'),
+    'receipt_title' => trans('Original graduate policy publication'),
+    'receipt_check' => trans('Check saved graduate policy'),
+    'receipt_help' => trans('Save this reference to check the publication later from the graduate policy editor.'),
+    'receipt_reading' => trans('Checking the recorded graduate policy…'),
+    'receipt_missing' => trans('The graduate policy could not be confirmed. Check the reference or try again.'),
+    'receipt_history' => trans('These rules and academic level identifiers belong to the original publication.'),
+    'receipt_back' => trans('Back to policy draft'),
     'Your unfinished policy' => trans('Your unfinished policy'),
     'Retry current policy read' => trans('Retry current policy read'),
     'Acknowledged publication: {reference}' => trans('Acknowledged publication: {reference}'),

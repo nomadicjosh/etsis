@@ -108,3 +108,12 @@ php codex sis:history:verify --graduate-approvals=PURSUIT_ULID --json
 Recovery restores the recorded version counter. The policy view shows the latest accepted publication, and the approval view reflects the latest approvals, overrides and revocations. Existing registrations retain their original decisions and receipts. `unrecorded` reports that the command found an expected starting checkpoint state and no journal. Missing or damaged protected evidence requires the [emergency recovery runbook](emergency-history-recovery.md).
 
 The isolated PostgreSQL suite passed **15 tests with 134 assertions**. The new checkpoint case covered read-only inspection, missing and stale rows, refusal on a missing earlier approval receipt, maintenance rollback, and the original registration retry after a later revocation. The focused local suite passed **48 tests with 319 assertions**.
+
+## Recover a graduate approval or publication
+
+Keep the reference shown before confirming. If a reply is interrupted, use **Check saved graduate decision** or **Check saved graduate policy**. The check reads the original result without submitting another decision. Refresh eligibility before relying on an earlier approval.
+
+- Assigned advisors and registrars can reopen the same student, pursuit and section and use **Find graduate decision receipt**. The original actor needs the corresponding current authority. The receipt shows the action and effective time. A later revocation continues to govern eligibility.
+- Policy publishers can use **Find graduate policy receipt** in the editor to inspect the original thresholds and level identifiers. **Back to policy draft** restores the work in progress. A later publication stays in force.
+
+If a check cannot confirm a receipt, verify the selected record, reference and current authority. A missing result does not establish that the original command failed.

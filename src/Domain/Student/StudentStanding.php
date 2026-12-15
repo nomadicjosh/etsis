@@ -8,6 +8,7 @@ use Codefy\Domain\Aggregate\EventSourcedAggregate;
 use Domain\Student\Event\StudentStandingWasRecorded;
 use Domain\Student\Event\StudentStandingWasCorrected;
 use Domain\Student\ValueObject\StandingPeriods;
+use Domain\Student\ValueObject\StandingProposalEvidence;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\ValueObject\EntityId;
@@ -29,6 +30,7 @@ final class StudentStanding extends EventSourcedAggregate
     private array $rows = [];
     private array $receipts = [];
     private ?array $selectedReceipt = null;
+    private ?StandingProposalEvidence $selectedProposal = null;
     private array $seen = [];
 
     public static function validate(#[\SensitiveParameter] array $p, bool $correction = false): void
@@ -93,9 +95,11 @@ final class StudentStanding extends EventSourcedAggregate
             ],
         ];
         if ($selectedOperation?->value === $this->operation) {
+            $this->selectedProposal = self::proposalEvidence($event);
             $this->selectedReceipt = $this->receipts[$this->operation]["result"] + [
                 "rows" => $this->rows(),
                 "historical_correction" => $event instanceof StudentStandingWasCorrected,
+                "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
             ];
         }
     }
@@ -163,6 +167,28 @@ final class StudentStanding extends EventSourcedAggregate
             return null;
         }
         return $this->selectedReceipt;
+    }
+
+    /** Retained labels, dates and recording time for an already authorized historical reader. */
+    public function selectedDecision(EntityId $operation): ?array
+    {
+        if (($this->selectedReceipt['operation_id'] ?? null) !== $operation->value) {
+            return null;
+        }
+        return [
+            'recorded_at' => $this->selectedReceipt['recorded_at'],
+            'items' => array_map(
+                static fn(array $row): array => array_intersect_key($row, array_flip([
+                    'code', 'title', 'starts_on', 'ends_on',
+                ])),
+                $this->selectedReceipt['rows'],
+            ),
+        ];
+    }
+
+    public function selectedProposal(EntityId $operation, EntityId $actor): ?StandingProposalEvidence
+    {
+        return $this->selectedReceipt($operation, $actor) === null ? null : $this->selectedProposal;
     }
 
     public function receipt(EntityId $operation, EntityId $actor, string $intent): ?array

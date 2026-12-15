@@ -56,7 +56,7 @@ window.createEnrollmentReinstatement = function (ui) {
         session = window.createRegistrationChangeSession({ node, request, task,
             open: title => inline?.host ?? openDrawer(title, eyebrow),
             isCurrent: inline?.active,
-            onDenied: inline?.denied,
+            onDenied: inline?.denied ?? ui.onDenied,
             labels: { ...common, refresh: labels.refresh, loading: labels.loading, read_failed: labels.read_failed,
                 fresh: labels.fresh, pending: labels.pending, saved: labels.saved, return: labels.view_history } }, title);
         return session;

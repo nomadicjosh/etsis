@@ -18,8 +18,8 @@ async function officeView(page) {
     await page.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Fictional original evidence journey answers.');
 }
-async function setup(page) {
-    const ids = await start(page, '?applicant=1&admission_evidence=1');
+async function setup(page, studentRead = false) {
+    const ids = await start(page, '?applicant=1&admission_evidence=1' + (studentRead ? '&admission_student_read=1' : ''));
     await page.goto('/portal/apply/');
     await page.getByLabel('Choose your academic program').selectOption(ids.program);
     await page.getByLabel('When would you like to begin?').selectOption(ids.term);
@@ -112,7 +112,9 @@ async function upload(page, name, internal = false, blocked = false, interrupted
     const scan = await page.request.post('/fixture/admission-evidence-worker/'); expect(scan.status()).toBe(200);
     expect(await scan.json()).toMatchObject(blocked ? { examined: 1, ready: 0, rejected: 1 } : { examined: 1, ready: 1 });
     await files(page).getByRole('button', { name: 'Refresh documents', exact: true }).click();
-    await expect(files(page).getByRole('article').filter({ hasText: name })).toContainText(blocked ? 'Not available' : 'Available');
+    await expect(files(page).getByRole('article').filter({ hasText: name })).toContainText(
+        blocked ? 'This file did not pass the safety scan and is unavailable.' : 'Available'
+    );
     if (blocked) await expect(files(page).getByRole('article').filter({ hasText: name }).getByRole('link', { name: /Download/ })).toHaveCount(0);
     else {
         const path = await files(page).getByRole('article').filter({ hasText: name }).getByRole('link', { name: /Download/ }).getAttribute('href');
@@ -121,6 +123,27 @@ async function upload(page, name, internal = false, blocked = false, interrupted
         expect(download.headers()['content-disposition']).toContain('attachment;'); expect((await download.body()).toString()).toBe(PDF);
     }
 }
+test('an applicant can choose a new file after a rejected safety scan', async ({ page }) => {
+    const { application, baseline } = await setup(page);
+    await upload(page, 'fictional-unavailable.pdf', false, true);
+    const inventory = `/portal/api/applications/${application}/documents/`;
+    const rejected = (await json(page, inventory)).items[0];
+    const rejectedCard = files(page).getByRole('article').filter({ hasText: 'fictional-unavailable.pdf' });
+    const replacement = rejectedCard.getByRole('button', { name: 'Choose a replacement file', exact: true });
+    const input = files(page).getByLabel('Choose a document', { exact: true });
+    await input.setInputFiles({ name: 'fictional-new-selection.pdf', mimeType: 'application/pdf', buffer: Buffer.from(PDF) });
+    await replacement.press('Enter');
+    await expect(input).toBeFocused();
+    expect(await input.evaluate(field => field.files[0].name)).toBe('fictional-new-selection.pdf');
+    expect((await json(page, inventory)).items).toEqual([rejected]);
+    await upload(page, 'fictional-new-selection.pdf');
+    const current = (await json(page, inventory)).items;
+    expect(current).toContainEqual(rejected);
+    expect(current.find(item => item.name === 'fictional-new-selection.pdf')).toMatchObject({ status: 'ready', can_download: true });
+    await expect(rejectedCard.getByRole('link', { name: 'Download', exact: true })).toHaveCount(0);
+    expect(await facts(page)).toEqual(baseline);
+});
+
 async function review(page, accept, correction = false, filename = 'fictional-evidence.pdf') {
     if (correction) await recordAction(page, 'Correct admissions decision');
     else await page.getByRole('button', { name: accept ? 'Accept application' : 'Reject application', exact: true }).click();
@@ -174,6 +197,7 @@ async function recoverDocumentHolds(page, office, application) {
     await button('Place person hold').click();
     await documents.getByLabel('Reason for hold', { exact: true }).fill('Fictional initial person preservation.');
     await button('Review hold change').click();
+    const placement = (await documents.getByText(/^Hold decision reference · /).textContent()).split(' · ')[1];
     await button('Confirm hold').click();
     await expect(button('Release person hold')).toBeVisible();
 
@@ -219,6 +243,29 @@ async function recoverDocumentHolds(page, office, application) {
     await button('Hold history').click();
     await expect(documents.getByText('Fictional reviewed person release.', { exact: true })).toBeVisible();
     await expect(documents).toContainText('A case or person hold protects this file from removal.');
+    const other = await office.context().newPage();
+    await officeView(other);
+    await other.getByRole('button', { name: 'Documents', exact: true }).click();
+    const field = files(other).getByLabel('Hold decision reference', { exact: true });
+    for (const [id, title] of [[placement, 'Hold placement recorded'], [release.operation_id, 'Hold release recorded']]) {
+        await field.fill(id.toLowerCase());
+        const pending = other.waitForResponse('**' + holdPath + 'receipt/');
+        await field.press('Enter');
+        const response = await pending;
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        const record = await response.json();
+        expect(record).toMatchObject({ application_id: application, operation_id: id,
+            receipt: { hold_id: placement, scope: 'person' } });
+        expect(JSON.stringify(record)).not.toContain('Fictional');
+        await expect(files(other).getByRole('heading', { name: title })).toBeFocused();
+        await expect(files(other).getByRole('button', { name: 'Release application hold' })).toBeVisible();
+        await files(other).getByRole('button', { name: 'Clear hold receipt' }).press('Enter');
+        await expect(field).toBeFocused();
+    }
+    await json(page, holdPath + 'receipt/', { operation_id: placement }, {}, 403);
+    await other.close();
     const inventory = await json(page, `/portal/api/applications/${application}/documents/`);
     expect(inventory.items.map(item => item.name)).toEqual(['fictional-evidence.pdf']);
     expect(JSON.stringify(inventory)).not.toContain('Fictional separate case hold.');
@@ -230,7 +277,25 @@ async function recoverDocumentHolds(page, office, application) {
 
 test('saved checklist readiness and separately scanned evidence reach admission, offer acceptance and one charged registration', async ({ page }) => {
     test.setTimeout(150000);
-    const { application, office, baseline } = await setup(page), base = `/sis/applications/${application}`;
+    const { application, office, baseline } = await setup(page, true), base = `/sis/applications/${application}`;
+    const name = 'Fictional admissions directory report';
+    const report = '01K00000000000000000000061';
+    await json(office, '/sis/report-studio/save/', {
+        report_id: report, operation_id: report, version: -1, name,
+        definition: { dataset: 'applications', columns: [
+            { field: 'application_id', label: 'Application reference', aggregate: 'none' },
+        ] },
+    }, staff, 201);
+    const check = office.getByRole('button', { name: 'Check directory privacy for report row 1', exact: true });
+    const privacy = office.getByRole('region', { name: 'Student directory privacy', exact: true });
+    async function checkReportPrivacy() {
+        await office.goto('/admin/workspace/reports/');
+        await office.getByRole('button', { name, exact: true }).click();
+        await check.press('Enter');
+    }
+    await checkReportPrivacy();
+    await expect(privacy).toContainText('No student record is linked to this applicant.');
+    await officeView(office);
     expect((await post(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional missing checklist refusal.', documents: [] }, staff)).status()).toBe(422);
     await checklist(office);
     await upload(page, 'fictional-evidence.pdf', false, false, true);
@@ -250,6 +315,36 @@ test('saved checklist readiness and separately scanned evidence reach admission,
     const registered = await finish(page, office, application);
     await json(office, base + '/decision/commit/', accepted, staff); expect(await facts(page)).toEqual(registered);
     expect((await json(page, `/portal/api/applications/${application}/answers/?original=1`)).answers.statement).toBe('Fictional original evidence journey answers.');
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    await officeView(office);
+    await office.getByRole('button', { name: 'Documents', exact: true }).click();
+    await expect(office.getByRole('region', { name: 'Student directory privacy', exact: true }))
+        .toContainText('FERPA directory restriction recorded');
+    const copy = await files(office).getByRole('link', { name: 'Download', exact: true }).getAttribute('href');
+    const response = await office.request.get(copy, { headers: staff });
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await response.text()).toBe(PDF);
+
+    const beforeReport = await facts(page);
+    await checkReportPrivacy();
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
+    await office.getByRole('button', { name: 'Close privacy notice', exact: true }).press('Enter');
+    await expect(check).toBeFocused();
+    const downloaded = office.waitForEvent('download');
+    await office.getByRole('button', { name: 'Export page', exact: true }).click();
+    const file = await downloaded;
+    const csv = await require('node:fs/promises').readFile(await file.path(), 'utf8');
+    await file.delete();
+    expect(csv).toContain(application);
+    expect(csv).not.toMatch(/FERPA|directory privacy|Fictional Browser Student/);
+    expect(await facts(page)).toEqual(beforeReport);
 });
 
 test('rejection and corrected acceptance retain independent evidence while stale reviews and revoked correction authority preserve later facts', async ({ page }) => {
@@ -313,3 +408,66 @@ test('rejection and corrected acceptance retain independent evidence while stale
     expect((await page.request.get(`/portal/api/applications/${application}/documents/`, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
+
+for (const internal of [false, true]) {
+    test((internal ? 'staff' : 'applicants') + ' verify an interrupted upload once and retrieve its receipt after tab closure', async ({ page }) => {
+        test.setTimeout(150000);
+        const { application, office, baseline } = await setup(page);
+        const tab = internal ? office : page;
+        const open = async current => {
+            await current.getByRole('button', { name: internal ? 'Documents' : /^Documents for /, exact: internal }).click();
+            await expect(files(current).getByLabel('Choose a document')).toBeVisible();
+        };
+        await open(tab);
+        const path = (internal ? '/sis' : '/portal/api') + '/applications/' + application + '/documents/';
+        const reference = (await files(tab).getByText(/^Upload reference · /).textContent()).split(' · ')[1];
+        const writes = [];
+        tab.context().on('request', request => {
+            const url = new URL(request.url());
+            if (request.method() === 'POST' && url.pathname.startsWith(path)) writes.push(url.pathname);
+        });
+        await tab.route('**' + path, async route => {
+            const response = await route.fetch();
+            expect(response.status()).toBe(201);
+            expect((await response.json()).id).toBe(reference);
+            await route.abort('failed');
+        }, { times: 1 });
+        await files(tab).getByLabel('Choose a document').setInputFiles({
+            name: 'Fictional recovery.pdf', mimeType: 'application/pdf', buffer: Buffer.from(PDF),
+        });
+        await files(tab).getByRole('button', { name: 'Upload document', exact: true }).press('Enter');
+        const check = files(tab).getByRole('button', { name: 'Check original upload', exact: true });
+        await expect(check).toBeVisible();
+        await check.press('Enter');
+        await expect(files(tab).getByText('Document uploaded. Check its safety scan status in the list.', { exact: true })).toBeFocused();
+        expect(writes).toEqual([path, path + 'receipt/']);
+        const next = await tab.context().newPage();
+        await tab.close();
+        expect((await next.request.post('/fixture/admission-evidence-worker/')).status()).toBe(200);
+        if (internal) await officeView(next);
+        else await next.goto('/portal/apply/');
+        await open(next);
+        const field = files(next).getByLabel('Saved upload reference', { exact: true });
+        await field.fill(reference.toLowerCase());
+        const pending = next.waitForResponse('**' + path + 'receipt/');
+        await field.press('Enter');
+        const response = await pending;
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        const result = await response.json();
+        expect(result).toMatchObject({ application_id: application, upload_id: reference,
+            channel: internal ? 'staff' : 'owner', receipt: { status: 'ready' } });
+        expect(Object.keys(result.receipt).sort()).toEqual(['status', 'uploaded_at']);
+        await expect(files(next)).toContainText('Upload confirmed');
+        await expect(files(next)).toContainText('Current scan status · Available');
+        expect(writes).toEqual([path, path + 'receipt/', path + 'receipt/']);
+        await files(next).getByRole('button', { name: 'Clear upload receipt' }).press('Enter');
+        await expect(field).toBeFocused();
+        await expect(field).toHaveValue('');
+        expect((await post(next, path + 'receipt/', { upload_id: reference },
+            { ...(internal ? staff : {}), 'X-CSRF-Token': '' })).status()).toBe(403);
+        expect((await facts(next)).events).toBe(baseline.events);
+        expect(await next.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    });
+}

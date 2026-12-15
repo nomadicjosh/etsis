@@ -27,6 +27,7 @@
                     && Array.isArray(value.entries) && value.entries.length <= 10000 && value.entries.every(item => item
                         && ['charge', 'charge_credit', 'payment', 'refund'].includes(item.type) && positive(item.minor)
                         && item.currency === account.currency && typeof item.reversed === 'boolean'
+                        && (item.linked_refund_minor == null || item.type === 'payment' && positive(item.linked_refund_minor))
                         && (item.charge_source_label == null || text(item.charge_source_label))
                         && (item.registration_price == null || text(item.registration_price.name) && positive(item.registration_price.credits_milli)
                             && positive(item.registration_price.rate_minor) && item.registration_price.currency === account.currency)
@@ -77,7 +78,9 @@
                 discard(); context = value; const turn = epoch;
                 renderAccounts(body, value, {
                     action: (account, run) => (...args) => { if (current(account, turn)) return run(...args); },
-                    statement: account => { if (current(account, turn)) show(account, turn, 'statement'); },
+                    statement: (account, back = null, target = null, backLabel = t.back_payment_activity, payment = null) => {
+                        if (current(account, turn)) show(account, turn, 'statement', back, target, backLabel, payment);
+                    },
                     payment: account => { if (current(account, turn)) show(account, turn, 'payment'); },
                 });
             }
@@ -104,15 +107,24 @@
                     if ([401, 403, 404].includes(error.status)) deny(); else { retry.hidden = false; say(message, t.failed, true); }
                 } finally { if (contextJob === job) { contextJob = null; refresh.disabled = false; } }
             }
-            function show(account, turn, kind) {
+            function show(account, turn, kind, back = null, target = null, backLabel = t.back_payment_activity, payment = null) {
                 if (!current(account, turn) || reader?.host.isConnected || pending()) return;
                 const host = node('section', { class: 'student-account-reader' }), output = node('div'), message = status();
-                const value = { host, output, message, account, turn, kind, job: null, started: false };
+                const value = { host, output, message, account, turn, kind, payment, job: null, started: false, hasReturn: back !== null };
                 value.retry = control(t[`${kind}_retry`], () => read(value)); value.retry.hidden = true;
+                if (back) host.append(control(backLabel, () => {
+                    if (!selected(value)) return;
+                    clearReader(value);
+                    back();
+                }));
                 host.append(message, value.retry, output);
                 const title = kind === 'statement' ? t.statement_title.replace('{term}', account.term_label) : t.payment_title;
-                openDialog(title, host); reader = value; value.surface = host.closest('dialog, .modal');
-                value.ready = !value.surface?.matches('.modal');
+                if (target) {
+                    neutralDialog(title);
+                    target.replaceChildren(host);
+                } else openDialog(title, host);
+                reader = value; value.surface = host.closest('dialog, .modal');
+                value.ready = !value.surface?.matches('.modal') || value.surface.classList.contains('show');
                 value.closed = () => clearReader(value); value.shown = () => { value.ready = true; start(value); };
                 value.surface?.addEventListener('shown.bs.modal', value.shown);
                 value.surface?.addEventListener('hidden.bs.modal', value.closed); value.surface?.addEventListener('close', value.closed);
@@ -128,7 +140,7 @@
                 if (!selected(value) || value.job) return;
                 const retryFocused = document.activeElement === value.retry;
                 const job = {}; value.job = job; value.retry.hidden = true; value.output.replaceChildren(); say(value.message, t[`${value.kind}_loading`]);
-                if (retryFocused) value.message.focus({ preventScroll: true });
+                if (retryFocused || value.hasReturn) value.message.focus({ preventScroll: true });
                 try {
                     const statement = await request(`/portal/api/accounts/${value.account.id}/`);
                     if (!selected(value) || value.job !== job) return;
@@ -143,10 +155,11 @@
                             return;
                         }
                         value.output.append(node('p', {}, t.payment_unavailable), node('p', { class: 'campus-muted' }, t.statement_help));
-                    } else value.output.append(renderStatement(statement, value.account));
+                    } else value.output.append(renderStatement(statement, value.payment));
                     say(value.message, '');
                     if (document.activeElement === value.message) {
-                        const destination = value.output.querySelector('[tabindex="0"]') || value.output;
+                        const destination = value.output.querySelector('[data-statement-payment]')
+                            || value.output.querySelector('[tabindex="0"]') || value.output;
                         if (destination === value.output) destination.tabIndex = -1;
                         destination.focus({ preventScroll: true });
                     }

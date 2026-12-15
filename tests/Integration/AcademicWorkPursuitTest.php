@@ -12,6 +12,7 @@ use Domain\AcademicRecord\Exception\WorkPursuitRequiredException;
 use Domain\AcademicRecord\Service\WorkPursuitService;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Gradebook\GradeDefinition;
+use Domain\Gradebook\ValueObject\PublishedGradeId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
@@ -83,6 +84,8 @@ final class AcademicWorkPursuitTest extends TestCase
         $f = new StudentRequirementsFixture();
         $s = $f->f->sis;
         [, , $credit] = $this->work($s, $f->student);
+        $creation = PublishedGradeId::forVersion($credit, 'academic.work.pursuit');
+        self::assertNull($s->workPursuits()->receipt($f->student, $creation, credit: $credit));
         $next = $this->another($s, $f->student);
         $inputs = $s->academicInputs($f->service);
         self::assertSame([$credit->value], array_column($inputs->collect($f->student, $f->assignment)->items, 'id'));

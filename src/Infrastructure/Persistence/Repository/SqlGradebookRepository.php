@@ -335,6 +335,7 @@ final readonly class SqlGradebookRepository implements GradebookRepository
                 $col("m", "student_id") .
                 " = " .
                 $col("e", "student_id") .
+                " AND " . $col("m", "enrollment_id") . " = " . $col("e", "id") .
                 ($table === "sis_attendance"
                     ? " AND " . $col("m", "section_id") . " = " . $col("e", "section_id")
                     : "") .
@@ -351,21 +352,27 @@ final readonly class SqlGradebookRepository implements GradebookRepository
         return $rows;
     }
 
-    public function attendanceRecord(EntityId $section, EntityId $student, string $on): ?array
+    public function attendanceRecord(EntityId $section, EntityId $student, EntityId $enrollment, string $on): ?array
     {
         return $this->sql->rows(
             "sis_attendance",
             [
                 "section_id" => $section->value,
                 "student_id" => $student->value,
+                "enrollment_id" => $enrollment->value,
                 "held_on" => $on,
             ],
             1,
         )[0] ?? null;
     }
 
-    public function attendancePage(EntityId $section, EntityId $student, ?EntityId $after, int $limit): array
-    {
+    public function attendancePage(
+        EntityId $section,
+        EntityId $student,
+        EntityId $enrollment,
+        ?EntityId $after,
+        int $limit,
+    ): array {
         $q = $this->sql->quote(...);
         return $this->sql->fetch(
             "SELECT " .
@@ -382,18 +389,18 @@ final readonly class SqlGradebookRepository implements GradebookRepository
                 $q("section_id") .
                 " = ? AND " .
                 $q("student_id") .
-                " = ?" .
+                " = ? AND " . $q("enrollment_id") . " = ?" .
                 ($after === null ? "" : " AND " . $q("id") . " > ?") .
                 " ORDER BY " .
                 $q("id"),
             $after === null
-                ? [$section->value, $student->value]
-                : [$section->value, $student->value, $after->value],
+                ? [$section->value, $student->value, $enrollment->value]
+                : [$section->value, $student->value, $enrollment->value, $after->value],
             $limit,
         );
     }
 
-    public function attendanceCounts(EntityId $section, EntityId $student): array
+    public function attendanceCounts(EntityId $section, EntityId $student, EntityId $enrollment): array
     {
         $q = $this->sql->quote(...);
         $rows = $this->sql->fetch(
@@ -407,9 +414,9 @@ final readonly class SqlGradebookRepository implements GradebookRepository
                 $q("section_id") .
                 " = ? AND " .
                 $q("student_id") .
-                " = ? GROUP BY " .
+                " = ? AND " . $q("enrollment_id") . " = ? GROUP BY " .
                 $q("status"),
-            [$section->value, $student->value],
+            [$section->value, $student->value, $enrollment->value],
         );
         $counts = ["present" => 0, "absent" => 0, "late" => 0, "excused" => 0];
         foreach ($rows as $row) {
@@ -419,12 +426,16 @@ final readonly class SqlGradebookRepository implements GradebookRepository
         return $counts;
     }
 
-    public function scoreRecord(EntityId $assignment, EntityId $student): ?array
+    public function scoreRecord(EntityId $assignment, EntityId $student, EntityId $enrollment): ?array
     {
         $row =
         $this->sql->rows(
             "sis_scores",
-            ["assignment_id" => $assignment->value, "student_id" => $student->value],
+            [
+                "assignment_id" => $assignment->value,
+                "student_id" => $student->value,
+                "enrollment_id" => $enrollment->value,
+            ],
             1,
         )[0] ?? null;
         return $row === null
@@ -437,11 +448,12 @@ final readonly class SqlGradebookRepository implements GradebookRepository
             ];
     }
 
-    public function score(AssignmentScore $score, int $expectedVersion): void
+    public function score(AssignmentScore $score, EntityId $enrollment, int $expectedVersion): void
     {
         $criteria = [
             "assignment_id" => $score->assignmentId->value,
             "student_id" => $score->studentId->value,
+            "enrollment_id" => $enrollment->value,
         ];
         $existing = $this->sql->rows("sis_scores", $criteria);
         if ($existing === [] && $expectedVersion === 0) {
@@ -472,6 +484,7 @@ final readonly class SqlGradebookRepository implements GradebookRepository
     public function attendance(
         EntityId $section,
         EntityId $student,
+        EntityId $enrollment,
         string $on,
         string $status,
         int $expectedVersion,
@@ -479,6 +492,7 @@ final readonly class SqlGradebookRepository implements GradebookRepository
         $criteria = [
             "section_id" => $section->value,
             "student_id" => $student->value,
+            "enrollment_id" => $enrollment->value,
             "held_on" => $on,
         ];
         if ($expectedVersion === 0) {
@@ -500,6 +514,7 @@ final readonly class SqlGradebookRepository implements GradebookRepository
     public function scores(
         EntityId $student,
         EntityId $section,
+        EntityId $enrollment,
         ?EntityId $after = null,
         ?int $limit = null,
     ): array {
@@ -533,7 +548,7 @@ final readonly class SqlGradebookRepository implements GradebookRepository
                 $q("id") .
                 " AND s." .
                 $q("student_id") .
-                " = ?" .
+                " = ? AND s." . $q("enrollment_id") . " = ?" .
                 " WHERE a." .
                 $q("section_id") .
                 " = ?" .
@@ -541,8 +556,8 @@ final readonly class SqlGradebookRepository implements GradebookRepository
                 " ORDER BY a." .
                 $q("id"),
             $after === null
-                ? [$student->value, $section->value]
-                : [$student->value, $section->value, $after->value],
+                ? [$student->value, $enrollment->value, $section->value]
+                : [$student->value, $enrollment->value, $section->value, $after->value],
             $limit,
         );
         foreach ($rows as &$row) {
@@ -557,5 +572,81 @@ final readonly class SqlGradebookRepository implements GradebookRepository
         unset($row);
 
         return $rows;
+    }
+
+    public function retainedMarks(
+        EntityId $enrollment,
+        bool $scores,
+        int $limit,
+        ?EntityId $after = null,
+        ?EntityId $mark = null,
+    ): array {
+        $where = 'm.' . $this->sql->quote('enrollment_id') . ' = ?';
+        return $this->markRows($scores, $limit, $after, $mark, $where, [$enrollment->value]);
+    }
+
+    public function unassignedMarks(
+        EntityId $student,
+        EntityId $section,
+        bool $scores,
+        int $limit,
+        ?EntityId $after = null,
+        ?EntityId $mark = null,
+    ): array {
+        $q = $this->sql->quote(...);
+        $where = 'm.' . $q('student_id') . ' = ? AND ' . ($scores ? 'a.' : 'm.') . $q('section_id') . ' = ?';
+        return $this->markRows($scores, $limit, $after, $mark, $where, [$student->value, $section->value], true);
+    }
+
+    public function matchingMark(EntityId $enrollment, bool $scores, string $key): ?array
+    {
+        $q = $this->sql->quote(...);
+        $where = 'm.' . $q('enrollment_id') . ' = ? AND m.' . $q($scores ? 'assignment_id' : 'held_on') . ' = ?';
+        $rows = $this->markRows($scores, 2, null, null, $where, [$enrollment->value, $key]);
+        if (count($rows) > 1) {
+            throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+        }
+        return $rows[0] ?? null;
+    }
+
+    private function markRows(
+        bool $scores,
+        int $limit,
+        ?EntityId $after,
+        ?EntityId $mark,
+        string $where,
+        array $parameters,
+        bool $unassigned = false,
+    ): array {
+        $table = $scores ? 'sis_scores' : 'sis_attendance';
+        if ($unassigned) {
+            $table .= '_unassigned';
+            if (!$this->sql->tableExists($table)) {
+                return [];
+            }
+        }
+        $q = $this->sql->quote(...);
+        $columns = $scores ? ['assignment_id', 'earned_hundredths', 'excused'] : ['section_id', 'held_on', 'status'];
+        $select = array_map(static fn(string $key): string => 'm.' . $q($key), [
+            'id', 'student_id', 'version', ...$columns,
+        ]);
+        $from = $q($table) . ' m';
+        if ($scores) {
+            $select[] = 'a.' . $q('section_id');
+            $from .= ' LEFT JOIN ' . $q('sis_assignments') . ' a ON a.' . $q('id') . ' = m.' . $q('assignment_id');
+        }
+        if ($mark !== null) {
+            $where .= ' AND m.' . $q('id') . ' = ?';
+            $parameters[] = $mark->value;
+        }
+        if ($after !== null) {
+            $where .= ' AND m.' . $q('id') . ' >= ?';
+            $parameters[] = $after->value;
+        }
+        return $this->sql->fetch(
+            'SELECT ' . implode(', ', $select) . ' FROM ' . $from . ' WHERE ' . $where . ' ORDER BY m.' . $q('id'),
+            $parameters,
+            $limit,
+        );
     }
 }

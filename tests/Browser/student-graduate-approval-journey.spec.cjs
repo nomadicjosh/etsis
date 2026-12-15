@@ -14,7 +14,7 @@ async function advisorOpen(state){const {advisor,ids}=state;await advisor.goto('
 async function review(page,key){await page.getByLabel('Review decision',{exact:true}).selectOption(key);await reason(page).fill('Fictional private approval browser reason.');await b(page,'Review decision').click();await expect(b(page,'Confirm decision')).toBeVisible();}
 async function setup(page){
     const errors=[];page.on('pageerror',error=>errors.push(error.message));const ids=await start(page,'?graduate_approvals=1');await page.goto('/portal/student/registration/');const office=await page.context().newPage();office.on('pageerror',error=>errors.push(error.message));await office.setExtraHTTPHeaders(staff);await office.goto('/admin/');
-    const source=await register(page,ids,ids.graduate_source_section),gradeBase=`/sis/sections/${ids.graduate_source_section}`,choices=await json(office,`${gradeBase}/students/${ids.student}/grade-choices/`,{}),graded=await json(office,gradeBase+'/final-grades/review/',{student_id:ids.student,enrollment_id:source.receipt.registrations[0].enrollment_id,grade_id:choices.items.find(row=>row.code==='A').id,version:0,reason:'Fictional actual undergraduate foundation grade.'});await json(office,gradeBase+'/final-grades/commit/',{student_id:ids.student,review_token:graded.review_token});
+    const source=await register(page,ids,ids.graduate_source_section),gradeBase=`/sis/sections/${ids.graduate_source_section}`,choices=await json(office,`${gradeBase}/students/${ids.student}/grade-choices/`,{ enrollment_id: source.receipt.registrations[0].enrollment_id }),graded=await json(office,gradeBase+'/final-grades/review/',{student_id:ids.student,enrollment_id:source.receipt.registrations[0].enrollment_id,grade_id:choices.items.find(row=>row.code==='A').id,version:0,reason:'Fictional actual undergraduate foundation grade.'});await json(office,gradeBase+'/final-grades/commit/',{student_id:ids.student,review_token:graded.review_token});
     const assignmentBase=`/sis/students/${ids.student}/programs/${ids.pursuit}/advisors/`,current=await json(office,assignmentBase),assignment=await json(office,assignmentBase+'review/',{rows:[{id:ids.advisor_person,advisor_person_id:ids.advisor_person,role:'primary',starts_on:'2026-01-01',ends_on:null}],revision:current.revision,reason:'Fictional actual advisor assignment.'});await json(office,assignmentBase+'commit/',assignment);
     const degreeBase=`/sis/students/${ids.student}/programs/${ids.pursuit}/degree-requirements/`,degree=await json(office,degreeBase+'review/',{template_id:ids.degree,requirements_version_id:ids.requirements_version,pursuit_started_on:'2026-01-31',reason:'Fictional actual retained calculation baseline.'});await json(office,degreeBase+'assign/',{review_token:degree.review_token});
     const policyBase='/sis/graduate-registration-policy/',policy=await json(office,policyBase),plan=await json(office,policyBase+'review/',{rules:{...policy.rules,enabled:true,undergraduate_level_id:ids.undergraduate_level,graduate_level_id:ids.graduate_level,minimum_gpa_milli:2000,minimum_graduate_grade_milli:3000},version:policy.version,reason:'Fictional graduate approval policy.'});await json(office,policyBase+'publish/',plan);
@@ -33,4 +33,57 @@ test('advisor and registrar uncertain decisions preserve later revocations, then
 
 test('stale registrar review and history return retain intent while a real duty loss refuses confirmation without changing student facts',async({page})=>{
     test.setTimeout(180000);const state=await setup(page),{office,advisor,ids}=state;await decide(advisor,ids,'advisor_approve',true);await officeOpen(state);await reason(office).fill('Fictional retained registrar draft.');await decide(advisor,ids,'advisor_approve',true);await b(office,'Review decision').click();await expect(office.locator('#drawer-body')).toContainText('fresh review');await b(office,'Back to record').click();await expect(reason(office)).toHaveValue('Fictional retained registrar draft.');await b(office,'Check pursuit approval history').click();await b(office,'Run history check').click();await expect(office.getByRole('heading',{name:'Verified within this check',exact:true,level:3})).toBeVisible();await b(office,'Back to record').click();await expect(reason(office)).toHaveValue('Fictional retained registrar draft.');let release,arrive;const gate=new Promise(r=>{release=r;}),requested=new Promise(r=>{arrive=r;});let reads=0;await office.route('**/graduate-courses/*/current/',async route=>{if(++reads===1){const response=await route.fetch();expect(response.status()).toBe(200);arrive();await gate;return route.fulfill({response});}await route.continue();});await b(office,'Refresh eligibility').click();await requested;await b(office,'Return to approval draft').click();await b(office,'Review decision').click();const before=await facts(page);expect((await page.request.post('/fixture/graduate-approval-authority/')).status()).toBe(200);await b(office,'Confirm decision').click();await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');release();await expect(office.locator('#drawer-body')).not.toContainText('Fictional retained registrar draft.');await expect(office.locator('#drawer-body textarea')).toHaveCount(0);expect(await facts(page)).toEqual(before);await page.request.post('/fixture/graduate-approval-authority/?restore=1');await officeOpen(state);await expect(reason(office)).toHaveValue('');expect(await facts(page)).toEqual(before);expect(state.errors).toEqual([]);
+});
+
+test('assigned advisor and registrar recover their own graduate approvals after revocation and drawer closure', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { ids, advisor, office } = state;
+    for (const isAdvisor of [true, false]) {
+        const actor = isAdvisor ? advisor : office;
+        const action = isAdvisor ? 'advisor_approve' : 'registrar_override';
+        const headers = isAdvisor ? advisorHeaders : staff;
+        const open = isAdvisor ? advisorOpen : officeOpen;
+        const url = path(ids, isAdvisor) + 'receipt/';
+        await open(state);
+        await review(actor, action);
+        const operation = await actor.locator('code:visible').last().textContent();
+        const data = { operation_id: operation, pursuit_id: ids.pursuit };
+        expect(await json(actor, url, data, headers)).toEqual({ receipt: null });
+        const calls = await lost(actor);
+        const revoked = await decide(actor, ids, isAdvisor ? 'advisor_revoke' : 'registrar_revoke', isAdvisor);
+        const after = await facts(page);
+        await actor.route('**' + url, route => route.abort('failed'), { times: 1 });
+        const check = b(actor, 'Check saved graduate decision');
+        await check.press('Enter');
+        await expect(actor.getByText(/graduate decision could not be confirmed/)).toBeFocused();
+        await check.press('Enter');
+        await expect(actor.getByText(/Later decisions exist for this pursuit/)).toBeVisible();
+        expect(calls).toHaveLength(1);
+        await actor.unroute('**/graduate-courses/*/confirm/');
+        const { receipt } = await json(actor, url, data, headers);
+        expect(receipt).toMatchObject({ ...data, student_id: ids.student, section_id: ids.section, action,
+            version: revoked.version - 1, effective_at: calls[0].effective_at });
+        for (const key of ['reason', 'actor_id', 'scope', 'review_token', 'intent']) expect(receipt).not.toHaveProperty(key);
+        await json(page, path(ids, true) + 'receipt/', data, {}, 403);
+        await json(actor, url, data, { ...headers, 'X-CSRF-Token': '' }, 403);
+        expect(await json(actor, url, data, isAdvisor ? staff : advisorHeaders)).toEqual({ receipt: null });
+        await open(state);
+        await actor.locator('summary:visible').filter({ hasText: 'Find graduate decision receipt' }).click();
+        const input = actor.getByLabel('Graduate decision reference');
+        await input.fill(operation.toLowerCase());
+        await input.press('Enter');
+        await expect(actor.getByRole('heading', { name: 'Original graduate decision' })).toBeFocused();
+        await expect(actor.getByText(operation, { exact: false })).toBeVisible();
+        await b(actor, 'Refresh eligibility').click();
+        await expect(reason(actor)).toBeVisible();
+        expect(await facts(page)).toEqual(after);
+        if (isAdvisor) await decide(actor, ids, 'advisor_approve', true);
+        else {
+            await page.request.post('/fixture/graduate-approval-authority/');
+            await json(actor, url, data, headers, 403);
+            await page.request.post('/fixture/graduate-approval-authority/?restore=1');
+        }
+    }
+    await blocked(page, ids, 'graduate_registrar');
+    expect(state.errors).toEqual([]);
 });

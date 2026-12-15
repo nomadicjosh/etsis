@@ -25,6 +25,13 @@ async function register(page) {
     await expect(page.getByRole('dialog')).toBeHidden();
 }
 
+async function drop(page) {
+    await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    const done = page.waitForResponse(r => new URL(r.url()).pathname === '/portal/api/drop/');
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    expect((await done).status()).toBe(200); await expect(page.getByRole('dialog')).toBeHidden();
+}
+
 async function admit(page, ids) {
     await page.goto('/portal/apply/');
     const before = await facts(page);
@@ -99,4 +106,4 @@ async function recoverNoticeAcknowledgment(page, source, openLabel, linkLabel) {
     await page.unroute(pattern);
 }
 
-module.exports = { start, facts, post, register, admit, recoverNoticeAcknowledgment };
+module.exports = { start, facts, post, register, drop, admit, recoverNoticeAcknowledgment };

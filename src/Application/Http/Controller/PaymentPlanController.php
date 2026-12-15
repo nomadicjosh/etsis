@@ -47,6 +47,27 @@ final readonly class PaymentPlanController
     {
         return $this->json($this->service->show(new EntityId($id), "owner"));
     }
+
+    public function receipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $operation = FormInput::from($request)->id('operation_id');
+        return $this->json(['receipt' => $this->service->receipt(new EntityId($id), $operation, 'staff')]);
+    }
+
+    public function ownerReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $input = FormInput::from($request);
+        $expected = $input->has('version') ? [
+            'version' => $input->integer('version'),
+            'installment_count' => $input->integer('installment_count', 1, 12),
+            'first_due_on' => $input->text('first_due_on', 10),
+            'note' => ($request->getParsedBody()['note'] ?? '') === '' ? '' : $input->bodyText('note'),
+        ] : null;
+        return $this->json([
+            'receipt' => $this->service->receipt(new EntityId($id), $input->id('operation_id'), 'owner', $expected),
+        ]);
+    }
+
     public function quote(ServerRequest $request, string $id): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());

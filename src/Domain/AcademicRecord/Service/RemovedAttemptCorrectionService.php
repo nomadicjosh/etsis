@@ -13,6 +13,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Registration\Service\EnrollmentLedger;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StoredEvent;
@@ -37,6 +38,7 @@ final readonly class RemovedAttemptCorrectionService
         private EnrollmentLedger $enrollments,
         private AcademicCreditRepository $records,
         private HistoricalEventStore $history,
+        private HistoricalEventEvidence $evidence,
         private StudentAccess $access,
         private UnitOfWork $transactions,
         private AuditTrail $audit,
@@ -51,15 +53,119 @@ final readonly class RemovedAttemptCorrectionService
             $this->lock($student, $section, $actor);
             [$source, $effectiveAt, $archive] = $this->state($student, $section, $enrollment, $this->budget());
             $this->authorize($actor);
-            return [
-                'student_id' => $source['student_id'],
-                'section_id' => $source['section_id'],
-                'enrollment_id' => $source['enrollment_id'],
-                'registered_milli_at_removal' => $source['registered_milli_at_removal'],
-                'archived_registered_milli' => $archive->registeredMilli() ?? $source['registered_milli_at_removal'],
-                'removed_at' => $effectiveAt->format(DATE_ATOM),
-                'expected_version' => $archive->playhead(),
+            return $this->archiveSummary($source, $effectiveAt, $archive);
+        });
+    }
+
+    private function archiveSummary(
+        array $source,
+        \DateTimeImmutable $effectiveAt,
+        RemovedAttemptArchive $archive,
+    ): array {
+        return [
+            'student_id' => $source['student_id'],
+            'section_id' => $source['section_id'],
+            'enrollment_id' => $source['enrollment_id'],
+            'registered_milli_at_removal' => $source['registered_milli_at_removal'],
+            'archived_registered_milli' => $archive->registeredMilli() ?? $source['registered_milli_at_removal'],
+            'removed_at' => $effectiveAt->format(DATE_ATOM),
+            'expected_version' => $archive->playhead(),
+        ];
+    }
+
+    /** Compare two explicit references in section seat order, without touching either academic award. */
+    public function compare(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $later,
+        bool $laterRemoved = false,
+    ): array {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $enrollment,
+            $later,
+            $laterRemoved,
+            $actor,
+        ): array {
+            $this->lock($student, $section, $actor);
+            $budget = $this->budget();
+            [$source, $removedAt, $archive, , $original, $closure] = $this->state(
+                $student,
+                $section,
+                $enrollment,
+                $budget
+            );
+            $mapping = $this->records->forEnrollment($later);
+            if (
+                $later->value === $enrollment->value || ($mapping['student_id'] ?? null) !== $student->value
+                || $mapping['section_id'] !== $section->value
+            ) {
+                throw new RecordNotFoundException();
+            }
+            $registration = $this->enrollments->summary($later, $budget);
+            $removedSequence = $closure->event->payload()['seat']['sequence'] ?? null;
+            $registeredSequence = $registration['items'][0]['section_sequence'] ?? null;
+            if (
+                $registration['earlier_history_unknown'] || $registration['current_records_removed'] !== $laterRemoved
+                || !is_int($removedSequence)
+                || !is_int($registeredSequence) || $registeredSequence <= $removedSequence
+            ) {
+                throw new RecordNotFoundException();
+            }
+            if ($laterRemoved) {
+                [$second, $date, $corrections, , $replacement, $secondClosure] = $this->state(
+                    $student,
+                    $section,
+                    $later,
+                    $budget,
+                );
+                $sequence = $secondClosure->event->payload()['seat']['sequence'] ?? null;
+                if (!is_int($sequence) || $sequence <= $registeredSequence) {
+                    throw new CorruptHistoryException();
+                }
+                $comparison = ['later_archive' => $this->archiveSummary($second, $date, $corrections)];
+            } else {
+                [, $replacement, $facts] = $this->credits->decisionRecord($student, $section, $later, false, $budget);
+                if ($facts['source_id'] !== $later->value || $facts['student_id'] !== $student->value) {
+                    throw new CorruptHistoryException();
+                }
+                $comparison = [
+                    'later_registered_milli' => $replacement->registeredCredits()['attempted_milli'] ?? null,
+                    'later_attempted_milli' => $facts['attempted_milli'],
+                    'later_completed_milli' => $facts['completed_milli'],
+                ];
+            }
+            if ($replacement->provenance() !== 'registration') {
+                throw new RecordNotFoundException();
+            }
+            if (
+                $registration['student_id'] !== $student->value || $registration['section_id'] !== $section->value
+                || $replacement->section() !== $section->value
+                || $registration['section_version_id'] !== $replacement->sectionVersion()
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $same = static fn(?string $a, ?string $b): ?bool => $a === null || $b === null ? null : $a === $b;
+            $result = $this->archiveSummary($source, $removedAt, $archive) + [
+                'later_enrollment_id' => $later->value,
+                'later_original_milli' => $replacement->originalRegisteredCredits()['attempted_milli'] ?? null,
+                ...$comparison,
+                'same_course_publication' => $same(
+                    $original->registrationCourseVersion(),
+                    $replacement->registrationCourseVersion()
+                ),
+                'same_section_publication' => $same($original->sectionVersion(), $replacement->sectionVersion()),
             ];
+            $this->audit->record($actor, 'registration.archived_credits_compared', $enrollment);
+            if ($laterRemoved) {
+                $this->audit->record($actor, 'registration.archived_credits_compared', $later);
+            }
+            $this->authorize($actor);
+            $budget->checkTime();
+            return $result;
         });
     }
 
@@ -237,6 +343,33 @@ final readonly class RemovedAttemptCorrectionService
         });
     }
 
+    public function findReceipt(EntityId $student, EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($student, $operation, $actor): array {
+            $events = $this->evidence->operationEvents($operation);
+            $this->authorize($actor);
+            if (
+                $events === null || count($events) !== 1 ||
+                !$events[0]->event instanceof ArchivedRegisteredCreditsWereCorrected ||
+                $events[0]->context->actor?->value !== $actor->value ||
+                $events[0]->event->payload()['source']['student_id'] !== $student->value
+            ) {
+                throw new RecordNotFoundException();
+            }
+            // Use the operation only to locate the attempt. Reverify the original closure and full archive.
+            $source = $events[0]->event->payload()['source'];
+            $receipt = $this->receipt(
+                $student,
+                new EntityId($source['section_id']),
+                new EntityId($source['enrollment_id']),
+                $operation,
+            );
+            $this->authorize($actor);
+            return $receipt;
+        });
+    }
+
     public function receipt(EntityId $student, EntityId $section, EntityId $enrollment, EntityId $operation): array
     {
         $actor = $this->authorize();
@@ -314,7 +447,7 @@ final readonly class RemovedAttemptCorrectionService
         if ($archive->source() !== null && $archive->source() != $source) {
             throw new CorruptHistoryException();
         }
-        return [$source, $effectiveAt, $archive, $accepted];
+        return [$source, $effectiveAt, $archive, $accepted, $root, $closure];
     }
 
     private function receiptFor(StoredEvent $saved, EntityId $actor, EntityId $operation): array

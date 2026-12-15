@@ -150,14 +150,19 @@ final readonly class GraduationService
             $canViewEvaluation = $channel === 'owner' || $this->can(self::REVIEW) || $this->can(self::CONFER);
             foreach ($page->events as $stored) {
                 $p = $stored->event->payload();
+                $version = $stored->event->playhead();
+                $evaluation = $canViewEvaluation ? match ($p['action']) {
+                    'eligibility' => $version,
+                    'confer' => $root->receipt($p['decision_id'])['evaluation_version'],
+                    default => null,
+                } : null;
                 $items[] = [
-                    'position' => $stored->event->playhead(),
+                    'position' => $version,
                     "action" => $p["action"],
                     "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
                     "credential" => $p["details"]["credential"] ?? null,
                     "eligible" => $p["details"]["eligible"] ?? null,
-                    'evaluation_version' => $p['action'] === 'eligibility' && $canViewEvaluation
-                        ? $stored->event->playhead() : null,
+                    'evaluation_version' => $evaluation,
                 ];
             }
             $this->audit->record($actor, "graduation.history_read", $pursuit);

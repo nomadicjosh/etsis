@@ -1249,6 +1249,7 @@ final class SisFixture
             $audit ?? $this->audit,
             $this->dropCipher,
             $this->clock,
+            EventStoreFixture::history($this->connection->queryBuilder()),
         );
     }
     public function assignProgram(
@@ -1526,6 +1527,7 @@ final class SisFixture
             $program,
             new \Domain\Gradebook\ValueObject\GradingScaleDefinition(["grades" => $grades]),
             "Fictional approved grade setup",
+            $s->view($program)['revision'],
         );
         return $s->commit($program, $r["review_token"]);
     }
@@ -1635,6 +1637,11 @@ final class SisFixture
                 $this->sql,
             ),
             $this->applicationRevisions(),
+            new \Infrastructure\Persistence\Repository\SqlPersonAccountRepository(
+                $this->sql,
+                $this->admissions,
+                new \Infrastructure\Identity\RandomInstitutionalIdGenerator()
+            ),
             $this->admissionPolicy(),
             $this->withdrawalRepository(),
             new \Infrastructure\Persistence\Repository\SqlAdmissionUpdatesRepository(
@@ -1807,6 +1814,7 @@ final class SisFixture
                 $this->sql, $this->financeRecoveryCopies(),
             ),
             $this->feeLedger(),
+            EventStoreFixture::history($this->connection->queryBuilder()),
             $this->admissions,
             new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository(
                 $this->sql,
@@ -1831,6 +1839,7 @@ final class SisFixture
                     EntityId $person,
                 ): void {}
             },
+            new \Infrastructure\Persistence\Repository\SqlPaymentRepository($this->sql, $this->financeRecoveryCopies()),
         );
     }
     public function feeProvider(): \Domain\ServiceFee\Service\ServiceFeeProvider

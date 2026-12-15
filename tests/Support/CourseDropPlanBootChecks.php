@@ -27,11 +27,21 @@ if (
 ) {
     throw new RuntimeException('Grouped drop choices failed their actual private route.');
 }
+$rows = json_decode((string) $dropChoices->getBody(), true, flags: JSON_THROW_ON_ERROR)['items'];
+$references = array_column($rows, 'enrollment_id', 'id');
+if (
+    $teachingPost('/sis/drop-plans/review/', $dropInput)->getStatusCode() !== 422
+    || $teachingPost('/sis/drop-plans/review/', $dropInput + [
+        'enrollment_ids' => array_combine(array_keys($references), array_reverse(array_values($references))),
+    ])->getStatusCode() !== 409
+) {
+    throw new RuntimeException('Grouped review accepted missing or exchanged enrollment identities.');
+}
 $dropActor = $sis->access->actor;
 $sis->access->actor = $dropOwner;
 $sis->access->staff = false;
 $sis->access->grants = [];
-$dropReviewed = $teachingPost('/portal/api/drop-plan/review/', $dropInput);
+$dropReviewed = $teachingPost('/portal/api/drop-plan/review/', $dropInput + ['enrollment_ids' => $references]);
 $dropReview = json_decode((string) $dropReviewed->getBody(), true);
 if ($dropReviewed->getStatusCode() !== 200 || !isset($dropReview['review_token'])) {
     throw new RuntimeException('The owner course-drop review did not resolve through actual providers.');

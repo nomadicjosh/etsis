@@ -115,6 +115,12 @@ window.mountPrivateReviewForm = function (ui) {
             if (!active(body) || !form.isConnected || seq !== revision) return;
             const proof = result.review_token;
             let receipt;
+            async function currentAfter(accepted) {
+                if (!active(body) || !form.isConnected) return null;
+                if (options.readRecovery) receipt = accepted;
+                try { return await options.current(accepted); }
+                catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+            }
             preview.replaceChildren(...comparison(result));
             const confirm = recovery.mount(preview, {
                 label: L.confirm, revise: [...returns, refresh], beforeConfirm: () => !refreshing,
@@ -122,16 +128,17 @@ window.mountPrivateReviewForm = function (ui) {
                 ...(options.checkSaved ? {checkSaved: {
                     label: options.checkSaved.label,
                     failed: options.checkSaved.failed,
-                    read: async () => ({checkedReceipt: await options.checkSaved.read(result)}),
+                    available: () => receipt === undefined,
+                    read: async () => {
+                        const saved = await options.checkSaved.read(result);
+                        if (options.checkSaved.show) return { checkedReceipt: saved };
+                        return currentAfter(saved);
+                    },
                 }} : {}),
                 commit: () => recovery.guard(async () => {
                     confirming = true; lock(true); body.setAttribute("data-private-confirmation-pending", "");
                     try {
-                        const accepted = receipt ?? await commit(proof);
-                        if (!active(body) || !form.isConnected) return null;
-                        if (options.readRecovery) receipt = accepted;
-                        try { return await options.current(accepted); }
-                        catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                        return await currentAfter(receipt ?? await commit(proof));
                     } catch (error) {
                         if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) {
                             confirming = false; needsRefresh = true; body.removeAttribute("data-private-confirmation-pending");
@@ -152,4 +159,39 @@ window.mountPrivateReviewForm = function (ui) {
         });
     });
 
+};
+
+window.privateReceiptFinder = function (ui) {
+    'use strict';
+    const { node, task, body, labels: L, read, show } = ui;
+    const active = window.privateWorkflowActive;
+    const input = node('input', { class: 'form-control', type: 'text', required: true, autocomplete: 'off',
+        maxlength: 26, pattern: '[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}' });
+    const submit = node('button', { class: 'btn btn-outline-primary', type: 'submit' }, L.receipt_find);
+    const status = node('p', { role: 'status', tabindex: '-1' });
+    const form = node('form', {}, node('label', { class: 'form-label' }, L.receipt_reference, input), submit, status);
+    const details = node('details', { class: 'mb-3' }, node('summary', {}, L.receipt_find), form);
+    let serial = 0;
+    details.addEventListener('toggle', () => {
+        if (details.open) return;
+        serial++; input.value = ''; submit.disabled = false; status.textContent = '';
+    });
+    input.addEventListener('input', () => { serial++; submit.disabled = false; status.textContent = ''; });
+    form.addEventListener('submit', event => {
+        event.preventDefault();
+        if (!active(body) || !details.open || submit.disabled) return;
+        const ticket = ++serial, operation = input.value.toUpperCase();
+        const current = () => active(body) && form.isConnected && details.open && ticket === serial;
+        submit.disabled = true; status.textContent = L.receipt_reading;
+        task(async () => {
+            try {
+                const saved = await read(operation);
+                if (current()) show(saved);
+            } catch {
+                if (!current()) return;
+                status.textContent = L.receipt_missing; status.focus();
+            } finally { if (current()) submit.disabled = false; }
+        });
+    });
+    return details;
 };

@@ -6,6 +6,17 @@ use function Codefy\Framework\Helpers\trans_html;
 
 // Escaped translations remain text in the browser; no HTML insertion is used.
 return [
+    'decision_reference' => trans_html('Hold decision reference'),
+    'find_receipt' => trans_html('Find my hold decision'),
+    'clear_receipt' => trans_html('Clear hold receipt'),
+    'invalid_reference' => trans_html('Enter the 26-character hold decision reference.'),
+    'checking_receipt' => trans_html('Checking the hold decision…'),
+    'missing_receipt' => trans_html('No matching hold decision was verified for this application and account.'),
+    'receipt_failed' => trans_html('The receipt could not be checked. Try the same reference again.'),
+    'placed_receipt' => trans_html('Hold placement recorded'),
+    'released_receipt' => trans_html('Hold release recorded'),
+    'original_hold' => trans_html('Original hold reference'),
+    'receipt_help' => trans_html('This receipt shows the original decision. Refresh documents to check current holds.'),
     'scope_help' => trans_html(
         'Holds do not share files, extend applicant access, or restore removed files.',
     ),

@@ -14,9 +14,10 @@ async function accessibility(page) {
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 }
-async function fixture(page, channel = 'staff', { invalidCreate = false } = {}) {
+async function fixture(page, channel = 'staff', { invalidCreate = false, paged = false } = {}) {
     const calls = [], errors = [];
     let items = channel === 'staff' ? [] : [original()], stale = true, sequence = 20;
+    let failContinuation = paged;
     page.on('pageerror', error => errors.push(error.message));
     await page.route(channel === 'staff' ? '**/sis/**' : '**/portal/api/**', async route => {
         const path = new URL(route.request().url()).pathname;
@@ -28,16 +29,26 @@ async function fixture(page, channel = 'staff', { invalidCreate = false } = {}) 
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
         else if (path === `/sis/students/${student}/` || path === `/sis/students/${student}/record/`) result = { id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
         else if (path.endsWith('/programs/') || path.endsWith('/degree-programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
-        else if (path === '/portal/api/me/') result = { students: channel === 'owner' ? [{ id: student, primary_program_id: program }] : [] };
+        else if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { students: channel === 'owner' ? [{ id: student, primary_program_id: program }] : [] };
         else if (path === '/portal/api/advising/') result = { items: [{ student_id: student, pursuit_id: pursuit, name: 'Alex Example', institutional_id: 'S-FICTIONAL', program: { code: 'BS.CS', title: 'Computing' }, entry_term: { code: '26/FA' } }], next_after: null };
         else if (path.endsWith('/advisors/')) result = { items: [], as_of: '2026-08-10', pursuit_status: 'active' };
         else if (path.endsWith('/standing/')) result = { items: [], as_of: '2026-08-10' };
         else if (path.endsWith('/progress/') || path.endsWith('/degree-progress/')) return route.fulfill({ status: 409, json: { error: 'Fictional degree review unavailable.' } });
-        else if (path.endsWith('/checkins/list/')) result = { items: items.filter(i => data.finished ? ['closed', 'cancelled'].includes(i.status) : ['open', 'responded'].includes(i.status)).map(i => {
-            if (channel !== 'owner') return i;
-            const { private_note, owner_changed, ...publicItem } = i;
-            return publicItem;
-        }), next_after: null, new_id: id(sequence++), today: '2026-08-10', can_record: channel !== 'owner' };
+        else if (path.endsWith('/checkins/list/')) {
+            if (data.after && failContinuation) {
+                failContinuation = false;
+                return route.fulfill({ status: 503, json: { error: 'Fictional private continuation detail.' } });
+            }
+            result = { student_id: student, pursuit_id: pursuit, items: items.filter(i => data.finished ? ['closed', 'cancelled'].includes(i.status) : ['open', 'responded'].includes(i.status)).map(i => {
+                if (channel !== 'owner') return i;
+                const { private_note, owner_changed, ...publicItem } = i;
+                return publicItem;
+            }), next_after: null, new_id: id(sequence++), today: '2026-08-10', can_record: channel !== 'owner' };
+            if (paged && !data.finished) {
+                if (data.after) result.items = result.items.map(item => ({ ...item, id: id(11), next_step: 'Fictional older check-in.' }));
+                else result.next_after = id(10);
+            }
+        }
         else if (path.endsWith('/checkins/record/')) {
             if (invalidCreate) { invalidCreate = false; return route.fulfill({ status: 422, json: { error: 'Please correct the highlighted fields.', errors: [{ field: 'next_step', message: 'Fictional instructions need more detail.' }] } }); }
             items.push({ ...original(), id: data.checkin_id, held_on: data.held_on, due_on: data.due_on, next_step: data.next_step, private_note: data.private_note });
@@ -113,6 +124,29 @@ test('student follows up independently of degree review with private notes exclu
     await expect(page.getByLabel('Check-in action', { exact: true })).toHaveValue('respond');
     await accessibility(page);
     expect(calls.filter(c => c.path.includes('/checkins/')).every(c => c.csrf === 'fictional-test-token')).toBe(true);
+    expect(errors).toEqual([]);
+});
+
+test('a failed check-in continuation retains the student response draft and retries the same cursor', async ({ page }) => {
+    const { calls, errors } = await fixture(page, 'owner', { paged: true });
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /Review progress · BS.CS/ }).click();
+    await page.getByRole('button', { name: 'Advising check-ins', exact: true }).click();
+    const response = page.getByLabel('Your response', { exact: true });
+    await response.fill('Fictional unsent response.');
+    await page.getByRole('button', { name: 'Older check-ins', exact: true }).press('Enter');
+    await expect(page.getByText('This check-in page could not be loaded. The previous page is still available.',
+        { exact: true })).toBeFocused();
+    await expect(response).toHaveValue('Fictional unsent response.');
+    await expect(page.locator('main')).not.toContainText('Fictional private continuation detail.');
+    await page.getByRole('button', { name: 'Retry check-in page', exact: true }).press('Enter');
+    await expect(page.locator('main')).toContainText('Fictional older check-in.');
+    expect(calls.filter(call => call.path.endsWith('/checkins/list/')).map(call => call.data)).toEqual([
+        { finished: false, after: null }, { finished: false, after: id(10) }, { finished: false, after: id(10) },
+    ]);
+    await page.getByRole('button', { name: 'Previous check-ins', exact: true }).press('Enter');
+    await expect(response).toHaveValue('Fictional unsent response.');
+    expect(calls.some(call => call.path.endsWith('/checkins/act/'))).toBe(false);
     expect(errors).toEqual([]);
 });
 
@@ -197,4 +231,39 @@ test('an uncertain check-in retains its private draft and locks changes until ex
     await page.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(page.locator('#campus-service-content')).toContainText('Check-in saved.');
     expect(commands).toHaveLength(2); expect(errors).toEqual([]);
+});
+
+test('staff check-in access loss retires the privacy notice, private draft and program return', async ({ page }) => {
+    const f = await fixture(page);
+    await page.route('**/directory-privacy/', route => route.fulfill({ json: {
+        name: 'Alex Example', institutional_id: 'S-FICTIONAL', student_id: student, status: 'restricted',
+        directory_sharing_restricted: true, as_of: '2026-08-10', timezone: 'UTC',
+    } }));
+    await page.goto('/admin/');
+    await page.locator('.workspace-nav-link[data-workspace="students"]').click();
+    await page.locator('#directory-search').fill('Alex');
+    await page.locator('#directory-search').press('Enter');
+    await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
+    await recordAction(page, 'Advising check-ins');
+    const drawer = page.locator('#drawer-body');
+    const back = drawer.getByRole('button', { name: 'Back to programs', exact: true });
+    const privacy = drawer.getByRole('region', { name: 'Student directory privacy' });
+    await expect(privacy).toContainText('Alex Example');
+    await back.evaluate(button => { window.retiredCheckInBack = button; });
+    await drawer.getByRole('button', { name: 'Record a check-in', exact: true }).click();
+    const note = drawer.getByLabel('Private advising note (optional)', { exact: true });
+    await note.fill('Fictional private note in progress.');
+    await privacy.getByRole('button', { name: 'Refresh privacy status' }).press('Enter');
+    await expect(privacy).toContainText('Alex Example');
+    await expect(note).toHaveValue('Fictional private note in progress.');
+    await page.route('**/checkins/list/', route => route.fulfill({ status: 403, json: {} }));
+    await drawer.getByRole('button', { name: 'Refresh check-ins', exact: true }).click();
+    const alert = drawer.getByRole('alert').filter({ hasText: 'Private advising check-in details have been cleared' });
+    await expect(alert).toBeFocused();
+    await expect(note).toHaveCount(0);
+    await expect(back).toHaveCount(0);
+    await page.evaluate(() => window.retiredCheckInBack.click());
+    await expect(alert).toBeVisible();
+    await expect(drawer).not.toContainText(/Alex Example|S-FICTIONAL|Fictional private note/);
+    expect(f.errors).toEqual([]);
 });

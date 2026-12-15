@@ -180,7 +180,7 @@ final class AdmissionProgramCorrectionTest extends TestCase
         ], null);
         $forms->publish($override->id, 0);
         $before = $f->sql->rows('sis_history_events');
-        self::assertSame([], $s->choices($id, '')['items']);
+        self::assertSame('new_application', $s->choices($id, 'ARTS-UG')['items'][0]['form_path']);
         try {
             $s->commit($id, $review['review_token']);
             self::fail('The program-specific override reused earlier answers.');
@@ -224,6 +224,7 @@ final class AdmissionProgramCorrectionTest extends TestCase
         $s = $this->service($f);
         self::assertTrue($s->current($id)['program_form']);
         $before = $f->sql->rows('sis_history_events');
+        self::assertSame('no_form', $s->choices($id, 'ARTS-UG')['items'][0]['form_path']);
         try {
             $s->review($id, $target, 'Fictional attempted reuse.');
             self::fail('Program-specific answers were reused.');

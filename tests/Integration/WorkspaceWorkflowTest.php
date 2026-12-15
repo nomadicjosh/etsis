@@ -309,8 +309,11 @@ final class WorkspaceWorkflowTest extends TestCase
         $f->access->staff = false;
         $f->access->grants = ['sis:admissions:manage'];
         $review = $forms->reviewApplication($application);
-        self::assertSame('Original application', $review['submission']['form']->name);
-        self::assertFalse($review['submission']['answers']['transfer']);
+        self::assertSame(['id' => $submission->value], $review['submission']);
+        self::assertArrayNotHasKey('linked_student_id', $review);
+        $answers = $f->applicationRevisionService()->current($application, false);
+        self::assertSame('Original application', $answers['form']->name);
+        self::assertFalse($answers['answers']['transfer']);
         self::assertSame('BSCS', $review['labels']['program_code']);
         self::assertStringNotContainsString('transfer', json_encode($f->audit->forSubject($application)));
         $f->access->actor = $owner;
@@ -318,6 +321,23 @@ final class WorkspaceWorkflowTest extends TestCase
         self::assertFalse($forms->submission($submission)['answers']['transfer']);
         $this->expectException(AccessDeniedException::class);
         $forms->reviewApplication($application);
+    }
+
+    public function testApplicantStudentLinkRequiresAnIndependentStudentReadGrant(): void
+    {
+        $f = new SisFixture();
+        $student = $f->student();
+        $application = $f->legacyApplication($student->personId, $f->program, $f->term);
+        $forms = $this->forms($f);
+        $f->access->actor = $f->user();
+        $f->access->staff = false;
+        $f->access->grants = ['sis:admissions:manage'];
+        self::assertArrayNotHasKey('linked_student_id', $forms->reviewApplication($application->id));
+        $f->access->grants[] = 'sis:student:read';
+        self::assertSame($student->id->value, $forms->reviewApplication($application->id)['linked_student_id']);
+        $f->access->grants = ['sis:student:read'];
+        $this->expectException(AccessDeniedException::class);
+        $forms->reviewApplication($application->id);
     }
 
     public function testDirectApplicationsHaveNoInventedFormAnswers(): void

@@ -8,7 +8,7 @@ $campus = new CampusFixture();
 $sis = $campus->sis;
 $teachingStudent = $sis->student();
 $teachingSection = $sis->section(20, 0, $sis->access->actor);
-$sis->service->register($teachingStudent->id, $teachingSection->id, true);
+$teachingEnrollment = $sis->service->register($teachingStudent->id, $teachingSection->id, true);
 $publicId = $campus->content->save(
     null,
     "news",
@@ -172,6 +172,7 @@ if (
             $response->getHeaderLine("Content-Type"),
     );
 }
+$contactOwner = $sis->sql->one('sis_persons', ['owner_user_id' => $sis->access->actor->value]);
 $post = $get
     ->withUri(new \Laminas\Diactoros\Uri("https://campus.example.invalid/portal/api/contact/"))
     ->withMethod("POST")
@@ -182,6 +183,7 @@ $post->getBody()->write(
     http_build_query([
         "_workspace_json" => json_encode(
             [
+                'person_id' => $contactOwner['id'],
                 "preferred_name" => "Fictional",
                 "phone" => "",
                 "address" => "",
@@ -454,6 +456,7 @@ if (
 }
 if (
     $teachingPost($sectionPath . "/attendance/", [
+        "enrollment_id" => $teachingEnrollment->id->value,
         "student_id" => $teachingStudent->id->value,
         "held_on" => "2026-08-11",
         "status" => "present",
@@ -464,15 +467,24 @@ if (
 foreach (["score-page", "attendance"] as $feed) {
     $response = $teachingPost(
         $sectionPath . "/students/" . $teachingStudent->id->value . "/" . $feed . "/",
-        [],
+        ["enrollment_id" => $teachingEnrollment->id->value],
     );
     $payload = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
     if ($response->getStatusCode() !== 200 || count($payload["items"] ?? []) !== 1) {
         throw new RuntimeException("A bounded teaching read route failed.");
     }
 }
-$export = $teachingPost("/sis/ui/exports/roster/" . $teachingSection->id->value . "/",
-    ["after" => "", "search" => "", "grade_status" => "all"]);
+$filters = ["after" => "", "search" => "", "grade_status" => "all"];
+$roster = $teachingPost("/sis/ui/context/roster/" . $teachingSection->id->value . "/", $filters);
+$page = json_decode((string) $roster->getBody(), true, flags: JSON_THROW_ON_ERROR);
+$exportPath = "/sis/ui/exports/roster/" . $teachingSection->id->value . "/";
+if (
+    $teachingPost($exportPath, $filters)->getStatusCode() !== 422
+    || $teachingPost($exportPath, $filters + ["export_revision" => str_repeat("0", 64)])->getStatusCode() !== 409
+) {
+    throw new RuntimeException("Roster export accepted a missing or stale review.");
+}
+$export = $teachingPost($exportPath, $filters + ["export_revision" => $page["export_revision"]]);
 if (
     $export->getStatusCode() !== 200 ||
     !str_contains($export->getHeaderLine("Content-Type"), "text/csv") ||
@@ -679,6 +691,9 @@ foreach ([$roomPath . '/timetable/', '/sis/calendar/view/'] as $calendarPath) {
         throw new RuntimeException('A booking calendar accepted an invalid date or view.');
     }
 }
+
+// Release full event snapshots after each independent comparison in this long-lived test process.
+unset($seriesEvents);
 
 // Employment editing, historical reads and decisions also boot through the real providers.
 $employeeResponse = $teachingPost("/sis/employees/", [
@@ -1232,7 +1247,16 @@ $reportMetadataResponse = $app->router->match($reportGet);
 $reportMetadata = json_decode((string) $reportMetadataResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
 $reportPageResponse = $teachingPost($reportPath . "run/", ["after" => ""]);
 $reportPage = json_decode((string) $reportPageResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
-$reportCsvResponse = $teachingPost($reportPath . "export/", ["after" => ""]);
+if (
+    $teachingPost($reportPath . "export/", [])->getStatusCode() !== 422
+    || $teachingPost($reportPath . "export/", ["export_revision" => str_repeat("0", 64)])->getStatusCode() !== 409
+) {
+    throw new RuntimeException("Student report accepted a missing or stale review.");
+}
+$reportCsvResponse = $teachingPost($reportPath . "export/", [
+    "after" => "",
+    "export_revision" => $reportPage["export_revision"],
+]);
 if (
     $reportResponse->getStatusCode() !== 201 ||
     $reportMetadataResponse->getStatusCode() !== 200 ||
@@ -1922,12 +1946,22 @@ $overlappingScale = ["grades" => [
     ["code" => "F", "min_score_milli" => 0, "max_score_milli" => 65000,
         "points_milli" => 0, "passes" => false, "counts_gpa" => true],
 ]];
+$readScaleRevision = static function (string $path) use ($app, $get): string {
+    $uri = new \Laminas\Diactoros\Uri("https://campus.example.invalid" . $path);
+    $response = $app->router->match($get->withUri($uri));
+    return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)["revision"];
+};
+$scaleRevision = $readScaleRevision("/sis/grading-scales/global/");
 $scaleEventsBefore = $sis->sql->rows("sis_history_events");
 $overlapResponse = $teachingPost("/sis/grading-scales/global/review/", [
+    "revision" => $scaleRevision,
     "definition" => $overlappingScale, "reason" => "Fictional boundary check",
 ]);
 $overlapBody = json_decode((string) $overlapResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
-$missingReasonResponse = $teachingPost("/sis/grading-scales/global/review/", ["definition" => $gradeScaleDefinition]);
+$missingReasonResponse = $teachingPost("/sis/grading-scales/global/review/", [
+    "revision" => $scaleRevision,
+    "definition" => $gradeScaleDefinition,
+]);
 $missingReasonBody = json_decode((string) $missingReasonResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if (
     $overlapResponse->getStatusCode() !== 422 ||
@@ -1941,6 +1975,7 @@ if (
     throw new RuntimeException("Global grading validation hid field errors or wrote rejected policy history.");
 }
 $gradeScaleReviewResponse = $teachingPost("/sis/grading-scales/global/review/", [
+    "revision" => $scaleRevision,
     "definition" => $gradeScaleDefinition,
     "reason" => "Fictional global grading setup",
 ]);
@@ -1962,6 +1997,7 @@ $gradeScaleDefinition["grades"][0]["points_milli"] = 5000;
 $programGradePath = "/sis/programs/" . $sis->program->value . "/grading-scale/";
 $programGradeReview = json_decode(
     (string) $teachingPost($programGradePath . "review/", [
+        "revision" => $readScaleRevision($programGradePath),
         "definition" => $gradeScaleDefinition,
         "reason" => "Fictional program grading setup",
     ])->getBody(),
@@ -1994,7 +2030,13 @@ $gradeChoicesNoCsrf = new \Qubus\Http\ServerRequest(
 if ($app->router->match($gradeChoicesNoCsrf)->getStatusCode() !== 403) {
     throw new RuntimeException("Student-scoped grade selection bypassed CSRF.");
 }
-$gradeChoicesResponse = $teachingPost($gradeChoicesPath, []);
+if (
+    $teachingPost($gradeChoicesPath, [])->getStatusCode() !== 422 ||
+    $teachingPost($gradeChoicesPath, ["enrollment_id" => $gradingStudent->id->value])->getStatusCode() !== 409
+) {
+    throw new RuntimeException("Grade choices ignored a missing or stale enrollment reference.");
+}
+$gradeChoicesResponse = $teachingPost($gradeChoicesPath, ["enrollment_id" => $gradingEnrollment->id->value]);
 $gradeChoices = json_decode((string) $gradeChoicesResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if (
     $gradeChoicesResponse->getStatusCode() !== 200 ||
@@ -2048,7 +2090,7 @@ $gradeHistory = json_decode(
             "/students/" .
             $gradingStudent->id->value .
             "/grade-history/",
-        [],
+        ["enrollment_id" => $gradingEnrollment->id->value],
     )->getBody(),
     true,
     flags: JSON_THROW_ON_ERROR,
@@ -2064,6 +2106,8 @@ $gradedCredit = $sis->sql->one("sis_academic_credits", ["source_id" => $gradingE
 if ((int) $gradedCredit["grade_points_milli"] !== 15000) {
     throw new RuntimeException("Program grading points were replaced by the global scale.");
 }
+unset($scaleEventsBefore);
+
 // Browser transport and domain authority are both rechecked for consequential grade changes.
 $gradeCorrectionData = [
     "student_id" => $gradingStudent->id->value,
@@ -2498,6 +2542,8 @@ foreach (['choices', 'review', 'commit'] as $cohortAction) {
 $sis->access->staff = true;
 $sis->access->grants = [];
 
+unset($admissionEventsBefore, $matriculationBefore, $admissionEventsAfterMatriculation, $matriculationAfter);
+
 // Student requirement decisions use the actual provider, cohort scope and private envelope.
 $studentRequirementPath =
 "/sis/students/" .
@@ -2861,6 +2907,8 @@ if ($teachingPost($adjustmentPath . "commit/", $placementCommit)->getStatusCode(
 $sis->access->staff = true;
 $sis->access->grants = [];
 
+$exportStudioPage = require __DIR__ . '/ReportPageFixture.php';
+
 // Scheduling uses the same provider, private endpoints, source duties, saves and CSV path.
 foreach (['meetings', 'rooms'] as $scheduleSource) {
     $scheduleDefinition = [
@@ -2881,7 +2929,7 @@ foreach (['meetings', 'rooms'] as $scheduleSource) {
         'report_id' => $scheduleId, 'operation_id' => $scheduleId, 'version' => -1,
         'name' => 'Fictional scheduling source', 'definition' => $scheduleDefinition,
     ]);
-    $scheduleCsv = $teachingPost('/sis/report-studio/' . $scheduleId . '/export/', ['offset' => 0]);
+    $scheduleCsv = $exportStudioPage($scheduleId);
     if ($schedulePreview->getStatusCode() !== 200 || $scheduleSave->getStatusCode() !== 201 ||
         $scheduleCsv->getStatusCode() !== 200 ||
         !str_contains($scheduleCsv->getHeaderLine('Cache-Control'), 'no-store') ||
@@ -2915,7 +2963,7 @@ foreach (['postings', 'accounts'] as $postingSource) {
         'report_id' => $postingId, 'operation_id' => $postingId, 'version' => -1,
         'name' => 'Fictional posting totals', 'definition' => $postingDefinition,
     ]);
-    $postingCsv = $teachingPost('/sis/report-studio/' . $postingId . '/export/', ['offset' => 0]);
+    $postingCsv = $exportStudioPage($postingId);
     if (
         $postingPreview->getStatusCode() !== 200 || $postingSave->getStatusCode() !== 201 ||
         $postingCsv->getStatusCode() !== 200 || !str_contains($postingCsv->getHeaderLine('Cache-Control'), 'no-store')
@@ -2949,7 +2997,7 @@ $conditionalSave = $teachingPost('/sis/report-studio/save/', [
     'report_id' => $conditionalId, 'operation_id' => $conditionalId, 'version' => -1,
     'name' => 'Fictional conditional summary', 'definition' => $conditionalDefinition,
 ]);
-$conditionalCsv = $teachingPost('/sis/report-studio/' . $conditionalId . '/export/', ['offset' => 0]);
+$conditionalCsv = $exportStudioPage($conditionalId);
 if (
     $conditionalPreview->getStatusCode() !== 200 || $conditionalSave->getStatusCode() !== 201 ||
     $conditionalCsv->getStatusCode() !== 200 ||
@@ -3011,7 +3059,8 @@ if (
     $teachingPost("/sis/report-studio/" . $studioReport . "/run/", ["offset" => 0])->getStatusCode() !==
         200 ||
     $teachingPost("/sis/report-studio/" . $studioReport . "/export/", ["offset" => 0])->getStatusCode() !==
-        200
+        422 ||
+    $exportStudioPage($studioReport)->getStatusCode() !== 200
 ) {
     throw new RuntimeException(
         "The joined report builder did not resolve through its provider and protected envelope.",
@@ -3065,6 +3114,8 @@ if (
 }
 $sis->access->staff = true;
 $sis->access->grants = [];
+unset($balanceReportEvents);
+
 // Staff person and access directories use the same real provider, JSON envelope and CSRF pipeline.
 $personRow = $sis->sql->rows("sis_persons")[0];
 $profileRequest = $get->withUri(
@@ -3506,11 +3557,15 @@ $sis->access->grants = [];
 $sis->access->staff = true;
 $dropStudent = $sis->student();
 $dropSection = $sis->section();
-$sis->service->register($dropStudent->id, $dropSection->id, true);
-$dropReviewResponse = $teachingPost(
-    "/sis/students/" . $dropStudent->id->value . "/sections/" . $dropSection->id->value . "/drop-review/",
-    [],
-);
+$dropEnrollment = $sis->service->register($dropStudent->id, $dropSection->id, true);
+$dropPath = "/sis/students/" . $dropStudent->id->value . "/sections/" . $dropSection->id->value . "/drop-review/";
+if (
+    $teachingPost($dropPath, [])->getStatusCode() !== 422
+    || $teachingPost($dropPath, ["enrollment_id" => $dropStudent->id->value])->getStatusCode() !== 409
+) {
+    throw new RuntimeException("The drop review did not verify the selected enrollment.");
+}
+$dropReviewResponse = $teachingPost($dropPath, ["enrollment_id" => $dropEnrollment->id->value]);
 $dropReview = json_decode((string) $dropReviewResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if ($dropReviewResponse->getStatusCode() !== 200) {
     throw new RuntimeException("Drop review did not resolve.");
@@ -3899,6 +3954,8 @@ if (
         "Course text draft editing did not resolve through protected provider bindings.",
     );
 }
+unset($publicationBefore);
+
 // Optional assistance resolves through the real provider without making any upstream request.
 $assistancePath = "/sis/courses/" . $publicationCourse . "/assistance/";
 $app->configContainer->setConfigKey("assistance", ["enabled" => false]);
@@ -4038,6 +4095,8 @@ if (
 ) {
     throw new RuntimeException("Section course binding did not retain an idempotent definition.");
 }
+unset($courseEventsBeforeExpiry);
+
 // Section publications use the actual router/providers and keep browser CSRF and private reads.
 $sectionPublicationPath = '/sis/sections/' . $bindingSection->id->value . '/publication/';
 $sectionAssistancePath = '/sis/sections/' . $bindingSection->id->value . '/assistance/';
@@ -4191,6 +4250,8 @@ if ($meetingPublishedResponse->getStatusCode() !== 200 || $meetingRetryResponse-
     throw new RuntimeException('Meeting plan publication did not preserve a private idempotent academic fact.');
 }
 $sis->clock->time = $meetingClock;
+unset($classEvents);
+
 // Reviewed amendments resolve through the same real providers, protected routes and browser guards.
 $offeringCatalog = new \Infrastructure\Persistence\Repository\SqlCatalogRevisionRepository($sis->sql);
 $offeringCatalog->save("sections", $bindingSection->id, ["capacity" => 30]);
@@ -4382,6 +4443,8 @@ $sis->access->staff = true;
 session_write_close();
 \Codefy\Framework\Http\RequestContext::clear();
 
+unset($timetableEvents);
+
 // Both ports resolve through the same protected journal.
 if (
     !(
@@ -4440,7 +4503,14 @@ $trackedResponse = $teachingPost("/sis/forms/" . $trackedForm->id->value . "/sub
 if ($trackedResponse->getStatusCode() !== 201) {
     throw new RuntimeException("Tracked form submission did not resolve through the HTTP pipeline.");
 }
-$trackedApplicationId = json_decode((string) $trackedResponse->getBody(), true, flags: JSON_THROW_ON_ERROR)["id"];
+$trackedResult = json_decode((string) $trackedResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    ($trackedResult['submission_id'] ?? null) !== $trackedSubmission->value
+    || $trackedResult['status'] !== 'submitted'
+) {
+    throw new RuntimeException('The accepted application lost its submission reference.');
+}
+$trackedApplicationId = $trackedResult['id'];
 $trackedHistoryRequest = new \Qubus\Http\ServerRequest([], [], "https://campus.example.invalid/sis/applications/" . $trackedApplicationId . "/decision/history/", "GET");
 $trackedHistoryResponse = $app->router->match($trackedHistoryRequest);
 $trackedHistory = json_decode((string) $trackedHistoryResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
@@ -4473,15 +4543,16 @@ $trackedOverviewResponse = $app->router->match(
     )
 );
 $trackedOverview = json_decode((string) $trackedOverviewResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
-$trackedOwnerApplications = array_column($trackedOverview['applications'] ?? [], null, 'id');
 if (
     $trackedOverviewResponse->getStatusCode() !== 200
     || !str_contains($trackedOverviewResponse->getHeaderLine('Cache-Control'), 'no-store')
-    || ($trackedOwnerApplications[$trackedApplicationId]['submission_id'] ?? null) !== $trackedSubmission->value
+    || array_keys($trackedOverview) !== ['person', 'students', 'contact']
+    || array_keys($trackedOverview['contact']) !== ['preferred_name']
+    || ($trackedOverview['person']['id'] ?? null) !== $catalogPerson->id->value
     || str_contains((string) $trackedOverviewResponse->getBody(), 'Fictional private submitted statement')
     || str_contains((string) $trackedOverviewResponse->getBody(), 'encrypted_answers')
 ) {
-    throw new RuntimeException('The private applicant overview did not retain its answer-routing metadata boundary.');
+    throw new RuntimeException('The applicant home page returned unexpected private data.');
 }
 if (
     $teachingPost("/sis/applications/", [
@@ -4500,13 +4571,15 @@ $applicationStatusRequest = new \Qubus\Http\ServerRequest(
 $applicationStatusResponse = $app->router->match($applicationStatusRequest);
 $applicationStatusBody = (string) $applicationStatusResponse->getBody();
 $applicationStatusRows = json_decode($applicationStatusBody, true, flags: JSON_THROW_ON_ERROR);
+$trackedOwnerApplications = array_column($applicationStatusRows['items'] ?? [], null, 'id');
 if (
     $applicationStatusResponse->getStatusCode() !== 200
     || !str_contains($applicationStatusResponse->getHeaderLine('Cache-Control'), 'private')
     || !str_contains($applicationStatusResponse->getHeaderLine('Cache-Control'), 'no-store')
-    || array_keys($applicationStatusRows) !== ['person_id', 'items']
+    || array_keys($applicationStatusRows) !== ['person_id', 'items', 'next_after']
+    || $applicationStatusRows['next_after'] !== null
     || ($applicationStatusRows['person_id'] ?? null) !== $catalogPerson->id->value
-    || ($applicationStatusRows['items'] ?? null) !== $trackedOverview['applications']
+    || ($trackedOwnerApplications[$trackedApplicationId]['submission_id'] ?? null) !== $trackedSubmission->value
     || str_contains($applicationStatusBody, 'Fictional private submitted statement')
     || str_contains($applicationStatusBody, 'encrypted_answers')
 ) {
@@ -4514,6 +4587,12 @@ if (
 }
 $sis->access->actor = $sis->user();
 $unrelatedStatusPerson = $sis->legacyPerson($sis->access->actor, 'Fictional', 'Unrelated applicant');
+$staleStatus = $app->router->match(
+    $applicationStatusRequest->withHeader('X-Profile-Person', $catalogPerson->id->value)
+);
+if ($staleStatus->getStatusCode() !== 403 || !str_contains($staleStatus->getHeaderLine('Cache-Control'), 'no-store')) {
+    throw new RuntimeException('A stale application page could refresh another owner’s metadata.');
+}
 $unrelatedStatusResponse = $app->router->match($applicationStatusRequest);
 $unrelatedStatus = json_decode((string) $unrelatedStatusResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if (
@@ -4581,6 +4660,8 @@ if (
 }
 $sis->access->staff = true;
 $sis->access->grants = [];
+
+unset($correctionEvents);
 
 // Program definitions use the same protected providers, journal and browser pipeline.
 $programDetailsBase = "/sis/programs/" . $sis->program->value . "/";
@@ -5125,6 +5206,8 @@ if ($ownerUpdates->getStatusCode() !== 200 || $ownerUpdate->getStatusCode() !== 
     throw new RuntimeException('Requester updates lost owner access, CSRF, privacy or independent read tracking.');
 }
 
+unset($publicEventEvents);
+
 // Course import uses one reviewed workflow with the native provider, CSRF and private response boundary.
 $sis->access->staff = false;
 $sis->access->grants = ['sis:import:manage'];
@@ -5218,6 +5301,8 @@ if (
     throw new RuntimeException('Import review or an accepted receipt bypassed current permission.');
 }
 
+unset($courseImportEvents);
+
 // Account commands retain trusted attribution, current positions, private responses and CSRF.
 $sis->access->staff = true;
 $sis->access->grants = [];
@@ -5286,6 +5371,8 @@ $sis->access->grants = ['sis:finance:read'];
 if ($teachingPost($financeNativePath . '/entries/', $financeNativePayload)->getStatusCode() !== 403) {
     throw new RuntimeException('Financial read access allowed a posting retry.');
 }
+
+unset($financeNativeBefore, $financeNativeEvents);
 
 // Billing and ledger commands use the native providers, private responses and existing CSRF middleware.
 $sis->access->staff = true;
@@ -5400,6 +5487,8 @@ if (
     throw new RuntimeException('A native financial creation retry bypassed current posting authority.');
 }
 
+unset($financeDefinitionBefore);
+
 // The enriched financial directory remains a private, CSRF-protected, read-only query.
 $sis->access->staff = true;
 $sis->access->grants = [];
@@ -5511,6 +5600,8 @@ if (
     throw new RuntimeException('A native billing review or accepted retry bypassed current student-read authority.');
 }
 
+unset($billingReviewBefore);
+
 // A saved report supplies a checked shortlist to the existing financial review, without registration authority.
 $sis->access->staff = true;
 $sis->access->grants = [];
@@ -5589,6 +5680,8 @@ $reportBillingCompletedBody = json_decode((string) $reportBillingCompleted->getB
 if ($reportBillingCompleted->getStatusCode() !== 200 || ($reportBillingCompletedBody['posted'] ?? null) !== 1) {
     throw new RuntimeException('The existing native billing command failed the report-selected group.');
 }
+
+unset($reportBillingBefore);
 
 // Report messaging selects current person accounts, then uses the existing private composition and queue controls.
 $sis->access->staff = true;
@@ -5698,6 +5791,8 @@ if (
 ) {
     throw new RuntimeException('A report-selected queue sent, exposed wording or created academic history.');
 }
+
+unset($reportMessageHistory);
 
 // Finance completion retains verified evidence in its existing encrypted receipt, without posting money.
 $sis->access->staff = true;
@@ -5813,6 +5908,8 @@ if (
 ) {
     throw new RuntimeException("Registrar progress exposed finance evidence or private outcome wording.");
 }
+unset($financeEvidenceBefore);
+
 // Staff-recorded account corrections use the actual provider, protected journal and native CSRF.
 $sis->access->staff = true;
 $sis->access->grants = [];
@@ -5889,6 +5986,8 @@ if (
 ) {
     throw new RuntimeException("A native correction retry bypassed independent financial read authority.");
 }
+unset($correctionBefore, $correctionAfter);
+
 // Manual postings share the protected account-entry review/confirmation boundary with corrections.
 $sis->access->staff = true;
 $sis->access->grants = [];
@@ -5980,6 +6079,8 @@ if (
 ) {
     throw new RuntimeException("The native posting retry bypassed independent account-read authority.");
 }
+unset($postingReviewBefore, $postingReviewAfter);
+
 // Entry histories are curated, separately authorized reads through the native application pipeline.
 $sis->access->staff = true;
 $sis->access->grants = [];
@@ -6201,6 +6302,8 @@ foreach ([["sis:finance:read"], ["sis:finance:post"], ["sis:registration:manage"
         throw new RuntimeException("A native reversal bypassed independent current finance authority.");
     }
 }
+unset($reversalBefore, $reversalAfter);
+
 // Linked charge credits keep original charges and reverse together through the native account boundary.
 $sis->access->staff = true;
 $sis->access->grants = [];
@@ -6311,6 +6414,8 @@ foreach ([["sis:finance:read"], ["sis:finance:post"], ["sis:registration:manage"
         throw new RuntimeException("A native charge credit bypassed independent finance authority.");
     }
 }
+unset($chargeCreditBefore, $chargeCreditAfter);
+
 // Refunds can retain a particular payment without changing or inventing earlier cash-flow sources.
 $sis->access->staff = true;
 $sis->access->grants = [];
@@ -6410,6 +6515,8 @@ foreach ([["sis:finance:read"], ["sis:finance:post"], ["sis:registration:manage"
         throw new RuntimeException("A linked payment refund bypassed independent finance authority.");
     }
 }
+
+unset($paymentRefundBefore, $paymentRefundAfter);
 
 // One reviewed outflow can be split across payments and corrected without another money movement.
 $sis->access->staff = true;
@@ -6522,6 +6629,8 @@ if ($splitRefundOversized->getStatusCode() !== 422 || $sis->sql->rows("sis_histo
     throw new RuntimeException("An oversized refund allocation bypassed bounded HTTP validation.");
 }
 
+unset($splitRefundOriginalEvents, $splitRefundFacts);
+
 // Credit prices use the existing definition and registration routes and retain their original input facts.
 $sis->access->staff = true;
 $sis->access->grants = [];
@@ -6595,6 +6704,8 @@ if (
 ) {
     throw new RuntimeException("The native private history lost retained registration pricing.");
 }
+
+unset($registrationPriceBefore);
 
 // Form availability confirmations name the exact reviewed default through the real HTTP boundary.
 $sis->access->staff = true;

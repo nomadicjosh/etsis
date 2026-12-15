@@ -94,7 +94,7 @@ The required policy for this system is that coursework used in a previously **gr
 
 [Reviewed graduation and credential decisions](graduation-and-credentials.md) now distinguish an actual conferral from an ordinary closed pursuit. Conferral closes its pursuit automatically and retains the original award. The completed-degree transfer boundary is enforced against fresh and earlier ordinary reuse approvals, including after revocation. Current degree/prerequisite applicability excludes that work from another pursuit until an appropriate receiving transfer decision exists.
 
-Structured same-institution receiving transfer evaluation and lineage authoring remain roadmap work. Do not move or relabel the original attempt, create a fictional external institution/equivalency, or treat a general reuse approval as completed-degree transfer. A closed pursuit without a genuine recorded credential is not presumed graduated, and no award or transfer event is inferred from present rows or a program naming convention.
+[Same-institution transfer evaluation](same-institution-transfers.md) records a separate receiving award for eligible institutional work from a conferred pursuit. The evaluation retains the original attempt and credential, and the receiving award applies to its selected pursuit. An ordinary closed pursuit still needs independent evidence of conferral before the completed-degree transfer workflow applies.
 
 Optional [prerequisite recency](course-publication.md#prerequisite-recency-at-section-start) is a separate eligibility check, applied after pursuit/source eligibility. It uses an actual completion date and the receiving section's published start. Meeting an age limit does not approve transfer, reuse, admission, degree placement or graduation.
 

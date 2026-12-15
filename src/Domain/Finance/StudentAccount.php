@@ -19,6 +19,7 @@ use Domain\Finance\Event\AccountEntryWasCorrected;
 use Domain\Finance\Event\AccountEntryWasReversed;
 use Domain\Finance\Event\StudentAccountWasOpened;
 use Domain\Finance\ValueObject\AccountId;
+use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Finance\ValueObject\Money;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\ValidationException;
@@ -136,6 +137,8 @@ final class StudentAccount extends EventSourcedAggregate
     private array $checkoutOrigins = [];
     private array $invoiceCharges = [];
     private array $aidReceipts = [];
+    /** @var array<string, string> */
+    private array $aidReturnEvents = [];
     /** @var array<string, \Domain\Aid\ValueObject\PellReceipt> */
     private array $pellReceipts = [];
     private array $pellCashReceipts = [];
@@ -319,6 +322,16 @@ final class StudentAccount extends EventSourcedAggregate
         }
 
         return $entries;
+    }
+
+    public function matchesAidPosting(\Domain\Aid\ValueObject\AidReceipt $receipt, ?EntityId $returnEvent): bool
+    {
+        $operation = $receipt->operation()->value;
+        $saved = $this->aidReceipts[$operation] ?? null;
+        return $saved !== null
+        && LedgerSchema::hash($saved->facts) === LedgerSchema::hash($receipt->facts)
+        && isset($this->reversedOperations[$operation]) === ($returnEvent !== null)
+        && ($this->aidReturnEvents[$operation] ?? null) === $returnEvent?->value;
     }
 
     /** @return AccountEntry|null */
@@ -1433,6 +1446,9 @@ final class StudentAccount extends EventSourcedAggregate
             throw new DomainException(trans('The aid reversal must retain its source.'));
         }
         $this->balance = $this->reversalBalance($operation, $aidReturn !== null);
+        if ($aidReturn !== null) {
+            $this->aidReturnEvents[$operation->value] = $aidReturn;
+        }
         foreach ($credits as $credit) {
             $this->reversedOperations[$credit] = true;
             $this->reversedWith[$credit] = $operation->value;

@@ -132,6 +132,35 @@ final class PersonPhotosTest extends TestCase
         );
     }
 
+    public function testPhotoReceiptChecksTheOriginalOfficerAndReviewAfterRemoval(): void
+    {
+        [$s, $person, $service, $roles] = $this->context();
+        $first = $this->reviewed($service, $person);
+        $reference = new EntityId($first['draft_id']);
+        self::assertNull($service->receipt($person->id, true, $reference));
+        $this->accept($service, $person, $first);
+        $remove = $service->review($person->id, true, 1, 'removed', 'Fictional approved removal.');
+        $this->accept($service, $person, $remove);
+        $before = $s->sql->rows('sis_history_events');
+        $receipt = $service->receipt($person->id, true, $reference, $first['review_token']);
+        self::assertSame(['reference', 'version', 'removed', 'recorded_at'], array_keys($receipt));
+        self::assertSame(1, $receipt['version']);
+        self::assertFalse($receipt['removed']);
+        self::assertSame($receipt, $service->receipt($person->id, true, $reference));
+        self::assertTrue($service->receipt($person->id, true, new EntityId($remove['draft_id']))['removed']);
+        try {
+            $service->receipt($person->id, true, $reference, $remove['review_token']);
+            self::fail('The wrong review token verified an earlier change.');
+        } catch (\Domain\Shared\Exception\ValidationException) {
+            self::assertFalse($service->view($person->id, true)['has_photo']);
+        }
+        self::assertSame($before, $s->sql->rows('sis_history_events'));
+        $permission = $s->sql->one('sis_access_permissions', ['name' => PersonPhotoService::MANAGE]);
+        $roles->assign(GrantKind::UserPermission, $s->access->actor, new EntityId($permission['id']), false);
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $service->receipt($person->id, true, $reference);
+    }
+
     public function testAnOlderReviewCannotReplaceANewerAcceptedPhoto(): void
     {
         [$s, $person, $service] = $this->context();

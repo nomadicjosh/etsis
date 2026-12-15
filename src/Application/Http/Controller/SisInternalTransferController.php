@@ -55,6 +55,18 @@ final readonly class SisInternalTransferController
             ),
         );
     }
+    public function decision(string $student, string $assignment, string $award, string $operation): ResponseInterface
+    {
+        return new JsonResponse(
+            $this->service->decision(
+                new EntityId($student),
+                new EntityId($assignment),
+                new EntityId($award),
+                new EntityId($operation),
+            ),
+        );
+    }
+
     public function history(
         ServerRequest $request,
         string $student,

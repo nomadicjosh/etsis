@@ -45,12 +45,17 @@ final readonly class CaptureActivity
             if ($mode === 'owner') {
                 $this->campus->requireOwnedAccount($actor, $target);
             } else {
-                $this->access->requirePermission('sis:finance:read');
+                if ($this->access->requirePermission('sis:finance:read')->value !== $actor->value) {
+                    throw new AccessDeniedException();
+                }
             }
         } else {
             $this->fees->show($target, $mode);
         }
-        if ($expected !== null && $expected->value !== $actor->value) {
+        if (
+            ($expected !== null && $expected->value !== $actor->value)
+            || $this->access->authenticatedUserId()->value !== $actor->value
+        ) {
             throw new AccessDeniedException();
         }
         return $actor;
@@ -91,6 +96,8 @@ final readonly class CaptureActivity
             } elseif ($r['sealed_gateway'] !== null) {
                 $this->gateway->receipt($r);
             }
+            $posting = $mode === 'owner' && $kind === 'account' ? $root->entry(new EntityId($r['id'])) : null;
+            $feePayment = $mode === 'owner' && $kind === 'fee' ? $root->paymentVersion($r['id']) : null;
             $items[] = ['id' => $r['id'], 'currency' => $r['currency'],
                 'collection' => $state['plan']['collection'] ?? 'card',
                 'authorized_minor' => $state['plan']['authorized_minor'] ?? (int) $r['amount_minor'],
@@ -99,14 +106,32 @@ final readonly class CaptureActivity
                 'state' => $state['state'] ?? (in_array($r['status'], ['paid', 'cancelled', 'expired'], true)
                     ? $r['status'] : 'open'),
                 'origin' => ($r['payer_link_id'] ?? null) !== null ? 'payer' : 'owner',
+                ...(($posting['type'] ?? null) === 'payment' ? ['posted_payment' => true] : []),
+                ...($feePayment === null ? [] : ['fee_payment_version' => $feePayment]),
                 'receipts' => $this->receipts->states($r),
                 'can_retry' => ($mode === 'staff' ? $staffCanRetry : $r['owner_user_id'] === $actor->value)
                     && (!in_array($state['state'] ?? $r['status'], ['paid', 'cancelled', 'returned'], true)
                         || (($state['plan']['collection'] ?? null) === 'ach' && ($state['state'] ?? null) === 'paid'))];
         }
-        $this->authorize($kind, $target, $mode, $actor);
+        $source = ['kind' => $kind, 'id' => $target->value, 'channel' => $mode, 'after' => $after?->value];
+        if ($mode === 'staff' && $kind === 'fee') {
+            $fee = $this->fees->show($target, 'staff');
+            if ($this->access->authenticatedUserId()->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            $source['student_id'] = $fee['target']['student_id'] ?? null;
+            $source['person_id'] = $fee['person_id'];
+            if (isset($fee['linked_student_id'])) {
+                $source['linked_student_id'] = $fee['linked_student_id'];
+            }
+        } else {
+            $this->authorize($kind, $target, $mode, $actor);
+            if ($mode === 'staff') {
+                $source['student_id'] = $root->studentId()->value;
+            }
+        }
         return ['items' => $items, 'held_minor' => CaptureState::held($states),
-            'target' => ['kind' => $kind, 'id' => $target->value, 'channel' => $mode, 'after' => $after?->value],
+            'target' => $source,
             'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
     }
 

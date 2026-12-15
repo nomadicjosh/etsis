@@ -5,9 +5,9 @@
     const labels = JSON.parse(document.getElementById('profile-request-labels')?.textContent || '{}');
     window.profileRequestLabels = labels;
     const statuses = { requested: 'Update requested', responded: 'Ready for staff review', closed: 'Closed', cancelled: 'Cancelled' };
-    const areas = { contact: 'Contact information', addresses: 'Dated addresses', emergency_contacts: 'Emergency contacts', education: 'Educational background', identity: labels.identity };
+    const areas = { contact: 'Contact information', addresses: 'Dated addresses', emergency_contacts: 'Emergency contacts', education: 'Educational background', identity: labels.identity, photo: labels.photo };
     window.createPersonProfileRequests = ({ node, request, task, notify }) => ({
-        mount(container, endpoint, { staff = false, openEditor = () => {}, area = null, showHeading = true } = {}) {
+        mount(container, endpoint, { staff = false, openEditor = () => {}, area = null, showHeading = true, onDenied = null } = {}) {
             const live = () => window.privateWorkflowActive(container);
             const recoveryLabels = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
             let writing = false, pending = null, locks = null;
@@ -25,9 +25,7 @@
                 onclick: event => task(handler, event.currentTarget) }, label);
             const switcher = button('Finished requests', async () => {
                 if (identityDraftPending()) return;
-                finished = !finished;
-                switcher.textContent = finished ? 'Active requests' : 'Finished requests';
-                await load();
+                await load(false, false, !finished);
             });
             const refresh = button('Refresh requests', () => load());
             const more = button('Older requests', () => load(true));
@@ -36,41 +34,128 @@
             container.append(...(showHeading ? [node('h3', {}, 'Profile update requests')] : []),
                 node('p', { class: 'form-text' }, 'Use the existing editors to update details, then respond here. These requests do not change admissions, registration or account access.'),
                 controls, formArea, active, more, status);
+            const check = node('button', { type: 'button', class: 'btn btn-outline-primary', hidden: true },
+                labels.receipt_check);
+            const reference = node('p', { class: 'text-break', hidden: true });
+            const output = node('div', { class: 'text-break', role: 'status', tabindex: '-1' });
+            const input = node('input', { class: 'form-control', id: identity + '-lookup', required: true,
+                autocomplete: 'off', spellcheck: 'false', pattern: '[0-7][0-9A-Ha-hJ-Kj-kM-Nm-nP-Tp-tV-Zv-z]{25}' });
+            const lookup = node('form', {}, node('label', { for: input.id, class: 'form-label' }, labels.reference),
+                input, node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, labels.receipt_find));
+            const finder = node('details', { class: 'my-3' }, node('summary', {}, labels.receipt_find), lookup, output);
+            controls.after(finder);
+            status.after(reference, check);
+            let reading = 0;
+            const clearLookup = () => { reading++; output.replaceChildren(); };
+            input.addEventListener('input', clearLookup);
+            finder.addEventListener('toggle', () => { if (!finder.open) clearLookup(); });
+            const expected = { request: 'requested', respond: 'responded', close: 'closed', cancel: 'cancelled' };
+            function matches(row, proof) {
+                return row?.id === proof.request_id && row.status === expected[proof.action]
+                    && row.version === (proof.action === 'request' ? 0 : proof.version + 1);
+            }
+            async function readReceipt(body) {
+                const { items } = await request(endpoint + 'receipts/', 'POST', body);
+                if (!Array.isArray(items) || !items.length) throw new Error(labels.receipt_missing);
+                if (items.length > (body.action || !staff ? 1 : 2) || items.some((row, index) =>
+                    row?.id !== body.request_id || !Object.hasOwn(availableAreas, row.area)
+                    || (body.area && row.area !== body.area) || !Object.hasOwn(expected, row.action)
+                    || (staff ? row.action === 'respond' : row.action !== 'respond')
+                    || row.status !== expected[row.action] || !Number.isSafeInteger(row.version)
+                    || (row.action === 'request' ? row.version !== 0 : row.action === 'respond'
+                        ? row.version !== 1 : ![1, 2].includes(row.version))
+                    || (index && (items[0].action !== 'request' || row.version === 0 || items[0].area !== row.area))
+                    || (body.action && (body.action !== row.action || !matches(row, body)))
+                    || !Number.isFinite(Date.parse(row.at)))) throw Object.assign(new Error(), { status: 403 });
+                return items;
+            }
+            lookup.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (writing || pending || !live() || !finder.open || !lookup.reportValidity()) return;
+                const ticket = ++reading, id = input.value.toUpperCase();
+                const current = () => live() && ticket === reading && finder.open && id === input.value.toUpperCase();
+                output.textContent = labels.receipt_loading;
+                try {
+                    const items = await readReceipt({ request_id: id, ...(area ? { area } : {}) });
+                    if (!current()) return;
+                    output.replaceChildren(node('p', {}, labels.receipt_help), node('code', { class: 'text-body' }, id),
+                        ...items.map(item => node('p', {}, [areas[item.area], labels.receipt_actions[item.action],
+                            new Date(item.at).toLocaleString()].join(' · '))));
+                } catch (error) {
+                    if (!current()) return;
+                    clearDenied(error);
+                    if (!current()) return;
+                    output.textContent = labels.receipt_missing;
+                }
+                output.focus();
+            });
+            check.addEventListener('click', () => {
+                if (!writing && pending && !check.disabled && !check.hidden) void execute(pending, true);
+            });
             function syncPending() {
                 if (!live()) return;
+                reference.hidden = !pending;
+                check.hidden = !pending || writing;
                 if (pending || writing) {
                     locks ||= new Map();
                     for (const control of container.querySelectorAll('button, input, textarea, select')) {
                         if (!locks.has(control)) locks.set(control, control.disabled);
                         control.disabled = true;
                     }
-                    if (pending && !writing && pending.control.isConnected) pending.control.disabled = false;
+                    if (pending && !writing && pending.control.isConnected) {
+                        pending.control.disabled = pending.accepted;
+                        check.disabled = false;
+                    }
                 } else {
                     for (const [control, disabled] of locks || []) if (control.isConnected) control.disabled = disabled;
                     locks = null;
                 }
             }
-            function write(path, data, control, complete) {
-                if (writing || !live()) return;
-                pending ||= { path, data: structuredClone(data), control, label: control.textContent,
-                    complete, scope: accessGeneration };
-                const command = pending;
-                writing = true; status.textContent = ''; status.setAttribute('role', 'status'); syncPending();
+            function write(path, data, control, proof, complete) {
+                if (writing || !live() || !container.contains(control)) return;
+                if (pending && (pending.control !== control || pending.accepted)) return;
+                pending ||= { path, data: structuredClone(data), control, label: control.textContent, proof,
+                    complete, scope: accessGeneration, accepted: false };
+                return execute(pending, false);
+            }
+            function execute(command, checking) {
+                if (writing || !live() || command !== pending) return;
+                clearLookup();
+                reference.replaceChildren(labels.reference + ' · ', node('code', { class: 'text-body' },
+                    command.proof.request_id), ' ', labels.receipt_keep);
+                writing = true;
+                status.textContent = checking ? labels.receipt_loading : '';
+                status.setAttribute('role', 'status');
+                syncPending();
                 return task(async () => {
                     try {
-                        await request(command.path, 'POST', command.data);
+                        if (checking) {
+                            await readReceipt({ ...command.proof, message: command.data.message });
+                        } else {
+                            const saved = await request(command.path, 'POST', command.data);
+                            if (!matches(saved, command.proof)) throw new Error(labels.receipt_missing);
+                        }
                         if (!live() || command.scope !== accessGeneration) return;
+                        command.accepted = true;
                         await command.complete();
                         if (!live() || command.scope !== accessGeneration) return;
                         if (command.control.isConnected) command.control.textContent = command.label;
                         pending = null;
+                        status.replaceChildren(labels.receipt_actions[command.proof.action] + ' · ',
+                            node('code', { class: 'text-body text-break' }, command.proof.request_id));
+                        status.focus();
                     } catch (error) {
                         if (!live() || command.scope !== accessGeneration) return;
                         clearDenied(error);
                         if (command.scope !== accessGeneration) return;
-                        if ([400, 409, 410, 422].includes(error.status)) {
+                        if (command.accepted) {
+                            command.control.textContent = command.label;
+                            status.textContent = labels.receipt_refresh;
+                        } else if (checking) {
+                            status.textContent = labels.receipt_missing;
+                        } else if ([400, 409, 410, 422].includes(error.status)) {
                             pending = null; command.control.textContent = command.label;
-                            status.textContent = error.message || recoveryLabels.profile_failed;
+                            status.textContent = error.status === 409 ? labels.request_changed : recoveryLabels.profile_failed;
                         } else {
                             command.control.textContent = recoveryLabels.retry;
                             status.textContent = recoveryLabels.uncertain;
@@ -149,12 +234,16 @@
                 const box = node('article', { class: `border rounded mb-3 ${item.area === 'identity' ? 'p-2 p-sm-3' : 'p-3'}`, 'aria-label': `${areas[item.area] || 'Profile'} request` });
                 box.append(node('h4', {}, areas[item.area] || 'Profile update'),
                     node('p', {}, `${statuses[item.status] || 'Unavailable'} · Requested ${item.created_at || ''}`),
+                    node('p', { class: 'text-break' }, labels.reference + ' · ', node('code', { class: 'text-body' }, item.id)),
                     node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, item.instructions));
                 if (item.response) box.append(node('p', { class: 'text-break' }, `Owner response: ${item.response}`));
                 if (item.resolution) box.append(node('p', { class: 'text-break' }, `Staff resolution: ${item.resolution}`));
                 const pending = ['requested', 'responded'].includes(item.status);
                 if (pending && item.area === 'identity' && !item.owner_changed) identityReview(box);
-                else if (pending && areas[item.area]) box.append(button(`Open ${areas[item.area].toLowerCase()}`, () => openEditor(item.area)));
+                else if (pending && !item.owner_changed && areas[item.area]) {
+                    const action = item.area === 'photo' ? labels.open_photo : `Open ${areas[item.area].toLowerCase()}`;
+                    box.append(button(action, () => openEditor(item.area)));
+                }
                 if (item.owner_changed) box.append(node('p', {}, 'The account link changed. Cancel this request before creating another.'));
                 if (!pending || (item.owner_changed && !staff)) {
                     if (drafts.has(item.id)) box.append(node('p', { class: 'text-break' }, `Unsent draft: ${drafts.get(item.id).message}`));
@@ -181,7 +270,8 @@
                 action?.addEventListener('change', remember);
                 const save = node('button', { type: 'submit', class: 'btn btn-primary mt-2' },
                     staff ? 'Save request outcome' : 'Send update for review');
-                form.append(node('p', { class: 'form-text' }, item.area === 'identity'
+                form.append(node('p', { class: 'form-text' }, item.area === 'photo'
+                    ? (staff ? labels.staff_photo_help : labels.photo_help) : item.area === 'identity'
                     ? (staff ? labels.staff_help : labels.owner_help) : staff
                     ? 'Review the current details before closing. Closure records follow-up, not approval of a credential or academic decision.'
                     : 'Save any changed details in the editor first. You can also explain why the current information is already correct.'), save);
@@ -191,7 +281,8 @@
                     const scope = accessGeneration;
                     const data = { version: item.version, message: input.value, ...(staff ? { action: action.value } : {}) };
                     const path = `${endpoint}${encodeURIComponent(item.id)}/${staff ? 'resolve' : 'respond'}/`;
-                    write(path, data, save, async () => {
+                    const proof = { request_id: item.id, area: item.area, action: data.action || 'respond', version: item.version };
+                    write(path, data, save, proof, async () => {
                         drafts.delete(item.id);
                         await load(false, true);
                         if (!live() || scope !== accessGeneration) return;
@@ -205,12 +296,14 @@
                 if (![401, 403, 404].includes(error.status) || !live()) return;
                 generation++; accessGeneration++; writing = false; pending = null;
                 syncPending();
+                clearLookup(); finder.open = false; input.value = ''; reference.replaceChildren();
                 drafts.clear(); currentNewId = null; next = null;
                 identityEditors.clear();
                 createForm = null; createButton?.remove(); createButton = null;
                 formArea.replaceChildren(); active.replaceChildren(); more.hidden = true;
                 status.textContent = 'Private request details cleared. Refresh after access is restored.';
                 status.setAttribute('role', 'alert'); status.focus();
+                onDenied?.();
             }
             function createEditor() {
                 if (!staff || createForm) return;
@@ -231,9 +324,9 @@
                     if (identityDraftPending() || !createForm.reportValidity() || !currentNewId) return;
                     const scope = accessGeneration;
                     const data = { request_id: currentNewId, area: area.value, message: message.value };
-                    write(endpoint, data, save, async () => {
-                        finished = false; switcher.textContent = 'Finished requests';
-                        const result = await load(false, true);
+                    const proof = { request_id: currentNewId, area: area.value, action: 'request', version: 0 };
+                    write(endpoint, data, save, proof, async () => {
+                        const result = await load(false, true, false);
                         if (!live() || scope !== accessGeneration) return;
                         currentNewId = result.new_id;
                         message.value = ''; createForm.hidden = true;
@@ -242,19 +335,33 @@
                 });
                 formArea.append(createForm);
             }
-            async function load(append = false, completing = false) {
+            async function load(append = false, completing = false, target = finished) {
                 if (identityDraftPending() || ((pending || writing) && !completing)) return;
                 const token = ++generation;
-                const query = new URLSearchParams({ finished: finished ? '1' : '0' });
+                const query = new URLSearchParams({ finished: target ? '1' : '0' });
                 if (area) query.set('area', area);
                 if (append && next) query.set('after', next);
                 let result;
                 try { result = await request(`${endpoint}?${query}`); }
                 catch (error) {
-                    if (token === generation) clearDenied(error);
-                    throw error;
+                    if (!live() || token !== generation) return;
+                    clearDenied(error);
+                    if (token !== generation) return;
+                    if (completing) throw error;
+                    status.setAttribute('role', 'alert');
+                    status.textContent = labels.list_failed;
+                    status.focus();
+                    return;
                 }
                 if (!live() || token !== generation || ((pending || writing) && !completing)) return;
+                if (!Array.isArray(result?.items) || result.items.some(item => !Object.hasOwn(availableAreas, item?.area)
+                    || !Object.hasOwn(statuses, item.status) || ['closed', 'cancelled'].includes(item.status) !== target)) {
+                    clearDenied({ status: 403 });
+                    return;
+                }
+                finished = target;
+                switcher.textContent = finished ? 'Active requests' : 'Finished requests';
+                status.setAttribute('role', 'status');
                 if (!currentNewId) currentNewId = result.new_id;
                 if (!append) { active.replaceChildren(); identityEditors.clear(); }
                 const rows = result.items || [];

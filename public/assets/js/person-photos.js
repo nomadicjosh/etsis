@@ -2,8 +2,8 @@
 'use strict';
 window.createPersonPhotos = ({ node, request, labels: L }) => {
     let sequence = 0;
-    function mount(host, base, { staff = false, compact = false, open = null } = {}) {
-        const root = node('section', { class: 'card border bg-white shadow-sm mb-3', 'aria-label': L.title });
+    function mount(host, base, { staff = false, compact = false, open = null, owner = null } = {}) {
+        const root = node('section', { class: 'card border bg-white shadow-sm mb-3', 'aria-label': L.title, tabindex: '-1' });
         host.append(root);
         let model, currentSummary, draft = null, proof = null, revision = 0, cropper = null, cropResize = null, resetCrop = null, localUrl = null, camera = null, source = 'upload';
         let dead = false, working = false, pageLeaving = false, started = false;
@@ -11,11 +11,37 @@ window.createPersonPhotos = ({ node, request, labels: L }) => {
         const status = node('p', { role: 'status', 'aria-live': 'polite' });
         const preview = node('div', { 'aria-live': 'polite' });
         const editor = node('div', { class: 'border rounded overflow-hidden mb-3', style: 'height:300px;max-width:100%;' });
-        const image = (url, alt) => node('img', { src: url, alt, width: '160', height: '160',
-            class: 'rounded border object-fit-cover mb-3', referrerpolicy: 'no-referrer',
-            onerror: (event) => { if (live() && event.currentTarget.isConnected) {
-                event.currentTarget.remove(); status.textContent = L.image_error;
-            } } });
+        const image = (url, alt) => {
+            const failed = () => {
+                if (!live() || !root.contains(element)) return;
+                element.remove();
+                status.textContent = L.image_error;
+            };
+            const element = node('img', { alt, width: '160', height: '160',
+                class: 'rounded border object-fit-cover mb-3', referrerpolicy: 'no-referrer', onerror: failed });
+            if (!owner) {
+                element.src = url;
+                return element;
+            }
+            void fetch(url, { credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+                headers: { 'X-Profile-Person': owner, Accept: 'image/jpeg' } }).then(async response => {
+                if (!live() || !root.contains(element)) return;
+                if ([401, 403].includes(response.status)) {
+                    dispose();
+                    root.append(node('p', { role: 'alert', class: 'alert alert-warning' }, L.denied));
+                    return;
+                }
+                if (!response.ok) return failed();
+                const bytes = await response.blob();
+                if (!live() || !root.contains(element)) return;
+                if (!['image/jpeg', 'image/png'].includes(bytes.type)) return failed();
+                const source = URL.createObjectURL(bytes);
+                element.src = source;
+                try { await element.decode(); }
+                finally { URL.revokeObjectURL(source); }
+            }).catch(failed);
+            return element;
+        };
         const stop = () => { camera?.getTracks().forEach(track => track.stop()); camera = null; };
         const releaseImage = () => { cropResize?.disconnect(); cropResize = null; resetCrop = null;
             cropper?.destroy(); cropper = null; editor.replaceChildren();
@@ -34,9 +60,12 @@ window.createPersonPhotos = ({ node, request, labels: L }) => {
             try { await action(); }
             catch (error) {
                 if (!live()) return;
-                if ([401, 403].includes(error.status)) {
+                if ([401, 403, 404].includes(error.status)) {
                     stop(); releaseImage(); discard(); root.replaceChildren(node('p', { role: 'status', class: 'alert alert-warning' }, L.denied));
-                } else { proof = null; preview.replaceChildren(); status.textContent = error.photoMessage || L.error; }
+                } else {
+                    proof = null; preview.replaceChildren(); status.textContent = error.photoMessage || L.error;
+                    if (!root.contains(status)) root.replaceChildren(status, button(L.refresh, 'arrow-clockwise', reload));
+                }
             } finally { working = false; root.removeAttribute('aria-busy');
                 buttons.forEach(button => { if (button.isConnected) button.disabled = false; });
                 if (control?.isConnected) control.disabled = false;
@@ -116,8 +145,84 @@ window.createPersonPhotos = ({ node, request, labels: L }) => {
         async function reload() {
             const saved = await request(base);
             if (!live()) return;
-            if (!model?.can_edit || !saved.can_edit || compact) return render(saved);
+            if (!currentSummary?.isConnected || !model?.can_edit || !saved.can_edit || compact) return render(saved);
             model = saved; invalidate(); currentPhoto(currentSummary, saved); status.textContent = L.reload_help;
+        }
+        const reference = id => node('p', { class: 'text-break' }, L.reference + ' · ', node('code', {}, id));
+        async function receipt(command) {
+            const data = await request(base + 'receipt/', 'POST', command);
+            const item = data?.receipt;
+            if (!item) return null;
+            if (item.reference !== command.draft_id || typeof item.removed !== 'boolean'
+                || !Number.isSafeInteger(item.version) || item.version < 1
+                || typeof item.recorded_at !== 'string' || !Number.isFinite(Date.parse(item.recorded_at))) {
+                throw { status: 403 };
+            }
+            return item;
+        }
+        function finder() {
+            const input = node('input', { class: 'form-control', maxlength: 26, autocomplete: 'off', spellcheck: 'false' });
+            const result = node('p', { role: 'status', tabindex: '-1', class: 'text-break' });
+            const details = node('details', { class: 'my-3' }, node('summary', {}, L.find));
+            let generation = 0;
+            const clear = () => { generation++; result.textContent = ''; };
+            input.addEventListener('input', clear);
+            details.addEventListener('toggle', () => { if (!details.open) clear(); });
+            const find = button(L.find, 'search', async () => {
+                const id = input.value.trim().toUpperCase();
+                const ticket = ++generation;
+                if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) {
+                    result.textContent = L.invalid_reference; result.focus(); return;
+                }
+                let item;
+                try { item = await receipt({ draft_id: id }); }
+                catch (error) { if ([401, 403, 404].includes(error.status)) throw error; }
+                if (!live() || !details.open || ticket !== generation) return;
+                result.textContent = item ? [item.removed ? L.original_removal : L.original_save,
+                    new Date(item.recorded_at).toLocaleString(), L.receipt_help].join(' · ') : L.missing;
+                result.focus();
+            });
+            input.addEventListener('keydown', event => {
+                if (event.key === 'Enter') { event.preventDefault(); find.click(); }
+            });
+            details.append(node('label', { class: 'form-label d-block' }, L.reference, input), find, result);
+            return details;
+        }
+        async function confirmPhoto(command, version, mode = 'confirm') {
+            let accepted = mode === 'refresh';
+            try {
+                if (mode === 'check') {
+                    const item = await receipt(command);
+                    if (!item) throw new Error();
+                    if (item.version !== version) throw { status: 403 };
+                } else if (!accepted) {
+                    const saved = await request(base + 'confirm/', 'POST', command);
+                    if (!saved?.accepted || saved.version !== version) throw new Error();
+                }
+                accepted = true;
+                draft = null; proof = null;
+                if (!live()) return;
+                const current = await request(base);
+                if (!live()) return;
+                if (!Number.isSafeInteger(current?.version) || current.version < version) throw new Error();
+                await render(current);
+                status.textContent = L.saved;
+                status.after(reference(command.draft_id));
+                root.focus();
+            } catch (error) {
+                if (!live()) return;
+                if ([401, 403, 404].includes(error.status)) throw error;
+                const rejected = !accepted && mode !== 'check' && [400, 409, 410, 422].includes(error.status);
+                if (rejected && mode === 'confirm') throw error;
+                stop(); releaseImage(); draft = null; proof = null;
+                const action = next => () => confirmPhoto(command, version, next);
+                const controls = node('div', { class: 'd-flex gap-2 flex-wrap' });
+                if (accepted || rejected) controls.append(button(L.refresh, 'arrow-clockwise', reload));
+                else controls.append(button(L.check, 'search', action('check')), button(L.retry, 'arrow-clockwise', action('retry')));
+                status.textContent = accepted ? L.read_failed : rejected ? L.error : mode === 'check' ? L.missing : L.uncertain;
+                root.replaceChildren(node('div', { class: 'card-body' }, status, reference(command.draft_id), controls));
+                root.focus();
+            }
         }
         async function render(saved = null) {
             saved ??= await request(base);
@@ -128,6 +233,7 @@ window.createPersonPhotos = ({ node, request, labels: L }) => {
             root.replaceChildren(body);
             if (compact) { if (open) body.append(button(L.edit, 'person-bounding-box', open)); return; }
             body.append(button(L.refresh, 'arrow-clockwise', reload));
+            if (!staff || saved.can_verify || saved.can_edit) body.append(finder());
             if (!saved.can_edit) {
                 body.append(node('p', { class: 'form-text' }, !saved.enabled ? L.disabled : saved.institutional && !staff ? L.locked : L.readonly));
                 return;
@@ -199,15 +305,13 @@ window.createPersonPhotos = ({ node, request, labels: L }) => {
                     if (!proof) return;
                     form.disabled = true; editor.inert = true;
                     try {
-                        await request(base + 'confirm/', 'POST', { draft_id: draft, review_token: proof });
-                        draft = null; proof = null;
-                        if (live()) { await render(); status.textContent = L.saved; }
+                        await confirmPhoto({ draft_id: draft, review_token: proof }, reviewed.version + 1);
                     } finally { form.disabled = false; editor.inert = false; }
                 }, true);
                 preview.replaceChildren(node('section', { class: 'card border bg-white mt-3' }, node('div', { class: 'card-body' },
                     node('h4', { class: 'h6' }, L.review_title), node('p', { class: 'form-text' }, L.review_help),
                     reviewed.removed ? node('p', {}, L.removed) : image(base + 'preview/' + draft + '/', L.review_title),
-                    node('p', {}, reason.value), confirm)));
+                    node('p', {}, reason.value), reference(draft), confirm)));
                 confirm.focus();
             }
             const actions = node('div', { class: 'd-flex flex-wrap gap-2' },
@@ -227,7 +331,9 @@ window.createPersonPhotos = ({ node, request, labels: L }) => {
             body.append(form, preview);
         }
         if (root.isConnected) { started = true; void run(render); }
-        return { dispose, reload: () => run(reload) };
+        return { dispose, live, reload: () => run(reload), focus: () => {
+            if (live()) root.focus();
+        } };
     }
     return { mount };
 };

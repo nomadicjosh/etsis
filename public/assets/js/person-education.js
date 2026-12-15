@@ -40,7 +40,7 @@
     };
     let sequence = 0;
     window.createPersonEducation = ({ node, request, task, notify, labels: L }) => ({
-        mount(container, endpoint, { canReview = false, open = false, requestUpdate = null } = {}) {
+        mount(container, endpoint, { personId, canReview = false, open = false, requestUpdate = null } = {}) {
             const identity = `education-editor-${++sequence}`;
             const content = node('section', { id: identity, hidden: true, 'aria-label': 'Institutions attended editor' });
             const toggle = node('button', { type: 'button', class: 'btn btn-outline-primary',
@@ -77,6 +77,57 @@
                     notice.focus();
                 }
             }
+            async function receipt(version, original = null) {
+                const action = original ? original.review_status || 'details_updated' : null;
+                const response = await request(endpoint + 'receipt/', 'POST',
+                    original ? { ...original, version, action } : { version });
+                const saved = response?.receipt;
+                if (!saved) return null;
+                if (!personId || saved.person_id !== personId || saved.version !== version
+                    || !Object.hasOwn(L.receipt_actions, saved.action) || (action && saved.action !== action)
+                    || (saved.action !== 'details_updated' && !canReview)
+                    || typeof saved.recorded_at !== 'string' || !Number.isFinite(Date.parse(saved.recorded_at))) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
+                return saved;
+            }
+            function finder() {
+                const field = node('input', { type: 'number', id: identity + '-revision', required: true,
+                    class: 'form-control', min: 1, max: 2000, step: 1, inputmode: 'numeric', autocomplete: 'off' });
+                const result = node('p', { class: 'text-break', role: 'status', tabindex: '-1' });
+                const search = node('form', {}, node('label', { for: field.id, class: 'form-label' }, L.receipt_version),
+                    field, node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, L.receipt_find));
+                const panel = node('details', { class: 'mt-3' }, node('summary', {}, L.receipt_find), search, result);
+                let revision = 0;
+                const clear = () => { revision++; result.textContent = ''; };
+                panel.addEventListener('toggle', () => { if (!panel.open) clear(); });
+                field.addEventListener('input', clear);
+                search.addEventListener('submit', async event => {
+                    event.preventDefault();
+                    if (!panel.open || pending || recoveryPending() || !search.reportValidity()) return;
+                    const ticket = serial, read = ++revision, number = field.valueAsNumber;
+                    const live = () => current(ticket) && content.contains(panel) && panel.open && read === revision
+                        && field.valueAsNumber === number && !pending && !recoveryPending();
+                    if (!live()) return;
+                    result.textContent = L.receipt_reading;
+                    try {
+                        const saved = await receipt(number);
+                        if (!live()) return;
+                        result.textContent = saved ? [L.receipt_version + ' ' + number, L.receipt_actions[saved.action],
+                            new Date(saved.recorded_at).toLocaleString(), L.receipt_original].join(' · ') : L.receipt_missing;
+                    } catch (error) {
+                        if (!live()) return;
+                        if ([401, 403, 404].includes(error.status)) {
+                            serial++; record = null; draft = null; leave = () => true;
+                            content.replaceChildren(result);
+                            result.setAttribute('role', 'alert');
+                            result.textContent = L.denied;
+                        } else result.textContent = L.receipt_missing;
+                    }
+                    result.focus();
+                });
+                return { panel, clear };
+            }
             function draw(focusKey = null, retained = null) {
                 let entries = (retained?.entries || record.entries).map(entry => ({ ...entry }));
                 const feedbackDrafts = retained?.messages || new Map();
@@ -95,8 +146,12 @@
                 const add = node('button', { type: 'button', class: 'btn btn-outline-primary' }, 'Add institution');
                 const comparison = node('section', { hidden: true, class: 'mt-3 text-break' });
                 let conflict = false, comparing = false;
+                const lookup = finder();
+                const check = node('button', { type: 'button', class: 'btn btn-outline-primary', hidden: true },
+                    L.receipt_check);
+                const expected = node('p', { hidden: true }, L.receipt_pending + ' · ' + (record.version + 1));
                 const writer = window.createPrivateProfileAction({ root: form, request, task, status,
-                    onDenied: () => { record = null; draft = null; leave = () => true; },
+                    onDenied: () => { content.replaceChildren(form); record = null; draft = null; leave = () => true; },
                     onConflict: showConflict,
                 });
                 recoveryPending = () => writer.pending;
@@ -171,18 +226,30 @@
                     });
                     comparison.replaceChildren(message, refresh);
                 }
-                async function write(path, payload, control) {
-                    if (pending || conflict) return;
+                async function write(path, payload, control, checking = false) {
+                    if (pending || conflict || !form.isConnected || (checking && !writer.pending)) return;
+                    lookup.clear();
+                    lookup.panel.hidden = true;
+                    check.hidden = true;
+                    expected.hidden = false;
                     const ticket = serial;
                     let refreshed = false;
                     pending = true; toggle.disabled = true;
                     try {
                         await writer.submit(payload, control, async original => {
-                            await request(path, 'POST', original);
+                            if (checking) {
+                                try {
+                                    const saved = await receipt(original.version + 1, original);
+                                    if (!saved) throw new Error(L.receipt_missing);
+                                } catch (error) {
+                                    if ([401, 403, 404].includes(error.status)) throw error;
+                                    throw new Error(L.receipt_missing);
+                                }
+                            } else await request(path, 'POST', original);
                             if (!current(ticket)) return null;
                             try {
                                 const result = await request(endpoint);
-                                if (!valid(result, original.version)) throw Object.assign(new Error(), { status: 403 });
+                                if (!valid(result, original.version + (checking ? 1 : 0))) throw Object.assign(new Error(), { status: 403 });
                                 return result;
                             } catch (error) {
                                 if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
@@ -197,6 +264,14 @@
                         pending = false;
                         if (current(ticket)) {
                             toggle.disabled = recoveryPending();
+                            if (writer.pending && form.isConnected) {
+                                check.hidden = check.disabled = false;
+                                check.onclick = () => write(path, payload, control, true);
+                                if (checking) status.textContent = L.receipt_missing;
+                            } else {
+                                expected.hidden = true;
+                                lookup.panel.hidden = false;
+                            }
                             if (refreshed) toggle.focus();
                         }
                     }
@@ -323,7 +398,10 @@
                     }
                     return true;
                 };
-                form.append(controls, comparison); content.replaceChildren(form); paint(focusKey);
+                form.append(controls, comparison, expected, check);
+                content.replaceChildren(form, node('p', { class: 'form-text' }, L.receipt_version + ' · ' + record.version),
+                    lookup.panel);
+                paint(focusKey);
             }
             toggle.addEventListener('click', () => {
                 if (pending || recoveryPending()) return;

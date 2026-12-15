@@ -7,7 +7,6 @@ namespace Domain\DegreeAudit\Service;
 use Domain\DegreeAudit\Exception\AllocationBudgetExhaustedException;
 use Domain\DegreeAudit\ValueObject\CourseMatchStatus;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
-use Domain\DegreeAudit\ValueObject\RequirementCreditOrigin;
 
 /** Pure request-local constraints from verified work and captured predicate decisions. No publication changes. */
 final readonly class RuleAllocationCompiler
@@ -44,6 +43,7 @@ final readonly class RuleAllocationCompiler
         }
         $issues = [];
         $checks = 0;
+        $originalEvidence = $effective['reproduce_original_saved_rule_evidence'] ?? false;
         foreach ($requirements['group_details'] as $groupId => &$group) {
             $dynamic = array_filter(
                 $group['definition']['rules'],
@@ -118,10 +118,14 @@ final readonly class RuleAllocationCompiler
                         CourseMatchStatus::EvaluationDateUnknown,
                     ],
                     true,
-                );
+                ) || (!$originalEvidence && in_array($status, [
+                    CourseMatchStatus::TransferInstitutionUnknown,
+                    CourseMatchStatus::PursuitStartUnknown,
+                ], true));
                 $membership = [];
                 foreach ($dynamic as $rule) {
-                    if (!RequirementCreditOrigin::fromRule($rule)->allows($item['credit_type'])) {
+                    $decision = $captured[$rule['id']];
+                    if (!$originalEvidence && $decision === 'does_not_match') {
                         continue;
                     }
                     $cardStatus = $this->matches->cardStatus(
@@ -130,20 +134,32 @@ final readonly class RuleAllocationCompiler
                         $requirements['grade_scale'] ?? null,
                         $requirements['identical_grading_publications'] ?? [],
                     );
-                    if ($cardStatus !== null) {
-                        if (
-                            $possible && in_array($cardStatus, [CourseMatchStatus::GradeUnknown,
-                            CourseMatchStatus::ScaleUnknown, CourseMatchStatus::ScaleDiffers], true)
-                        ) {
+                    $gradeUnresolved = in_array($cardStatus, [
+                        CourseMatchStatus::GradeUnknown,
+                        CourseMatchStatus::ScaleUnknown,
+                        CourseMatchStatus::ScaleDiffers,
+                    ], true);
+                    if ($originalEvidence && $gradeUnresolved) {
+                        if ($possible) {
                             $issues[$cardStatus->value] = true;
                         }
                         continue;
                     }
-                    $decision = $captured[$rule['id']];
-                    if ($decision === 'unknown' && $possible) {
-                        $issues['rule_facts_unknown'] = true;
+                    if ($cardStatus !== null && !$gradeUnresolved) {
+                        continue;
                     }
-                    if ($decision !== 'matches') {
+                    if ($possible && ($decision === 'unknown' || $gradeUnresolved)) {
+                        if ($decision === 'unknown') {
+                            $issues['rule_facts_unknown'] = true;
+                        }
+                        if ($gradeUnresolved) {
+                            $issues[$cardStatus->value] = true;
+                        }
+                        if (!$originalEvidence && $status !== CourseMatchStatus::Candidate) {
+                            $issues[$status->value] = true;
+                        }
+                    }
+                    if ($decision !== 'matches' || $cardStatus !== null) {
                         continue;
                     }
                     $membership[] = $rule['id'];

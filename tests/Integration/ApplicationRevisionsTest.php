@@ -52,6 +52,26 @@ final class ApplicationRevisionsTest extends TestCase
         ]);
         return [$f, $id, $submission, $form->id];
     }
+    public function testOwnerReadBindsBothReferencesAndRejectsAnAmbiguousOrStaleApplicant(): void
+    {
+        [$f, $id, $submission] = $this->fixture();
+        $owner = $f->access->actor;
+        $person = $f->admissions->application($id)->personId;
+        $service = $f->applicationRevisionService();
+        $read = $service->current($id, true, expectedOwner: $person);
+        self::assertSame($id->value, $read['application_id']);
+        self::assertSame($submission->value, $read['submission_id']);
+        $other = $f->legacyPerson($f->user(), 'Fictional', 'Other');
+        try {
+            $service->current($id, true, expectedOwner: $other->id);
+            self::fail('A stale applicant page received answers.');
+        } catch (AccessDeniedException) {
+            $f->sql->update('sis_persons', ['owner_user_id' => $owner->value], ['id' => $other->id->value]);
+        }
+        $this->expectException(AccessDeniedException::class);
+        $service->current($id, true, expectedOwner: $person);
+    }
+
     private function request(SisFixture $f, EntityId $id): array
     {
         $s = $f->applicationRevisionService();
@@ -190,10 +210,11 @@ final class ApplicationRevisionsTest extends TestCase
         $this->request($f, $id);
         $review = $this->submit($f, $id);
         $f->access->actor = $other;
-        foreach (["view", "review", "commit"] as $action) {
+        foreach (["view", "review", "commit", "receipt"] as $action) {
             try {
                 match ($action) {
                     "view" => $s->current($id, true),
+                    "receipt" => $s->findReceipt($id, $review['reference'], true),
                     "review" => $this->submit($f, $id),
                     "commit" => $s->commit($id, $review["review_token"], true),
                 };
@@ -221,6 +242,7 @@ final class ApplicationRevisionsTest extends TestCase
             ["instructions" => "Fictional first correction."],
             false,
         );
+        self::assertNull($s->findReceipt($id, $r['reference'], false));
         $request = $s->commit($id, $r["review_token"], false);
         $first = $this->submit($f, $id);
         $done = $s->commit($id, $first["review_token"], true);
@@ -235,6 +257,15 @@ final class ApplicationRevisionsTest extends TestCase
         $f->matriculate($id);
         $f->clock->time = $f->clock->now()->modify("+1 day");
         $events = $f->sql->rows("sis_history_events");
+        $saved = $s->findReceipt($id, strtolower($first['reference']), true);
+        self::assertSame(['application_id', 'reference', 'status', 'at'], array_keys($saved));
+        self::assertSame('submitted', $saved['status']);
+        self::assertSame($done['submitted_at'], $saved['at']);
+        self::assertSame($first['reference'], $saved['reference']);
+        self::assertSame('requested', $s->findReceipt($id, $r['reference'], false)['status']);
+        self::assertNull($s->findReceipt($id, $first['reference'], false));
+        self::assertNull($s->findReceipt($id, $r['reference'], true));
+        self::assertNull($s->findReceipt($id, $done['revision_id'] . substr($later['reference'], 26), true));
         self::assertSame($request, $s->commit($id, $r["review_token"], false));
         self::assertSame($done, $s->commit($id, $first["review_token"], true));
         self::assertSame(
@@ -350,9 +381,11 @@ final class ApplicationRevisionsTest extends TestCase
     public function testTamperedRetainedAnswerArtifactsPreventBothReadsAndLaterAdmissionsDecisions(): void
     {
         [$f, $id] = $this->fixture();
-        $this->request($f, $id);
         $s = $f->applicationRevisionService();
-        $done = $s->commit($id, $this->submit($f, $id)["review_token"], true);
+        $request = $s->review($id, 'request', ['instructions' => 'Fictional request.'], false);
+        $s->commit($id, $request['review_token'], false);
+        $review = $this->submit($f, $id);
+        $done = $s->commit($id, $review['review_token'], true);
         $r = $f->sql->one("sis_application_revisions", [
             "id" => $done["revision_id"],
         ]);
@@ -371,9 +404,13 @@ final class ApplicationRevisionsTest extends TestCase
             ],
             ["id" => $done["revision_id"]],
         );
-        foreach (["read", "decide"] as $action) {
+        foreach (['read', 'decide', 'receipt', 'request'] as $action) {
             try {
-                if ($action === "read") {
+                if ($action === 'receipt') {
+                    $s->findReceipt($id, $review['reference'], true);
+                } elseif ($action === 'request') {
+                    $s->findReceipt($id, $request['reference'], false);
+                } elseif ($action === 'read') {
                     $s->current($id, true);
                 } else {
                     $f->decisionService()->review(
@@ -405,6 +442,8 @@ final class ApplicationRevisionsTest extends TestCase
             false,
         );
         $done = $s->commit($id, $cancel["review_token"], false);
+        self::assertSame('cancelled', $s->findReceipt($id, $cancel['reference'], false)['status']);
+        self::assertNull($s->findReceipt($id, $cancel['reference'], true));
         $next = $this->request($f, $id);
         self::assertSame(
             $done,

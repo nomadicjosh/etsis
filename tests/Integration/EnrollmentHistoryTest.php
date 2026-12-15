@@ -168,6 +168,9 @@ final class EnrollmentHistoryTest extends TestCase
 
         $history = $this->history($f);
         $result = $history->student($student->id, enrollment: $original->id);
+        self::assertSame($student->id->value, $result['student_id']);
+        self::assertSame($original->id->value, $result['enrollment_id']);
+        self::assertNull($result['after']);
         self::assertNull($result['next_after']);
         self::assertCount(1, $result['items']);
         self::assertSame($original->id->value, $result['items'][0]['enrollment_id']);
@@ -179,8 +182,15 @@ final class EnrollmentHistoryTest extends TestCase
             $result['items'][0]['items'][1]['closure_policy'],
         );
         $empty = ['items' => [], 'next_after' => null];
-        self::assertSame($empty, $history->student($student->id, enrollment: EntityId::generate()));
-        self::assertSame($empty, $history->student($other->id, enrollment: $original->id));
+        $unknown = EntityId::generate();
+        self::assertSame(
+            ['student_id' => $student->id->value, 'after' => null, 'enrollment_id' => $unknown->value] + $empty,
+            $history->student($student->id, enrollment: $unknown),
+        );
+        self::assertSame(
+            ['student_id' => $other->id->value, 'after' => null, 'enrollment_id' => $original->id->value] + $empty,
+            $history->student($other->id, enrollment: $original->id),
+        );
         self::assertSame($before, array_map($f->sql->rows(...), [
             'sis_history_events', 'sis_enrollments', 'sis_academic_credits',
         ]));

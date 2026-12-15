@@ -31,6 +31,8 @@ async function fixture(page, mode = "retry", quantity = null, ceus = null, offer
             ];
         else if (path.endsWith("/record/"))
             result = {
+                id: id(1),
+                person_id: id(35),
                 given_name: "Alex",
                 family_name: "Example",
                 institutional_id: "FICTIONAL",
@@ -38,7 +40,8 @@ async function fixture(page, mode = "retry", quantity = null, ceus = null, offer
                 primary_program: { code: "BA", title: "Fictional program" },
                 entry_term: { code: "26/FA" },
             };
-        else if (path.endsWith("/registration-history/"))
+        else if (path.endsWith("/registration-history/")) {
+            Object.assign(result, { student_id: id(1), after: data.after || null, enrollment_id: data.enrollment_id || null });
             result.items = [
                 {
                     student_id: id(1), enrollment_id: id(2),
@@ -75,7 +78,7 @@ async function fixture(page, mode = "retry", quantity = null, ceus = null, offer
                     ],
                 },
             ];
-        else if (path.endsWith("/reinstatement/review/")) {
+        } else if (path.endsWith("/reinstatement/review/")) {
             reviews++;
             result = {
                 operation_id: id(reviews + 10),

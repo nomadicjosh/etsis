@@ -103,6 +103,7 @@ return [
     'evaluation_not_found' => trans('No recorded evaluation was found for this selection.'),
     'evaluation_lookup_failed' => trans('This evaluation could not be read. Retry the same selection.'),
     'view_evaluation' => trans('View recorded evaluation'),
+    'view_conferral_evaluation' => trans('View evaluation used for this conferral'),
     'verify_evaluation' => trans('Verify recorded calculation'),
     'progress_reference_label' => trans('Saved degree progress reference (optional)'),
     'progress_reference' => trans('Saved degree progress reference: {reference}'),
@@ -144,6 +145,24 @@ return [
         'courses' => trans('{count} required courses'),
         'credits' => trans('{count} required credits'),
         'coverage' => trans('{courses} courses / {credits} credits in the recorded placement.'),
+        'exceptions' => [
+            'minimum' => trans('The approved reduction changed the published minimum from {published} to {required}.'),
+            'group_minimums' => [
+                'min_credits_milli' => trans('Group credit minimum reduced from {published} to {required}.'),
+                'min_courses' => trans('Group course count reduced from {published} to {required}.'),
+                'min_gpa_milli' => trans('Group GPA minimum reduced from {published} to {required}.'),
+                'min_course_grade_points_milli' => trans(
+                    'Group minimum grade points per course reduced from {published} to {required}.'
+                ),
+            ],
+            'waivers' => trans(
+                'Courses waived in this group: {count}. Waivers grant no credit and leave group minimums unchanged.'
+            ),
+            'substitutions' => trans(
+                'Placements using approved substitutions in this group: {count}.'
+            ),
+            'course_publication_acceptances' => trans('Placements using an approved course publication: {count}.'),
+        ],
         'no_coverage' => trans('Placement not established.'),
         'statuses' => [
             'satisfied' => trans('Satisfied'),

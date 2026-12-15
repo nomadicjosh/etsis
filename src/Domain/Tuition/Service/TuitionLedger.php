@@ -7,6 +7,7 @@ namespace Domain\Tuition\Service;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
@@ -28,6 +29,36 @@ final readonly class TuitionLedger
         public TuitionRepository $records,
         private HistoricalEventStore $history,
     ) {
+    }
+
+    public function decisionEvidence(
+        TuitionBill $root,
+        EntityId $bill,
+        EntityId $operation,
+        EntityId $actor,
+        HistoricalEventEvidence $evidence,
+    ): ?array {
+        $receipt = $root->receipt($operation->value);
+        if ($receipt === null || $receipt['actor'] !== $actor->value) {
+            return null;
+        }
+        $events = $evidence->operationEvents($operation);
+        $stored = $events[0] ?? null;
+        if (
+            $stored === null || count($events) !== 1 || !$stored->event instanceof TuitionBillActionWasRecorded
+            || (string) $stored->event->aggregateId() !== $bill->value
+            || $stored->operation?->value !== $operation->value
+            || $stored->context->actor?->value !== $actor->value
+            || $stored->context->correlation?->value !== $operation->value
+            || $stored->context->origin !== 'command'
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $payload = $stored->event->payload();
+        if ($payload['intent'] !== $receipt['intent'] || $payload['operation_id'] !== $operation->value) {
+            throw new CorruptHistoryException();
+        }
+        return [$payload, $stored];
     }
 
     public static function assignmentId(string $scope, EntityId $id): EntityId

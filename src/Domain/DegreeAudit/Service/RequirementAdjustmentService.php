@@ -18,6 +18,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -143,8 +144,25 @@ final readonly class RequirementAdjustmentService
                 unset($component);
             }
         }
+        $alternatives = [];
+        foreach ($components as $component) {
+            $effective = $component['effective'];
+            foreach ($effective['substitutions'] as $course => $replacement) {
+                $id = $replacement['course_id'];
+                if (in_array($id, $effective['excluded_course_ids'] ?? [], true)) {
+                    continue;
+                }
+                $detail = $publications[$id . ':' . $replacement['version_id']] ?? throw new CorruptHistoryException();
+                $alternatives[$component['requirements']['version_id']][$course] = [
+                    'course_id' => $id,
+                    'code' => $detail['code'],
+                    'title' => $detail['title'],
+                    'group_id' => $effective['placements'][$id]['group_id'] ?? null,
+                ];
+            }
+        }
         return $all + ["components" => $components, "routes" => $routes, "routing_changed" => $stale,
-            "adjustment_version" => $state->playhead()];
+            "adjustment_version" => $state->playhead(), 'approved_alternatives' => $alternatives];
     }
 
     /**
@@ -626,6 +644,92 @@ final readonly class RequirementAdjustmentService
             return $receipt;
         });
     }
+
+    /** Recover one original decision without disclosing the approval narrative or resubmitting the review. */
+    public function receipt(
+        EntityId $student,
+        EntityId $assignment,
+        EntityId $operation,
+        ?EntityId $specialization = null,
+    ): ?array {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($student, $assignment, $operation, $specialization, $actor) {
+            $this->students->lock($student);
+            $budget = new HistoryReadBudget();
+            $parent = $this->curriculum->resolve($student, $assignment, $budget, $specialization);
+            $found = null;
+            $approval = null;
+            $inspect = static function (
+                StoredEvent $stored,
+                RequirementAdjustments $prior,
+            ) use (
+                $operation,
+                $actor,
+                $specialization,
+                &$found,
+                &$approval,
+            ): void {
+                if (
+                    $stored->operation?->value !== $operation->value ||
+                    $stored->context->actor?->value !== $actor->value
+                ) {
+                    return;
+                }
+                $payload = $stored->event->payload();
+                $grant = $stored->event instanceof RequirementAdjustmentWasGranted;
+                $id = $payload['adjustment_id'];
+                $original = $grant ? $payload : $prior->active()[$id] ?? null;
+                $definition = $original['definition'] ?? null;
+                if (
+                    $found !== null || $definition === null ||
+                    ($grant ? $id : $payload['decision_id']) !== $operation->value ||
+                    $stored->context->correlation?->value !== $operation->value
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                if (
+                    $specialization !== null && $definition['kind'] !== 'waiver' &&
+                    ($definition['component']['specialization_id'] ?? null) !== $specialization->value
+                ) {
+                    return;
+                }
+                $approval = $original;
+                $found = [
+                    'operation_id' => $operation->value,
+                    'adjustment_id' => $id,
+                    'action' => $grant ? 'grant' : 'revoke',
+                    'kind' => $definition['kind'],
+                    'version' => $stored->event->playhead(),
+                    'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+                    'effective_at' => $stored->context->effectiveAt->format(DATE_ATOM),
+                ];
+            };
+            $state = $this->state($assignment, $parent, $budget, $inspect);
+            $this->assertActor($actor);
+            if ($found === null) {
+                return null;
+            }
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $publications = [];
+            $found += $this->labels($approval, $publications, $budget);
+            if ($found['kind'] === 'minimum') {
+                $found += array_intersect_key(
+                    $approval['definition'],
+                    array_flip(['minimum', 'original_milli', 'required_milli']),
+                );
+            }
+            $this->audit->record($actor, 'degree.exception_receipt', $assignment);
+            $this->assertActor($actor);
+            return $found + [
+                'student_id' => $student->value,
+                'assignment_id' => $assignment->value,
+                'active' => isset($state->active()[$found['adjustment_id']]),
+            ];
+        });
+    }
+
     /**
      * @return array<string, mixed>
      * @throws TypeException
@@ -1553,6 +1657,7 @@ final readonly class RequirementAdjustmentService
         EntityId $assignment,
         array $parent,
         ?HistoryReadBudget $budget = null,
+        ?\Closure $beforeEvent = null,
     ): RequirementAdjustments {
         $budget ??= new HistoryReadBudget();
         $s = $this->stream($assignment);
@@ -1561,6 +1666,7 @@ final readonly class RequirementAdjustmentService
         do {
             $page = $budget->page($this->history, $s, $cursor);
             foreach ($page->events as $stored) {
+                $beforeEvent?->__invoke($stored, $state);
                 $state->acceptHistorical($stored->event);
             }
             $cursor = $page->nextCursor;

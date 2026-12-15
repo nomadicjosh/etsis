@@ -224,7 +224,7 @@ window.createWorkspaceSurfaces = function (ui) {
                     type: "button",
                     class: "btn btn-outline-secondary btn-sm record-task-return",
                     onclick: (event) => {
-                        if (record && content.isConnected)
+                        if (record && content.isConnected && navigation.contains(event.currentTarget))
                             return task(record.run, event.currentTarget);
                     },
                 },

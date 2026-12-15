@@ -97,6 +97,8 @@ final readonly class AcademicTimetableService
             $class = ['id' => $id->value, 'code' => $data['section_code'] ?? $section['code'],
                 'course_code' => $section['course_code'], 'title' => $section['course_title'],
                 'learning' => $section['learning'], 'teaching' => $section['teaching'],
+                ...(!$calendar && isset($section['enrollment_id'])
+                    ? ['enrollment_id' => $section['enrollment_id']] : []),
                 'schedule_status' => $data === null ? 'unpublished'
                     : ($data['meetings'] === [] ? 'unscheduled' : 'published')];
             $classes[] = $class;
@@ -159,8 +161,11 @@ final readonly class AcademicTimetableService
             );
         }
         $this->owner($owner);
+        $revision = hash('sha256', json_encode([
+            $owner->value, $selected, $result['from'], $result['through'], $view, $result['timezone'], $source,
+        ], JSON_THROW_ON_ERROR));
         return $result + ['overlaps' => $overlaps->summary, 'today' => $now->format('Y-m-d'),
-            'term' => $selected, 'classes' => $classes];
+            'term' => $selected, 'classes' => $classes, 'revision' => $revision];
     }
 
     private function owner(EntityId $expected): void

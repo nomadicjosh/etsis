@@ -199,7 +199,7 @@ if (
 $creditOwner = $sis->user();
 $creditStudent = $sis->student($creditOwner);
 $creditSection = $sis->section(20, 10001);
-$sis->service->register($creditStudent->id, $creditSection->id, true);
+$creditEnrollment = $sis->service->register($creditStudent->id, $creditSection->id, true);
 $creditPolicyInput = ['version' => 0,
     'windows' => [['through' => null, 'grade_code' => 'W', 'credit_basis_points' => 5000]],
     'reason' => 'Fictional finance-approved withdrawal schedule.'];
@@ -222,7 +222,11 @@ $sis->clock->time = new DateTimeImmutable('2026-08-20T12:00:00-07:00');
 $sis->access->actor = $creditOwner;
 $sis->access->staff = false;
 $sis->access->grants = [];
-$creditInput = ['student_id' => $creditStudent->id->value, 'section_id' => $creditSection->id->value];
+$creditInput = [
+    'student_id' => $creditStudent->id->value,
+    'section_id' => $creditSection->id->value,
+    'enrollment_id' => $creditEnrollment->id->value,
+];
 $creditReviewResponse = $teachingPost('/portal/api/drop-review/', $creditInput);
 $creditReview = json_decode((string) $creditReviewResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if (

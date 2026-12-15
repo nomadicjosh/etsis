@@ -26,7 +26,7 @@ final class PortalPaymentsTest extends TestCase
         $c = new CampusFixture();
         $student = $c->sis->student();
         $c->sis->service->register($student->id, $c->sis->section(fee: 12345)->id);
-        return [$c, new EntityId($c->service->me()['accounts'][0]['id'])];
+        return [$c, new EntityId($c->service->accountOverview()['accounts'][0]['id'])];
     }
 
     public function testCheckoutUsesServerBalanceAndReusesOneEncryptedSessionAcrossRetriesAndTabs(): void

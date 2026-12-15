@@ -52,6 +52,11 @@ final class PaymentPlanTest extends TestCase
         self::assertSame($before, $s->sql->rows("sis_account_entries"));
         self::assertSame($invoice, $s->tuition()->bill($f["bill"])["invoices"]);
         $owner = $s->paymentPlans()->show($f["bill"], "owner");
+        $bill = $s->tuition()->bill($f['bill']);
+        foreach (['student_id', 'term_id'] as $key) {
+            self::assertSame($bill[$key], $r[$key]);
+            self::assertArrayNotHasKey($key, $owner);
+        }
         self::assertArrayNotHasKey("account_id", $owner);
         self::assertArrayNotHasKey("source_id", $owner["plan"]["sources"][0]);
     }
@@ -140,6 +145,13 @@ final class PaymentPlanTest extends TestCase
             "Fictional cancellation.",
         );
         $service->confirm($cancel["review_token"]);
+        $operation = new EntityId($accepted['operation_id']);
+        $original = $service->receipt($f['bill'], $operation, 'staff');
+        self::assertSame('active', $original['action']);
+        self::assertSame($accepted['definition']['remaining_minor'], $original['scheduled_minor']);
+        self::assertNull($service->receipt($f['bill'], $operation, 'owner'));
+        $cancelled = $service->receipt($f['bill'], new EntityId($cancel['operation_id']), 'staff');
+        self::assertSame('cancelled', $cancelled['action']);
         $s->clock->time = $s->clock->now()->modify("+2 days");
         self::assertSame(
             "plans",
@@ -174,7 +186,11 @@ final class PaymentPlanTest extends TestCase
         $pending = $service->show($f["bill"], "owner");
         self::assertNull($pending["plan"]);
         self::assertSame("pending", $pending["request"]["status"]);
-        self::assertCount(1, $service->requests()["items"]);
+        $queue = $service->requests();
+        self::assertCount(1, $queue["items"]);
+        self::assertNull($queue["after"]);
+        self::assertSame($request->value, $queue["items"][0]["request_id"]);
+        self::assertSame($service->show($f["bill"])["account_id"], $queue["items"][0]["account_id"]);
         self::assertFalse($pending["can_request"]);
         $q = $service->quote($f["bill"], "default", null);
         $r = $service->reviewPlan(
@@ -225,6 +241,18 @@ final class PaymentPlanTest extends TestCase
             $owner["request"]["decision_note"],
         );
         $this->request($f);
+        $original = $service->receipt($f['bill'], $request, 'owner');
+        self::assertSame('submitted', $original['action']);
+        self::assertSame($request->value, $original['request_id']);
+        self::assertArrayNotHasKey('note', $original);
+        self::assertArrayNotHasKey('student_id', $original);
+        self::assertNull($service->receipt($f['bill'], $request, 'staff'));
+        $operation = new EntityId($r['operation_id']);
+        self::assertNull($service->receipt($f['bill'], $operation, 'owner'));
+        $decline = $service->receipt($f['bill'], $operation, 'staff');
+        self::assertSame('declined', $decline['action']);
+        self::assertSame($request->value, $decline['request_id']);
+        self::assertArrayNotHasKey('decision_note', $decline);
         $f["s"]->clock->time = $f["s"]->clock->now()->modify("+2 days");
         $service->confirm($r["review_token"]);
         self::assertSame(

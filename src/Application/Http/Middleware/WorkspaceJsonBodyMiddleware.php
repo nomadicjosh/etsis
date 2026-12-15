@@ -30,6 +30,15 @@ final readonly class WorkspaceJsonBodyMiddleware implements MiddlewareInterface
         $raw = null;
         if ($type === 'application/json') {
             $raw = $this->readBounded($request->getBody(), $maximum);
+        } elseif ($type === 'multipart/form-data') {
+            // PHP already separated uploaded files. Decode only the sole metadata field.
+            $fields = $request->getParsedBody();
+            if (is_array($fields) && array_key_exists('_workspace_json', $fields)) {
+                if (count($fields) !== 1 || !is_string($fields['_workspace_json'])) {
+                    throw new InvalidArgumentException('Invalid workspace request.');
+                }
+                $raw = $fields['_workspace_json'];
+            }
         } elseif ($type === 'application/x-www-form-urlencoded') {
             // A single form string avoids the router's eager, scalar-incompatible JSON parser.
             // Decode from the stream for PUT/PATCH/DELETE too; PHP only populates $_POST for POST.

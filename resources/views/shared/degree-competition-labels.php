@@ -6,8 +6,8 @@ use function Codefy\Framework\Helpers\trans_html;
 
 return [
     'limited' => trans_html(
-        'Additional shared-course explanations check three- and four-group combinations within a limit '
-        . 'of 512 comparisons. Larger or unchecked combinations may require registrar review.'
+        'Additional shared-course explanations check smaller groups of requirements within a limit '
+        . 'of 512 comparisons. Unchecked combinations may require registrar review.'
     ),
     'limit_heading' => trans_html('Shared coursework review'),
     'back_progress' => trans_html('Back to progress review'),

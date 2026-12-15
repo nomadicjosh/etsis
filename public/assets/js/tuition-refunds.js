@@ -32,14 +32,19 @@ window.createTuitionRefunds = function (ui) {
             return result;
         });
     }
+    const matchesBill = (item, source) => /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item?.student_id)
+        && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.term_id)
+        && (!source || item.student_id === source.student_id && item.term_id === source.term_id && item.currency === source.currency);
     const currentCase = (body, id, original = null) => read(body, `${encodeURIComponent(id)}/`, "GET", undefined,
-        r => r.id === id && (!original || r.bill_id === original.bill_id && r.currency === original.currency));
+        r => r?.id === id && matchesBill(r, original) && (!original || r.bill_id === original.bill_id));
     const currentPolicy = (body, id) => read(body, `policies/${encodeURIComponent(id)}/`, "GET", undefined, r => r.id === id);
     const currentAssignment = (body, scope, id) => read(body, `assignment/?${new URLSearchParams({ scope, scope_id: id })}`,
         "GET", undefined, r => r.scope === scope && r.scope_id === id);
     function review(body, form, send, describe, done, options) {
         window.mountPrivateReviewForm({ node, task, button, root: body, form, controls: controls(body), labels: L,
-            send, comparison: result => [card(L.review_title, ...describe(result.definition), text(result.reason))],
+            send, comparison: result => [card(L.review_title, ...describe(result.definition), text(result.reason),
+                ...(options?.checkSaved && result.operation_id ? [node('p', { class: 'text-break' }, L.receipt_reference + ' · ',
+                    node('code', { class: 'text-body' }, result.operation_id)), text(L.receipt_help)] : []))],
             commit: proof => request(url + "confirm/", "POST", { review_token: proof }),
             saved: async current => { ui.notify?.(L.saved); await done(current); }, ...options,
         });
@@ -64,6 +69,7 @@ window.createTuitionRefunds = function (ui) {
                 || !date(value.anchor_on) || !amount(value.basis_points) || value.basis_points > 10000
                 || !Array.isArray(value.lines) || value.lines.length > 100
                 || !value.lines.every(item => label(item?.name) && amount(item.minor)
+                    && (item.invoice_id === undefined || shared.id(item.invoice_id))
                     && (value.status === 'approved' ? amount(item.approved_minor) && item.approved_minor <= item.minor
                         : item.approved_minor === null))) return false;
             const proposed = value.lines.reduce((sum, item) => sum + item.minor, 0);
@@ -78,7 +84,8 @@ window.createTuitionRefunds = function (ui) {
                 const params = new URLSearchParams({ bill_id: bill });
                 if (target.after !== null) params.set('after', target.after);
                 return v.run(`refunds/?${params}`, response =>
-                    shared.page(response?.items, response?.next_after, target, row, true), response => {
+                    response?.bill_id === bill && response.after === target.after
+                    && shared.page(response.items, response.next_after, target, row, true), response => {
                     v.content.replaceChildren(text(L.intro),
                         ...response.items.map(item => card(`${item.student_label} · ${item.section_label}`,
                             text(`${item.effective_on} · ${L[item.status]}`),
@@ -90,7 +97,7 @@ window.createTuitionRefunds = function (ui) {
             };
             v.start(() => readPage(source, selected));
         }
-        function details(selected, source) {
+        function details(selected, source, focusLine = null) {
             const v = shared.view(body, () => listing(source, selected), L.back_credits, L.title);
             const load = () => v.run(`refunds/${selected}/`, response => valid(response, selected), r => {
                 const proposed = r.lines.reduce((sum, item) => sum + item.minor, 0);
@@ -102,47 +109,96 @@ window.createTuitionRefunds = function (ui) {
                 ];
                 v.content.replaceChildren(card(`${r.student_label} · ${r.section_label}`, text(r.term_label), facts(summary)),
                     text(L.intro), text(L.no_reprice),
-                    ...r.lines.map(item => card(item.name, facts([
+                    ...r.lines.map((item, index) => card(item.name, facts([
                         [L.owner_line_proposed, money(item.minor, currency)],
                         ...(r.status === 'approved' ? [[L.owner_line_approved, money(item.approved_minor, currency)]] : []),
-                    ]))));
+                    ]), ...(item.invoice_id && ui.openInvoice ? [v.button(L.open_invoice, () => {
+                        v.retire();
+                        return ui.openInvoice(item.invoice_id, () => details(selected, source, index), body);
+                    }, false, { 'data-credit-invoice-line': index })] : []))));
                 v.controls.replaceChildren(v.button(ui.billingLabels.owner_refresh, load));
                 v.say(ui.billingLabels.owner_loaded);
+                if (focusLine !== null) {
+                    (v.content.querySelector(`[data-credit-invoice-line="${focusLine}"]`) || v.status).focus();
+                    focusLine = null;
+                }
             }, load);
             v.start(load);
         }
         listing({ ...shared.first(), after });
     }
-    async function list(back, bill = null, after = null, ownerCurrency = null) {
+    async function list(back, bill = null, after = null, ownerCurrency = null, original = null) {
         if (!ui.staff) return ownerList(back, bill, after, ownerCurrency);
-        const body = ui.open(L.title); body.append(actions(button(L.back, back, "arrow-left")), text(L.intro));
+        const body = ui.open(L.title, original?.student_id); body.append(actions(button(L.back, back, "arrow-left")), text(L.intro));
         const params = new URLSearchParams(); if (bill) params.set("bill_id", bill); if (after) params.set("after", after);
-        const result = await read(body, `?${params}`);
+        const result = await read(body, `?${params}`, 'GET', undefined, page =>
+            page?.bill_id === bill && page.after === after && Array.isArray(page.items) && page.items.length <= 20
+            && page.items.every(row => matchesBill(row, original) && (!bill || row.bill_id === bill)));
         if (!active(body)) return;
+        const privacy = !original && window.createStudentPrivacyChecks(ui, body, active);
+        if (privacy) body.append(privacy.panel);
         for (const row of result.items) body.append(card(`${row.student_label} · ${row.section_label}`,
-            text(`${row.effective_on} · ${L[row.status]}`), button(L.view, () => detail(row.id, () => list(back, bill, after)), "receipt")));
+            text(`${row.effective_on} · ${L[row.status]}`), privacy ? privacy.button(row.student_id, row.student_label) : null,
+            button(L.view, () => detail(row.id, () => list(back, bill, after, null, original), null, row), "receipt")));
         if (!result.items.length) body.append(text(L.empty));
-        if (result.next_after) body.append(button(L.more, () => list(back, bill, result.next_after), "chevron-right"));
+        if (result.next_after) body.append(button(L.more, () => list(back, bill, result.next_after, null, original), "chevron-right"));
     }
-    async function detail(id, back, observed = null) {
+    async function receipt(body, r, operation, review = null) {
+        const { receipt: saved } = await read(body, r.id + '/receipt/', 'POST', { operation_id: operation }, response => {
+            const item = response?.receipt;
+            if (item === null) return true;
+            if (!matchesBill(item, r) || item.case_id !== r.id || item.bill_id !== r.bill_id
+                || item.operation_id !== operation || !Number.isFinite(Date.parse(item.recorded_at))
+                || !['approved', 'declined'].includes(item.status) || !Array.isArray(item.lines)
+                || item.lines.length !== r.lines.length || new Set(item.lines.map(l => l?.source_id)).size !== r.lines.length
+                || (r.status !== 'pending' && item.status !== r.status)) return false;
+            if (review && (review.definition.case_id !== r.id
+                || item.status !== (review.definition.action === 'approve' ? 'approved' : 'declined'))) return false;
+            return r.lines.every(source => {
+                const line = item.lines.find(l => l?.source_id === source.source_id);
+                return Number.isSafeInteger(line?.minor) && line.minor >= 0 && line.minor <= source.minor
+                    && (item.status !== 'declined' || line.minor === 0)
+                    && (!review || review.definition.lines.find(l => l.source_id === source.source_id)?.minor === line.minor);
+            });
+        });
+        if (!saved) throw new Error(L.receipt_missing);
+        return saved;
+    }
+    function showReceipt(r, saved, back) {
+        const body = ui.open(L.receipt_title, r.student_id);
+        const heading = node('h3', { class: 'h5', tabindex: '-1' }, L[saved.status]);
+        body.append(heading, text(L.receipt_history), card(r.student_label + ' · ' + r.section_label, text(r.term_label), facts([
+            [L.receipt_reference, saved.operation_id],
+            [L.receipt_date, new Date(saved.recorded_at).toLocaleString()],
+            [L.actual, money(saved.lines.reduce((sum, l) => sum + l.minor, 0), saved.currency)],
+            ...saved.lines.map(l => [r.lines.find(source => source.source_id === l.source_id).name, money(l.minor, saved.currency)]),
+        ])), button(L.receipt_back, () => back(), 'arrow-left'));
+        heading.focus();
+    }
+    async function detail(id, back, observed = null, original = null) {
         const body = ui.open(L.title); body.append(button(L.back, back, "arrow-left"));
-        const r = observed ?? await currentCase(body, id); if (!active(body)) return;
+        const r = observed ?? await currentCase(body, id, original); if (!active(body)) return;
+        ui.setStudentPrivacy(body, r.student_id);
         body.append(card(`${r.student_label} · ${r.section_label}`, text(r.term_label), facts([
             [L.status, L[r.status]], [L.select_policy, r.policy_name], [L.effective, r.effective_on],
             [L.anchor, r.anchor_on], [L.basis_points, `${r.basis_points / 100}%`],
             [L.proposed, money(r.lines.reduce((sum, l) => sum + l.minor, 0), r.currency)],
             ...(r.decision_minor === null ? [] : [[L.actual, money(r.decision_minor, r.currency)]])])), text(L.no_reprice));
         if (ui.staff && ui.openBill) body.append(actions(button(L.open_bill,
-            () => ui.openBill(r.bill_id, () => detail(id, back)), "receipt")));
+            () => ui.openBill(r.bill_id, () => detail(id, back, null, r), r), "receipt")));
         for (const line of r.lines) body.append(card(line.name, text(money(line.minor, r.currency)),
             ...(ui.staff && ui.openInvoice && line.invoice_id ? [button(L.open_invoice,
-                () => ui.openInvoice(line.invoice_id, () => detail(id, back)), "file-earmark-text")] : [])));
+                () => ui.openInvoice(line.invoice_id, () => detail(id, back, null, r), { ...r, id: r.bill_id }), "file-earmark-text")] : [])));
+        if (ui.staff && ui.can('sis:finance:post') && r.status !== 'not_due') body.append(window.privateReceiptFinder({
+            node, task, body, labels: L, read: operation => receipt(body, r, operation),
+            show: saved => showReceipt(r, saved, () => detail(id, back, null, r)),
+        }));
         if (ui.staff && ui.can("sis:finance:post") && r.status === "pending") body.append(actions(
-            button(L.approve, () => decide(r, false, current => detail(id, back, current)), "check2-circle"),
-            button(L.decline, () => decide(r, true, current => detail(id, back, current)), "x-circle")));
+            button(L.approve, () => decide(r, false, current => detail(id, back, current, r)), "check2-circle"),
+            button(L.decline, () => decide(r, true, current => detail(id, back, current, r)), "x-circle")));
     }
     async function decide(r, decline, back, draft = null) {
-        const body = ui.open(decline ? L.decline : L.approve); body.append(button(L.back, () => back(), "arrow-left"), text(L.no_reprice));
+        const body = ui.open(decline ? L.decline : L.approve, r.student_id); body.append(button(L.back, () => back(), "arrow-left"), text(L.no_reprice));
         const fields = [["reason", L.reason, "textarea"]], form = await ui.buildForm(fields, { reason: draft?.reason || "" });
         if (!active(body)) return;
         form.dataset.currency = r.currency; const lines = [];
@@ -161,6 +217,11 @@ window.createTuitionRefunds = function (ui) {
             action: decline ? "decline" : "approve", ...capture() }),
         d => d.lines.map(l => card(r.lines.find(line => line.source_id === l.source_id).name, text(money(l.minor, r.currency)))), back, {
             capture, current: () => currentCase(body, r.id, r),
+            checkSaved: {
+                label: L.receipt_check, failed: L.receipt_missing,
+                read: review => receipt(body, r, review.operation_id, review),
+                show: saved => showReceipt(r, saved, back),
+            },
             refresh: async draft => {
                 const current = await currentCase(body, r.id, r);
                 if (active(body)) await (current.status === "pending" ? decide(current, decline, back, draft) : back(current));

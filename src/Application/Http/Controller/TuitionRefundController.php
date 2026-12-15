@@ -97,6 +97,7 @@ final readonly class TuitionRefundController
             ),
         );
     }
+
     public function ownerCases(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
@@ -112,6 +113,13 @@ final readonly class TuitionRefundController
     {
         return $this->json($this->service->case(new EntityId($id)));
     }
+
+    public function decisionReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $operation = FormInput::from($request)->id('operation_id');
+        return $this->json(['receipt' => $this->service->decisionReceipt(new EntityId($id), $operation)]);
+    }
+
     public function ownerCase(string $id): ResponseInterface
     {
         return $this->json($this->service->case(new EntityId($id), "owner"));

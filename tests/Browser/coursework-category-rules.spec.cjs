@@ -30,6 +30,8 @@ async function fixture(page, { reject = false, many = false } = {}) {
             }
             result = saved;
         }
+        if (path.includes('/context/roster/')) result.roster_scope = { section_id: path.split('/').at(-2),
+            after: data?.after || null, search: data?.search || '', grade_status: data?.grade_status || 'all' };
         await route.fulfill({ json: result });
     });
     await page.goto('/admin/');

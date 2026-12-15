@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Audit\Repository\ActorDirectory;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\Enum\AccountEntryAction;
 use Domain\Finance\Enum\EntryType;
 use Domain\Finance\Enum\PaymentMethod;
 use Domain\Finance\Service\AccountEntryHistory;
@@ -145,6 +146,10 @@ final class AccountPaymentDetailsTest extends TestCase
         self::assertSame(-1000, $review["resulting_balance_minor"]);
         self::assertSame("FICT-OLD", $review["previous_payment_details"]["reference"]);
         $result = $service->commitPaymentDetails($id, $op, $review["review_token"]);
+        self::assertSame(
+            $result,
+            $service->decisionReceipt(AccountEntryAction::PaymentDetails, $id, $op, $review["review_token"]),
+        );
         self::assertSame("receipt_corrected", $result["status"]);
         self::assertSame(-1000, $result["balance_minor"]);
         $projection["position"] = 3;

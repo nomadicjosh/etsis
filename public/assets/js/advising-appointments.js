@@ -3,12 +3,13 @@
     'use strict';
     let sequence = 0;
     window.createAdvisingAppointments = ({ node, request, labels: t }) => ({
-        mount(container, endpoint, { owner = false, portal = false, selectedAppointment = null, onBack = null, onDenied = null } = {}) {
+        mount(container, endpoint, { student, pursuit, owner = false, portal = false, selectedAppointment = null, onBack = null, onDenied = null } = {}) {
             const root = node('section', { class: 'advising-appointments', 'aria-label': t.title });
             const controls = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' }), editor = node('div'), content = node('div'), policyInfo = node('div');
             const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', id: `appointments-status-${++sequence}`, class: 'form-text text-break' });
             const fields = node('fieldset', { class: 'border-0 p-0 m-0' }, node('legend', { class: 'visually-hidden' }, t.title), editor, content);
             let view = { finished: false, after: null, stack: [] }, packet = null, draft = null, pending = null, child = null;
+            let failedPage = null;
             let busy = false, needsRefresh = false, refused = false, disposed = false, denied = false, generation = 0;
             const live = () => !disposed && !denied && window.privateWorkflowActive(root);
             const current = ticket => live() && generation === ticket;
@@ -31,6 +32,7 @@
                 draft = null; refused = false; draw(); announce('discarded', false);
             }
             const refresh = button(t.refresh, () => load(view), 'arrow-clockwise');
+            const retryPage = button(t.retry_page, () => failedPage && changePage(failedPage), 'arrow-clockwise');
             const switcher = button(t.finished, () => changePage({ finished: !view.finished, after: null, stack: [] }), 'archive');
             const previous = button(t.previous, () => changePage({ ...view, after: view.stack.at(-1), stack: view.stack.slice(0, -1) }), 'arrow-left');
             const more = button(t.more, () => changePage({ ...view, after: packet.next_after, stack: [...view.stack, view.after] }));
@@ -58,7 +60,7 @@
             });
             const retry = button(t.retry, () => send(), 'arrow-clockwise');
             if (onBack) controls.append(button(t.back_calendar, () => beforeLeave() && onBack(), 'arrow-left'));
-            controls.append(refresh, ...(selectedAppointment ? [] : [switcher, previous, more]), ...(owner ? [] : [add]));
+            controls.append(refresh, ...(selectedAppointment ? [] : [switcher, previous, more, retryPage]), ...(owner ? [] : [add]));
             if (owner && !selectedAppointment) {
                 const labels = JSON.parse(document.getElementById('advising-availability-labels').textContent);
                 const book = button(labels.book, async () => {
@@ -93,6 +95,7 @@
                 refresh.disabled = busy || !!pending;
                 switcher.lastChild.textContent = view.finished ? t.active : t.finished;
                 more.hidden = !packet?.next_after; previous.hidden = !view.stack.length;
+                retryPage.hidden = failedPage === null;
                 add.hidden = owner || !packet?.can_schedule || draft?.action === 'schedule';
                 const book = controls.querySelector('[data-owner-booking]'); if (book) book.hidden = !packet?.can_book;
                 retry.disabled = busy;
@@ -110,7 +113,9 @@
             }
             function valid(data) {
                 const time = value => value && ['start', 'end', 'timezone'].every(key => typeof value[key] === 'string');
-                return data && Array.isArray(data.items) && data.items.length <= 10 && new Set(data.items.map(item => item?.id)).size === data.items.length &&
+                return data && typeof student === 'string' && typeof pursuit === 'string'
+                    && data.student_id === student && data.pursuit_id === pursuit
+                    && Array.isArray(data.items) && data.items.length <= 10 && new Set(data.items.map(item => item?.id)).size === data.items.length &&
                     typeof data.new_id === 'string' && typeof data.timezone === 'string' && typeof data.can_schedule === 'boolean' &&
                     (!owner || !data.can_schedule) && (data.next_after === null || typeof data.next_after === 'string') && Array.isArray(data.hosts) && data.hosts.length <= 50 &&
                     data.hosts.every(host => host && typeof host.advisor_person_id === 'string' && typeof host.name === 'string' && typeof host.starts_on === 'string' && (host.ends_on === null || typeof host.ends_on === 'string')) &&
@@ -124,6 +129,7 @@
             async function changePage(target) { if (beforeLeave()) await load(target, null, true); }
             async function load(target = view, accepted = null, discardDraft = false) {
                 if (!live() || busy || pending && accepted !== pending) return;
+                failedPage = null;
                 const ticket = ++generation; busy = true; sync(); status.textContent = t.loading; status.setAttribute('role', 'status');
                 try {
                     const data = await request(endpoint + 'list/', 'POST', { finished: target.finished, after: target.after, ...(selectedAppointment ? { appointment_id: selectedAppointment } : {}) });
@@ -144,14 +150,26 @@
                     }
                     packet = data; view = { ...target, stack: [...target.stack] }; needsRefresh = false; draw();
                     if (accepted) announce(accepted.body.action ? 'changed' : 'saved', false);
+                    else if (discardDraft) announce('page_loaded', false);
                     else if (refused) announce('retained'); else status.textContent = '';
                 } catch (error) {
                     if (!current(ticket)) return;
-                    if ([401, 403, 404].includes(error.status)) deny(); else announce(accepted ? 'refresh_pending' : 'load_failed');
+                    if ([401, 403, 404].includes(error.status)) deny();
+                    else if (discardDraft) {
+                        failedPage = target;
+                        announce('page_failed');
+                    } else announce(accepted ? 'refresh_pending' : 'load_failed');
                 } finally { busy = false; if (current(ticket)) sync(); }
             }
             const receiptRefs = (id, reference) => node('p', {}, t.receipt_appointment + ' ',
                 node('code', {}, id), node('br'), t.receipt_reference + ' ', node('code', {}, reference));
+            const outcomes = { schedule: 'scheduled', reschedule: 'scheduled', cancel: 'cancelled',
+                held: 'held', no_show: 'no_show', correct_held: 'held', correct_no_show: 'no_show' };
+            function matchesResult(data, body) {
+                const action = body.action ?? 'schedule';
+                return data?.id === body.appointment_id && data.status === outcomes[action]
+                    && data.version === (action === 'schedule' ? 0 : body.version + 1);
+            }
             async function readPending() {
                 if (!pending || busy || !live()) return;
                 const command = pending;
@@ -164,13 +182,18 @@
                 busy = true; sync(); announce('receipt_loading', false);
                 if (!command) receipt.replaceChildren();
                 try {
-                    const data = await request(endpoint + `${id}/receipts/${reference}/`);
+                    const data = await request(endpoint + `${id}/receipts/${reference}/`,
+                        command ? 'POST' : 'GET', command?.body);
                     if (!current(ticket)) return;
                     const timed = ['schedule', 'reschedule'].includes(data?.action);
                     if (!data || data.id !== id || data.operation_id !== reference ||
-                        !Object.hasOwn(t.actions, data.action) || !Object.hasOwn(t.status, data.status) ||
-                        (command && data.action !== (command.body.action ?? 'schedule')) ||
-                        !Number.isSafeInteger(data.version) || data.version < 0 ||
+                        data.student_id !== student || data.pursuit_id !== pursuit ||
+                        !Object.hasOwn(outcomes, data.action) || data.status !== outcomes[data.action] ||
+                        (command && (data.action !== (command.body.action ?? 'schedule')
+                            || !matchesResult(data, command.body)
+                            || timed && ['start', 'end', 'timezone'].some(key => data.time?.[key] !== command.body[key]))) ||
+                        !Number.isSafeInteger(data.version) || data.version < 0 || data.version > 16 ||
+                        (data.action === 'schedule') !== (data.version === 0) ||
                         typeof data.recorded_at !== 'string' ||
                         (timed ? !data.time || !['start', 'end', 'timezone'].every(key =>
                             typeof data.time[key] === 'string') : data.time !== null)) {
@@ -186,7 +209,8 @@
                 } catch (error) {
                     if (!current(ticket)) return;
                     if ([401, 403].includes(error.status)) deny();
-                    else announce(error.status === 404 ? 'receipt_missing' : 'receipt_failed');
+                    else announce(error.status === 404 ? 'receipt_missing'
+                        : command && error.status === 409 ? 'receipt_conflict' : 'receipt_failed');
                 } finally { busy = false; if (current(ticket)) sync(); }
                 if (found && command && current(ticket)) await load(command.target, command);
             }
@@ -194,8 +218,12 @@
                 if (!live() || busy || !pending) return;
                 const command = pending, ticket = generation; busy = true; sync(); status.textContent = t.saving; status.setAttribute('role', 'status');
                 let accepted = false;
-                try { await request(endpoint + command.path, 'POST', command.body); if (current(ticket)) accepted = true; }
-                catch (error) {
+                try {
+                    const result = await request(endpoint + command.path, 'POST', command.body);
+                    if (!current(ticket)) return;
+                    if (!matchesResult(result, command.body)) { announce('uncertain'); return; }
+                    accepted = true;
+                } catch (error) {
                     if (!current(ticket)) return;
                     if ([401, 403, 404].includes(error.status)) { deny(); return; }
                     if ([400, 409, 410, 422].includes(error.status)) {

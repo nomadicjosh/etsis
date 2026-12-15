@@ -67,6 +67,7 @@ test("requirement matches explain candidates and unused work, retain mode while 
         changed: true,
         approvalConflicts: true,
         moreMatches: true,
+        namedCardChecks: true,
     });
     await page.getByRole("button", { name: "Academic work", exact: true }).click();
     expect(f.calls.some((c) => c.path.endsWith("/matches/"))).toBe(false);
@@ -84,6 +85,11 @@ test("requirement matches explain candidates and unused work, retain mode while 
     await expect(studio).toContainText("Some course approvals conflict");
     await expect(studio).toContainText("first 25 matches");
     await expect(studio).toContainText("Group minimum per-course grade points: 2.7");
+    await studio.getByText('Named requirement checks', { exact: true }).press('Enter');
+    await expect(studio.getByText('Credit origin: transfer', { exact: true })).toBeVisible();
+    await expect(studio.getByText('Minimum grade points: 3', { exact: true })).toBeVisible();
+    await expect(studio.getByText('The recorded grade is below this requirement card’s minimum.', { exact: true }))
+        .toBeVisible();
     await expect(studio).toContainText(
         "does not decide whether the work counts toward overall credits or GPA",
     );

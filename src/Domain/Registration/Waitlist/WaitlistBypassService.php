@@ -117,7 +117,8 @@ final readonly class WaitlistBypassService
         }
         $this->audit->record($actor, 'waitlist.bypass_history_read', $section);
         $this->authorize($actor);
-        return ['section_code' => $offering->code, 'items' => $items, 'through' => $through,
+        return ['section_id' => $section->value, 'section_code' => $offering->code,
+            'items' => $items, 'before' => $before, 'through' => $through,
             'next_before' => count($rows) > 20 ? $items[19]['accepted_position'] : null];
     }
 

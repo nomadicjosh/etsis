@@ -65,6 +65,7 @@ async function mock(page, options = {}) {
         if (data) calls.push({ path, data, csrf: req.headers()["x-csrf-token"] });
         let result = { items: [], next_after: null };
         const enrollment = {
+            id: id(7),
             section_id: from,
             section_code: "MATH.101.A",
             course_code: "MATH.101",
@@ -80,7 +81,7 @@ async function mock(page, options = {}) {
             primary_program: { code: "BA", title: "Fictional program" },
             entry_term: { code: "26/FA" },
         };
-        if (path === "/portal/api/me/")
+        if (["/portal/api/me/", "/portal/api/registration-context/"].includes(path))
             result = {
                 person: { id: id(5), given_name: "Alex", family_name: "Example" },
                 students: [
@@ -104,6 +105,7 @@ async function mock(page, options = {}) {
         else if (path.includes("/context/enrollments/")) result = { items: [enrollment], next_after: null };
         else if (path.includes("/section-changes/choices/"))
             result = {
+                from_enrollment_id: id(7),
                 from_code: "MATH.101.A",
                 grace_ends_on: "2026-08-15",
                 items: [{ id: to, code: "MATH.101.B", capacity: 20, fee_minor: 1500, currency: "USD",

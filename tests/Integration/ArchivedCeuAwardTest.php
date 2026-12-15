@@ -138,11 +138,27 @@ final class ArchivedCeuAwardTest extends TestCase
         self::assertSame($original->value, $receipt['award_decision_id']);
         self::assertSame($receipt, $service->confirm(...$confirmation));
         self::assertSame($receipt, $service->receipt(...[...$record, $operation]));
+        self::assertSame($receipt, $service->findReceipt($f->student, $operation));
+        $other = [[$f->student, $original], [EntityId::generate(), $operation], [$f->student, EntityId::generate()]];
+        foreach ($other as $query) {
+            try {
+                $service->findReceipt(...$query);
+                self::fail('A mismatched reference disclosed archived evidence.');
+            } catch (RecordNotFoundException) {
+                self::assertCount(2, $sis->sql->rows('sis_audit', ['action' => 'academic.archived_ceu_receipt_read']));
+            }
+        }
         $chronology = $service->history(...$record);
         $registrar = $sis->access->actor;
         $sis->access->actor = $sis->user();
         try {
             self::assertSame($chronology, $service->history(...$record));
+            try {
+                $service->findReceipt($f->student, $operation);
+                self::fail('Another actor retrieved the archived receipt by reference.');
+            } catch (RecordNotFoundException) {
+                self::assertNotSame($registrar->value, $sis->access->actor->value);
+            }
             try {
                 $service->receipt(...[...$record, $operation]);
                 self::fail('A different registrar retrieved the original confirmation receipt.');
@@ -153,11 +169,12 @@ final class ArchivedCeuAwardTest extends TestCase
             $sis->access->actor = $registrar;
         }
         $receiptReads = $sis->sql->rows('sis_audit', ['action' => 'academic.archived_ceu_receipt_read']);
-        self::assertSame([$f->enrollment->value], array_column($receiptReads, 'subject_id'));
+        self::assertSame(array_fill(0, 2, $f->enrollment->value), array_column($receiptReads, 'subject_id'));
         $historyReads = $sis->sql->rows('sis_audit', ['action' => 'academic.archived_ceu_history_read']);
         self::assertSame(array_fill(0, 2, $f->enrollment->value), array_column($historyReads, 'subject_id'));
         $beforeFailedReads = array_map($sis->sql->rows(...), $tables);
         $reads = [
+            fn () => $broken->findReceipt($f->student, $operation),
             fn () => $broken->receipt(...[...$record, $operation]),
             fn () => $broken->history(...$record),
         ];
@@ -185,6 +202,7 @@ final class ArchivedCeuAwardTest extends TestCase
             new ReviewProof($sis->dropCipher, $sis->clock),
         );
         $readsAfterRevocation = [
+            fn () => $unavailable->findReceipt($f->student, $operation),
             fn () => $unavailable->receipt(...[...$record, $operation]),
             fn () => $unavailable->history(...$record),
         ];

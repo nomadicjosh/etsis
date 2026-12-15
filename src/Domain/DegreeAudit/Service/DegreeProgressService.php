@@ -8,6 +8,7 @@ use Domain\Catalog\ValueObject\ComponentSelectionRules;
 use Domain\DegreeAudit\Exception\AllocationBudgetExhaustedException;
 use Domain\Catalog\ValueObject\ComponentCourseSharing;
 use Domain\DegreeAudit\ValueObject\AcademicInputStatus;
+use Domain\DegreeAudit\ValueObject\GroupMinimumReductions;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
@@ -143,13 +144,21 @@ final readonly class DegreeProgressService implements DegreeProgressReader
                     $d["inputs"],
                     $d["source_references"],
                 ),
-                $d["components"],
+                $snapshot->reproductionComponents(),
                 ComponentCourseSharing::from($d["sharing"]),
                 new HistoryReadBudget(),
             );
             $this->specializations->authorizeRead($student, $pursuit, $actor);
             return $snapshot->matchesResult($result);
         });
+    }
+
+    private function describeAlternatives(array $alternatives, array $work): array
+    {
+        return array_map(
+            static fn(array $course): array => $course + ['has_work' => isset($work[$course['course_id']])],
+            $alternatives,
+        );
     }
 
     /** @return array<string,mixed> */
@@ -234,7 +243,13 @@ final readonly class DegreeProgressService implements DegreeProgressReader
                         throw new CorruptHistoryException();
                     }
                     $r = $degree["requirements"];
-                    return $this->evaluator->evaluate($inputs, $r, $all["components"][0]["effective"], $budget) + [
+                    $component = $all['components'][0];
+                    $progress = $this->evaluator->evaluate($inputs, $r, $component['effective'], $budget);
+                    return GroupMinimumReductions::describe($progress, $component) + [
+                        'approved_alternatives' => $this->describeAlternatives(
+                            $all['approved_alternatives'][$r['version_id']] ?? [],
+                            array_fill_keys(array_column($inputs->items, 'course_id'), true),
+                        ),
                         "context" => [
                             "name" => $r["definition"]["name"],
                             "version" => $r["version"],
@@ -297,10 +312,21 @@ final readonly class DegreeProgressService implements DegreeProgressReader
                         "inputs" => $inputs->items,
                         "source_references" => $inputs->references,
                         "result" => $result,
+                        'shortage_search' => \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot::SHORTAGE_SEARCH,
+                        'saved_rule_evidence' =>
+                            \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot::SAVED_RULE_EVIDENCE,
                     ];
                     return ["basis" => $basis];
                 }
-                return $result;
+                if (!$staff) {
+                    $work = array_fill_keys(array_column($inputs->items, 'course_id'), true);
+                    foreach ($result['components'] ?? [] as $index => $component) {
+                        $version = $component['progress']['context']['requirements_version_id'];
+                        $result['components'][$index]['progress']['approved_alternatives'] =
+                            $this->describeAlternatives($all['approved_alternatives'][$version] ?? [], $work);
+                    }
+                }
+                return GroupMinimumReductions::combined($result, $components);
             });
         } catch (HistoryReadLimitException | AllocationBudgetExhaustedException) {
             $result = ["status" => "limited"];
@@ -353,7 +379,10 @@ final readonly class DegreeProgressService implements DegreeProgressReader
                     $context["effective_minimums"],
                     $evaluatedOn,
                 );
-                $result = $this->evaluator->evaluate($inputs, $requirements, $effective, $budget);
+                $result = GroupMinimumReductions::describe(
+                    $this->evaluator->evaluate($inputs, $requirements, $effective, $budget),
+                    ['requirements' => $requirements, 'effective' => $effective],
+                );
                 $authorize();
                 return $result + [
                     "context" => ($context["context_fields"] ?? []) + [

@@ -61,10 +61,16 @@ final readonly class AdmissionWithdrawalService
                 ));
             }
             $pending = $this->requests->pending($a->id);
-            $result = ['items' => array_map($this->display(...), $rows), 'next' => $next,
-                'policy' => $this->policy->withdrawals(), 'application_status' => $a->status->value,
-                'has_pending' => $pending !== null, 'pending_id' => $pending !== null
-                    && (!$mine || $pending['owner_user_id'] === $actor->value) ? $pending['id'] : null];
+            $result = [
+                'application_id' => $a->id->value,
+                'items' => array_map($this->display(...), $rows),
+                'next' => $next,
+                'policy' => $this->policy->withdrawals(),
+                'application_status' => $a->status->value,
+                'has_pending' => $pending !== null,
+                'pending_id' => $pending !== null && (!$mine || $pending['owner_user_id'] === $actor->value)
+                    ? $pending['id'] : null,
+            ];
             $this->authorize($a, $actor, $mine, false);
             return $result;
         });

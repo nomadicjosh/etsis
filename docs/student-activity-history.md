@@ -96,3 +96,7 @@ The tool checks the protected stream, every original operation receipt and the c
 A repair never repeats withdrawals, readmissions, course drops, activity changes, financial reviews or billing. If any of those views are damaged as well, verify them independently. Do not submit a replacement decision to repair a projection.
 
 Isolated PostgreSQL qualification passed three leave-case and companion activity tests with 40 assertions. It covered server-enforced read-only inspection, refusal without a verified receipt, transactional rollback after a failed action insert, a safe return retry, a subsequent authorized correction and unchanged legacy evidence. The actual console was also tested against fictional records.
+
+## Find an activity decision
+
+Keep the reference shown at review. After a lost response, choose **Check saved activity decision**. After leaving the page, use **Find activity receipt** from **Activity history** or **Change student activity**. The original registrar needs current student read and registration management access. The receipt separates the requested status, the outcome at acceptance and the current record. A later reactivation remains in force. Use **Resume activity draft** to return to unfinished work.

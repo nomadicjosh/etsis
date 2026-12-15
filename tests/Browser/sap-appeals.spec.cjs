@@ -23,7 +23,9 @@ async function fixture(page, phase = 'initial', staff = false) {
     function record() {
         const summaryValue = summary();
         return { id: id(6), version: s.version, student_id: student.id, summary: summaryValue,
-            history: Array.from({ length: s.version }, (_, i) => ({ version: i + 1, kind: 'decision', outcome: summaryValue.outcome,
+            history: Array.from({ length: s.version }, (_, i) => ({ version: i + 1,
+                ...(staff ? { definition: { kind: 'decision', student_id: student.id, outcome: summaryValue.outcome, period } } : {}),
+                kind: 'decision', outcome: summaryValue.outcome,
                 occurred_on: '2026-12-21', recorded_at: '2026-12-21', period, instructions: summaryValue.instructions })), ...(staff ? { can_review_appeals: !s.withdrawDuty, can_record_outcomes: !s.withdrawOutcomeDuty, today: s.phase === 'active' ? '2027-05-21' : '2026-12-21',
             state: { decision: { student_id: student.id, pursuit_id: id(5), assessment: { id: id(4), definition: { term } }, period }, deliveries: [], appeal: summaryValue.appeal, plan: s.plan } } : {}) };
     }
@@ -36,12 +38,12 @@ async function fixture(page, phase = 'initial', staff = false) {
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') result.items = [student];
         if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(10), primary_program: program, entry_term: term };
-        if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
+        if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/sap-assessments/')) {
             if (path.endsWith('/choices/')) result.items = [term, period, summer];
             else result.items = staff ? [{ id: id(12), version: s.assessmentVersion ?? 1, definition: { kind: 'student', student_id: student.id, voided: false, term: period, program, name: 'Fictional current assessment', pursuit_id: id(5),
                 policy: { definition: { outcomes: {} } }, measures: {}, result: {} } }] : [];
-            if (!staff) Object.assign(result, { student_id: student.id, after: u.searchParams.get('after') });
+            Object.assign(result, { student_id: student.id, after: u.searchParams.get('after') });
         }
         if (path.includes('/sap-outcomes/')) {
             if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access loss.' } });
@@ -67,7 +69,7 @@ async function fixture(page, phase = 'initial', staff = false) {
                 result = record();
             }
             else result = { items: [record()], next_after: null, today: '2026-12-21',
-                ...(staff ? {} : { student_id: student.id, after: u.searchParams.get('after') }) };
+                student_id: student.id, after: u.searchParams.get('after') };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

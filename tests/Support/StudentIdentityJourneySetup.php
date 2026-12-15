@@ -35,7 +35,8 @@ final class StudentIdentityJourneySetup
         );
         $sis->access->actor = $officer->ownerUserId;
         StudentJourneyStaffSetup::grant($sis, [
-            'admin:dashboard', 'admin:edit:user', 'sis:person:manage', 'sis:student:read', 'sis:transcript:manage',
+            'admin:dashboard', 'admin:edit:user', 'sis:person:manage', 'sis:person:assign-id',
+            'sis:student:read', 'sis:transcript:manage',
         ]);
         return ['checked_authority' => true];
     }

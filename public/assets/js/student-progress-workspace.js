@@ -166,7 +166,11 @@
                         const dependency = { active: () => current(context) && panel.output.contains(extra),
                             denied: () => { if (current(context) && panel.output.contains(extra)) deny(); } };
                         afterProgress?.(extra, context.owner.student.id, context.row.id, dependency);
-                    } else (kind === 'advisors' ? renderAdvisors : renderStanding)(panel.output, data);
+                    } else if (kind === 'advisors') {
+                        renderAdvisors(panel.output, data);
+                    } else {
+                        renderStanding(panel.output, data, { student: context.owner.student.id, pursuit: context.row.id });
+                    }
                     say(panel.message, '');
                 } catch (error) {
                     if (!isCurrent()) return;

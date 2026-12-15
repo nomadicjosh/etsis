@@ -26,6 +26,22 @@ final readonly class SisRemovedAttemptCorrectionController
         ));
     }
 
+    public function compare(
+        ServerRequest $request,
+        string $student,
+        string $section,
+        string $enrollment,
+    ): ResponseInterface {
+        $input = FormInput::from($request);
+        return new JsonResponse($this->corrections->compare(
+            new EntityId($student),
+            new EntityId($section),
+            new EntityId($enrollment),
+            $input->id('later_enrollment_id'),
+            $input->boolean('later_removed'),
+        ));
+    }
+
     public function review(
         ServerRequest $request,
         string $student,
@@ -73,6 +89,14 @@ final readonly class SisRemovedAttemptCorrectionController
             $input->integer('registered_milli', 0, 999999),
             $input->text('reason', 1000),
             $input->text('review_token', 8192),
+        ));
+    }
+
+    public function findReceipt(ServerRequest $request, string $student): ResponseInterface
+    {
+        return new JsonResponse($this->corrections->findReceipt(
+            new EntityId($student),
+            FormInput::from($request)->id('operation_id'),
         ));
     }
 

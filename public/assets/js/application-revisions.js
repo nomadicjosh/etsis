@@ -4,8 +4,9 @@
     const t = JSON.parse(document.getElementById('application-revision-labels').textContent);
     let sequence = 0;
     window.createApplicationRevisions = ({ node, request, task, notify }) => ({
-        mount(container, application, { staff = false, canAmend = false, initiallyOpen = false,
+        mount(container, application, { staff = false, canAmend = false, initiallyOpen = false, initialRecord = null, submissionId = null, onReadDenied = null,
             beforeChange = () => true, onSubmitted = async () => {} } = {}) {
+            const submission = initialRecord?.submission_id ?? submissionId;
             const live = () => window.privateWorkflowActive(container);
             const recovery = window.createPrivateWorkflowAction({ root: container });
             const base = `${staff ? '/sis' : '/portal/api'}/applications/${application}/answers/`;
@@ -13,8 +14,17 @@
             const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', class: 'form-text', tabindex: '-1' });
             const panel = node('div', { id: regionId, hidden: !initiallyOpen });
             let busy = false, dirty = false, generation = 0, denied = false, needsRefresh = false, rejected = null;
+            let checkSaved = null;
             const alive = ticket => !denied && live() && ticket === generation;
-            const leave = () => !busy && (!dirty || window.confirm(t.leave));
+            const leave = (checking = false) => {
+                if (busy) return false;
+                if (recovery.pending) {
+                    status.textContent = recovery.labels.uncertain;
+                    status.focus();
+                    return false;
+                }
+                return checking || !dirty || window.confirm(t.leave);
+            };
             function sync() {
                 if (!live() || denied) return;
                 container.querySelectorAll('button').forEach(control => {
@@ -22,6 +32,7 @@
                 });
                 if (needsRefresh) panel.querySelectorAll('input, textarea, select').forEach(control => { control.disabled = true; });
                 recovery.sync();
+                if (checkSaved?.isConnected && !checkSaved.hidden && !busy && !needsRefresh) checkSaved.disabled = false;
             }
             function failure(error) {
                 if (![401, 403, 404].includes(error.status)) return false;
@@ -40,15 +51,69 @@
             });
             open.setAttribute('aria-controls', regionId); open.setAttribute('aria-expanded', String(initiallyOpen));
             container.append(open, status, panel);
+            async function lookup(reference) {
+                const { receipt } = await request(base + 'receipt/', 'POST', { reference });
+                if (receipt?.application_id !== application || receipt.reference !== reference
+                    || !['requested', 'cancelled', 'submitted'].includes(receipt.status)
+                    || (!staff && receipt.status !== 'submitted') || !Number.isFinite(Date.parse(receipt.at))) return null;
+                return receipt;
+            }
+            function receiptFinder() {
+                const input = node('input', { class: 'form-control', type: 'text', autocomplete: 'off',
+                    maxlength: 53, required: true, pattern: '[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}[.][0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}' });
+                const submit = node('button', { type: 'submit', class: 'btn btn-outline-secondary' }, t.find);
+                const result = node('p', { role: 'status', tabindex: '-1', class: 'text-break' });
+                const form = node('form', {}, node('label', { class: 'form-label' }, t.reference, input), submit, result);
+                const details = node('details', { class: 'mt-3' }, node('summary', {}, t.find));
+                let serial = 0;
+                input.addEventListener('input', () => { serial++; result.textContent = ''; });
+                details.addEventListener('toggle', () => {
+                    if (details.open) {
+                        details.append(form);
+                        return;
+                    }
+                    form.remove();
+                    serial++; result.textContent = ''; input.value = '';
+                });
+                form.addEventListener('submit', event => {
+                    event.preventDefault();
+                    if (!live() || busy || denied || submit.disabled) return;
+                    const current = ++serial, ticket = generation, reference = input.value.trim().toUpperCase();
+                    const active = () => alive(ticket) && details.open && details.isConnected && current === serial;
+                    busy = true; sync(); result.textContent = t.checking;
+                    task(async () => {
+                        try {
+                            const receipt = await lookup(reference);
+                            if (!active()) return;
+                            result.textContent = receipt
+                                ? t[receipt.status + '_receipt'] + ' · ' + new Date(receipt.at).toLocaleString() + ' · ' + reference
+                                : t.missing;
+                            result.focus();
+                        } catch (error) {
+                            if (!alive(ticket) || failure(error) || !active()) return;
+                            result.textContent = t.missing; result.focus();
+                        } finally {
+                            if (alive(ticket)) { busy = false; sync(); }
+                        }
+                    });
+                });
+                return details;
+            }
             async function load(query = '') {
                 if (denied || !live()) return false;
                 const ticket = ++generation; busy = true; sync(); status.textContent = t.loading;
                 try {
                     const data = await request(`${base}${query}`);
                     if (!alive(ticket)) return false;
+                    if (submission && (data.application_id !== application || data.submission_id !== submission)) {
+                        failure({ status: 403 });
+                        onReadDenied?.();
+                        return false;
+                    }
                     dirty = false; needsRefresh = false; rejected = null; render(data, query); status.textContent = ''; return true;
                 } catch (error) {
-                    if (!alive(ticket) || failure(error)) return false;
+                    if (!alive(ticket)) return false;
+                    if (failure(error)) { onReadDenied?.(); return false; }
                     status.textContent = needsRefresh ? t.accepted_reload : t.load_failed; status.focus(); return false;
                 } finally { if (alive(ticket)) { busy = false; sync(); } }
             }
@@ -72,6 +137,7 @@
                 if (data.request_blocked) panel.append(node('p', { class: 'alert alert-info' }, t.blocked));
                 const editor = node('div'), actions = node('div', { class: 'd-flex flex-wrap gap-2 mt-3' });
                 panel.append(actions, editor);
+                if (!staff || canAmend) panel.append(receiptFinder());
                 if (query === '' && data.can_revise && (!staff || canAmend)) actions.append(button(t.revise, () => edit('submit'), true));
                 if (staff && canAmend && data.can_request && query === '') actions.append(button(t.request, () => edit('request')));
                 if (staff && canAmend && data.request_pending && query === '') actions.append(button(t.close, () => edit('cancel')));
@@ -108,28 +174,46 @@
                                     layout: data.form.layout || [], answers: review.answers }));
                                 preview.append(node('p', { class: 'private-text text-break', style: 'white-space: pre-wrap' },
                                     action === 'request' ? review.instructions : review.reason));
+                                if (review.reference) preview.append(node('p', { class: 'text-break' }, t.reference + ' · ',
+                                    node('code', { class: 'text-body' }, review.reference), ' ', t.reference_help));
                                 const revise = button(t.edit, () => { rejected = null; preview.replaceChildren(); form.hidden = false; reason.focus(); });
-                                const confirm = button(action === 'submit' ? t.resubmit : action === 'request' ? t.send : t.close, async () => {
+                                const confirm = button(action === 'submit' ? t.resubmit : action === 'request' ? t.send : t.close,
+                                    () => finish(false), true);
+                                const check = button(t.check, () => finish(true));
+                                check.hidden = true; checkSaved = check;
+                                async function finish(checking) {
                                     if (!alive(ticket)) return;
-                                    busy = true; sync(); status.textContent = t.saving;
+                                    busy = true; sync(); status.textContent = checking ? t.checking : t.saving;
                                     let accepted = false;
                                     try {
-                                        const result = await recovery.submit({ review_token: review.review_token },
+                                        const result = checking ? await lookup(review.reference) : await recovery.submit({ review_token: review.review_token },
                                             original => request(`${base}commit/`, 'POST', original), confirm);
                                         if (!alive(ticket)) return;
+                                        if (checking && result?.status !== ({ request: 'requested', submit: 'submitted', cancel: 'cancelled' })[action]) {
+                                            status.textContent = t.missing; status.focus(); return;
+                                        }
+                                        recovery.reset(); check.hidden = true;
                                         accepted = true; dirty = false; needsRefresh = true;
                                         notify(action === 'submit' ? t.submitted : t.request_updated);
                                         if (action === 'submit') await onSubmitted(result);
-                                        if (alive(ticket)) await load();
+                                        if (alive(ticket) && await load() && review.reference && live()) {
+                                            status.classList.add('text-break');
+                                            status.textContent = t[result.status + '_receipt'] + ' · ' + review.reference;
+                                            status.focus();
+                                        }
                                     } catch (error) {
                                         if (!alive(ticket) || failure(error)) return;
                                         if (accepted) status.textContent = t.accepted_reload;
-                                        else if ([400, 409, 410, 422].includes(error.status)) { rejected = confirm; status.textContent = t.definite; }
-                                        else status.textContent = error.message;
+                                        else if (checking) status.textContent = t.missing;
+                                        else if ([400, 409, 410, 422].includes(error.status)) { check.hidden = true; rejected = confirm; status.textContent = t.definite; }
+                                        else {
+                                            check.hidden = !review.reference;
+                                            status.textContent = error.message;
+                                        }
                                         status.focus();
                                     } finally { if (!denied && live()) { busy = false; sync(); } }
-                                }, true);
-                                preview.append(node('div', { class: 'd-flex flex-wrap gap-2' }, confirm, revise));
+                                }
+                                preview.append(node('div', { class: 'd-flex flex-wrap gap-2' }, confirm, check, revise));
                                 status.textContent = t.ready; confirm.focus();
                             } catch (error) {
                                 if (!alive(ticket) || failure(error)) return;
@@ -140,7 +224,10 @@
                     reason.focus();
                 }
             }
-            if (initiallyOpen) task(() => load());
+            if (initiallyOpen && initialRecord) {
+                render(initialRecord, '');
+                initialRecord = null;
+            } else if (initiallyOpen) task(() => load());
             return { beforeLeave: leave, focus: () => (denied ? status : open).focus() };
         },
     });

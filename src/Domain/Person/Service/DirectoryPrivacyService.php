@@ -67,6 +67,7 @@ final readonly class DirectoryPrivacyService
                 'external_status' => $root->external()?->event->payload()['input']['action'] ?? 'none_recorded',
                 'can_request' => $root->permits('requested', $actor),
                 'can_rescind' => $root->permits('rescinded', $actor),
+                'legacy_review_required' => $legacy['review_required'],
                 'legacy_status' => $legacy['status'], 'legacy_revision' => $legacy['revision'],
                 'directory_sharing_restricted' => $person->directoryRestricted,
             ];

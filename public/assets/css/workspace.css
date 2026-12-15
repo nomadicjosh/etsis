@@ -756,6 +756,7 @@ h3 { font-size: .9rem; font-weight: 650; }
 .entry-actions { display: flex; align-items: center; gap: .5rem; flex-wrap: nowrap; }
 .entry-actions > .btn { white-space: nowrap; }
 .record-drawer .record-section h3 { font-size: 1rem; }
+.report-workbench .btn-link,
 .record-drawer .btn-link { --bs-btn-color: var(--campus-primary); --bs-btn-hover-color: #285b88; --bs-btn-active-color: #285b88; text-underline-offset: .2em; }
 .record-drawer .offcanvas-header .btn-close { min-width: 28px; min-height: 28px; margin-inline-end: -.3rem; }
 .workspace-main .quick-action-grid > * { font-size: .8125rem; min-height: 56px; }
@@ -806,9 +807,9 @@ h3 { font-size: .9rem; font-weight: 650; }
 .record-summary .text-secondary { color: #526a80 !important; }
 .record-list-actions { display: flex; justify-content: flex-end; margin: .75rem 0; }
 .registration-selection { display: grid; gap: .5rem; padding: 0; margin: 1rem 0; list-style: none; }
-.registration-selection li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; padding: .8rem 1rem; border: 1px solid var(--campus-line); border-radius: .6rem; background: #f8fafc; }
+.registration-selection li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; padding: .8rem 1rem; border: 1px solid var(--campus-line); border-radius: .6rem; background: #f8fafc; }
 .registration-selection li > span { min-width: 0; overflow-wrap: anywhere; }
-.registration-selection .btn { flex-shrink: 0; }
+.registration-selection .btn { max-width: 100%; overflow-wrap: anywhere; }
 .registration-reference code { color: #405b75; overflow-wrap: anywhere; }
 .hold-person-context { display: flex; flex-wrap: wrap; align-items: baseline; gap: .5rem 1rem; overflow-wrap: anywhere; }
 .hold-person-context span { color: #526a80; font-size: .875rem; }

@@ -212,6 +212,20 @@ final readonly class SqlApplicationFormRepository implements ApplicationFormRepo
         null;
     }
 
+    public function submissionId(EntityId $application): ?EntityId
+    {
+        $q = $this->sql->quote(...);
+        $rows = $this->sql->fetch(
+            'SELECT ' . $q('id') . ' FROM ' . $q('sis_form_submissions') . ' WHERE ' . $q('application_id') . ' = ?',
+            [$application->value],
+            2,
+        );
+        if (count($rows) > 1) {
+            throw new \DomainException('Resolve conflicting submission references before reviewing this application.');
+        }
+        return $rows === [] ? null : new EntityId($rows[0]['id']);
+    }
+
     public function applicationLabels(EntityId $application): array
     {
         $q = $this->sql->quote(...);

@@ -339,7 +339,9 @@ final class PaymentCaptureTest extends TestCase
         $checkout->checkout($id, $account);
         $f->sis->access->staff = false;
         $f->sis->access->grants = ['sis:finance:read'];
-        self::assertCount(1, $this->activity($f)->show('account', $account, 'staff')['items']);
+        $view = $this->activity($f)->show('account', $account, 'staff');
+        self::assertCount(1, $view['items']);
+        self::assertSame($f->sis->sql->rows('sis_students')[0]['id'], $view['target']['student_id']);
         $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
         $this->activity($f)->retry($id, 'staff');
     }
@@ -357,6 +359,9 @@ final class PaymentCaptureTest extends TestCase
             ['student_id' => $student->id->value],
             'staff'
         )['fee_id']);
+        $activity = $this->activity($f);
+        self::assertSame($student->id->value, $activity->show('fee', $fee, 'staff')['target']['student_id']);
+        self::assertArrayNotHasKey('student_id', $activity->show('fee', $fee, 'owner')['target']);
         $hosted = new \Domain\Portal\Service\HostedCheckout(
             $f->campus->payments,
             $f->gateway,
@@ -402,6 +407,10 @@ final class PaymentCaptureTest extends TestCase
         $s->clock->time = $s->clock->time->modify('+61 seconds');
         self::assertSame(1, $f->campus->worker($f->gateway)->run()['done']);
         self::assertSame(2500, $fees->show($fee, 'staff')['net_minor']);
+        $version = $activity->show('fee', $fee, 'owner')['items'][0]['fee_payment_version'];
+        $payment = $fees->timeline($fee, 'owner', paymentVersion: $version);
+        self::assertSame($version, $payment['payment']['version']);
+        self::assertSame(2500, $payment['payment']['minor']);
     }
 
     public function testAnExpiredWorkerLeaseCannotDuplicateAnAlreadyCapturedPayment(): void

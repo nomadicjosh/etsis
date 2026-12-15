@@ -462,13 +462,13 @@ window.createWorkspaceTranscripts = function (ui) {
             gpaPanel(snapshot),
         );
     }
-    async function record(id) {
+    async function record(id, student = null) {
         const body = panel("Transcript request", "REGISTRAR WORKSPACE", {
-            record: { key: `transcript-request:${id}`, label: "Transcript request", run: () => record(id) },
+            record: { key: `transcript-request:${id}`, label: "Transcript request", run: () => record(id, student) },
         });
         const loading = node("p", { role: "status", class: "form-text" }, "Loading transcript request…");
         body.append(loading);
-        const original = await context(body, id, null);
+        const original = await context(body, id, student);
         if (original === null) return;
         const currentStatus = node("span", {}, badge(original.status));
         body.append(
@@ -525,7 +525,7 @@ window.createWorkspaceTranscripts = function (ui) {
         if (current.document)
             actions.append(
                 taskCard("Prepared document", "Review the retained document, download its protected PDF or record actual delivery.",
-                    "file-earmark-check", button("Review transcript", () => document(id, current.document.id), "btn-primary")),
+                    "file-earmark-check", button("Review transcript", () => document(id, current.document.id, original.student_id), "btn-primary")),
             );
         if (["pending", "ready"].includes(current.status))
             actions.append(
@@ -533,7 +533,7 @@ window.createWorkspaceTranscripts = function (ui) {
                     ? "Review the current academic record and prepare a new revision. Earlier prepared documents retain their values."
                     : "Review the academic record, document layout and institutional release checks before preparing a document.", "journal-check", button(
                     current.document ? "Review new revision" : "Review preparation",
-                    () => review(id),
+                    () => review(id, original.student_id),
                     current.document ? "btn-outline-secondary" : "btn-primary",
                 )),
             );
@@ -546,19 +546,21 @@ window.createWorkspaceTranscripts = function (ui) {
             ),
         );
     }
-    async function review(id, layoutCode = null, calculationProfile = null, assignments = []) {
+    async function review(id, student, layoutCode = null, calculationProfile = null, assignments = []) {
         assignments = [...assignments].sort();
         const body = panel("Review transcript preparation", "ACADEMIC REVIEW → PREPARE PDF");
         const loading = node("p", { role: "status", class: "form-text" }, "Loading preparation review…");
         body.append(loading);
-        const source = await context(body, id, null);
+        const source = await context(body, id, student);
         if (source === null) return;
         const reviewed = await guarded(body, () => request(`/sis/transcript-requests/${id}/review/`, "POST",
             { ...layoutCode === null ? {} : { layout_code: layoutCode },
                 ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
                 ...assignments.length ? { assignment_ids: assignments } : {} }));
         if (!active(body)) return;
-        if (reviewed?.request_id !== id || reviewed.student_id !== source.student_id) invalidContext(body);
+        if (reviewed?.request_id !== id || reviewed.student_id !== source.student_id
+            || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(reviewed.operation_id ?? "")
+            || typeof reviewed.review_token !== "string" || !reviewed.review_token) invalidContext(body);
         if ((reviewed.snapshot.calculation_policy?.profile.id || null) !== calculationProfile) invalidContext(body);
         if (JSON.stringify(reviewed.snapshot.work_scope?.assignment_ids
             || (reviewed.snapshot.work_scope?.assignment_id ? [reviewed.snapshot.work_scope.assignment_id] : []))
@@ -569,33 +571,11 @@ window.createWorkspaceTranscripts = function (ui) {
             id: "transcript-release-reviewed",
             class: "form-check-input",
         });
+        let command = null;
         const checklist = releaseChecklist(reviewed.release_policy, "preparation", () => update());
-        const update = () => { prepare.disabled = !consent.checked || !checklist.complete() || !reviewed.snapshot.issuer.name; };
-        const prepare = button(
-            "Prepare transcript",
-            async () => {
-                if (!consent.checked || !checklist.complete()) return;
-                const saved = await guarded(body, () => request(`/sis/transcript-requests/${id}/prepare/`, "POST", {
-                    operation_id: reviewed.operation_id,
-                    revision: reviewed.revision,
-                    release_reviewed: consent.checked,
-                    release_confirmation: checklist.confirmation(),
-                    review_token: reviewed.review_token,
-                    layout_code: reviewed.layout.code,
-                    ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
-                    ...assignments.length ? { assignment_ids: assignments } : {},
-                }));
-                if (!active(body)) return;
-                await document(id, saved.id);
-                await ui.refreshDirectory();
-            },
-            "btn-primary",
-            update,
-        );
-        prepare.disabled = true;
-        consent.addEventListener("change", () => {
-            update();
-        });
+        const ready = () => consent.checked && checklist.complete() && Boolean(reviewed.snapshot.issuer.name);
+        const update = () => { if (command === null) prepare.disabled = !ready(); };
+        consent.addEventListener("change", update);
         const layouts = node("fieldset", { class: "record-section" }, node("legend", { class: "h5" }, "Document layout"));
         layouts.append(node("p", { class: "form-text" },
             "Choose a style and paper size. Changing the layout starts a fresh review. Academic values stay the same."));
@@ -606,7 +586,7 @@ window.createWorkspaceTranscripts = function (ui) {
             const choice = node("input", { type: "radio", class: "form-check-input m-0", name: "transcript-layout",
                 id: `transcript-layout-${layout.code}`, value: layout.code, checked: layout.code === reviewed.layout.code });
             choice.addEventListener("change", () => {
-                if (choice.checked && active(body)) task(() => review(id, layout.code,
+                if (choice.checked && active(body)) task(() => review(id, student, layout.code,
                     layout.purpose === 'continuing_education' ? null : calculationProfile,
                     layout.purpose === 'continuing_education' ? [] : assignments), choice);
             });
@@ -622,7 +602,7 @@ window.createWorkspaceTranscripts = function (ui) {
                     `${profile.code} · ${profile.label}`)));
             select.value = calculationProfile || '';
             select.addEventListener('change', () => {
-                if (active(body)) task(() => review(id, reviewed.layout.code, select.value || null, assignments), select);
+                if (active(body)) task(() => review(id, student, reviewed.layout.code, select.value || null, assignments), select);
             });
             profileChoices.append(node('label', { for: select.id, class: 'form-label' }, calculationLabels.choose_profile),
                 select, node('p', { class: 'form-text' }, calculationLabels.selection_help));
@@ -638,7 +618,7 @@ window.createWorkspaceTranscripts = function (ui) {
             select.value = assignments.length > 1 ? '__selected__' : assignments[0] || '';
             select.addEventListener('change', () => {
                 if (active(body) && select.value !== '__selected__')
-                    task(() => review(id, null, null, select.value ? [select.value] : []), select);
+                    task(() => review(id, student, null, null, select.value ? [select.value] : []), select);
             });
             pursuitChoices.append(node('label', { for: select.id, class: 'form-label' }, pursuitLabels.scope), select,
                 node('p', { class: 'form-text' }, pursuitLabels.help),
@@ -646,7 +626,7 @@ window.createWorkspaceTranscripts = function (ui) {
             if (assignments.length) {
                 const selected = node('ul', {});
                 for (const pursuit of reviewed.pursuits.filter(item => assignments.includes(item.id))) {
-                    const remove = button(pursuitLabels.remove, () => active(body) ? review(id, null, null,
+                    const remove = button(pursuitLabels.remove, () => active(body) ? review(id, student, null, null,
                         assignments.filter(value => value !== pursuit.id)) : undefined);
                     remove.setAttribute('aria-label', `${pursuitLabels.remove}: ${label(pursuit)}`);
                     remove.disabled = assignments.length === 1;
@@ -657,7 +637,7 @@ window.createWorkspaceTranscripts = function (ui) {
                     ...reviewed.pursuits.filter(item => !assignments.includes(item.id))
                         .map(pursuit => node('option', { value: pursuit.id }, label(pursuit))));
                 const add = button(pursuitLabels.add, () => active(body) && additional.value && assignments.length < 20
-                    ? review(id, null, null, [...assignments, additional.value]) : undefined);
+                    ? review(id, student, null, null, [...assignments, additional.value]) : undefined);
                 add.disabled = true;
                 additional.addEventListener('change', () => { add.disabled = !additional.value || assignments.length >= 20; });
                 pursuitChoices.append(selected, node('label', { for: additional.id, class: 'form-label' },
@@ -724,25 +704,75 @@ window.createWorkspaceTranscripts = function (ui) {
             node(
                 "p",
                 { class: "form-text" },
-                "This review expires after 20 minutes. After an interrupted response, keep it to retry or check the saved document. Refresh an expired review and check the record again.",
+                ui.preparationRecoveryHelp,
             ),
             node(
                 "div",
                 { class: "inline-actions" },
-                prepare,
-                button("Check prepared document", () => document(id, reviewed.operation_id)),
-                button("Refresh review", () => review(id, reviewed.layout.code, calculationProfile, assignments)),
-                button("Back to request", () => record(id), "btn-link"),
+                button("Refresh review", () => review(id, student, reviewed.layout.code, calculationProfile, assignments)),
+                button("Back to request", () => record(id, student), "btn-link"),
             ),
         );
+        const status = node("p", { role: "status", "aria-live": "polite" });
+        const controls = window.createPrivateDecisionControls({
+            node, task, root: body, status,
+            deniedMessage: ui.privacyLabels.unavailable,
+            onDenied: () => studentPrivacy.invalidate(body),
+        });
+        controls.protect(undefined, { navigation: true });
+        function verified(document) {
+            if (document?.id !== reviewed.operation_id || document.request_id !== id) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+            return document;
+        }
+        const prepare = controls.mount(body, {
+            label: "Prepare transcript",
+            revise: [...body.querySelectorAll("button, input, select")].filter(control => !control.disabled),
+            beforeConfirm: () => active(body) && (command !== null || ready()),
+            checkSaved: {
+                label: ui.checkSavedPreparation,
+                failed: ui.savedPreparationUnavailable,
+                read: async () => verified(await request(
+                    `/sis/transcript-requests/${id}/documents/${reviewed.operation_id}/`,
+                )),
+            },
+            commit: async () => {
+                command ??= {
+                    operation_id: reviewed.operation_id,
+                    revision: reviewed.revision,
+                    release_reviewed: true,
+                    release_confirmation: checklist.confirmation(),
+                    review_token: reviewed.review_token,
+                    layout_code: reviewed.layout.code,
+                    ...calculationProfile === null ? {} : { calculation_profile_id: calculationProfile },
+                    ...assignments.length ? { assignment_ids: [...assignments] } : {},
+                };
+                body.setAttribute("data-private-confirmation-pending", "");
+                try {
+                    return verified(await request(`/sis/transcript-requests/${id}/prepare/`, "POST", structuredClone(command)));
+                } catch (error) {
+                    if ([400, 401, 403, 404, 409, 410, 422].includes(error.status))
+                        body.removeAttribute("data-private-confirmation-pending");
+                    throw error;
+                }
+            },
+            saved: async saved => {
+                body.removeAttribute("data-private-confirmation-pending");
+                if (!active(body)) return;
+                await document(id, saved.id, student);
+                await ui.refreshDirectory();
+            },
+        });
+        update();
     }
-    async function document(id, documentId) {
+    async function document(id, documentId, student) {
         const body = panel("Prepared transcript", "OFFICIAL TRANSCRIPT", {
-            record: { key: `transcript-document:${id}:${documentId}`, label: "Prepared transcript", run: () => document(id, documentId) },
+            record: { key: `transcript-document:${id}:${documentId}`, label: "Prepared transcript", run: () => document(id, documentId, student) },
         });
         const loading = node("p", { role: "status", class: "form-text" }, "Loading prepared transcript…");
         body.append(loading);
-        const source = await context(body, id, null);
+        const source = await context(body, id, student);
         if (source === null) return;
         const value = await guarded(body, () => request(`/sis/transcript-requests/${id}/documents/${documentId}/`));
         if (!active(body)) return;
@@ -823,6 +853,7 @@ window.createWorkspaceTranscripts = function (ui) {
             actions.append(
                 button("Record delivery", () => delivery(id, documentId, current.version, source.student_id), "btn-primary"),
             );
+        actions.append(button(ui.deliveryReceiptLabels.find, () => findDeliveryReceipt(id, documentId, source.student_id)));
         body.append(...[actions, academic(value.snapshot), releaseSummary("Preparation checks", value.preparation_release),
             releaseSummary("Delivery checks", value.delivery_release)].filter(item => item !== null));
         if (value.delivery)
@@ -842,7 +873,62 @@ window.createWorkspaceTranscripts = function (ui) {
                     ),
                 ),
             );
-        body.append(button("Back to transcript request", () => record(id), "btn-link"));
+        body.append(button("Back to transcript request", () => record(id, student), "btn-link"));
+    }
+    const deliveryReceiptPath = (id, documentId, operation) =>
+        `/sis/transcript-requests/${id}/documents/${documentId}/delivery-receipts/${operation}/`;
+    function validDeliveryReceipt(result, id, documentId, operation) {
+        return result?.request_id === id && result.document_id === documentId && result.operation_id === operation
+            && result.status === "fulfilled" && typeof result.delivered_at === "string"
+            && Number.isFinite(Date.parse(result.delivered_at));
+    }
+    async function findDeliveryReceipt(id, documentId, student) {
+        const labels = ui.deliveryReceiptLabels;
+        const body = panel(labels.find, "OFFICIAL TRANSCRIPT");
+        if (await context(body, id, student) === null || !active(body)) return;
+        const input = node("input", { id: "transcript-delivery-reference", class: "form-control",
+            required: true, maxlength: 26, pattern: "[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}",
+            autocomplete: "off", spellcheck: "false" });
+        const submit = node("button", { type: "submit", class: "btn btn-primary" }, labels.find);
+        const form = node("form", { class: "record-section" },
+            node("label", { for: input.id, class: "form-label" }, labels.reference),
+            input, node("div", { class: "mt-2" }, submit));
+        const status = node("p", { role: "status", tabindex: "-1" });
+        const result = node("div");
+        form.addEventListener("submit", async event => {
+            event.preventDefault();
+            if (submit.disabled || !form.reportValidity()) return;
+            const operation = input.value.toUpperCase();
+            input.disabled = submit.disabled = true;
+            status.textContent = "";
+            result.replaceChildren();
+            try {
+                const saved = await request(deliveryReceiptPath(id, documentId, operation));
+                if (!active(body) || !form.isConnected) return;
+                if (!validDeliveryReceipt(saved, id, documentId, operation)) return invalidContext(body);
+                status.textContent = labels.found;
+                result.replaceChildren(recordSummary([
+                    [labels.reference, operation],
+                    [labels.document, documentId],
+                    [labels.delivered_at, saved.delivered_at],
+                ]));
+            } catch (error) {
+                if (!active(body) || !form.isConnected) return;
+                if ([401, 403].includes(error.status)) {
+                    body.replaceChildren(node("p", { role: "alert" }, ui.privacyLabels.unavailable));
+                    studentPrivacy.invalidate(body);
+                    return;
+                }
+                status.textContent = error.status === 404 ? labels.missing : labels.error;
+            } finally {
+                if (active(body) && form.isConnected) {
+                    input.disabled = submit.disabled = false;
+                    status.focus();
+                }
+            }
+        });
+        body.append(form, status, result, button(labels.back, () => document(id, documentId, student), "btn-link"));
+        input.focus();
     }
     async function delivery(id, documentId, version, student, draft = {}) {
         const body = panel("Record transcript delivery", "DETAILS → REVIEW → CONFIRM");
@@ -882,7 +968,19 @@ window.createWorkspaceTranscripts = function (ui) {
                     data,
                 ));
                 if (!active(body)) return;
-                if (reviewed?.delivery?.request_id !== id || reviewed.delivery.document_id !== documentId)
+                const selected = checklist.confirmation();
+                if (form.elements.delivered_at.value !== entered.delivered_at
+                    || form.elements.evidence.value !== entered.evidence
+                    || JSON.stringify(selected) !== JSON.stringify(data.release_confirmation)) {
+                    throw Object.assign(new Error(ui.deliveryReviewChanged), { status: 409 });
+                }
+                if (reviewed?.delivery?.request_id !== id || reviewed.delivery.document_id !== documentId
+                    || reviewed.delivery.version !== data.version
+                    || Date.parse(reviewed.delivery.delivered_at) !== Date.parse(data.delivered_at)
+                    || reviewed.delivery.evidence !== data.evidence.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, "")
+                    || reviewed.release_policy?.revision !== selected.revision
+                    || reviewed.delivery.release_confirmation?.revision !== selected.revision
+                    || JSON.stringify(reviewed.delivery.release_confirmation?.checks) !== JSON.stringify(selected.checks))
                     invalidContext(body);
                 await deliveryPlan(id, documentId, student, reviewed, entered);
             }, submit).then(() => { submit.disabled = !checklist.complete(); },
@@ -895,17 +993,46 @@ window.createWorkspaceTranscripts = function (ui) {
                 "Record evidence only after actual delivery through the institution's approved process. This screen does not send a document or email.",
             ),
             form,
-            button("Back to document", () => document(id, documentId), "btn-link"),
+            button("Back to document", () => document(id, documentId, student), "btn-link"),
         );
     }
     async function deliveryPlan(id, documentId, student, reviewed, draft) {
         const body = panel("Review transcript delivery", "DETAILS → REVIEW → CONFIRM");
         const source = await context(body, id, student);
         if (source === null) return;
+        if (typeof reviewed.operation_id !== "string" || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(reviewed.operation_id)
+            || typeof reviewed.review_token !== "string" || !reviewed.review_token
+            || !Number.isFinite(Date.parse(reviewed.delivery.delivered_at))) invalidContext(body);
+        const command = structuredClone({
+            version: reviewed.delivery.version,
+            delivered_at: reviewed.delivery.delivered_at,
+            evidence: reviewed.delivery.evidence,
+            release_confirmation: reviewed.delivery.release_confirmation,
+            operation_id: reviewed.operation_id,
+            review_token: reviewed.review_token,
+        });
+        const status = node("p", { role: "status", "aria-live": "polite" });
+        const revise = button("Change details", () => delivery(id, documentId, command.version, student, draft));
+        const back = button("Back to document", () => document(id, documentId, student), "btn-link");
+        const controls = window.createPrivateDecisionControls({
+            node, task, root: body, status,
+            deniedMessage: ui.privacyLabels.unavailable,
+            onDenied: () => studentPrivacy.invalidate(body),
+        });
+        controls.protect(undefined, { navigation: true });
+        function verified(result) {
+            if (!validDeliveryReceipt(result, id, documentId, command.operation_id)
+                || Date.parse(result.delivered_at) !== Date.parse(command.delivered_at)) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+            return result;
+        }
         body.append(
+            status,
             recordSummary([
                 ["Document", documentId],
                 ["Actual delivery time", reviewed.delivery.delivered_at],
+                [ui.deliveryReceiptLabels.reference, command.operation_id],
             ]),
             node("section", { class: "record-section", "aria-label": "Reviewed delivery evidence" },
                 node("h3", {}, "Delivery evidence"),
@@ -917,36 +1044,41 @@ window.createWorkspaceTranscripts = function (ui) {
             node(
                 "p",
                 { class: "form-text" },
-                "This review expires after 20 minutes. Changing details keeps your entries. After an interrupted response, retry unchanged or return to the document to check delivery before starting another review.",
+                ui.deliveryRecoveryHelp + " " + ui.deliveryReceiptLabels.help,
             ),
-            node(
-                "div",
-                { class: "inline-actions" },
-                button(
-                    "Confirm delivery",
-                    async () => {
-                        await guarded(body, () => request(
-                            `/sis/transcript-requests/${id}/documents/${documentId}/deliver/`,
-                            "POST",
-                            {
-                                version: reviewed.delivery.version,
-                                delivered_at: reviewed.delivery.delivered_at,
-                                evidence: reviewed.delivery.evidence,
-                                release_confirmation: reviewed.delivery.release_confirmation,
-                                operation_id: reviewed.operation_id,
-                                review_token: reviewed.review_token,
-                            },
-                        ));
-                        if (!active(body)) return;
-                        await document(id, documentId);
-                        await ui.refreshDirectory();
-                    },
-                    "btn-primary",
-                ),
-                button("Change details", () => delivery(id, documentId, reviewed.delivery.version, student, draft)),
-                button("Back to document", () => document(id, documentId), "btn-link"),
-            ),
+            node("div", { class: "inline-actions" }, revise, back),
         );
+        controls.mount(body, {
+            label: "Confirm delivery",
+            revise: [revise, back],
+            beforeConfirm: () => active(body),
+            checkSaved: {
+                label: ui.checkSavedDelivery,
+                failed: ui.savedDeliveryUnavailable,
+                read: async () => verified(await request(
+                    deliveryReceiptPath(id, documentId, command.operation_id),
+                )),
+            },
+            commit: async () => {
+                body.setAttribute("data-private-confirmation-pending", "");
+                try {
+                    const result = await request(`/sis/transcript-requests/${id}/documents/${documentId}/deliver/`,
+                        "POST", structuredClone(command));
+                    if (!active(body)) return null;
+                    return verified(result);
+                } catch (error) {
+                    if ([400, 401, 403, 404, 409, 410, 422].includes(error.status))
+                        body.removeAttribute("data-private-confirmation-pending");
+                    throw error;
+                }
+            },
+            saved: async () => {
+                body.removeAttribute("data-private-confirmation-pending");
+                if (!active(body)) return;
+                await document(id, documentId, student);
+                await ui.refreshDirectory();
+            },
+        });
     }
     return { record, policy };
 };

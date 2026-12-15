@@ -20,6 +20,7 @@ window.createAdmissionOfficeQueue = function (ui) {
     scope.value = saved.draft?.scope || saved.scope; due.checked = saved.draft?.due ?? saved.due;
     let accepted = null, failed = null, busy = false, retired = false, view = 0, selected = saved.selected || null;
     const live = () => !retired && container.isConnected && root.parentNode === container && window.privateWorkflowActive(root);
+    const checks = ui.can?.('sis:student:read') ? window.createStudentPrivacyChecks(ui, root, () => live() && !busy) : null;
     const candidate = () => ({ scope: scope.value, due: due.checked, after: '', stack: [] });
     const changed = () => !withdrawal && accepted && (scope.value !== accepted.query.scope || due.checked !== accepted.query.due);
     function focusAt(target) {
@@ -38,6 +39,7 @@ window.createAdmissionOfficeQueue = function (ui) {
     }
     function retire() {
         if (retired) return;
+        checks?.clear();
         retired = true; view++; accepted = null; failed = null; selected = null; busy = false;
         observer.disconnect(); window.removeEventListener('pagehide', retire); window.removeEventListener('etsis:workspace-navigation', retire);
         root.replaceChildren();
@@ -69,6 +71,7 @@ window.createAdmissionOfficeQueue = function (ui) {
         return next === null || data.items.length === 20 && next === previous;
     }
     function paint(message = '', alert = false, focus = false, returning = false) {
+        checks?.clear();
         view++; status.setAttribute('role', alert ? 'alert' : 'status'); status.textContent = message;
         list.replaceChildren(); controls.replaceChildren();
         fields.querySelector('[type="submit"]').disabled = busy;
@@ -104,12 +107,14 @@ window.createAdmissionOfficeQueue = function (ui) {
                     if (row.next_due_on) card.append(node('p', {}, format('due_on', { date: row.next_due_on })));
                     if (row.requests_pending) card.append(node('p', { class: 'fw-semibold' }, format('pending', { count: row.requests_pending })));
                 }
-                card.append(choose); list.append(withdrawal ? card : node('li', {}, card));
+                card.append(choose);
+                if (checks) card.append(checks.button(row.application_id, row.given_name + ' ' + row.family_name, { application: true }));
+                list.append(withdrawal ? card : node('li', {}, card));
             }
             if (!data.items.length) list.append(withdrawal ? node('p', {}, L.empty) : node('li', {}, L.empty));
         } else summary.textContent = '';
         hint.textContent = changed() ? L.changed : '';
-        root.querySelectorAll('button').forEach(control => { if (busy) control.disabled = true; });
+        if (busy) controls.querySelectorAll('button').forEach(control => { control.disabled = true; });
         if (focus) {
             const target = returning && selected ? list.querySelector(`[data-admission-queue-row="${selected}"]`) || status : status;
             focusAt(target);
@@ -147,7 +152,10 @@ window.createAdmissionOfficeQueue = function (ui) {
     fields.hidden = withdrawal;
     fields.addEventListener('submit', event => { event.preventDefault(); if (live() && !busy) void load(candidate(), true); });
     [scope,due].forEach(control => control.addEventListener('change', () => { if (live() && !busy) paint(status.textContent); }));
-    content.append(summary, controls, list); root.append(fields, status, hint, content); container.append(root);
+    content.append(summary, controls);
+    if (checks) content.append(checks.panel);
+    content.append(list);
+    root.append(fields, status, hint, content); container.append(root);
     const observer = new MutationObserver(() => { if (!container.isConnected || !root.isConnected) retire(); });
     observer.observe(document.body, { childList: true, subtree: true });
     window.addEventListener('pagehide', retire); window.addEventListener('etsis:workspace-navigation', retire);

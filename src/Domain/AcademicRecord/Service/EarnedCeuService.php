@@ -6,6 +6,7 @@ namespace Domain\AcademicRecord\Service;
 
 use DateTimeImmutable;
 use Domain\AcademicRecord\AcademicCredit;
+use Domain\AcademicRecord\Event\ArchivedCeuAwardWasCorrected;
 use Domain\AcademicRecord\Event\EarnedCeusWereDecided;
 use Domain\AcademicRecord\Repository\AcademicCreditRepository;
 use Domain\AcademicRecord\ValueObject\AcademicCreditId;
@@ -504,6 +505,31 @@ final readonly class EarnedCeuService
                 'award_effective_at' => $original->context->effectiveAt->format(DATE_ATOM),
                 'award' => $facts,
             ],
+        ];
+    }
+
+    /** Internal routing only. The caller must verify the removed source and replay the award before disclosure. */
+    public function archivedCorrectionRoute(EntityId $student, EntityId $operation): array
+    {
+        $actor = $this->authorize(true, true);
+        $events = $this->evidence->operationEvents($operation);
+        $this->verifyArchiveActor($actor);
+        if (
+            $events === null || count($events) !== 1 ||
+            !$events[0]->event instanceof ArchivedCeuAwardWasCorrected ||
+            $events[0]->context->actor?->value !== $actor->value ||
+            $events[0]->event->payload()['source']['student_id'] !== $student->value
+        ) {
+            throw new RecordNotFoundException();
+        }
+        $record = $events[0];
+        $payload = $record->event->payload();
+        \Domain\AcademicRecord\ArchivedCeuAward::validateContext($payload, $record->context, $operation);
+        return [
+            'actor' => $actor,
+            'section' => new EntityId($payload['source']['section_id']),
+            'enrollment' => new EntityId($payload['source']['enrollment_id']),
+            'award' => new EntityId($payload['source']['award_decision_id']),
         ];
     }
 

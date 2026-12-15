@@ -244,3 +244,64 @@ test('stale background drafts and revoked review authority preserve later correc
     expect((await post(page, '/portal/api/education/', opening.command, { 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await page.request.get('/portal/api/education/', { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
 });
+
+test('education revisions verify an interrupted owner save and staff review after a later correction', async ({ page }) => {
+    test.setTimeout(180000);
+    const { ids } = await setup(page);
+    async function verify(browser, pattern, label, version, action) {
+        const lost = await lose(browser, pattern);
+        await editor(browser).getByRole('button', { name: label, exact: true }).click();
+        const check = editor(browser).getByRole('button', { name: 'Check saved education action', exact: true });
+        await expect(check).toBeVisible();
+        await expect(check).toBeEnabled();
+        const before = await facts(page);
+        const result = browser.waitForResponse(response => response.url().endsWith('/education/receipt/'));
+        await check.press('Enter');
+        const response = await result;
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        const data = await response.json();
+        expect(data.receipt).toMatchObject({ action, version, person_id: ids.person });
+        expect(JSON.stringify(data)).not.toMatch(/Fictional|entries|intent|feedback|reason|actor_id/);
+        await expect(editor(browser)).toContainText('Education revision · ' + version);
+        expect(lost.attempts).toBe(1);
+        await browser.unroute(pattern);
+        expect(await facts(page)).toEqual(before);
+    }
+    await add(page, 'Fictional College');
+    await verify(page, '**/portal/api/education/', 'Save background', 1, 'details_updated');
+    await expect(page.getByRole('textbox', { name: 'Your study plans', exact: true }))
+        .toHaveValue('Fictional application draft retained through background updates.');
+    const office = await page.context().newPage();
+    await officeView(office, false);
+    const card = cards(office).first();
+    await card.locator(':scope > summary').click();
+    await card.getByText('Review entry', { exact: true }).click();
+    await card.getByLabel('Message to applicant', { exact: true }).fill('Fictional correction request.');
+    await verify(office, '**/education/review/', 'Request changes', 2, 'changes_requested');
+    const endpoint = '/portal/api/education/';
+    const current = await json(page, endpoint);
+    const entries = current.entries.map(({ review_status, feedback, ...entry }) => ({ ...entry, major: 'Music' }));
+    await json(page, endpoint, { version: 2, entries, reason: 'Fictional later correction.' });
+    const after = await facts(page);
+    await page.goto('/portal/student/profile/');
+    await page.getByRole('button', { name: 'Institutions attended', exact: true }).click();
+    async function find(browser, version, label) {
+        const panel = editor(browser).locator('details').filter({ hasText: 'Find my education receipt' });
+        await panel.locator('summary').press('Enter');
+        const input = panel.getByLabel('Education revision', { exact: true });
+        await input.fill(String(version));
+        await input.press('Enter');
+        await expect(panel).toContainText(label);
+        await expect(panel).not.toContainText('Fictional');
+        await expect(editor(browser)).toContainText('Education revision · 3');
+    }
+    await find(page, 1, 'Institutions updated');
+    await officeView(office, false);
+    await find(office, 2, 'Changes requested');
+    expect(await json(page, endpoint + 'receipt/', { version: 2 })).toEqual({ receipt: null });
+    expect((await post(page, endpoint + 'receipt/', { version: 1 }, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await json(page, endpoint)).entries[0].major).toBe('Music');
+    expect(await facts(page)).toEqual(after);
+});

@@ -189,6 +189,14 @@ final class HoldHandoffTest extends TestCase
             $first,
             "Fictional first handoff.",
         );
+        $events = $f->sql->rows('sis_history_events');
+        try {
+            $service->handoffReceipt($hold->id, $a['review_token']);
+            self::fail('Checking an unconfirmed review cannot transfer authority.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($events, $f->sql->rows('sis_history_events'));
+            self::assertSame($f->office->value, $service->view($hold->id)['office_id']);
+        }
         $original = $service->confirmHandoff(
             $hold->id,
             $a["review_token"],
@@ -203,6 +211,19 @@ final class HoldHandoffTest extends TestCase
         $before = $f->sql->rows("sis_history_events");
         $notes = $f->sql->rows("sis_restriction_notes");
         $f->clock->time = $f->clock->time->modify("+1 hour");
+        $found = $service->findHandoff($hold->id, new EntityId($original['operation_id']));
+        self::assertSame($original, array_intersect_key($found, $original));
+        self::assertSame(7, count($found));
+        self::assertNotEmpty($found['from_office']);
+        self::assertNotEmpty($found['to_office']);
+        self::assertNotEmpty($found['recorded_at']);
+        try {
+            $service->findHandoff($hold->id, EntityId::generate());
+            self::fail('An unrelated reference cannot identify a handoff.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $f->sql->rows('sis_history_events'));
+        }
+        self::assertSame($original, $service->handoffReceipt($hold->id, $a['review_token']));
         self::assertSame(
             $original,
             $service->confirmHandoff($hold->id, $a["review_token"], true),
@@ -223,6 +244,29 @@ final class HoldHandoffTest extends TestCase
         }
         self::assertSame($later->value, $root->offices()[$hold->id->value]);
         self::assertSame($before, $f->sql->rows("sis_history_events"));
+    }
+
+    public function testReferenceRequiresTheOriginalActorAndCurrentOfficeAccess(): void
+    {
+        $f = new SisFixture();
+        $hold = $this->hold($f);
+        $target = $this->office($f);
+        $service = $this->service($f);
+        $review = $service->reviewHandoff($hold->id, $target, 'Fictional transfer.');
+        $receipt = $service->confirmHandoff($hold->id, $review['review_token'], true);
+        $operation = new EntityId($receipt['operation_id']);
+        $original = $f->access->actor;
+        $f->access->actor = $f->user();
+        try {
+            $service->findHandoff($hold->id, $operation);
+            self::fail('Only the original actor can recover a handoff by reference.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            $f->access->actor = $original;
+        }
+        $f->access->staff = false;
+        $f->access->grants = [OfficeScope::HOLD_MANAGE, OfficeScope::HANDOFF];
+        $this->expectException(AccessDeniedException::class);
+        $service->findHandoff($hold->id, $operation);
     }
 
     public function testAnUnacceptedExpiredReviewCannotMoveARecord(): void

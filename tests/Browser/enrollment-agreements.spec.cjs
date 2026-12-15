@@ -148,3 +148,17 @@ test('a stale read cannot replace a newer accepted signature',async ({page}) => 
     await expect(b(page,'Retry agreement read')).toHaveCount(0);
     expect(s.calls.filter(c => c.stage === 'commit')).toHaveLength(1);
 });
+
+for (const action of ['assign', 'sign', 'withdraw']) test(`a substituted student retires the ${action} review before confirmation`, async ({ page }) => {
+    const state = await setup(page, action);
+    state.alter.review = value => {
+        if (action === 'assign') value.command.input.student_id = id(999);
+        else value.comparison.student_id = id(999);
+        return value;
+    };
+    await b(page, 'Review agreement decision').click();
+    await expect(body(page).getByRole('alert')).toBeFocused();
+    await expect(b(page, 'Confirm agreement decision')).toHaveCount(0);
+    await expect(body(page)).not.toContainText('Fictional private original terms.');
+    expect(state.calls.filter(call => call.stage === 'commit')).toHaveLength(0);
+});

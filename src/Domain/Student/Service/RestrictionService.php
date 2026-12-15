@@ -56,6 +56,7 @@ final readonly class RestrictionService
             $opened = $this->ledger->open($restriction->personId, $restriction->id, $actor, $intent);
             $this->authorize($actor);
             if ($opened['repeat']) {
+                $this->authorize($actor, $restriction->id);
                 return;
             }
             if ($this->repository->find($restriction->id) !== null) {
@@ -89,8 +90,10 @@ final readonly class RestrictionService
         $this->ledger->verify($hold->personId);
         $office = $this->offices->owner($id);
         $work = $this->offices->followUp($id);
+        $student = $this->canReadStudents($actor) ? $this->admissions->studentForPerson($hold->personId) : null;
         $this->authorize($actor, $id);
-        return $this->describe($hold) + ['office_id' => $office['id'] ?? null,
+        $identity = $student !== null && $this->canReadStudents($actor) ? ['student_id' => $student->value] : [];
+        return $this->describe($hold) + $identity + ['office_id' => $office['id'] ?? null,
             'office_name' => $office['name'] ?? null, 'follow_up' => $work === null ? null : [
                 'assigned_user_id' => $work['assigned_user_id'], 'assignee_name' => $work['assignee_name'],
                 'follow_up_on' => $work['follow_up_on']]];
@@ -185,6 +188,107 @@ final readonly class RestrictionService
         });
     }
 
+    public function placementReceipt(
+        Restriction $restriction,
+        #[\SensitiveParameter] string $note,
+        EntityId $office,
+    ): void {
+        $content = $this->content($note);
+        $intent = $this->intent(['placed', $restriction->facts(), $content, $office->value]);
+        $this->verifyReceipt($restriction->id, $restriction->id, $content, ['placed'], $intent);
+    }
+
+    public function noteReceipt(EntityId $id, EntityId $operation, #[\SensitiveParameter] string $note): void
+    {
+        $this->verifyReceipt($id, $operation, $this->content($note), ['note']);
+    }
+
+    public function endReceipt(
+        EntityId $id,
+        DateTimeImmutable $on,
+        string $revision,
+        EntityId $operation,
+        #[\SensitiveParameter] string $reason,
+    ): void {
+        $content = $this->content($reason, 'reason');
+        $intent = $this->intent(['ended', $id->value, $on->format('Y-m-d'), $revision, $content]);
+        $this->verifyReceipt($id, $operation, $content, ['ended'], $intent);
+    }
+
+    public function routingReceipt(
+        EntityId $id,
+        EntityId $office,
+        EntityId $operation,
+        string $revision,
+        #[\SensitiveParameter] string $reason,
+    ): void {
+        $this->verifyReceipt(
+            $id,
+            $operation,
+            $this->content($reason, 'reason'),
+            ['routing', $office->value, $revision],
+        );
+    }
+
+    private function verifyReceipt(
+        EntityId $id,
+        EntityId $operation,
+        #[\SensitiveParameter] string $content,
+        array $binding,
+        ?string $intent = null,
+    ): void {
+        $actor = $this->scope->actor();
+        $this->scope->owner($id);
+        $kind = $binding[0];
+        $routing = $kind === 'routing';
+        if ($routing) {
+            $this->access->requirePermission(\Domain\Office\Service\OfficeScope::ADMIN);
+        }
+        $person = $this->get($id)->personId;
+        $this->transactions->run(function () use (
+            $actor,
+            $person,
+            $id,
+            $operation,
+            $content,
+            $binding,
+            $intent,
+            $routing,
+            $kind,
+        ): void {
+            $this->repository->lockPerson($person);
+            $this->repository->lock($id);
+            if ($this->get($id)->personId->value !== $person->value) {
+                throw new RecordNotFoundException();
+            }
+            $office = $this->scope->owner($id);
+            if ($office !== null) {
+                $this->offices->lock($office);
+            }
+            $this->authorize($actor, $id);
+            if ($routing) {
+                $this->access->requirePermission(\Domain\Office\Service\OfficeScope::ADMIN);
+            }
+            if (
+                !$this->sameNote($operation, $id, $actor, $content, $intent === null ? $binding : [])
+                || !$this->ledger->matchesNoteOperation($person, $operation, $actor, $kind, $intent)
+            ) {
+                throw new RecordNotFoundException();
+            }
+            $action = match ($kind) {
+                'routing' => 'restriction.routing_receipt_read',
+                'placed' => 'restriction.placement_receipt_read',
+                'ended' => 'restriction.end_receipt_read',
+                'note' => 'restriction.note_receipt_read',
+            };
+            $this->audit->record($actor, $action, $id);
+            $this->authorize($actor, $id);
+            if ($routing) {
+                $this->access->requirePermission(\Domain\Office\Service\OfficeScope::ADMIN);
+            }
+        });
+    }
+
     public function appendNote(EntityId $id, EntityId $noteId, #[\SensitiveParameter] string $note): void
     {
         $actor = $this->scope->actor();
@@ -202,12 +306,12 @@ final readonly class RestrictionService
             $this->ledger->verify($initial->personId);
             $this->authorize($actor, $id);
             if ($this->repository->note($noteId) !== null) {
-                if (!$this->sameNote($noteId, $id, $actor, $content)) {
+                if (!$this->sameNote($noteId, $id, $actor, $content, ['note'])) {
                     throw new ConcurrentModificationException('The operation ID belongs to another note.');
                 }
                 return;
             }
-            $this->storeNote($noteId, $id, $actor, $content);
+            $this->storeNote($noteId, $id, $actor, $content, ['note']);
             $this->audit->record($actor, 'restriction.note_added', $id);
             $this->authorize($actor, $id);
         });
@@ -225,7 +329,7 @@ final readonly class RestrictionService
         $items = array_map(fn (array $row): array => ['id' => $row['id'], 'actor_id' => $row['actor_id'],
             'created_at' => $row['created_at'],
             'actor_name' => trim((string) $row['actor_given_name'] . ' ' . (string) $row['actor_family_name']),
-            'content' => $this->cipher->open($row['encrypted_content'])], $rows);
+            'content' => $this->noteText($row['encrypted_content'])], $rows);
 
         $this->audit->record($actor, 'restriction.notes_read', $id);
         $this->authorize($actor, $id);
@@ -279,7 +383,9 @@ final readonly class RestrictionService
         );
         $more = count($rows) > 50;
         $items = array_slice($rows, 0, 50);
+        $students = $this->canReadStudents($actor);
         $items = array_map(fn (array $row): array => $this->describe($this->fromRow($row)) + [
+            ...($students && $row['student_id'] !== null ? ['student_id' => $row['student_id']] : []),
             'office_id' => $row['office_id'], 'office_name' => $row['office_name'],
             'person_name' => trim($row['given_name'] . ' ' . $row['family_name']),
             'institutional_id' => $row['institutional_id'],
@@ -288,7 +394,7 @@ final readonly class RestrictionService
             'follow_up_on' => $row['follow_up_on'],
         ], $items);
         $this->authorize($actor);
-        if ($visible !== $this->scope->visibleIds()) {
+        if ($visible !== $this->scope->visibleIds() || ($students && !$this->canReadStudents($actor))) {
             throw new AccessDeniedException('Office access changed during this read.');
         }
         return ['items' => $items, 'next_after' => $more ? $items[49]['id'] : null];
@@ -434,7 +540,8 @@ final readonly class RestrictionService
             }
             $this->check($this->revision($this->get($hold->id)), $revision);
             $this->offices->bind($hold->id, $office);
-            $this->storeNote($operation, $hold->id, $actor, $content);
+            $binding = ['routing', $office->value, $revision];
+            $this->storeNote($operation, $hold->id, $actor, $content, $binding);
             $this->audit->record($actor, 'restriction.office_assigned', $hold->id);
             $this->access->requirePermission(\Domain\Office\Service\OfficeScope::ADMIN);
             $this->authorize($actor, $hold->id);
@@ -442,7 +549,7 @@ final readonly class RestrictionService
             $this->check($this->revision($this->get($hold->id)), $revision);
             if (
                 ($this->offices->owner($hold->id)['id'] ?? null) !== $office->value
-                || !$this->sameNote($operation, $hold->id, $actor, $content)
+                || !$this->sameNote($operation, $hold->id, $actor, $content, $binding)
             ) {
                 throw new ConcurrentModificationException('The routing changed before completion.');
             }
@@ -484,9 +591,51 @@ final readonly class RestrictionService
             throw new ValidationException([['field' => 'acknowledge_access',
                 'message' => 'Confirm the receiving office may access this hold, its notes and its history.']]);
         }
+        return $this->resolveHandoff($id, $token, $actor, false);
+    }
+
+    public function handoffReceipt(EntityId $id, #[\SensitiveParameter] string $token): array
+    {
+        $actor = $this->handoffActor();
+        $this->scope->owner($id);
+        return $this->resolveHandoff($id, $token, $actor, true);
+    }
+
+    public function findHandoff(EntityId $id, EntityId $operation): array
+    {
+        $actor = $this->handoffActor();
+        $this->scope->owner($id);
+        $initial = $this->get($id);
+        return $this->transactions->run(function () use ($actor, $operation, $initial): array {
+            $id = $initial->id;
+            $this->repository->lockPerson($initial->personId);
+            $this->repository->lock($id);
+            $hold = $this->get($id);
+            $owner = $this->offices->owner($id);
+            if ($hold->personId->value !== $initial->personId->value || $owner === null) {
+                throw new RecordNotFoundException();
+            }
+            $office = new EntityId($owner['id']);
+            $this->offices->lock($office);
+            $this->handoffActor($actor);
+            $this->scope->office($office);
+            $record = $this->ledger->handoffRecord($hold, $operation, $actor) ?? throw new RecordNotFoundException();
+            $this->audit->record($actor, 'restriction.handoff_receipt_read', $id);
+            $this->handoffActor($actor);
+            $this->scope->owner($id);
+            return $record;
+        });
+    }
+
+    private function resolveHandoff(
+        EntityId $id,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+        bool $readOnly,
+    ): array {
         $ticket = $this->handoffTicket($token, $actor, $id);
         $initial = $this->get($id);
-        return $this->transactions->run(function () use ($actor, $ticket, $initial): array {
+        return $this->transactions->run(function () use ($actor, $ticket, $initial, $readOnly): array {
             $id = $initial->id;
             $operation = new EntityId($ticket['operation_id']);
             $from = new EntityId($ticket['context']['from']['office_id']);
@@ -510,7 +659,13 @@ final readonly class RestrictionService
             $opened = $this->ledger->open($current->personId, $operation, $actor, $intent);
             $result = ['id' => $id->value, 'operation_id' => $operation->value,
                 'from_office_id' => $from->value, 'to_office_id' => $to->value];
+            if ($readOnly && !$opened['repeat']) {
+                throw new RecordNotFoundException();
+            }
             if ($opened['repeat']) {
+                if ($readOnly) {
+                    $this->audit->record($actor, 'restriction.handoff_receipt_read', $id);
+                }
                 $this->handoffActor($actor);
                 $this->scope->owner($id);
                 return $result;
@@ -723,6 +878,19 @@ final readonly class RestrictionService
         return hash('sha256', json_encode($data, JSON_THROW_ON_ERROR));
     }
 
+    private function canReadStudents(EntityId $actor): bool
+    {
+        try {
+            $reader = $this->access->requirePermission('sis:student:read');
+        } catch (AccessDeniedException) {
+            return false;
+        }
+        if ($reader->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return true;
+    }
+
     private function authorize(EntityId $actor, ?EntityId $restriction = null): void
     {
         if ($this->scope->actor()->value !== $actor->value) {
@@ -733,17 +901,45 @@ final readonly class RestrictionService
         }
     }
 
+    // Only new operational notes have this binding. Earlier text cannot prove a request type.
+    private function noteText(#[\SensitiveParameter] string $encrypted): string
+    {
+        $value = $this->cipher->open($encrypted);
+        if (!str_starts_with($value, "\0")) {
+            return $value;
+        }
+        if (!preg_match('/^\x00[a-f0-9]{64}\x00/', $value)) {
+            throw new DomainException('The private hold note could not be verified.');
+        }
+        return substr($value, 66);
+    }
+
+    private function boundNote(
+        EntityId $operation,
+        EntityId $id,
+        EntityId $actor,
+        #[\SensitiveParameter] string $content,
+        array $binding,
+    ): string {
+        if ($binding === []) {
+            return $content;
+        }
+        $digest = $this->intent([$operation->value, $id->value, $actor->value, $binding]);
+        return "\0" . $digest . "\0" . $content;
+    }
+
     private function storeNote(
         EntityId $noteId,
         EntityId $id,
         EntityId $actor,
-        #[\SensitiveParameter] string $content
+        #[\SensitiveParameter] string $content,
+        array $binding = [],
     ): void {
         $this->repository->addNote(
             $noteId,
             $id,
             $actor,
-            $this->cipher->seal($content),
+            $this->cipher->seal($this->boundNote($noteId, $id, $actor, $content, $binding)),
             $this->clock->now()->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM)
         );
     }
@@ -752,11 +948,15 @@ final readonly class RestrictionService
         EntityId $noteId,
         EntityId $id,
         EntityId $actor,
-        #[\SensitiveParameter] string $content
+        #[\SensitiveParameter] string $content,
+        array $binding = [],
     ): bool {
         $note = $this->repository->note($noteId);
 
         return $note !== null && $note['restriction_id'] === $id->value && $note['actor_id'] === $actor->value
-        && hash_equals($this->cipher->open($note['encrypted_content']), $content);
+        && hash_equals(
+            $this->cipher->open($note['encrypted_content']),
+            $this->boundNote($noteId, $id, $actor, $content, $binding),
+        );
     }
 }

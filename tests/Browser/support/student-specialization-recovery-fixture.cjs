@@ -82,6 +82,7 @@ async function fixture(page, options = {}) {
         },
         selection,
         cohort_changed: changed,
+        can_check_receipts: canManage,
         can_manage: canManage && status === 'active',
     });
     const later = (keys) => {

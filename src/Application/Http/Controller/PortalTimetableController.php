@@ -42,8 +42,10 @@ final readonly class PortalTimetableController
     public function export(ServerRequest $request): ResponseInterface
     {
         $form = FormInput::from($request);
-        return new JsonResponse(['calendar' => $this->export->prepare(
+        $revision = $form->text('revision', 64);
+        return new JsonResponse(['revision' => $revision, 'calendar' => $this->export->prepare(
             $form->id('term_id'),
+            $revision,
             $form->optionalText('date', 10),
             $form->optionalText('view', 5) ?? 'week',
         )]);

@@ -47,6 +47,10 @@ async function fixture(page, { limited = false, rejectPage = false } = {}) {
                 term_code: '26/FA', credits_milli: 3000, grade_code: 'TR', status: data.after ? 'V' : 'A' }],
             next_after: data.after ? null : id(22),
         };
+        else if (path.endsWith('/directory-privacy/')) result = {
+            student_id: path.split('/')[3], name: 'Alex Example', institutional_id: 'S-FICTIONAL',
+            status: 'restricted', directory_sharing_restricted: false, as_of: '2026-08-10', timezone: 'UTC',
+        };
         else if (/\/sis\/students\/\d+\/record\/$/u.test(path)) result = {
             id: id(13), person_id: id(15), given_name: 'Jamie', family_name: 'Example',
             institutional_id: 'S-SECOND', active: true,
@@ -131,8 +135,15 @@ test('failed catalog paging retains the accepted page and permits a deliberate r
 test('a connected student returns to the viewed equivalency award page', async ({ page }) => {
     const f = await fixture(page);
     await secondEquivalency(page);
-    await page.getByRole('button', { name: 'Next award page', exact: true }).click();
     const awards = page.getByRole('region', { name: 'Transfer awards', exact: true });
+    const notice = awards.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(notice).toHaveCount(0);
+    await awards.getByRole('button', { name: /^Check directory privacy for Alex Example/ }).click();
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    await page.getByRole('button', { name: 'Next award page', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    expect(f.calls.filter(call => call.path.endsWith('/directory-privacy/')).map(call => call.path))
+        .toEqual([`/sis/students/${id(10)}/directory-privacy/`]);
     await expect(awards).toContainText('Jamie Example');
     await expect(awards).toContainText('Voided');
     await awards.getByRole('button', { name: 'Open student record', exact: true }).click();
@@ -170,6 +181,7 @@ test('catalog-only access omits student award actions and protected reads', asyn
     await expect(page.getByRole('button', { name: 'Award transfer credit', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Review award', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Open student record', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /^Check directory privacy for/ })).toHaveCount(0);
     expect(f.calls.some(call => call.path.startsWith('/sis/students/'))).toBe(false);
     expect(f.errors).toEqual([]);
 });

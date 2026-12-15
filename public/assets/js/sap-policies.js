@@ -32,7 +32,10 @@ window.createSapPolicies = function (ui) {
     async function call(body, path, method = 'GET', data) {
         try { return await request(base + path, method, data); }
         catch (e) {
-            if ([401, 403, 404].includes(e.status) && body.isConnected) body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'status' }, L.denied));
+            if ([401, 403, 404].includes(e.status) && body.isConnected) {
+                ui.invalidate(body);
+                body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'status' }, L.denied));
+            }
             throw e;
         }
     }
@@ -178,6 +181,7 @@ window.createSapPolicies = function (ui) {
             if (after) query.set('after', after);
             const r = await call(body, `load-choices/?${query}`);
             if (!body.isConnected || n !== loadGeneration || mode.value !== 'automatic' || !useLoad.checked) return;
+            if (!ui.verifyScope(body, r, student, controls)) return;
             if (!after) load.replaceChildren(node('option', { value: '' }, L.choose));
             for (const v of r.items) load.append(node('option', { value: v.id },
                 `${v.as_of_date} · ${v.classification.label} (${v.classification.code}) · ${decimal(v.credits_milli)}`));
@@ -194,6 +198,7 @@ window.createSapPolicies = function (ui) {
                 pursuit_id: controls.pursuit_id.value, term_id: controls.term_id.value,
                 ...(useLoad.checked && load.value ? { load_id: load.value } : {}) });
             if (!body.isConnected || n !== generation || mode.value !== 'automatic') return;
+            if (!ui.verifyScope(body, r, student, controls, { load_id: useLoad.checked && load.value ? load.value : null })) return;
             const p = r.policy, key = `${p.id}:${p.version}`; policies.set(key, p);
             if (![...controls.policy.options].some(o => o.value === key)) controls.policy.append(node('option', { value: key }, `${p.definition.program.code} · ${p.definition.name} · ${p.version}`));
             controls.policy.value = key; controls.policy.dispatchEvent(new Event('change', { bubbles: true })); hash = r.selection_hash;

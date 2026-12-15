@@ -547,3 +547,36 @@ test('keyboard errors review accepted results and mixed history reflow at phone 
     ).toBe(0);
     expect(f.errors).toEqual([]);
 });
+
+for (const mismatch of [null, 'student_id', 'person_id', 'assignment_id', 'operation_id']) {
+    test(`closed pursuit receipt checks retain read-only access and verify ${mismatch || 'original choices'}`, async ({ page }) => {
+        const f = await fixture(page);
+        f.close();
+        await b(page, 'Refresh specialization source').click();
+        await expect(page.locator('#drawer-body')).toContainText('This pursuit is closed.');
+        await b(page, 'Specialization history').click();
+        const operation = id(800);
+        await page.route('**/specializations/receipt/', async route => {
+            const receipt = {
+                student_id: id(1), person_id: id(2), assignment_id: id(3), operation_id: operation,
+                first_version: 1, last_version: 1, event_ids: [id(801)], recorded_at: stamp,
+                kind: 'choices', selection: f.summary([id(101)]),
+            };
+            if (mismatch) receipt[mismatch] = id(802);
+            await route.fulfill({ json: { receipt } });
+        });
+        await page.locator('summary').filter({ hasText: 'Find a specialization receipt' }).press('Enter');
+        await page.getByLabel('Specialization decision reference', { exact: true }).fill(operation);
+        await b(page, 'Find a specialization receipt').press('Enter');
+        if (mismatch) {
+            await denied(page);
+            await expect(page.locator('#drawer-body')).not.toContainText(operation);
+        } else {
+            await expect(page.getByRole('heading', { name: 'Recorded specialization decision' })).toBeFocused();
+            await expect(page.locator('#drawer-body')).toContainText('Fictional choice 2');
+            await expect(input(page)).toHaveCount(0);
+        }
+        expect(writes(f)).toHaveLength(0);
+        expect(f.errors).toEqual([]);
+    });
+}

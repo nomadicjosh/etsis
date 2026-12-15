@@ -23,3 +23,50 @@ test('denied save retires an older successful source read and detached reason in
 test('closed routing retires a held source response',async({page})=>{const f=await fixture(page);await draft(page);const gate=f.gate('source');await b(page,'Compare current routing').click();await gate.requested;await page.locator('#record-drawer [data-bs-dismiss="offcanvas"]').click();gate.release();await expect(page.locator('#record-drawer')).not.toHaveClass(/show/);expect(f.errors).toEqual([]);});
 test('invalid office and reason have associated errors and make no routing request',async({page})=>{const f=await fixture(page);await reason(page).fill('   ');await b(page,'Assign owning office').click();await expect(office(page)).toHaveAttribute('aria-invalid','true');await expect(reason(page)).toHaveAttribute('aria-invalid','true');expect(writes(f)).toHaveLength(0);});
 test('initial routing comparison reflows with literal private text, keyboard adoption and accessible status',async({page})=>{const f=await fixture(page);await draft(page);await b(page,'Compare current routing').click();await page.setViewportSize({width:320,height:900});await expect(page.locator('#drawer-body img,#drawer-body b')).toHaveCount(0);expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);const scan=await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(scan.violations.map(v=>v.id)).toEqual([]);await b(page,'Use current unassigned source and keep my draft').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/etsis-initial-routing-phone.png'});await b(page,'Use current unassigned source and keep my draft').focus();await page.keyboard.press('Enter');await expect(reason(page)).toHaveValue(raw);await page.setViewportSize({width:640,height:900});await page.evaluate(()=>{document.body.style.zoom='2';});expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);expect(f.calls.filter(c=>c.data!==null).every(c=>c.csrf==='fictional-test-token')).toBe(true);expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);expect(f.errors).toEqual([]);});
+
+test('check the exact assignment after a later handoff without resending routing', async ({ page }) => {
+    const f = await fixture(page);
+    await draft(page);
+    f.fault('save', 503);
+    await b(page, 'Assign owning office').click();
+    const check = b(page, 'Check recorded assignment');
+    await expect(check).toBeVisible();
+    f.change(id(2));
+    const later = f.state();
+    f.fault('receipt', 503);
+    await check.press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('could not be verified');
+    await check.press('Enter');
+    await expect(page.getByRole('region', { name: 'Acknowledged initial routing' })).toContainText(raw.trim());
+    await expect(page.getByRole('region', { name: 'Current hold routing' })).toContainText('Library');
+    expect(f.state()).toEqual(later);
+    expect(f.calls.filter(c => c.path.endsWith('/office/'))).toHaveLength(1);
+});
+
+test('an unrecorded assignment keeps the draft available for comparison', async ({ page }) => {
+    const f = await fixture(page);
+    await draft(page);
+    f.uncommittedUnknown();
+    f.fault('save', 503);
+    await b(page, 'Assign owning office').click();
+    await b(page, 'Check recorded assignment').click();
+    await expect(page.locator('#drawer-body')).toContainText('could not be verified');
+    await expect(reason(page)).toHaveValue(raw);
+    await expect(b(page, 'Assign owning office')).toBeDisabled();
+    await expect(b(page, 'Compare current routing')).toBeEnabled();
+    expect(f.current().office_id).toBeNull();
+});
+
+for (const issue of ['id', 'office_id', 'operation_id', 'denied']) {
+    test('initial routing receipt clears private details on ' + issue, async ({ page }) => {
+        const f = await fixture(page);
+        await draft(page);
+        f.fault('save', 503);
+        await b(page, 'Assign owning office').click();
+        if (issue === 'denied') f.fault('receipt', 403);
+        else f.damage('receipt', value => ({ ...value, [issue]: id(99) }));
+        await b(page, 'Check recorded assignment').click();
+        await denied(page);
+        expect(f.calls.filter(c => c.path.endsWith('/office/'))).toHaveLength(1);
+    });
+}

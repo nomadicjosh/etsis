@@ -37,9 +37,10 @@
             function edit() {
                 generation++; content.replaceChildren();
                 content.append(summary(record.current, 'current'), node('p', { class: 'form-text' }, text('help')));
-                const blocked = record.status !== 'submitted' ? 'closed' : record.program_form ? 'program_form'
+                const blocked = record.status !== 'submitted' ? 'closed'
                     : record.answers_pending || record.withdrawal_pending ? 'pending' : null;
                 if (blocked) { content.append(node('p', { class: 'alert alert-info' }, text(blocked))); return; }
+                if (record.program_form) content.append(node('p', { class: 'alert alert-info' }, text('program_form')));
                 const form = node('form', { class: 'record-form-section' });
                 const searchId = `program-search-${++serial}`, reasonId = `program-reason-${++serial}`;
                 const search = node('input', { id: searchId, type: 'search', maxlength: 80, class: 'form-control' });
@@ -54,7 +55,9 @@
                 reason.value = reasonText;
                 reason.addEventListener('input', () => { reasonText = reason.value; dirty = true; });
                 const review = node('button', { type: 'submit', class: 'btn btn-primary' }, text('review'));
-                form.append(controls, result, chosen, node('label', { class: 'form-label', for: reasonId }, text('reason')), reason, review);
+                form.append(controls, result);
+                if (!record.program_form) form.append(chosen,
+                    node('label', { class: 'form-label', for: reasonId }, text('reason')), reason, review);
                 content.append(form);
                 async function list(after = null) {
                     const ticket = generation, queryText = search.value;
@@ -66,6 +69,17 @@
                         if (queryText !== search.value) { status.textContent = text('search_changed'); return; }
                         choices.replaceChildren(); pages.replaceChildren();
                         for (const program of packet.items) {
+                            if (record.program_form || program.form_path !== 'correction') {
+                                if (selected?.id === program.id) {
+                                    selected = null;
+                                    chosen.textContent = text('choose');
+                                }
+                                choices.append(node('div', { class: 'border rounded p-3 mb-2 text-start' },
+                                    node('p', { class: 'fw-semibold text-break mb-1' }, `${program.code} · ${program.title}`),
+                                    node('p', { class: 'form-text mb-0' }, text(program.form_path === 'new_application'
+                                        ? 'new_application' : 'no_form'))));
+                                continue;
+                            }
                             const id = `program-choice-${++serial}`;
                             const radio = node('input', { id, type: 'radio', name: 'target_program', value: program.id,
                                 class: 'form-check-input me-2', checked: selected?.id === program.id });
@@ -86,7 +100,7 @@
                     if (event.key === 'Enter') { event.preventDefault(); if (!busy) task(() => list(), find); }
                 });
                 form.addEventListener('submit', event => {
-                    event.preventDefault(); if (busy) return;
+                    event.preventDefault(); if (busy || record.program_form) return;
                     if (!selected) { status.textContent = text('choose'); search.focus(); return; }
                     const ticket = generation; reasonText = reason.value; dirty = true; busy = true;
                     for (const field of form.querySelectorAll('input, textarea, button')) field.disabled = true;

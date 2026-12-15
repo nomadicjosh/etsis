@@ -35,6 +35,16 @@ final readonly class AttendanceBudgetController
         $f = new FormInput($request->getQueryParams());
         return $this->json($this->service->index($f->id('account_id'), $f->optionalId('after'), 'owner'));
     }
+    public function receipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $input = FormInput::from($request);
+        return $this->json(['receipt' => $this->service->receipt(
+            new EntityId($id),
+            $input->optionalId('account_id'),
+            $input->id('operation_id')
+        )]);
+    }
+
     public function show(string $id): ResponseInterface
     {
         return $this->json($this->service->show(new EntityId($id)));

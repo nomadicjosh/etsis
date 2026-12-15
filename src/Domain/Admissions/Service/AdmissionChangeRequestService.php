@@ -169,6 +169,11 @@ final readonly class AdmissionChangeRequestService
             $finished,
             $after
 ): array {
+            $areas = AdmissionChangeRequest::areas($formSubmission);
+            if ($a->status === ApplicationStatus::Submitted) {
+                $areas = array_values(array_diff($areas, ['offer']));
+            }
+            $requestableAreas = $this->requestableAreas($a, $mine, $areas);
             $rows = $this->requests->page(
                 $a->id,
                 $mine ? $actor : null,
@@ -195,6 +200,7 @@ final readonly class AdmissionChangeRequestService
                 $this->recordAccess($record, $a, $actor, $mine);
             }
             if (
+                $requestableAreas !== $this->requestableAreas($a, $mine, $areas) ||
                 array_map(
                     static fn(AdmissionChangeRequest $r): array => $r->facts(),
                     $rows,
@@ -209,6 +215,10 @@ final readonly class AdmissionChangeRequestService
                 );
             }
             return [
+                'application_id' => $a->id->value,
+                'channel' => $mine ? 'owner' : 'staff',
+                'finished' => $finished,
+                'after' => $after?->value,
                 "items" => array_map(
                     static fn(AdmissionChangeRequest $r): array => $r->view(
                         $a->version,
@@ -220,11 +230,99 @@ final readonly class AdmissionChangeRequestService
                     count($rows) > 10 ? end($items)->facts()["id"] : null,
                 "application_revision" => $a->version,
                 "application_status" => $a->status->value,
-                "areas" => $formSubmission
-                    ? ["program", "entry_term", "answers"]
-                    : ["program", "entry_term"],
+                "areas" => $areas,
+                "requestable_areas" => $requestableAreas,
                 "new_id" => EntityId::generate()->value,
             ];
+        });
+    }
+
+    private function requestableAreas(AdmissionApplication $application, bool $mine, array $areas): array
+    {
+        if (
+            !$mine ||
+            $this->requests->count($application->id) >= 100
+        ) {
+            return [];
+        }
+
+        return array_values(array_filter(
+            $areas,
+            fn(string $area): bool => $this->allowsNewRequest($application, $area)
+                && !$this->requests->pending($application->id, $area),
+        ));
+    }
+
+    private function allowsNewRequest(AdmissionApplication $application, string $area): bool
+    {
+        return match ($application->status) {
+            ApplicationStatus::Submitted => $area !== 'offer',
+            ApplicationStatus::Accepted => in_array($area, ['entry_term', 'offer'], true),
+            default => false,
+        };
+    }
+
+    public function receipts(
+        EntityId $application,
+        EntityId $id,
+        bool $mine,
+        #[\SensitiveParameter] ?array $expected = null,
+    ): array {
+        return $this->run($application, $mine, function (
+            AdmissionApplication $a,
+            EntityId $actor,
+        ) use (
+            $id,
+            $mine,
+            $expected,
+        ): array {
+            $record = $this->requests->find($a->id, $id);
+            if ($record === null) {
+                return ['items' => []];
+            }
+            $this->recordAccess($record, $a, $actor, $mine);
+            $facts = $record->facts();
+            $items = [];
+            foreach ($mine ? ['request', 'cancel'] : ['close'] as $action) {
+                $receipt = $facts['receipts'][$action] ?? null;
+                if ($receipt === null || $receipt['actor_id'] !== $actor->value) {
+                    continue;
+                }
+                if ($expected !== null) {
+                    if (
+                        ($expected['action'] ?? null) !== $action
+                        || ($action === 'request' && ($expected['area'] ?? null) !== $facts['area'])
+                        || !is_string($expected['message'] ?? null)
+                        || !is_int($expected['application_revision'] ?? null)
+                        || ($action !== 'request' && !is_int($expected['version'] ?? null))
+                    ) {
+                        continue;
+                    }
+                    $intent = $record->intent(
+                        $action,
+                        $action === 'request' ? 0 : $expected['version'],
+                        $expected['application_revision'],
+                        $expected['message'],
+                    );
+                    if (!hash_equals($receipt['intent'], $intent)) {
+                        continue;
+                    }
+                }
+                $items[] = [
+                    'application_id' => $a->id->value,
+                    'request_id' => $id->value,
+                    'status' => $receipt['result']['status'],
+                    'area' => $facts['area'],
+                    'at' => $action === 'request' ? $facts['created_at'] : $facts['resolved_at'],
+                ];
+            }
+            if ($items !== []) {
+                $this->audit->record($actor, 'admissions.change_receipt_read', $id);
+                if ($this->requests->find($a->id, $id)?->facts() !== $facts) {
+                    throw new ConcurrentModificationException(trans('Refresh this follow-up before continuing.'));
+                }
+            }
+            return ['items' => $items];
         });
     }
 
@@ -263,12 +361,12 @@ final readonly class AdmissionChangeRequestService
                     );
             }
             if (
-                $a->status !== ApplicationStatus::Submitted ||
+                !$this->allowsNewRequest($a, $area) ||
                 $revision !== $a->version
             ) {
                 throw new ConcurrentModificationException(
                     trans(
-                        "Refresh an application awaiting a decision before requesting a correction.",
+                        "Refresh the application to check which requests are available at this stage.",
                     ),
                 );
             }

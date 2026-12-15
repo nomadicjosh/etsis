@@ -7,6 +7,8 @@ namespace Tests\Integration;
 require_once dirname(__DIR__) . '/Support/StudentRequirementsFixture.php';
 
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Gradebook\ValueObject\PublishedGradeId;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -76,10 +78,22 @@ final class StudentProgramChangeTest extends TestCase
         $next = $service->changeProgram($student, $second['review_token']);
         $s->clock->time = $s->clock->time->modify('+1 day');
         $events = $s->sql->rows('sis_history_events');
+        $saved = $service->receipt($student, new EntityId($first['operation_id']));
+        self::assertSame($receipt['assignment_id'], $saved['assignment_id']);
+        self::assertSame($receipt['from_assignment_id'], $saved['from_assignment_id']);
+        self::assertSame('change', $saved['action']);
+        self::assertArrayNotHasKey('reason', $saved);
+        self::assertNull($service->receipt($student, new EntityId($receipt['assignment_id'])));
         self::assertSame($receipt, $service->changeProgram($student, $first['review_token']));
         self::assertSame($events, $s->sql->rows('sis_history_events'));
         self::assertSame($next['assignment_id'], $s->primaryProgramLedger()->current($s->admissions->student($student))['assignment_id']);
         self::assertSame('closed', $s->sql->one('sis_student_programs', ['id' => $receipt['assignment_id']])['status']);
+
+        $operation = new EntityId($first['operation_id']);
+        $primary = PublishedGradeId::forVersion($operation, 'program.change.primary');
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$primary->value]);
+        $this->expectException(CorruptHistoryException::class);
+        $service->receipt($student, $operation);
     }
 
     public function testLateAuditFailureRollsBackNewPursuitCohortPrimaryClosureEventsAndReceipts(): void

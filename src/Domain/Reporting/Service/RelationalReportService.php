@@ -12,6 +12,7 @@ use Domain\Reporting\Repository\RelationalReportRepository;
 use Domain\Reporting\Repository\RelationalReportSource;
 use Domain\Reporting\Repository\ReportRepository;
 use Domain\Reporting\StudentReport;
+use Domain\Reporting\ValueObject\ReportPageRevision;
 use Domain\Reporting\ValueObject\ReportQuery;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -351,7 +352,12 @@ final readonly class RelationalReportService
             $query = $original->studentPopulation($students);
             $this->grants($query->permissions());
             $result = $this->results($query, $offset);
-            if ($students !== null && count($result['items']) !== count($students)) {
+            if (
+                $students !== null && (
+                    count($result['items']) !== count($students)
+                    || array_diff($students, array_column($result['items'], 'c0')) !== []
+                )
+            ) {
                 throw new ConcurrentModificationException(
                     'Some selected students no longer match this report. Review the population again.'
                 );
@@ -365,7 +371,7 @@ final readonly class RelationalReportService
             $this->grants($original->permissions());
             $this->grants($query->permissions());
             $this->populationActor($action, $actor);
-            return ['items' => array_map(static fn(array $row): array => [
+            return ['report_id' => $id->value, 'items' => array_map(static fn(array $row): array => [
                 'id' => $row['c0'], 'institutional_id' => $row['c1'], 'name' => $row['c2'], 'active' => $row['c3'],
             ], $result['items']), 'offset' => $result['offset'], 'next_offset' => $result['next_offset'],
                 'limit' => 50, 'report_version' => (int) $record['version'], 'action' => $action->value];
@@ -375,21 +381,40 @@ final readonly class RelationalReportService
     /** @return array<string, mixed> */
     public function run(EntityId $id, int $offset): array
     {
+        return $this->page($id, $offset);
+    }
+
+    /** @return array<string, mixed> */
+    public function exportPage(EntityId $id, int $offset, string $revision): array
+    {
+        return $this->page($id, $offset, $revision);
+    }
+
+    /** @return array<string, mixed> */
+    private function page(EntityId $id, int $offset, ?string $revision = null): array
+    {
         $actor = $this->access->requirePermission("sis:reporting:run");
-        return $this->transactions->run(function () use ($id, $offset, $actor): array {
+        return $this->transactions->run(function () use ($id, $offset, $actor, $revision): array {
             $this->reports->lock($id);
             $this->canRun($id, $actor);
-            if ($this->lifecycles->isStatic($id)) {
-                return $this->lifecycles->frozenPage($id, $offset);
-            }
             $row = $this->definitions->get($id) ?? throw new RecordNotFoundException("Relational report not found.");
-            $query = $this->query(
-                json_decode($this->cipher->open($row["encrypted_content"]), true, 32, JSON_THROW_ON_ERROR),
-            );
-            $result = $this->results($query, $offset);
-            $this->audit->record($actor, "report.relational_executed", $id);
-            $this->canRun($id, $actor);
-            $this->verifyReader($actor, $query);
+            if ($this->lifecycles->isStatic($id)) {
+                $result = $this->lifecycles->frozenPage($id, $offset);
+            } else {
+                $query = $this->query(
+                    json_decode($this->cipher->open($row["encrypted_content"]), true, 32, JSON_THROW_ON_ERROR),
+                );
+                $result = $this->results($query, $offset);
+                $this->audit->record($actor, "report.relational_executed", $id);
+                $this->canRun($id, $actor);
+                $this->verifyReader($actor, $query);
+            }
+            $result['report_version'] = (int) $row['version'];
+            $current = new ReportPageRevision($actor, $id, $offset, $result);
+            if ($revision !== null) {
+                $current->requireMatch($revision);
+            }
+            $result['export_revision'] = $current->value;
             return $result;
         });
     }

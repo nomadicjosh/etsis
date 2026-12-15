@@ -21,7 +21,7 @@ test('registrars attribute unknown work and approve or revoke reuse in an access
         else if (path === `${base}pursuits/`) result = { items: [previous, current], next_after: null };
         else if (path.endsWith('/review/')) {
             reviewed = body;
-            result = { review_token: 'fictional-review', course_code: 'ENG.101', course_title: 'Fictional <b>writing</b>',
+            result = { review_token: 'fictional-review', operation_id: id(122), credit_id: credit, course_code: 'ENG.101', course_title: 'Fictional <b>writing</b>',
                 action: body.action, target: body.assignment_id === old ? previous : current };
         } else if (path.endsWith('/commit/')) {
             commits++;
@@ -98,7 +98,7 @@ test('selected earlier coursework survives paging and revision, then confirms to
                 work(id(125), 'REUSED', previous, [receiving])] : [records[0]])
                 .map(row => approved && [first, second].includes(row.id) ? { ...row, reuse_assignment_ids: [receiving] } : row),
             next_after: body.after ? null : first };
-        else if (path === `${base}reuse/review/`) result = { review_token: 'fictional-selection', target: current,
+        else if (path === `${base}reuse/review/`) result = { review_token: 'fictional-selection', operation_id: id(126), target: current,
             items: records.map(row => ({ ...row, owner: previous })) };
         else if (path === `${base}reuse/commit/`) {
             if (++attempts === 1) return route.fulfill({ status: 503, json: { message: 'Fictional temporary interruption.' } });

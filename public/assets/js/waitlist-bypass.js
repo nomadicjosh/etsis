@@ -19,10 +19,11 @@ window.createWaitlistBypass = function (ui) {
         && integer(saved.accepted_position, 2000) && saved.accepted_position > 0;
     const reference = operation => node('p', { class: 'text-break' }, t.receipt_reference + ' ',
         node('code', { class: 'text-body' }, operation));
-    function open(title) {
+    function open(title, student = null) {
         if (session && !session.beforeLeave()) return null;
         session?.dispose();
-        session = window.createRegistrationChangeSession({ node, request, task, open: ui.open,
+        session = window.createRegistrationChangeSession({ node, request, task, open: label => ui.open(label, student),
+            onDenied: ui.onDenied,
             labels: { ...common, refresh: t.refresh, loading: t.loading_review, read_failed: t.review_failed,
                 fresh: t.fresh, pending: t.pending, saved: t.success, return: t.back_queue } }, title);
         return session;
@@ -62,6 +63,7 @@ window.createWaitlistBypass = function (ui) {
                         const saved = await request(receiptPath(section.id, operation));
                         if (!s.current(turn)) return;
                         if (!validSaved(saved, section.id, operation)) { s.deny(); return; }
+                        ui.bindPrivacy?.(s.root, saved.student_id);
                         result(s, saved, back, true);
                     } catch (error) {
                         if (!s.current(turn)) return;
@@ -74,7 +76,7 @@ window.createWaitlistBypass = function (ui) {
     }
     function start(section, item, back) {
         if (!id(section.id) || !id(item.student_id) || !id(item.entry_id)) return;
-        const s = open(t.title), base = `/sis/sections/${section.id}/waitlist/bypass/`;
+        const s = open(t.title, item.student_id), base = `/sis/sections/${section.id}/waitlist/bypass/`;
         if (!s) return;
         // The session owns lifecycle disposal, including hidden and reattached controls.
         function valid(plan, reason) {

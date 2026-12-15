@@ -2,8 +2,14 @@ window.createSapAssessments = function (ui) {
     'use strict';
     const { node, request, task, labels: L } = ui, base = `${ui.staff ? '/sis' : '/portal/api'}/sap-assessments/`;
     const outcomeStudio = window.createSapOutcomes({ ...ui, labels: L.outcomes });
-    const coursework = window.createSapCoursework({ ...ui, labels: L.coursework });
-    const policyStudio = window.createSapPolicies({ ...ui, labels: L.policy_rules });
+    function verifyScope(body, response, student, controls, extra = {}) {
+        const expected = { student_id: student, pursuit_id: controls.pursuit_id.value, term_id: controls.term_id.value, ...extra };
+        if (Object.keys(expected).every(key => response?.scope?.[key] === expected[key])) return true;
+        retire(body);
+        return false;
+    }
+    const coursework = window.createSapCoursework({ ...ui, verifyScope, labels: L.coursework });
+    const policyStudio = window.createSapPolicies({ ...ui, verifyScope, labels: L.policy_rules });
     let serial = 0;
     const button = (label, run, icon = 'arrow-right') => node('button', { type: 'button', class: 'btn btn-outline-primary',
         onclick: e => task(run, e.currentTarget) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
@@ -12,10 +18,18 @@ window.createSapAssessments = function (ui) {
         node('h3', { class: 'h6' }, title), ...items));
     const allowed = p => ui.staff && ui.can(p);
     const decimal = n => n === null ? L.unavailable : (n / 1000).toFixed(3).replace(/\.?0+$/, '');
+    function retire(body) {
+        if (!window.privateWorkflowActive(body)) return;
+        body.removeAttribute('data-private-confirmation-pending');
+        ui.invalidate?.(body);
+        const status = node('p', { class: 'alert alert-warning', role: 'alert', tabindex: '-1' }, L.denied);
+        body.replaceChildren(status);
+        status.focus();
+    }
     async function call(body, path = '', method = 'GET', data) {
         try { return await request(base + path, method, data); }
         catch (e) {
-            if ([401, 403, 404].includes(e.status) && body.isConnected) body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'status' }, L.denied));
+            if ([401, 403, 404].includes(e.status)) retire(body);
             throw e;
         }
     }
@@ -131,6 +145,7 @@ window.createSapAssessments = function (ui) {
         if (id(student)) directory(body);
         else view(body).deny(false);
     }
+    const belongs = (d, student) => student ? d?.kind === 'student' && d.student_id === student : d?.kind === 'policy';
     async function list(student = null, back = () => {}, after = null) {
         if (!ui.staff) return ownerList(student, back);
         const body = ui.open(student ? L.title : L.policies);
@@ -140,28 +155,33 @@ window.createSapAssessments = function (ui) {
         if (after) qs.set('after', after);
         const r = await call(body, `?${qs}`);
         if (!body.isConnected) return;
+        if ((student && r?.student_id !== student) || !Array.isArray(r?.items)
+            || !r.items.every(item => belongs(item?.definition, student))) return retire(body);
+        if (student) ui.setStudentPrivacy(body, student);
         const again = () => list(student, back, after);
         if (!student && ui.staff) body.append(button(L.policy_rules.schedules, () => policyStudio.programs(again), 'calendar3'));
         if (student && outcomeStudio) body.append(button(L.outcomes.title, () => outcomeStudio.list(student, again), 'journal-check'));
         if (allowed(student ? 'sis:aid:sap:evaluate' : 'sis:aid:sap:manage')) body.append(button(student ? L.evaluate : L.publish, () => edit(student, null, again), 'plus-circle'));
         if (!r.items.length) body.append(text(L.empty));
-        for (const item of r.items) body.append(details(ui.staff ? item.definition : item.current), button(L.view, () => show(item.id, again), 'eye'));
+        for (const item of r.items) body.append(details(ui.staff ? item.definition : item.current), button(L.view, () => show(item.id, again, null, student), 'eye'));
         if (r.next_after) body.append(button(L.next, () => list(student, back, r.next_after), 'chevron-right'));
     }
-    async function show(id, back, observed = null) {
+    async function show(id, back, observed = null, student = null) {
         const body = ui.open(L.title); body.append(button(L.back_list, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
         const r = observed ?? await call(body, `${encodeURIComponent(id)}/`);
         if (!body.isConnected) return;
-        const d = ui.staff ? r.definition : r.current;
-        if (d.kind === 'schedule') return policyStudio.schedule(d.program, back);
-        const again = () => show(id, back);
+        if (r?.id !== id || !belongs(r.definition, student) || !Array.isArray(r.history)
+            || !r.history.every(row => belongs(row?.definition, student))) return retire(body);
+        if (student) ui.setStudentPrivacy(body, student);
+        const d = r.definition;
+        const again = () => show(id, back, null, student);
         body.append(details(d));
         if (r.sources_current === false) body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.policy_rules.changed));
         if (outcomeStudio && d.kind === 'student') body.append(button(L.outcomes.title, () => outcomeStudio.list(d.student_id || ui.student, again), 'journal-check'));
         if (ui.staff) {
             if (allowed(d.kind === 'policy' ? 'sis:aid:sap:manage' : 'sis:aid:sap:evaluate')) body.append(button(
-                d.kind === 'policy' ? L.revise : d.voided ? L.replace : L.correct, () => edit(d.student_id || null, r, fresh => show(id, back, fresh)), 'pencil-square'));
-            if (d.kind === 'student' && !d.voided && allowed('sis:aid:sap:evaluate')) body.append(button(L.void, () => edit(d.student_id, r, fresh => show(id, back, fresh), true), 'x-circle'));
+                d.kind === 'policy' ? L.revise : d.voided ? L.replace : L.correct, () => edit(d.student_id || null, r, fresh => show(id, back, fresh, student)), 'pencil-square'));
+            if (d.kind === 'student' && !d.voided && allowed('sis:aid:sap:evaluate')) body.append(button(L.void, () => edit(d.student_id, r, fresh => show(id, back, fresh, student), true), 'x-circle'));
             if (d.kind === 'student') body.append(standards(d.policy.definition), text(`${L.publication}: ${d.policy.version}`), text(d.measures.evidence_reference));
             else body.append(text(d.policy_reference));
         } else body.append(standards({ ...d.standards, program: d.program }));
@@ -191,16 +211,20 @@ window.createSapAssessments = function (ui) {
             if (after) qs.set('after', after);
             const r = await call(body, `choices/?${qs}`);
             if (!body.isConnected) return;
+            if (student && r?.student_id !== student) {
+                retire(body);
+                return false;
+            }
             for (const item of r.items) control.append(node('option', { value: item.id, 'data-program': item.program_id || '' },
                 item.code || `${item.program.code} · ${item.status} · ${item.id.slice(-6)}`));
             if (r.next_after) {
                 const more = button(L.next, async () => { await load(r.next_after); more.remove(); }, 'chevron-right'); form.append(more);
             }
         }
-        await load(); return control;
+        return await load() === false ? null : control;
     }
     async function edit(student, old, back, voided = false) {
-        const d = old?.definition, body = ui.open(student ? L.evaluate : L.policies);
+        const d = old?.definition, body = ui.open(student ? L.evaluate : L.policies, student);
         body.append(button(d ? (student ? L.back_assessment : L.back_policy) : L.back_list, () => back(), 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
         const form = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
         const controls = {}, scaled = new Set();
@@ -250,6 +274,7 @@ window.createSapAssessments = function (ui) {
                 form.append(text(`${L.program}: ${d.program.code}`), text(`${L.term}: ${d.term.code}`));
             } else {
                 controls.pursuit_id = await choices(body, form, 'pursuits', student);
+                if (!controls.pursuit_id || !window.privateWorkflowActive(body)) return;
                 controls.term_id = await choices(body, form, 'terms');
             }
             const policy = select(form, L.policy, []), policies = new Map();
@@ -257,6 +282,7 @@ window.createSapAssessments = function (ui) {
             async function load(after = null) {
                 const r = await call(body, after ? `?after=${encodeURIComponent(after)}` : '');
                 if (!body.isConnected) return;
+                if (!Array.isArray(r?.items) || !r.items.every(row => belongs(row?.definition, null))) return retire(body);
                 for (const p of r.items) if (p.definition.active) policies.set(`${p.id}:${p.version}`, p);
                 const chosen = policy.value;
                 policy.replaceChildren(node('option', { value: '' }, L.choose));
@@ -335,12 +361,13 @@ window.createSapAssessments = function (ui) {
             retry: L.policy_retry_current, accepted: L.policy_current_failed,
         };
         const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
+        if (!ui.active(body)) return;
         body.append(status);
         const active = () => window.privateWorkflowActive(body) && form.isConnected;
         const denied = () => Object.assign(new Error(L.denied), { status: 403 });
         const label = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
         const recovery = window.createPrivateDecisionControls({ node, task, root: body, status, deniedMessage: L.denied,
-            onDenied: () => body.removeAttribute('data-private-confirmation-pending') });
+            onDenied: () => { body.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(body); } });
         const handle = async run => {
             try { return await recovery.guard(run); }
             catch (error) {
@@ -364,7 +391,7 @@ window.createSapAssessments = function (ui) {
             if (fresh.version < input.version) throw new Error(messages.failed);
             return fresh;
         };
-        const resume = fresh => old ? back(fresh) : show(fresh.id, back, fresh);
+        const resume = fresh => old ? back(fresh) : show(fresh.id, back, fresh, student);
         window.mountPrivateReviewForm({
             node, task, button, root: body, form, controls: recovery,
             labels: { review: L.review, confirm: L.confirm, refresh: messages.refresh },

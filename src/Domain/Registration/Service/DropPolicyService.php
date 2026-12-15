@@ -17,9 +17,11 @@ use Domain\Registration\ValueObject\DropWindows;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -112,6 +114,7 @@ final readonly class DropPolicyService
             $this->policies->lockTerm($term, $section);
             $state = $this->current($term, $section);
             if (
+                $state["head"] >= 1000 ||
                 $version < -1 ||
                 $version >= 2000000000 ||
                 ($state["row"]["version"] ?? -1) !== $version
@@ -143,6 +146,7 @@ final readonly class DropPolicyService
             ] + ($section === null ? [] : ['section_id' => $section->value]);
             return [
                 "definition" => $inputs["definition"],
+                'publication_id' => $data['operation_id'],
                 "grading" => $inputs["grading"],
                 "version" => $version + 1,
                 "review_token" => $this->cipher->seal(
@@ -198,7 +202,7 @@ final readonly class DropPolicyService
         ): array {
             $this->policies->lockTerm($term, $section);
             $current = $this->current($term, $section);
-            $root = $this->replay($term, $section);
+            [$root] = $this->replay($term, $section, $actor, new EntityId($data['operation_id']));
             if (
                 $root->playhead() !== $current["head"] ||
                 $root->current() !== $current["event"]
@@ -274,6 +278,7 @@ final readonly class DropPolicyService
                     "version" => $data["version"] + 1,
                     "definition" => $data["inputs"]["definition"],
                     "observed_previous_policy" => $legacy,
+                    'requires_finance' => $financial,
                     "review_hash" => $hash,
                 ],
                 ["__aggregate_type" => $section === null ? "term_drop_policy" : "section_drop_policy"],
@@ -566,24 +571,65 @@ final readonly class DropPolicyService
         ($inherit ? ['inherited_revision' => $inherited] : []);
     }
 
-    private function replay(EntityId $term, ?EntityId $section = null): DropPolicyPublication
+    public function receipt(EntityId $term, EntityId $publication, ?EntityId $section = null): array
+    {
+        $actor = $this->access->requirePermission('sis:catalog:manage');
+        return $this->transactions->run(function () use ($term, $publication, $section, $actor): array {
+            $this->policies->lockTerm($term, $section);
+            $this->authorize($actor);
+            [$root, $financial] = $this->replay($term, $section, $actor, $publication);
+            $accepted = $root->operation($publication->value);
+            if ($accepted === null) {
+                throw new RecordNotFoundException();
+            }
+            $this->authorize($actor, $financial);
+            $this->audit->record($actor, 'registration.drop_policy_receipt_read', $section ?? $term);
+            $this->authorize($actor, $financial);
+            return array_intersect_key($accepted, array_flip(['publication_id', 'version', 'definition']));
+        });
+    }
+
+    /** @return array{DropPolicyPublication, bool} */
+    private function replay(EntityId $term, ?EntityId $section, EntityId $actor, EntityId $operation): array
     {
         $root = DropPolicyPublication::root(
             new DropPolicyPublicationId(($section ?? $term)->value, $section !== null),
         );
         $cursor = null;
-        $pages = 0;
+        $budget = new HistoryReadBudget(50, 1000);
+        $financial = false;
         do {
-            if (++$pages > 50) {
-                throw new CorruptHistoryException();
-            }
-            $page = $this->history->page($this->stream($term, $section), $cursor, 20);
+            $page = $budget->page($this->history, $this->stream($term, $section), $cursor);
             foreach ($page->events as $stored) {
+                $previous = $root->current();
                 $root->acceptHistorical($stored->event);
+                $payload = $stored->event->payload();
+                if ($payload['publication_id'] !== $operation->value) {
+                    continue;
+                }
+                if (
+                    $stored->context->actor?->value !== $actor->value
+                    || $payload['definition']['term_id'] !== $term->value
+                ) {
+                    throw new RecordNotFoundException();
+                }
+                if (
+                    $stored->operation?->value !== $operation->value || $stored->context->origin !== 'command'
+                    || $stored->context->correlation?->value !== $operation->value
+                    || $stored->context->reason === null || $this->history->verifyOperation($operation) !== 1
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                // Older section approvals may have displaced a parent credit absent from the section stream.
+                $inherited = $section !== null && ($previous['definition']['uses_term_policy'] ?? true);
+                $financial = ($payload['requires_finance'] ?? $inherited) || $this->financial(
+                    $payload['definition']['windows'],
+                    $previous['definition']['windows'] ?? $payload['observed_previous_policy']['windows'] ?? []
+                );
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
-        return $root;
+        return [$root, $financial];
     }
 
     private function stream(EntityId $term, ?EntityId $section = null): StreamReference

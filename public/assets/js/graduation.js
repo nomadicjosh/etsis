@@ -159,7 +159,11 @@ window.createGraduation = function (ui) {
     }
 
     function validEvaluation(data, path, version) {
+        const summary = data?.summary;
         return bound(data,path) && data.version === version && typeof data.eligible === 'boolean' && proposal(data.proposal)
+            && date(summary?.as_of_date) && integer(summary.current_record_count)
+            && Array.isArray(summary.components) && summary.components.length >= 1 && summary.components.length <= 25
+            && (!data.eligible || summary.outcome === 'feasible')
             && typeof data.recorded_at === 'string' && /^\d{4}-\d\d-\d\dT/.test(data.recorded_at)
             && Number.isFinite(Date.parse(data.recorded_at))
             && (data.progress_reference === undefined || path.startsWith('/sis/') && id(data.progress_reference))
@@ -238,7 +242,7 @@ window.createGraduation = function (ui) {
 
     function evaluation(item, path, scope) {
         const panel = node('div');
-        const launch = btn(t.view_evaluation, () => {
+        const launch = btn(item.action === 'confer' ? t.view_conferral_evaluation : t.view_evaluation, () => {
             if (launch.getAttribute('aria-expanded') === 'true') close();
             else return load();
         });
@@ -263,7 +267,9 @@ window.createGraduation = function (ui) {
             try {
                 const data = await request(path + 'evaluation/', 'POST', { version: item.evaluation_version });
                 if (!valid()) return;
-                if (!validEvaluation(data,path,item.evaluation_version)) invalid();
+                if (!validEvaluation(data,path,item.evaluation_version)
+                    || (item.action === 'eligibility' && data.eligible !== item.eligible)
+                    || (item.action === 'confer' && !data.eligible)) invalid();
                 const {result,heading} = evaluationCard(data);
                 if (path.startsWith('/sis/')) addEvaluationVerification(result, data, path, scope);
                 panel.replaceChildren(result, dismiss);
@@ -336,7 +342,9 @@ window.createGraduation = function (ui) {
                 if (item.action === 'eligibility') {
                     if (typeof item.eligible !== 'boolean' || item.credential !== null
                         || !(item.evaluation_version === null || item.evaluation_version === item.position)) return false;
-                } else if (item.eligible !== null || item.evaluation_version !== null
+                } else if (item.eligible !== null || (item.evaluation_version !== null
+                    && !(item.action === 'confer' && integer(item.evaluation_version)
+                        && item.evaluation_version > 0 && item.evaluation_version < item.position))
                     || (item.action === 'revoke' ? item.credential !== null : !validCredential(item.credential))) return false;
             }
             const end = query.after + page.items.length;
@@ -539,7 +547,7 @@ window.createGraduation = function (ui) {
 
     async function edit(student, pursuit, data, action, back, preset = null, returnLabel = t.back, progressSource = null) {
         const names = { eligibility: t.review_eligibility, confer: t.confer, correct: t.correct, revoke: t.revoke };
-        const body = ui.openDrawer(names[action], t.title);
+        const body = ui.openDrawer(names[action], t.title, { studentId: student });
         const reopen = () => open(student, pursuit, back, returnLabel, null, progressSource);
         body.append(btn(t.back, reopen), text(t.academic_help));
         const existing = data.credential?.proposal || data.eligibility?.proposal || {};
@@ -588,7 +596,7 @@ window.createGraduation = function (ui) {
                         return result;
                     });
                     if (!active(body) || !form.isConnected || ticket !== revision) return;
-                    const confirm = ui.openDrawer(t.review, t.title);
+                    const confirm = ui.openDrawer(t.review, t.title, { studentId: student });
                     const inspect = async host => {
                         const fresh = await currentRecord(host, student, pursuit);
                         if (active(host)) return open(student, pursuit, back, returnLabel, fresh, progressSource);
@@ -674,9 +682,12 @@ window.createGraduation = function (ui) {
 
     function showGroupReceipt(host, result, back) {
         const heading = node('h3',{tabindex:'-1'},t.saved_group);
+        const privacy = window.createStudentPrivacyChecks(ui, host, active);
         host.replaceChildren(heading,text(format('group_reference',{reference:result.group_id})),text(t.saved_group_help),
+            ...(privacy ? [privacy.panel] : []),
             ...result.items.map(item => card(credential(item.credential,'h4'),
-                text(format('credential_decision_reference',{reference:item.operation_id})))),
+                text(format('credential_decision_reference',{reference:item.operation_id})),
+                privacy?.button(item.student_id, `${item.credential.proposal.title} · ${item.operation_id}`))),
             btn(t.queue,back));
         focusRead(heading);
     }
@@ -743,7 +754,9 @@ window.createGraduation = function (ui) {
             await controls(body).guard(() => invalid()).catch(() => {}); return;
         }
         selected = new Map(saved.selected.map(item => [item.pursuit_id,item])); reason.value = saved.reason;
-        root.append(text(t.queue_help),text(t.queue_draft_help),status,navigation,candidates,chosen,form);
+        const privacy = window.createStudentPrivacyChecks(ui, root, () => life.live() && !busy && !reviewing);
+        root.append(text(t.queue_help),text(t.queue_draft_help),status,navigation,
+            ...(privacy ? [privacy.panel] : []),candidates,chosen,form);
         form.append(card(node('label',{for:reason.id,class:'form-label'},t.reason),reason),submit);
         reason.addEventListener('input',() => {
             if (!life.live()) return;
@@ -761,12 +774,14 @@ window.createGraduation = function (ui) {
             status.textContent = value; status.setAttribute('role',alert ? 'alert' : 'status'); if (focus) focusRead(status);
         }
         function selection() {
+            privacy?.clear();
             chosen.replaceChildren(node('h3',{class:'h6'},format('queue_selected',{count:selected.size})));
             for (const item of selected.values()) {
                 const remove = local(format('queue_remove',{name:item.name}),() => {
                     selected.delete(item.pursuit_id); revision++; paint(format('queue_selected',{count:selected.size}),false,true);
                 });
-                chosen.append(node('div',{class:'record-section mb-2'},text(`${item.name} · ${item.student_number}`),remove));
+                chosen.append(node('div',{class:'record-section mb-2'},text(`${item.name} · ${item.student_number}`),remove,
+                    busy || reviewing ? null : privacy?.button(item.student_id, `${item.name} · ${item.student_number}`)));
             }
             submit.disabled = busy || reviewing || !selected.size;
             if (finder) finder.disabled = dirty() || busy || reviewing;
@@ -806,7 +821,8 @@ window.createGraduation = function (ui) {
                     });
                     details.dataset.conferralDetails = item.pursuit_id;
                     candidates.append(card(node('div',{class:'form-check'},check,node('label',{class:'form-check-label fw-semibold',for:check.id},
-                        `${item.name} · ${item.student_number}`)),text(`${item.proposal.title} · ${item.proposal.awarded_on}`),details));
+                        `${item.name} · ${item.student_number}`)),text(`${item.proposal.title} · ${item.proposal.awarded_on}`), details,
+                        busy || reviewing ? null : privacy?.button(item.student_id, item.name)));
                 }
             }
             navigation.append(local(t.queue_first,() => load({after:null,trail:[]},true)));
@@ -849,6 +865,7 @@ window.createGraduation = function (ui) {
                         if (!id(result?.group_id) || !Array.isArray(result.reviews) || result.reviews.length !== selectionIds.length
                             || new Set(result.reviews.map(row => `${row.student_id}/${row.pursuit_id}`)).size !== selectionIds.length
                             || result.reviews.some((row,index) => !id(row.operation_id) || row.action !== 'confer'
+                                || !label(row.summary?.identity?.name,500) || !label(row.summary.identity.institutional_id,200)
                                 || selectionIds[index].student_id !== row.student_id
                                 || selectionIds[index].pursuit_id !== row.pursuit_id)) invalid();
                         return result;
@@ -858,8 +875,14 @@ window.createGraduation = function (ui) {
                     const confirm = ui.openDrawer(t.confirm_group,t.queue,{skipPrivacy:true,record:null});
                     const read = host => candidatePage(host,retained.after);
                     const cleared = {...retained,selected:[],reason:'',focus:null};
+                    const privacy = window.createStudentPrivacyChecks(ui, confirm, active);
+                    const summaries = reviewed.reviews.map(review => {
+                        const section = summary(review);
+                        if (privacy) section.append(privacy.button(review.student_id, review.summary.identity.name));
+                        return section;
+                    });
                     confirmation(confirm,'/sis/graduation-conferral/confirm/',{reviews:reviewed.reviews},
-                        [text(t.queue_help),...reviewed.reviews.map(summary),text(reviewed.reviews[0].reason),
+                        [text(t.queue_help), ...summaries, ...(privacy ? [privacy.panel] : []), text(reviewed.reviews[0].reason),
                             text(format('group_reference',{reference:reviewed.group_id})),text(t.group_keep_reference)],{
                             revise:async host => {const current = await read(host);if (active(host)) return queue(back,retained,current);},
                             inspect:async host => {const current = await read(host);if (active(host)) return queue(back,{...retained,selected:[],reason:'',focus:null},current);},

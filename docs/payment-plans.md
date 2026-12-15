@@ -30,6 +30,8 @@ There is no student self-enrollment or student confirmation endpoint for activat
 3. Inspect the current eligible outstanding amount. Adjust individual dates and amounts, add or remove installments as needed, and give a reason. One to twelve positive installments must total that exact amount and have ascending current/future dates within ten years. Template dates that are already past must be adjusted deliberately.
 4. Review the complete arrangement and confirm. Plan acceptance and acceptance of the pending request commit together. If a request is pending, it must be included in this review; staff cannot silently leave it pending while activating another arrangement.
 
+If the pending requests page fails, **Retry payment plan details** reloads the same page. **Previous page** returns to the preceding page. Coming back from a request rereads that page and focuses the same request if it is still pending. The selected account and request reference are both verified before the arrangement opens.
+
 To decline instead, choose **Decline payment plan request**. Enter **Explanation for the student**, review and confirm. This explanation is shared with the student. Decline preserves the request and changes neither an existing plan nor the account balance.
 
 Without a pending request, staff can use **Arrange installments** directly on the term bill's payment-plan screen. No institution policy or plan is enabled by the migration.
@@ -65,6 +67,11 @@ Choose **Adjust or recalculate installments** on the account's payment-plan scre
 Recalculation schedules the currently outstanding eligible amount as a new arrangement. Prior schedules remain protected historical facts. New invoices are not silently added to an existing arrangement; **Additional eligible charges need a reviewed recalculation** identifies that boundary. If account activity increases the covered source balance beyond the accepted schedule, the screen requests recalculation for that excess as well. Original accepted retries cannot replace a newer arrangement.
 
 **Cancel payment plan** records a reviewed, reasoned cancellation. It leaves the original invoice, charges, payments and account balance unchanged. Staff can later review a new arrangement. Cancellation does not resolve a separate pending student request; staff must accept or decline that request explicitly.
+
+Students opening a cancelled plan see the amount scheduled before cancellation
+and the current outstanding eligible balance. **Back to term bill** reopens
+the bill that used the plan. Use **Pay bill** in Student accounts for any
+outstanding balance.
 
 Use **Open original invoice** to inspect the issued document behind one or more plan charges. The student view groups charges from the same invoice. It shows the amounts included in the plan separately from the amounts and due date on the original invoice.
 
@@ -108,3 +115,9 @@ For `needs_reconciliation`, preserve a matched backup, drain writers and repeat 
 Recovery verifies the account and tuition bill, both recorded histories, and the original operation receipts. An accepted request must link to its recorded plan activation. Both views are restored in one transaction. If the plan was later cancelled, the plan remains cancelled and the accepted request retains its own outcome. The account balance and existing installments retain their recorded values. If the protected evidence fails verification, follow the [emergency recovery runbook](emergency-history-recovery.md).
 
 Isolated PostgreSQL passed **3 tests with 54 assertions** across payment plan and companion student aid recovery. The payment plan case verified read-only inspection, earlier receipt refusal, rollback of both views when maintenance ended, and exact acceptance and cancellation retries. The focused local suite passed **15 tests with 173 assertions**.
+
+## Find an original payment plan receipt
+
+Keep the **Payment plan reference** shown before you submit a request or confirm a decision. Choose **Check saved payment plan receipt** after a lost reply. If you have already left the page, open the same term bill, choose **Payment plan**, and use **Find payment plan receipt**. Nothing is sent to Finance or posted to the account by a lookup.
+
+Students can verify their own original submission, preferred installment count and first date even after a new request. Submission alone does not activate an arrangement. Finance staff with current student read, finance read and posting permissions can recover their own decline, recorded schedule or cancellation. A schedule receipt shows the installments at the time of that decision. Use **Back to payment plan** to see later changes and current coverage. Private notes and reasons stay out of receipts.

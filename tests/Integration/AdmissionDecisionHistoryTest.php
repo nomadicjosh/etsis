@@ -132,6 +132,29 @@ final class AdmissionDecisionHistoryTest extends TestCase
         $f->sql->update("sis_programs", ["title" => "Later fictional title"], ["id" => $f->program->value]);
         $f->sql->update("sis_terms", ["code" => "LATER.LABEL"], ["id" => $f->term->value]);
         self::assertSame($history, $s->history($a));
+        $draft = [
+            'form_id' => $form->id->value,
+            'program_id' => $f->program->value,
+            'entry_term_id' => $f->term->value,
+            'answers' => ['statement' => 'Fictional private statement'],
+        ];
+        $receipt = $forms->receipt($submission, $person->id, $draft);
+        self::assertSame($receipt, $forms->receipt($submission, $person->id));
+        self::assertSame($a->value, $receipt['id']);
+        self::assertSame($review['source']['entry_term_code'], $receipt['entry_term_code']);
+        self::assertSame($review['source']['program_code'], $receipt['program_code']);
+        self::assertSame(
+            ['submission_id', 'id', 'program_code', 'entry_term_code', 'recorded_at'],
+            array_keys($receipt),
+        );
+        foreach (['answers' => ['statement' => 'Different'], 'form_id' => $new->id->value] as $key => $value) {
+            try {
+                $forms->receipt($submission, $person->id, [$key => $value] + $draft);
+                self::fail('A different draft cannot confirm this submission.');
+            } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+                self::assertSame($receipt, $forms->receipt($submission, $person->id));
+            }
+        }
         $events = EventStoreFixture::framework($f->connection->queryBuilder())->getAggregateHistoryFor(
             new AdmissionDecisionId($a->value),
         );
@@ -162,7 +185,12 @@ final class AdmissionDecisionHistoryTest extends TestCase
                     ["title" => "Changed fictional title"],
                     ["id" => $f->program->value],
                 ),
-                "person" => $f->admissionsService()->updateInstitutionalId($a->personId, "TEST-CHANGED", 0),
+                "person" => $f->admissionsService()->updateInstitutionalId(
+                    $a->personId,
+                    "TEST-CHANGED",
+                    0,
+                    'Fictional ID correction.',
+                ),
                 "term" => $f->sql->update("sis_terms", ["code" => "NEW.TERM"], ["id" => $f->term->value]),
                 "version" => $f->sql->update("sis_applications", ["version" => 2], ["id" => $a->id->value]),
             };

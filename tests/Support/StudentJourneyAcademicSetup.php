@@ -22,8 +22,11 @@ use SisFixture;
 /** Fictional published reference setup only; student transitions run through the browser and actual HTTP commands. */
 final class StudentJourneyAcademicSetup
 {
-    public static function create(SisFixture $sis, bool $exceptionRequirements = false): array
-    {
+    public static function create(
+        SisFixture $sis,
+        bool $exceptionRequirements = false,
+        ?int $courseGradeMinimum = null,
+    ): array {
         $sis->clock->time = new DateTimeImmutable('2027-08-10T10:00:00-07:00');
         $sis->gradeScale([
             ['code' => 'A', 'min_score_milli' => 80000, 'max_score_milli' => 100000,
@@ -50,6 +53,9 @@ final class StudentJourneyAcademicSetup
             'id' => EntityId::generate()->value, 'mode' => 'all', 'minimum_courses' => count($group['courses']),
             'course_ids' => array_column($group['courses'], 'course_id'),
         ]];
+        if ($courseGradeMinimum !== null) {
+            $group['rules'][0]['min_course_grade_points_milli'] = $courseGradeMinimum;
+        }
         $saved = $catalog->groups->view($catalog->group);
         $catalog->groups->save($catalog->group, $saved['revision'], new CourseGroupDefinitionV2($group));
         $groupVersion = $catalog->publishGroup();

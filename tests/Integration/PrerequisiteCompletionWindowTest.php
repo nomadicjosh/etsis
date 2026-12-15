@@ -395,6 +395,15 @@ final class PrerequisiteCompletionWindowTest extends TestCase
         self::assertSame('2026-08-31', $proof['completion_anchor']['starts_on']);
         self::assertSame($on, $proof['support'][0]['completed_on']);
         self::assertTrue(PrerequisiteDecision::fromRetained($proof)->isMet());
+        $summary = $s->enrollmentLedger()->summary($enrollment->id)['prerequisites'];
+        self::assertSame([[
+            'requirement' => 1,
+            'met' => true,
+            'window' => ['from' => null, 'max_age_months' => 60, 'through' => null],
+            'anchor' => ['starts_on' => '2026-08-31', 'earliest_completion_on' => '2021-08-31'],
+        ]], $summary['completion_requirements']);
+        self::assertStringNotContainsString('section_version_id', json_encode($summary));
+        self::assertStringNotContainsString('completed_on', json_encode($summary));
         $next = $this->recencyOffering($context, $target, '2026-09-01', false);
         $amendments = $this->amendments($context);
         $review = $amendments->review($target->id, $next, 'Fictional later offering dates.');
@@ -403,6 +412,7 @@ final class PrerequisiteCompletionWindowTest extends TestCase
         $before = \EventStoreFixture::historyDigest($s->sql);
         self::assertSame($enrollment->id->value, $s->service->register($student, $target->id)->id->value);
         self::assertSame($proof, $this->proof($s, $enrollment->id));
+        self::assertSame($summary, $s->enrollmentLedger()->summary($enrollment->id)['prerequisites']);
         self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
     }
 

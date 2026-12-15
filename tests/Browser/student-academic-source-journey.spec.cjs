@@ -18,7 +18,7 @@ async function setup(page) {
     const ids = await start(page, '?academic_sources=1'); await register(page);
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
     const base = `/sis/sections/${ids.section}/students/${ids.student}/`;
-    const choices = await json(office, base + 'grade-choices/', {});
+    const choices = await json(office, base + 'grade-choices/', { enrollment_id: (await facts(page)).enrollment_id });
     const grade = await json(office, `/sis/sections/${ids.section}/final-grades/review/`, { student_id: ids.student,
         enrollment_id: choices.enrollment_id, grade_id: choices.items.find(row => row.code === 'A').id, version: 0, initial_only: true });
     await json(office, `/sis/sections/${ids.section}/final-grades/commit/`, { student_id: ids.student, review_token: grade.review_token });
@@ -106,7 +106,7 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     test.setTimeout(180000); const s = await setup(page), { office, ids, base } = s;
     await page.goto('/portal/student/transcripts/'); await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
-    const requestId = (await json(page, '/portal/api/me/', undefined, {})).transcript_requests[0].id;
+    const requestId = (await json(page, '/portal/api/transcript-context/', undefined, {})).transcript_requests[0].id;
     const requestBase = `/sis/transcript-requests/${requestId}/`, original = await prepare(s, requestBase);
     const bytes = await artifacts(s, requestBase, original.document.id); expect(bytes.html.toString()).toContain(ids.course_code);
     const documentBase = requestBase + `documents/${original.document.id}/`;
@@ -119,7 +119,7 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     const dated = await recover(s, 'academic-details', 'Confirm details', true, true);
     const current = await owner(s, page); expect(current).toMatchObject({ course_code: ids.replacement_code, grade_code: 'A',
         attempted_milli: 3000, completed_milli: 3000, term_code: '27/SP' });
-    expect((await json(office, base + 'grade-choices/', {})).completed_on).toBe('2027-08-19');
+    expect((await json(office, base + 'grade-choices/', { enrollment_id: s.before.enrollment_id })).completed_on).toBe('2027-08-19');
     expect(preserved(await facts(page))).toEqual(preserved(s.before));
     await json(office, documentBase + 'deliver/', { ...deliveryInput, ...delivery }, staff, 409);
     expect(await artifacts(s, requestBase, original.document.id)).toEqual(bytes);
@@ -128,7 +128,7 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     expect(fresh.document.id).not.toBe(original.document.id); expect(freshBytes.html.toString()).toContain(ids.replacement_code);
     await dates(s, ''); const cleared = await recover(s, 'academic-details', 'Confirm details');
     const final = await facts(page); expect(preserved(final)).toEqual(preserved(s.before));
-    expect((await json(office, base + 'grade-choices/', {})).completed_on).toBeNull();
+    expect((await json(office, base + 'grade-choices/', { enrollment_id: s.before.enrollment_id })).completed_on).toBeNull();
     await record(s); await button(office, 'Academic details').click();
     await button(office, 'Find saved academic correction').click();
     const reference = body(office).getByRole('textbox', { name:'Academic correction reference', exact:true });
@@ -138,7 +138,7 @@ test('corrected awarded courses and academic dates reach current owner copies wh
     await expect(body(office).getByRole('heading', { name:'Saved academic correction', exact:true })).toBeFocused();
     await expect(body(office)).toContainText('2027-08-19');
     await expect(body(office)).toContainText('27/SP');
-    const source = await json(office, base + 'grade-choices/', {});
+    const source = await json(office, base + 'grade-choices/', { enrollment_id: s.before.enrollment_id });
     const receiptPath = base + `academic-dates/${source.enrollment_id}/receipts/${dated.receipt.operation_id}/`;
     expect((await json(office, receiptPath)).changes.completed_on.after).toBe('2027-08-19');
     await json(page, receiptPath, undefined, {}, 403);
@@ -156,7 +156,7 @@ test('corrected awarded courses and academic dates reach current owner copies wh
 
 
     for (const accepted of [corrected, dated, cleared]) expect(await json(office, base + accepted.part + '/commit/', accepted.command)).toEqual(accepted.receipt);
-    expect(await facts(page)).toEqual(final); expect((await json(office, base + 'grade-choices/', {})).completed_on).toBeNull();
+    expect(await facts(page)).toEqual(final); expect((await json(office, base + 'grade-choices/', { enrollment_id: s.before.enrollment_id })).completed_on).toBeNull();
     expect(await artifacts(s, requestBase, original.document.id)).toEqual(bytes); expect(await artifacts(s, requestBase, fresh.document.id)).toEqual(freshBytes);
     expect((await post(page, base + 'academic-details/commit/', dated.command)).status()).toBe(403);
     expect((await post(office, base + 'course-publication/commit/', corrected.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
@@ -165,7 +165,7 @@ test('corrected awarded courses and academic dates reach current owner copies wh
 
 test('competing academic corrections and revoked independent source duties preserve later records and require fresh reviews', async ({ page }) => {
     test.setTimeout(180000); const s = await setup(page), { office, base, ids } = s; await dates(s);
-    const source = await json(office, base + 'grade-choices/', {});
+    const source = await json(office, base + 'grade-choices/', { enrollment_id: s.before.enrollment_id });
     const competing = await json(office, base + 'academic-details/review/', { enrollment_id: source.enrollment_id,
         version: source.current_version, academic_on: source.academic_on, completed_on: '2027-08-18',
         posting_term_id: source.posting_term_id, effective_on: '2027-08-20', reason });
@@ -184,7 +184,7 @@ test('competing academic corrections and revoked independent source duties prese
     await page.request.post('/fixture/academic-source-authority/?kind=course&restore=1'); await course(s);
     const corrected = await recover(s, 'course-publication', 'Confirm course change', true); const final = await facts(page);
     expect(preserved(final)).toEqual(preserved(s.before)); expect(await owner(s, page)).toMatchObject({ course_code: ids.replacement_code });
-    expect((await json(office, base + 'grade-choices/', {})).completed_on).toBe('2027-08-18');
+    expect((await json(office, base + 'grade-choices/', { enrollment_id: s.before.enrollment_id })).completed_on).toBe('2027-08-18');
     expect(await json(office, base + 'academic-details/commit/', { review_token: competing.review_token })).toEqual(receipt);
     expect(await json(office, base + 'course-publication/commit/', corrected.command)).toEqual(corrected.receipt);
     expect(await facts(page)).toEqual(final); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);

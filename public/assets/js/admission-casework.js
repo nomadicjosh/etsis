@@ -141,9 +141,14 @@
                 }
             }
             const endpoint = `/sis/applications/${applicationId}/casework/`;
-            const toggle = button('Checklist & follow-up', async () => {
-                if (expanded && !leave()) return;
-                if (expanded) { generation++; expanded = false; content.replaceChildren(); content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); return; }
+            async function open(focus = true) {
+                if (denied || !live(container) || !container.isConnected) return;
+                if (focus) {
+                    content.tabIndex = -1;
+                    content.hidden = false;
+                    content.focus();
+                }
+                if (expanded) return;
                 const ticket = ++generation; expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
                 content.replaceChildren(node('p', { role: 'status' }, 'Loading application casework…'));
                 try {
@@ -154,6 +159,15 @@
                     content.replaceChildren(node('p', { role: 'alert', class: 'alert alert-danger' },
                         L.load_failed));
                 }
+            }
+            const toggle = button('Checklist & follow-up', async () => {
+                if (!expanded) return open(false);
+                if (!leave()) return;
+                generation++;
+                expanded = false;
+                content.replaceChildren();
+                content.hidden = true;
+                toggle.setAttribute('aria-expanded', 'false');
             });
             toggle.setAttribute('aria-controls', identity); toggle.setAttribute('aria-expanded', 'false');
             container.replaceChildren(toggle, content);
@@ -425,11 +439,47 @@
             const observer = new MutationObserver(() => { if (!container.isConnected || !content.isConnected) cleanup(); });
             observer.observe(document.body, { childList: true, subtree: true }); drawer?.addEventListener('hide.bs.offcanvas', hiding);
             document.addEventListener('click', navigation, true); window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exiting);
-            return { beforeLeave: () => !expanded || leave() };
+            return { open, beforeLeave: () => !expanded || leave() };
         }
-        function guidance(content, data) {
+        function guidance(content, data, application) {
+            if (data?.application_id !== application || typeof data.office !== 'string' || typeof data.next_step !== 'string'
+                || !['submitted', 'accepted', 'rejected', 'withdrawn', 'matriculated', 'unverified'].includes(data.application_status)
+                || (data.offer_status !== undefined && (data.application_status !== 'accepted'
+                    || !['pending', 'accepted', 'declined', 'cancelled', 'expired'].includes(data.offer_status)))
+                || (data.withdrawal_pending !== undefined && (data.withdrawal_pending !== true
+                    || !['submitted', 'accepted'].includes(data.application_status)))
+                || (data.correction_pending !== undefined && data.correction_pending !== true)
+                || (data.answer_revision_pending !== undefined && (data.answer_revision_pending !== true
+                    || data.application_status !== 'submitted'))
+                || (data.fee_id !== undefined && (typeof data.fee_id !== 'string'
+                    || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(data.fee_id)))
+                || !Array.isArray(data.items) || data.items.length > 30
+                || data.items.some(item => typeof item?.label !== 'string' || typeof item.instructions !== 'string'
+                    || !['pending', 'received', 'complete', 'not_needed'].includes(item.status)
+                    || typeof item.needed !== 'boolean' || typeof item.due_on !== 'string')
+                || (data.readiness != null && typeof data.readiness.message !== 'string')) {
+                throw Object.assign(new Error(L.guidance_denied), { status: 403 });
+            }
             const text = (key, value) => L[key].replace('{value}', value);
+            const state = data.application_status;
+            const advice = data.withdrawal_pending ? L.guidance_withdrawal_pending
+                : data.answer_revision_pending ? L.guidance_answer_revision_pending
+                : state === 'accepted' ? (data.offer_status ? L[`guidance_offer_${data.offer_status}`] : L.guidance_accepted)
+                : state === 'matriculated'
+                ? L.guidance_matriculated : ['rejected', 'withdrawn', 'unverified'].includes(state) ? L.guidance_closed : null;
             content.replaceChildren(node('h3', { class: 'h5' }, L.guidance_title),
+                node('section', { 'aria-label': L.guidance_stage_title, class: 'mb-3' },
+                    node('h4', { class: 'h6' }, L.guidance_stage_title),
+                    node('p', { class: 'fw-semibold' }, L[`guidance_stage_${state}`]),
+                    advice ? node('p', {}, advice) : null,
+                    state === 'matriculated' ? node('a', { href: '/portal/student/registration/',
+                        class: 'btn btn-outline-primary', referrerpolicy: 'no-referrer' }, L.guidance_registration) : null),
+                data.correction_pending ? node('p', {}, L.guidance_correction_pending) : null,
+                data.fee_id ? node('p', {}, node('a', {
+                    href: '/portal/apply/?' + new URLSearchParams({ fee: data.fee_id }),
+                    target: '_blank', rel: 'noopener noreferrer',
+                }, L.guidance_fee)) : null,
+                data.next_step ? node('h4', { class: 'h6' }, L.guidance_office_instructions) : null,
                 node('p', {}, data.next_step || L.no_steps), data.office ? node('p', { class: 'form-text' }, text('office', data.office)) : null,
                 ...data.items.map(item => node('div', { class: 'surface admission-preset-card' },
                     node('h4', { class: 'h6' }, item.label), node('p', {}, L[`progress_${item.status}`]),
@@ -439,36 +489,46 @@
                 data.readiness ? node('p', { class: 'alert alert-info', role: 'status' }, data.readiness.message) : null,
                 node('p', { class: 'form-text' }, L.guidance_help));
         }
-        function applicant(container, applicationId, label = '', documentTarget = null, onOutcome = () => {}) {
+        function applicant(container, applicationId, label = '', documentTarget = null, onOutcome = () => {}, reviewAnswers = null) {
+            let pendingCorrection = false, correctionAvailable = true, correctionShortcut = null;
             const identity = `casework-applicant-${++sequence}`;
             const content = node('section', { id: identity, class: 'admission-guidance mt-3', hidden: true, 'aria-label': L.guidance });
             let generation = 0, expanded = false, denied = false;
             const active = () => !denied && expanded && live(content);
             const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
             const reload = button(L.guidance_reload, () => load());
-            async function load() {
+            async function load(focus = true) {
                 if (!active()) return;
                 const ticket = ++generation; content.replaceChildren(status); status.textContent = L.guidance_loading;
-                status.setAttribute('role', 'status'); status.focus({ preventScroll: true });
+                status.setAttribute('role', 'status');
+                if (focus) status.focus({ preventScroll: true });
                 try {
                     const data = await request(`/portal/api/applications/${applicationId}/next-steps/`);
                     if (ticket !== generation || !active()) return;
-                    if (!data || typeof data.office !== 'string' || typeof data.next_step !== 'string' || !Array.isArray(data.items) ||
-                        data.items.length > 30 || data.items.some(item => typeof item.label !== 'string' || typeof item.instructions !== 'string' ||
-                            !['pending', 'received', 'complete', 'not_needed'].includes(item.status) || typeof item.needed !== 'boolean' ||
-                            typeof item.due_on !== 'string')) throw Object.assign(new Error(), { status: 403 });
-                    guidance(content, data);
+                    guidance(content, data, applicationId);
+                    pendingCorrection = !!data.correction_pending;
+                    correctionShortcut = pendingCorrection
+                        ? button(L.guidance_open_corrections, () => active() && correctionEditor.openActive()) : null;
+                    if (correctionShortcut) correctionShortcut.disabled = !correctionAvailable;
                     content.append(node('div', { class: 'd-flex flex-wrap gap-2' },
+                        data.withdrawal_pending ? button(L.guidance_open_withdrawal, () => active() && withdrawalEditor.open()) : null,
+                        data.answer_revision_pending && !data.withdrawal_pending && reviewAnswers
+                            ? node('button', { type: 'button', class: 'btn btn-outline-primary',
+                                onclick: event => active() && reviewAnswers(event.currentTarget) },
+                            L.guidance_open_requested_answers)
+                            : null,
+                        correctionShortcut,
                         button(L.guidance_documents, () => active() && documentEditor.open()),
                         button(L.guidance_offer, () => active() && offerEditor.open()), reload));
                     reload.disabled = false;
-                    const heading = content.querySelector('h3'); heading.tabIndex = -1; heading.focus({ preventScroll: true });
+                    const heading = content.querySelector('h3'); heading.tabIndex = -1;
+                    if (focus) heading.focus({ preventScroll: true });
                 } catch (error) {
                     if (ticket !== generation || !active()) return;
                     status.setAttribute('role', 'alert');
                     if ([401, 403, 404].includes(error.status)) { denied = true; toggle.disabled = true; content.replaceChildren(status); status.textContent = L.guidance_denied; }
                     else { content.replaceChildren(status, reload); status.textContent = L.guidance_failed; reload.disabled = false; }
-                    status.focus({ preventScroll: true });
+                    if (focus) status.focus({ preventScroll: true });
                 }
             }
             const showNextSteps = async () => {
@@ -483,9 +543,15 @@
             const documentEditor = window.createAdmissionDocuments({ node, request, task, notify, uploadLabels }).mount(documents, applicationId,
                 { toggleTarget: documentTarget ? container : null, label });
             const offerArea = node('div'); (documentTarget || container).append(offerArea);
-            let withdrawalEditor = null;
+            let withdrawalEditor = null, correctionEditor = null;
             const offerEditor = window.createAdmissionOffers({ node, request, task, notify }).mount(offerArea, applicationId,
-                { toggleTarget: container, label, beforeChange: () => documentEditor.beforeLeave() && (withdrawalEditor?.beforeLeave() ?? true) });
+                { toggleTarget: container, label,
+                    beforeChange: () => documentEditor.beforeLeave() && (withdrawalEditor?.beforeLeave() ?? true)
+                        && (correctionEditor?.beforeLeave(true) ?? true),
+                    onOutcome: () => {
+                        void correctionEditor?.refresh();
+                        if (expanded) void load(false);
+                    } });
             const withdrawalArea = node('div'); (documentTarget || container).append(withdrawalArea);
             withdrawalEditor = window.createAdmissionWithdrawals({ node, request, task, notify }).mount(withdrawalArea, applicationId,
                 { toggleTarget: container, label, beforeChange: () => documentEditor.beforeLeave() && offerEditor.beforeLeave(),
@@ -495,17 +561,32 @@
                         if (expanded) await load();
                     } });
             const correctionArea = node('div'); (documentTarget || container).append(correctionArea);
-            const correctionEditor = window.createAdmissionChangeRequests({ node, request, task }).mount(correctionArea, applicationId,
+            correctionEditor = window.createAdmissionChangeRequests({ node, request, task }).mount(correctionArea, applicationId,
                 { toggleTarget: container, label,
+                    onAvailability: available => {
+                        correctionAvailable = available;
+                        if (correctionShortcut) correctionShortcut.disabled = !available;
+                    },
+                    onActiveChange: pending => {
+                        if (active() && (pending !== pendingCorrection || content.contains(status))) void load(false);
+                    },
+                    reviewAnswers, reviewDocuments: () => documentEditor.open(), reviewOffer: () => offerEditor.open(),
+                    reviewChecklist: async () => {
+                        if (denied) return status.focus();
+                        if (!expanded) await showNextSteps();
+                        if (active()) (content.querySelector('h3') || status).focus();
+                    },
                     beforeOpen: () => documentEditor.beforeLeave() && offerEditor.beforeLeave() && withdrawalEditor.beforeLeave() });
             retireOnExit(content, () => {
                 generation++; expanded = false; denied = true; toggle.disabled = true; content.replaceChildren(); content.hidden = true;
             });
-            return { beforeLeave: () => documentEditor.beforeLeave() && offerEditor.beforeLeave() && withdrawalEditor.beforeLeave() && correctionEditor.beforeLeave(),
-                openNextSteps: async () => { if (!expanded) await showNextSteps(); toggle.focus(); } };
+            return { beforeLeave: (checking = false) => documentEditor.beforeLeave() && offerEditor.beforeLeave(checking)
+                    && withdrawalEditor.beforeLeave(checking) && correctionEditor.beforeLeave(checking),
+                openNextSteps: async () => { if (!expanded) await showNextSteps(); toggle.focus(); },
+                refreshNextSteps: () => load(false) };
         }
-        function queue(container, openApplication, initial = null) {
-            return window.createAdmissionOfficeQueue({ node, request, task, container, openApplication, initial });
+        function queue(container, openApplication, initial = null, privacy = {}) {
+            return window.createAdmissionOfficeQueue({ ...privacy, node, request, task, container, openApplication, initial });
         }
         function updates(target) {
             const text = (key, fallback) => labels[key] || fallback;
@@ -542,8 +623,12 @@
                 try {
                     const data = await request(`/portal/api/applications/${encodeURIComponent(item.application_id)}/next-steps/`);
                     if (ticket !== detailRequest || !container.isConnected) return;
-                    guidance(body, data);
-                    body.append(node('a', { href: '/portal/apply/', class: 'btn btn-outline-primary mt-3' }, text('admissions_application', 'View application')));
+                    guidance(body, data, item.application_id);
+                    if (/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.application_id)) {
+                        body.append(node('a', { href: '/portal/apply/#application-' + item.application_id,
+                            class: 'btn btn-outline-primary mt-3', referrerpolicy: 'no-referrer' },
+                        text('admissions_application', 'View application')));
+                    }
                     const historyArea = node('div'); body.append(historyArea);
                     const history = window.createApplicantApplicationHistory({ node, request, task }).mount(historyArea);
                     body.append(history.trigger(item.application_id, `${item.program_code} · ${item.term_code}`, () => heading.focus()));
@@ -628,9 +713,17 @@
                 }
             }
             async function start() {
-                await load();
                 const selected = new URLSearchParams(window.location?.search || '').get('update');
-                if (!selected || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(selected) || !container.isConnected) return;
+                if (!selected || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(selected)) return load();
+
+                const initialPage = load();
+                const pageTicket = pageRequest, detailTicket = detailRequest;
+                try {
+                    await initialPage;
+                } catch (error) {
+                    if ([401, 403].includes(error.status)) return;
+                }
+                if (pageTicket !== pageRequest || detailTicket !== detailRequest || !container.isConnected) return;
                 const turn = ++detailRequest;
                 let item;
                 try {

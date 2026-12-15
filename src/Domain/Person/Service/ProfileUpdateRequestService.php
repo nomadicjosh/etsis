@@ -93,6 +93,88 @@ final readonly class ProfileUpdateRequestService
         });
     }
 
+    /** Return only this actor's accepted actions, never messages or internal intent hashes. */
+    public function receipts(
+        ?EntityId $personId,
+        EntityId $id,
+        bool $staff,
+        ?string $area = null,
+        ?string $action = null,
+        ?int $version = null,
+        #[\SensitiveParameter] ?string $message = null,
+    ): array {
+        $actor = $this->authorization->actor();
+        $person = $this->authorization->person($actor, $personId, $staff);
+        $allowed = $staff ? ['request', 'close', 'cancel'] : ['respond'];
+        if ($action !== null) {
+            if (!in_array($action, $allowed, true) || $version === null || $area === null || $message === null) {
+                throw new AccessDeniedException();
+            }
+            $allowed = [$action];
+        } elseif ($message !== null || $version !== null) {
+            throw new AccessDeniedException();
+        }
+        return $this->transactions->run(function () use (
+            $actor,
+            $person,
+            $id,
+            $staff,
+            $area,
+            $allowed,
+            $version,
+            $message,
+        ): array {
+            if ($staff) {
+                $this->authorization->lockStaffRoles();
+            }
+            $this->people->lock($person->id);
+            $current = $this->authorization->person($actor, $person->id, $staff);
+            $this->history->verify($current);
+            $request = $this->requests->find($current->id, $id);
+            if ($request === null) {
+                return [];
+            }
+            $facts = $request->facts();
+            $sameOwner = $facts['owner_user_id'] === $current->ownerUserId?->value;
+            if ((!$staff && !$sameOwner) || ($area !== null && $facts['area'] !== $area)) {
+                return [];
+            }
+            $items = [];
+            foreach ($allowed as $name) {
+                $receipt = $facts['receipts'][$name] ?? null;
+                if (
+                    $receipt === null || $receipt['actor_id'] !== $actor->value ||
+                    (!$sameOwner && $name !== 'cancel')
+                ) {
+                    continue;
+                }
+                if (
+                    $message !== null &&
+                    !hash_equals($receipt['intent'], $request->intent($name, $version, $message))
+                ) {
+                    continue;
+                }
+                $items[] = $receipt['result'] + [
+                    'area' => $facts['area'],
+                    'action' => $name,
+                    'at' => match ($name) {
+                        'request' => $facts['created_at'],
+                        'respond' => $facts['responded_at'],
+                        default => $facts['resolved_at'],
+                    },
+                ];
+            }
+            if ($items !== []) {
+                $this->audit->record($actor, 'person.profile_request_receipt', $id);
+            }
+            $verified = $this->authorization->person($actor, $person->id, $staff);
+            if ($verified->ownerUserId?->value !== $current->ownerUserId?->value) {
+                throw new AccessDeniedException();
+            }
+            return $items;
+        });
+    }
+
     public function request(
         EntityId $personId,
         EntityId $id,

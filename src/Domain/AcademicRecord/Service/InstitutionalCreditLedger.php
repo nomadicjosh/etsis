@@ -14,6 +14,7 @@ use Domain\AcademicRecord\Event\GradeChangePolicyWasPublished;
 use Domain\AcademicRecord\GradeChangePolicy;
 use Domain\AcademicRecord\Event\InstitutionalCreditWasEstablished;
 use Domain\AcademicRecord\Event\FinalGradeWasDecided;
+use Domain\AcademicRecord\Event\GradeChangeWasRequested;
 use Domain\AcademicRecord\Event\InstitutionalCreditWasDropped;
 use Domain\AcademicRecord\Repository\AcademicCreditRepository;
 use Domain\AcademicRecord\ValueObject\AcademicCreditId;
@@ -31,6 +32,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -287,7 +289,7 @@ final readonly class InstitutionalCreditLedger
             "current_grade_code" => $facts["grade_id"] === null ? null : $observedGrade["code"],
         ];
         if (!$result["posted"] && !$needs && $this->canReadCoursework($section)) {
-            $suggestion = $this->coursework->assess($student, $section, $items);
+            $suggestion = $this->coursework->assess($student, $section, $enrollment, $items);
             unset($suggestion["evidence"]);
             $result["coursework"] = $suggestion;
             $this->authority($section, false);
@@ -422,7 +424,7 @@ final readonly class InstitutionalCreditLedger
             $evidence = null;
             if ($courseworkRevision !== null) {
                 $this->authority($section, false);
-                $assessment = $this->coursework->assess($student, $section, $available);
+                $assessment = $this->coursework->assess($student, $section, $enrollment, $available);
                 $evidence = $assessment["evidence"] ?? null;
                 if (
                     $amend ||
@@ -508,6 +510,98 @@ final readonly class InstitutionalCreditLedger
             ];
         });
     }
+    /** @return array<string,mixed> */
+    public function finalGradeReceipt(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $operation,
+    ): array {
+        $actor = $this->readAuthority($section);
+        return $this->transactions->run(function () use ($student, $section, $enrollment, $operation, $actor): array {
+            $this->records->lockStudent($student);
+            $this->records->lockSection($section);
+            $this->actor($actor);
+            $entry = $before = null;
+            [$credit, $root, $facts] = $this->source(
+                $enrollment,
+                $student,
+                $section,
+                observe: static function (
+                    StoredEvent $stored,
+                    AcademicCredit $prior,
+                ) use (
+                    $operation,
+                    &$entry,
+                    &$before,
+                ): void {
+                    $event = $stored->event;
+                    if (
+                        (!$event instanceof FinalGradeWasDecided && !$event instanceof GradeChangeWasRequested)
+                        || $event->payload()['decision_id'] !== $operation->value
+                        || $event->metaParam('external_grade', null) !== null
+                    ) {
+                        return;
+                    }
+                    if ($entry !== null || $prior->credit() === null) {
+                        throw new CorruptHistoryException();
+                    }
+                    $entry = $stored;
+                    $before = $prior->credit();
+                },
+            );
+            if ($entry === null || $entry->context->actor?->value !== $actor->value) {
+                throw new RecordNotFoundException();
+            }
+            $this->gradeEnrollmentScope(
+                $enrollment,
+                $student,
+                $section,
+                new EntityId($root->registrationTermId() ?? $facts['term_id']),
+                $facts['status'] === 'W',
+            );
+            $event = $entry->event;
+            $payload = $event->payload();
+            $requested = $event instanceof GradeChangeWasRequested;
+            $withdrawn = $before['status'] === 'W';
+            $amendment = $requested || $withdrawn || new CreditSnapshot($before)->posted();
+            $units = $event->metaParam('credit_unit_correction', null);
+            $authorize = fn(): EntityId => $this->authority($section, $amendment, $withdrawn, $units !== null);
+            if ($authorize()->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            if (
+                $entry->operation?->value !== $operation->value || $entry->context->origin !== 'command'
+                || $entry->context->correlation?->value !== $operation->value
+                || $entry->context->causation?->value !== $payload['previous_decision_id']
+                || $entry->context->effectiveAt === null || $this->history->verifyOperation($operation) !== 1
+                || ($requested && $payload['actor_id'] !== $actor->value)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'academic.final_grade_receipt_read', $credit);
+            $this->actor($actor);
+            if ($authorize()->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+
+            return [
+                'operation_id' => $operation->value,
+                'student_id' => $student->value,
+                'section_id' => $section->value,
+                'enrollment_id' => $enrollment->value,
+                'credit_id' => $credit->value,
+                'version' => $event->playhead(),
+                'action' => $requested ? 'requested' : ($amendment ? 'corrected' : 'posted'),
+                'grade_code' => $payload['grade']['code'],
+                'effective_at' => $requested
+                    ? $payload['effective_at']
+                    : $entry->context->effectiveAt->format(DATE_ATOM),
+                'credit_unit_correction' => $units === null ? null : CreditUnitCorrection::fromArray($units)->facts(),
+            ];
+        });
+    }
+
     /** @return array{operation_id:string,first_version:int,last_version:int,event_ids:list<string>} */
     public function commit(EntityId $student, EntityId $section, #[\SensitiveParameter] string $token): array
     {
@@ -568,7 +662,7 @@ final readonly class InstitutionalCreditLedger
             }
             $requested = ($d["requires_approval"] ?? false) === true;
             $class = $requested
-                ? \Domain\AcademicRecord\Event\GradeChangeWasRequested::class
+                ? GradeChangeWasRequested::class
                 : FinalGradeWasDecided::class;
             $payload = [
                 "decision_id" => $op->value,
@@ -774,7 +868,12 @@ final readonly class InstitutionalCreditLedger
     ): void {
         $this->authority($section, false);
         $evidence = new CourseworkGradeEvidence($review["coursework"]);
-        $assessment = $this->coursework->assess($student, $section, $grades);
+        $assessment = $this->coursework->assess(
+            $student,
+            $section,
+            new EntityId($review["enrollment_id"]),
+            $grades,
+        );
         $currentEvidence = $assessment["evidence"] ?? null;
         if (
             $review["amendment"] ||
@@ -1593,8 +1692,12 @@ final readonly class InstitutionalCreditLedger
      * Deleted early-drop projections are deliberately unavailable here.
      * @return array<string,mixed>
      */
-    public function auditFacts(EntityId $credit, EntityId $student, ?HistoryReadBudget $budget = null): array
-    {
+    public function auditFacts(
+        EntityId $credit,
+        EntityId $student,
+        ?HistoryReadBudget $budget = null,
+        bool $includeCoursework = false,
+    ): array {
         $budget ??= new HistoryReadBudget();
         $facts =
         $this->records->projection($credit) ??
@@ -1604,6 +1707,7 @@ final readonly class InstitutionalCreditLedger
         }
         $root = $this->load($credit, $budget);
         return [
+            ...($includeCoursework ? ['current_coursework' => $root->currentCoursework()] : []),
             ...($this->continuingEducationOnly($root, $facts, $budget)
                 ? ['continuing_education_only' => true] : []),
             "credit" => $root->credit() ?? $facts,
@@ -1764,6 +1868,43 @@ final readonly class InstitutionalCreditLedger
         }
     }
 
+    /** Read one accepted suggestion during the same bounded replay that verifies its credit. */
+    public function acceptedCoursework(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $credit,
+        int $version,
+    ): CourseworkGradeEvidence {
+        $evidence = null;
+        [$actual] = $this->source(
+            $enrollment,
+            $student,
+            $section,
+            observe: static function (StoredEvent $stored) use ($version, &$evidence): void {
+                $event = $stored->event;
+                if ($event->playhead() !== $version || !$event instanceof FinalGradeWasDecided) {
+                    return;
+                }
+                $facts = $event->metaParam('coursework', null);
+                if ($facts !== null) {
+                    $evidence = new CourseworkGradeEvidence($facts);
+                }
+            },
+        );
+        if ($actual->value !== $credit->value || $evidence === null) {
+            throw new RecordNotFoundException();
+        }
+        if (
+            $evidence->facts['student_id'] !== $student->value
+            || $evidence->facts['section_id'] !== $section->value
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $evidence->verifyCalculation();
+        return $evidence;
+    }
+
     /**
      * Caller authorizes owner/assigned faculty/academic reader before requesting curated history.
      * @return array<string,mixed>
@@ -1921,6 +2062,45 @@ final readonly class InstitutionalCreditLedger
         return $this->source($enrollment, $student, $section, $budget ?? new HistoryReadBudget(), $allowRemoved);
     }
 
+    /** Verify the specific withdrawal even if later academic decisions have been recorded. */
+    public function verifyWithdrawal(Enrollment $enrollment, StoredEvent $closure, HistoryReadBudget $budget): void
+    {
+        $correlation = $closure->context->correlation ?? throw new CorruptHistoryException();
+        [$credit, $facts, $events, $root] = $this->operationDecisionRecord(
+            $enrollment->studentId,
+            $enrollment->sectionId,
+            $enrollment->id,
+            $correlation,
+            $budget,
+            static fn(StoredEvent $event): bool => $event->event instanceof InstitutionalCreditWasDropped,
+        );
+        if (count($events) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        [$drop, $beforeDrop] = $events[0];
+        if (
+            !$closure->event instanceof \Domain\Registration\Event\EnrollmentWasClosed
+            || (string) $closure->event->aggregateId() !== $enrollment->id->value
+            || $closure->event->payload()['policy']['remove_current'] !== false
+            || $closure->event->payload()['status'] !== 'W'
+            || $closure->operation === null || $closure->operation->value !== $closure->event->payload()['decision_id']
+            || $closure->context->effectiveAt != $enrollment->statusAt
+            || $closure->context->actor === null || $drop->context->actor?->value !== $closure->context->actor->value
+            || $drop->context->effectiveAt != $enrollment->statusAt
+            || (string) $drop->event->aggregateId() !== $credit->value
+            || $drop->operation === null || $drop->operation->value !== $drop->event->payload()['decision_id']
+            || $drop->event->payload()['outcome']['delete_records'] !== false
+            || !in_array($beforeDrop['status'] ?? null, ['A', 'N'], true)
+            || $beforeDrop['source_id'] !== $enrollment->id->value
+            || $facts['status'] !== 'W' || ($root->credit()['status'] ?? null) !== 'W'
+            || $root->registrationTermId() !== $enrollment->termId->value
+            || $root->withdrawalDecision() !== $drop->operation->value
+        ) {
+            throw new CorruptHistoryException();
+        }
+        $this->verifyClosureOperations($closure->operation, $drop->operation, $budget);
+    }
+
     /** Verify that both protected streams record the same early removal. */
     public function verifyEarlyRemoval(
         EntityId $credit,
@@ -1951,14 +2131,22 @@ final readonly class InstitutionalCreditLedger
         ) {
             throw new CorruptHistoryException();
         }
-        foreach ([$closure->operation, $drop->operation] as $operation) {
+        $this->verifyClosureOperations($closure->operation, $drop->operation, $budget);
+        return $effective;
+    }
+
+    private function verifyClosureOperations(
+        EntityId $registration,
+        EntityId $academic,
+        HistoryReadBudget $budget,
+    ): void {
+        foreach ([$registration, $academic] as $operation) {
             $budget->checkTime();
             if ($this->history->verifyOperation($operation) !== 1) {
                 throw new CorruptHistoryException();
             }
         }
         $budget->checkTime();
-        return $effective;
     }
 
     /** Select only the exact operation during verified replay. The caller owns the scope locks and authorization. */

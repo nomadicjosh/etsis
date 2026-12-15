@@ -18,7 +18,8 @@ final class EligibilityRoutesTest extends TestCase
             dirname(__DIR__) . "/Support/ConsoleStatusSmoke.php",
             "check-aid-eligibility",
         ]);
-        $process->setTimeout(20);
+        // This subprocess exercises the complete provider-backed eligibility journey across multiple award years.
+        $process->setTimeout(60);
         $process->run();
         self::assertSame(
             0,

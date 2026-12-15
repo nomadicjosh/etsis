@@ -105,6 +105,7 @@ final class EventClassMap
             \Domain\Advising\Event\StudentAdvisorsWereAssigned::class,
             \Domain\AcademicRecord\Event\ArchivedCeuAwardWasCorrected::class,
             \Domain\AcademicRecord\Event\ArchivedRegisteredCreditsWereCorrected::class,
+            \Domain\AcademicRecord\Event\WorkReuseGroupWasRecorded::class,
             \Domain\AcademicRecord\Event\AcademicWorkPursuitWasRecorded::class,
             \Domain\Student\Event\StudentSpecializationRequirementsWereAssigned::class,
             \Domain\Student\Event\StudentSpecializationsWereSelected::class,

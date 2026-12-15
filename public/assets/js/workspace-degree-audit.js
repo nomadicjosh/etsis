@@ -6,7 +6,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
     const privacyNotice = () => privacy ??= window.createStudentDirectoryPrivacyNotice({
         node, request: transport, labels: ui.directoryPrivacyLabels,
     });
-    function denyStudentContext(surface) {
+    function denyStudentContext(surface, message = ui.recoveryLabels.denied) {
         if (!studentContext || surface !== dialog || !surface?.open) return;
         studentContext.denied = true; studentContext.verified = false; studentContext.epoch++;
         exceptionDecision = null;
@@ -16,7 +16,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         if (privacyHost) privacyNotice().unavailable(privacyHost);
         const body = surface.querySelector('.report-workbench-body');
         const alert = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' },
-            ui.recoveryLabels.denied);
+            message);
         body.replaceChildren(alert); alert.focus();
     }
     async function request(path, ...args) {
@@ -43,8 +43,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
             if (scope !== studentContext || scope.epoch !== epoch || surface !== dialog || (surface && !surface.open))
                 error.inactiveDegreeSurface = true;
             else if ([401, 403, 404].includes(error.status)) {
-                denyStudentContext(surface);
-                error = Object.assign(new Error(ui.recoveryLabels.denied), { status: error.status });
+                const message = !decisionPending() && path.includes('/degree-requirements/records/')
+                    ? ui.recordedProgressReadLabels.denied : ui.recoveryLabels.denied;
+                denyStudentContext(surface, message);
+                error = Object.assign(new Error(message), { status: error.status });
             }
             throw error;
         }
@@ -2823,6 +2825,59 @@ window.createWorkspaceDegreeAudit = function (ui) {
         body.append(button("Back", back));
     }
     const pursuitLabel = (p) => `${p.program_code} · ${p.program_title} · Entry ${p.entry_term_code} · ${p.status}`;
+    function workReference(operation) {
+        return node("p", { class: "text-break" }, ui.academicWorkLabels.receipt_reference, " ",
+            node("code", { class: "text-reset" }, operation));
+    }
+    async function readWorkReceipt(base, operation, { receiving, credit, action, target, ids }) {
+        const grouped = !credit;
+        const result = await post(base + (grouped ? "reuse" : credit) + "/receipt/", {
+            operation_id: operation, ...(grouped ? { assignment_id: receiving } : {}),
+        });
+        const saved = result?.receipt;
+        if (!saved) throw new Error(ui.academicWorkLabels.receipt_missing);
+        if (saved.student_id !== studentFromPath(base) || !decisionId(saved.target?.id)
+            || (receiving && saved.target.id !== receiving) || (target && saved.target.id !== target)) {
+            denyStudentContext(dialog);
+            throw Object.assign(new Error(ui.recoveryLabels.denied), { status: 403 });
+        }
+        const items = saved.items;
+        if (saved.operation_id !== operation || saved.grouped !== grouped
+            || !Array.isArray(items) || !items.length || items.length > (grouped ? 20 : 1)
+            || items.some((row, index) => !decisionId(row?.credit_id) || row.assignment_id !== saved.target.id
+                || (credit && row.credit_id !== credit) || (index && row.credit_id <= items[index - 1].credit_id)
+                || (grouped && row.action !== "approve_reuse") || (action && row.action !== action)
+                || !Object.hasOwn(ui.academicWorkLabels.receipt_actions, row.action)
+                || typeof row.applies_now !== "boolean" || !Number.isSafeInteger(row.version) || row.version < 1
+                || typeof row.course_code !== "string" || typeof row.course_title !== "string"
+                || !Number.isFinite(Date.parse(row.recorded_at)))
+            || (ids && (ids.size !== items.length || items.some(row => !ids.has(row.credit_id))))) {
+            throw new Error(ui.academicWorkLabels.receipt_missing);
+        }
+        return saved;
+    }
+    function workReceiptFinder(body, base, scope, back) {
+        const labels = ui.academicWorkLabels;
+        body.append(window.privateReceiptFinder({
+            node, task, body, labels: scope.credit ? labels : { ...labels, receipt_find: labels.group_find },
+            read: operation => readWorkReceipt(base, operation, scope),
+            show: saved => {
+                if (!workActive(body)) return;
+                const view = screen(labels.receipt_title);
+                const heading = node("h2", { tabindex: "-1" }, pursuitLabel(saved.target));
+                view.append(heading, workReference(saved.operation_id), node("p", {}, labels.receipt_labels));
+                for (const item of saved.items) {
+                    view.append(node("section", { class: "record-section" },
+                        node("h3", {}, item.course_code + " · " + item.course_title),
+                        node("p", {}, labels.receipt_actions[item.action] + " · " + item.recorded_at),
+                        node("p", {}, item.applies_now ? labels.receipt_applies : labels.receipt_excluded)));
+                }
+                view.append(button(labels.receipt_back, () => back()));
+                heading.focus();
+            },
+        }));
+    }
+
     async function workPursuits(student, receiving, back, after = null, stack = [], state = null) {
         const pendingView = screen("Work attribution & reuse", "REGISTRAR REVIEW");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
@@ -2830,6 +2885,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const base = `/sis/students/${student}/academic-work-pursuits/`;
         const data = await decisions.guard(pendingView, () => post(base, { assignment_id: receiving, ...(after ? { after } : {}) }));
         if (!workActive(pendingView)) return;
+        if (data?.receiving?.id !== receiving) return denyStudentContext(dialog);
         const body = screen("Work attribution & reuse", "REGISTRAR REVIEW");
         body.append(node("p", {}, "Each academic record belongs to one program pursuit. Earlier coursework can support another pursuit only after a separate reuse approval. Attribution and reuse do not change grades, earned credits, bills or the original record."));
         const canApprove = data.receiving?.status === "active";
@@ -2837,6 +2893,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
         if (!canApprove) body.append(node("p", { class: "alert alert-info", role: "status" },
             "This receiving pursuit is closed. Existing decisions remain available; new reuse approvals require an active pursuit."));
         const restore = () => workPursuits(student, receiving, back, after, stack, state);
+        workReceiptFinder(body, base, { receiving }, restore);
         const selection = node("section", { class: "record-section", "aria-label": "Selected earlier coursework" });
         const selectionStatus = node("p", { role: "status", "aria-live": "polite" });
         const selectedRows = node("div");
@@ -2920,8 +2977,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         body.append(node("h2", {}, `${work.course_code} · ${work.course_title}`),
             node("p", {}, "Recorded attribution, corrections, reuse approvals and revocations remain here. This view does not include protected reasons or staff identities. Earlier decisions that were never recorded cannot be reconstructed."),
             node("p", { class: "form-text" }, "Program names, entry terms and status identify the current pursuit records. They are not labels captured when each decision was made."));
-        const labels = { attribute: "Original pursuit recorded", correct_attribution: "Original pursuit corrected",
-            approve_reuse: "Reuse approved", revoke_reuse: "Reuse revoked" };
+        workReceiptFinder(body, base, { credit: work.id }, back);
+        const labels = ui.academicWorkLabels.receipt_actions;
         if (data.through_version) body.append(node("p", { class: "form-text" },
             `Showing recorded decisions through decision ${data.through_version}. Refresh to include later decisions.`));
         for (const item of data.items) body.append(node("article", { class: "audit-library-card" },
@@ -2954,9 +3011,14 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     if (!workActive(body) || !form.reportValidity()) return;
                     const entered = reason.value, selectedVersion = ++reviewVersion;
                     state.reason = entered;
+                    const ids = new Set(state.selected.keys());
                     const reviewed = await decisions.guard(body, () => post(`${base}reuse/review/`, { assignment_id: receiving,
-                        credit_ids: [...state.selected.keys()], reason: entered }));
+                        credit_ids: [...ids], reason: entered }));
                     if (!workActive(body) || selectedVersion !== reviewVersion) return;
+                    if (!decisionId(reviewed?.operation_id) || reviewed.target?.id !== receiving
+                        || !Array.isArray(reviewed.items) || reviewed.items.length !== ids.size
+                        || new Set(reviewed.items.map(row => row?.id)).size !== ids.size
+                        || reviewed.items.some(row => !ids.has(row?.id))) return denyStudentContext(dialog);
                     const reviewBody = screen("Confirm selected coursework", "REVIEWED REUSE APPROVALS");
                     reviewBody.append(node("h2", {}, `Receiving pursuit: ${pursuitLabel(reviewed.target)}`),
                         node("p", {}, entered),
@@ -2967,10 +3029,23 @@ window.createWorkspaceDegreeAudit = function (ui) {
                         node("p", {}, `Original pursuit: ${pursuitLabel(item.owner)}`)));
                     const revise = button("Revise reason", () => reuseReason(base, receiving, state, back));
                     const selection = button("Change work selection", back);
-                    reviewBody.append(actions(revise, selection));
+                    reviewBody.append(workReference(reviewed.operation_id),
+                        node("p", {}, ui.academicWorkLabels.receipt_keep), actions(revise, selection));
                     decisions.mount(reviewBody, {
                         label: "Confirm selected reuse approvals", revise: [revise, selection],
-                        commit: () => post(`${base}reuse/commit/`, { review_token: reviewed.review_token }),
+                        checkSaved: {
+                            label: ui.academicWorkLabels.receipt_check, failed: ui.academicWorkLabels.receipt_missing,
+                            read: async () => {
+                                const saved = await readWorkReceipt(base, reviewed.operation_id, { receiving, ids });
+                                return { approved: saved.items.length };
+                            },
+                        },
+                        commit: async () => {
+                            const result = await post(`${base}reuse/commit/`, { review_token: reviewed.review_token });
+                            if (result.operation_id !== reviewed.operation_id || result.assignment_id !== receiving
+                                || result.approved !== ids.size) throw new Error(ui.academicWorkLabels.receipt_missing);
+                            return result;
+                        },
                         saved: async result => {
                             state.selected.clear();
                             state.reason = "";
@@ -3019,6 +3094,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     const entered = reason.value, selectedVersion = ++reviewVersion;
                     const review = await decisions.guard(body, () => post(`${base}${work.id}/review/`, { action, assignment_id: assignment, reason: entered }));
                     if (!workActive(body) || selectedVersion !== reviewVersion) return;
+                    if (!decisionId(review?.operation_id) || review.credit_id !== work.id
+                        || review.action !== action || review.target?.id !== assignment) return denyStudentContext(dialog);
                     const reviewBody = screen("Review academic-work decision", "CONFIRM PURSUIT APPLICABILITY");
                     reviewBody.append(node("h2", {}, `${review.course_code} · ${review.course_title}`),
                         node("p", {}, `${labels[action]}: ${pursuitLabel(review.target)}`),
@@ -3026,9 +3103,18 @@ window.createWorkspaceDegreeAudit = function (ui) {
                         node("p", { class: "form-text" }, "This records a new decision and retains earlier facts. Reuse affects future prerequisite checks and audits; it does not register, charge, or award the course again."));
                     const revise = button("Change review", () => scopeReason(base, work, action, assignment, back, entered));
                     const cancel = button("Cancel", back);
-                    reviewBody.append(actions(revise, cancel));
+                    reviewBody.append(workReference(review.operation_id),
+                        node("p", {}, ui.academicWorkLabels.receipt_keep), actions(revise, cancel));
                     decisions.mount(reviewBody, { label: "Confirm reviewed decision", revise: [revise, cancel],
-                        commit: () => post(`${base}${work.id}/commit/`, { review_token: review.review_token }),
+                        checkSaved: {
+                            label: ui.academicWorkLabels.receipt_check, failed: ui.academicWorkLabels.receipt_missing,
+                            read: () => readWorkReceipt(base, review.operation_id, { credit: work.id, action, target: assignment }),
+                        },
+                        commit: async () => {
+                            const result = await post(`${base}${work.id}/commit/`, { review_token: review.review_token });
+                            if (result.operation_id !== review.operation_id) throw new Error(ui.academicWorkLabels.receipt_missing);
+                            return result;
+                        },
                         saved: back });
                 } catch (error) { fail(error); }
             }, submit);
@@ -3043,7 +3129,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
         const reopen = (id, originalPage) => studentEntry(student, () =>
             recordedProgress(student, pursuit, back, id, originalPage));
         const records = window.createRecordedDegreeProgress({
-            node, request, labels: ui.historyCheckLabels, decisionLabels: exceptionLabels,
+            node, request, student, pursuit, labels: ui.historyCheckLabels, decisionLabels: exceptionLabels,
+            exceptions: ui.graduationLabels?.evaluation_summary?.exceptions,
             readLabels: ui.recordedProgressReadLabels,
             onDecision: (root, controls) => { exceptionDecision = { root, controls }; },
             checkHistory: canCheck ? (id, originalPage) => {
@@ -3160,6 +3247,9 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 }),
             ),
         );
+        if (ui.can?.("sis:degree-audit:assign") && ui.can?.("sis:student:read") && data.selection) {
+            studentChoices(base, data, restore, body);
+        }
         return body;
     }
     const degreeMinimumLabels = {
@@ -3565,14 +3655,8 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 card.append(
                     node("p", {}, `Approved minimum reduction · Published minimum: ${text(check.published_milli)}`),
                 );
-            if (check.key === "min_resident_milli")
-                card.append(
-                    node(
-                        "p",
-                        {},
-                        "Uses institutional-origin credit bounds. A tied institutional/transfer award is not silently chosen to satisfy this minimum; richer residency exclusions still need evaluation.",
-                    ),
-                );
+            const residency = window.degreeResidencyNote(node, check, text);
+            if (residency) card.append(residency);
             if (gpa) {
                 card.append(
                     node(
@@ -4084,6 +4168,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     "article",
                     { class: "audit-card" },
                     node("h3", {}, group.name),
+                    ...window.degreeGroupReductionNotes(node, group, ui.graduationLabels?.evaluation_summary?.exceptions),
                     node("p", { class: "form-text" }, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")),
                     node(
                         "p",
@@ -4264,6 +4349,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
     function groupPlacementDetails(data, group, back, offset = 0, ruleOffset = 0) {
         const button = placementButton;
         const body = screen(group.name, "PROPOSED COURSE-GROUP PLACEMENT");
+        body.append(...window.degreeGroupReductionNotes(node, group, ui.graduationLabels?.evaluation_summary?.exceptions));
         body.append(node("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")));
         body.append(
             node(
@@ -4395,7 +4481,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 node(
                     "p",
                     {},
-                    `${p.via_substitution ? "Approved alternative for" : "Supports requirement"} ${p.target_code} · ${p.target_title}`,
+                    p.via_substitution && p.course_id === p.target_course_id
+                        ? window.degreeEligibilityLabels.accepted_course_publication
+                            .replace("{course}", () => `${p.target_code} · ${p.target_title}`)
+                        : `${p.via_substitution ? "Approved alternative for" : "Supports requirement"} ${p.target_code} · ${p.target_title}`,
                 ),
                 node(
                     "p",
@@ -4878,6 +4967,27 @@ window.createWorkspaceDegreeAudit = function (ui) {
         if (!data.items.length)
             body.append(node("p", { class: "audit-empty" }, "No current academic work on this page."));
     }
+    function namedCardChecks(match) {
+        if (!match.named_card_checks?.length) return null;
+        const L = window.degreeEligibilityLabels;
+        const origins = {
+            any: L.named_card_origin_any,
+            institutional: L.named_card_origin_institutional,
+            transfer: L.named_card_origin_transfer,
+        };
+        return node('details', {class: 'mb-3'},
+            node('summary', {}, L.named_card_checks),
+            node('ul', {}, match.named_card_checks.map(check => node('li', {class: 'mb-2'},
+                node('strong', {}, L.named_card_number.replace('{number}', () => check.requirement)),
+                node('div', {}, L.named_card_origin.replace('{origin}', () => origins[check.credit_origin])),
+                check.minimum_points_milli > 0 ? node('div', {}, L.named_card_points.replace(
+                    '{points}', () => text(check.minimum_points_milli)
+                )) : null,
+                node('div', {}, check.explanation),
+            ))),
+            match.more_named_card_checks ? node('p', {}, L.more_named_card_checks) : null,
+        );
+    }
     function workMatches(item, limit) {
         const section = node(
             "section",
@@ -4911,7 +5021,10 @@ window.createWorkspaceDegreeAudit = function (ui) {
                     node(
                         "p",
                         {},
-                        `${match.via_substitution ? "Approved alternative for" : "Listed course:"} ${match.required_course_code} · ${match.required_course_title}`,
+                        match.via_substitution && item.course_id === match.required_course_id
+                            ? window.degreeEligibilityLabels.accepted_course_publication
+                                .replace("{course}", () => `${match.required_course_code} · ${match.required_course_title}`)
+                            : `${match.via_substitution ? "Approved alternative for" : "Listed course:"} ${match.required_course_code} · ${match.required_course_title}`,
                     ),
                     node("p", {}, match.explanation),
                     match.minimum_grade_points_milli != null
@@ -4921,6 +5034,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
                               `Group minimum per-course grade points: ${text(match.minimum_grade_points_milli)}`,
                           )
                         : null,
+                    namedCardChecks(match),
                 ),
             );
         if (item.more_requirement_matches)
@@ -4934,12 +5048,12 @@ window.createWorkspaceDegreeAudit = function (ui) {
         return section;
     }
     let degreeAssignmentRecovery = null;
-    function studentChoices(base, current, back) {
+    function studentChoices(base, current, back, finderHost = null) {
         degreeAssignmentRecovery ??= window.createStudentDegreeAssignment({ node, screen, post, request, task,
             active: workActive, controls: exceptionControls,
             onDecision: (root, controls) => { exceptionDecision = { root, controls }; },
             deny: () => denyStudentContext(dialog), tree: item => degreeTree(item), history: studentHistory });
-        return degreeAssignmentRecovery.open(base, current, back);
+        return degreeAssignmentRecovery.open(base, current, back, finderHost);
     }
     function studentHistory(base, back, expected = {}) {
         return degreeReads().history(base, back, expected);
@@ -5143,6 +5257,62 @@ window.createWorkspaceDegreeAudit = function (ui) {
         }
         show(withApprovals);
     }
+    const decisionId = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    function exceptionReference(operation) {
+        return node("p", { class: "text-break" }, exceptionLabels.receipt_reference, " ",
+            node("code", { class: "text-reset" }, operation));
+    }
+    async function exceptionReceipt(base, operation, review = null) {
+        const result = await post(base + "receipt/", { operation_id: operation });
+        const saved = result?.receipt;
+        const expected = review?.action === "revoke" ? review.previous : review?.adjustment;
+        const assignment = base.match(/\/programs\/([0-7][0-9A-HJKMNP-TV-Z]{25})\//)?.[1];
+        if (saved && (saved.student_id !== studentFromPath(base) || saved.assignment_id !== assignment)) {
+            denyStudentContext(dialog);
+            throw Object.assign(new Error(ui.recoveryLabels.denied), { status: 403 });
+        }
+        if (!saved || saved.operation_id !== operation || !decisionId(saved.adjustment_id)
+            || !["grant", "revoke"].includes(saved.action) || !Object.hasOwn(exceptionLabels.kinds, saved.kind)
+            || (saved.action === "grant" ? saved.adjustment_id !== operation : saved.active || saved.adjustment_id === operation)
+            || !Number.isSafeInteger(saved.version) || saved.version < 1 || typeof saved.active !== "boolean"
+            || ![saved.recorded_at, saved.effective_at].every(date => typeof date === "string" && Number.isFinite(Date.parse(date)))
+            || (review && (review.action !== saved.action || saved.adjustment_id !== expected?.adjustment_id
+                || saved.kind !== expected?.definition?.kind))) {
+            throw new Error(exceptionLabels.receipt_missing);
+        }
+        if (saved.kind === "minimum" && (!Object.hasOwn(minimumLabels, saved.minimum)
+            || !Number.isSafeInteger(saved.original_milli) || !Number.isSafeInteger(saved.required_milli)
+            || saved.required_milli < 0 || saved.original_milli <= saved.required_milli
+            || (expected && ["minimum", "original_milli", "required_milli"]
+                .some(key => expected.definition[key] !== saved[key])))) {
+            throw new Error(exceptionLabels.receipt_missing);
+        }
+        return saved;
+    }
+    function showExceptionReceipt(saved, back) {
+        const labels = exceptionLabels;
+        const body = screen(labels.receipt_heading);
+        const heading = node("h2", { class: "h4", tabindex: "-1" },
+            saved.action === "grant" ? labels.grant : labels.revoke_receipt);
+        body.append(heading, node("p", {}, labels.kinds[saved.kind]), exceptionReference(saved.operation_id));
+        for (const line of [saved.component_label, saved.scope_label, saved.subject_label, saved.replacement_label]) {
+            if (typeof line === "string" && line) body.append(node("p", { class: "text-break" }, line));
+        }
+        if (saved.kind === "minimum") {
+            body.append(node("p", {}, minimumLabels[saved.minimum], " · ", labels.reduction
+                .replaceAll("{published}", text(saved.original_milli))
+                .replaceAll("{required}", text(saved.required_milli))));
+        }
+        if (saved.action === "revoke") {
+            body.append(node("p", { class: "text-break" }, labels.original, " ", node("code", {}, saved.adjustment_id)));
+        }
+        body.append(node("p", {}, labels.version, " ", String(saved.version)),
+            node("p", {}, labels.recorded_at, " ", saved.recorded_at),
+            node("p", {}, labels.effective_at, " ", saved.effective_at),
+            node("p", {}, saved.active ? labels.active : labels.inactive),
+            button(labels.back, () => back()));
+        heading.focus();
+    }
     async function studentExceptions(studentId, assignmentId, back, componentBase = null, routing = false, observed = null) {
         const pendingView = screen(routing ? "Course routing" : "Student exceptions", "ONE STUDENT · ONE PROGRAM PURSUIT");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
@@ -5192,6 +5362,13 @@ window.createWorkspaceDegreeAudit = function (ui) {
                 ),
             ),
         );
+        if (ui.can?.("sis:degree-audit:adjust") && ui.can?.("sis:student:read")) {
+            body.append(window.privateReceiptFinder({
+                node, task, body, labels: exceptionLabels,
+                read: operation => exceptionReceipt(base, operation),
+                show: saved => showExceptionReceipt(saved, restore),
+            }));
+        }
         const degree = data.effective_minimums.degree;
         if (Object.keys(degree).length)
             body.append(
@@ -5969,6 +6146,11 @@ window.createWorkspaceDegreeAudit = function (ui) {
                       : null,
             ].filter(Boolean),
         );
+        const operation = reviewed.action === "revoke"
+            ? reviewed.adjustment.decision_id : reviewed.adjustment.adjustment_id;
+        if (decisionId(operation)) {
+            body.append(exceptionReference(operation), node("p", { class: "form-text" }, exceptionLabels.keep));
+        }
         const controls = exceptionControls(body);
         exceptionDecision = { root: body, controls };
         const contextPath = data.routing_components ? `${base}routing/` : base;
@@ -5982,6 +6164,15 @@ window.createWorkspaceDegreeAudit = function (ui) {
         controls.mount(body, {
             label: reviewed.action === "revoke" ? exceptionLabels.revoke : exceptionLabels.approve,
             revise: [revise, cancel],
+            checkSaved: {
+                label: exceptionLabels.check,
+                failed: exceptionLabels.receipt_missing,
+                available: () => decisionId(operation),
+                read: () => controls.guard(async () => {
+                    await exceptionReceipt(base, operation, reviewed);
+                    if (workActive(body)) return request(contextPath);
+                }),
+            },
             commit: () => controls.guard(async () => {
                 await post(`${base}commit/`, { review_token: reviewed.review_token });
                 if (!workActive(body)) return null;
@@ -6100,11 +6291,27 @@ window.createWorkspaceDegreeAudit = function (ui) {
             );
         body.append(button("Back to group draft", back));
     }
-    async function gradingScale(program = null, back = null, state = null) {
+    async function gradingScale(program = null, back = null, state = null, accepted = null) {
         const pendingView = screen(program ? "Program grading scale" : "Global grading scale", "GRADING POLICY");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading academic requirements…"));
         const base = program ? `/sis/programs/${program}/grading-scale/` : "/sis/grading-scales/global/";
-        const data = state?.data || (await request(base));
+        const labels = ui.scaleLabels;
+        const approval = window.createGradingScaleApproval({
+            node, button, post, base, program, labels, active: workActive, controls: exceptionControls,
+        });
+        let data;
+        try {
+            data = state?.data || await exceptionControls(pendingView).guard(() => request(base));
+            if (!workActive(pendingView)) return;
+            if (data?.program_id !== program || !/^[a-f0-9]{64}$/.test(data.revision)) throw new Error();
+        } catch (error) {
+            if (!workActive(pendingView) || [401, 403, 404].includes(error.status)) return;
+            const retry = button(labels.scale_current, () => gradingScale(program, back, null, accepted));
+            pendingView.replaceChildren(retry);
+            approval.lookup(pendingView, accepted);
+            if (!accepted) retry.focus();
+            return;
+        }
         let rows =
             state?.rows ||
             data.scale.definition.grades.map((g) => ({
@@ -6362,8 +6569,22 @@ window.createWorkspaceDegreeAudit = function (ui) {
                                           counts_gpa: g.counts_gpa,
                                       })),
                                   };
-                            reviewed = await post(base + "review/", { definition, reason });
+                            reviewed = await exceptionControls(body).guard(() =>
+                                post(base + "review/", { definition, reason, revision: data.revision }));
+                            if (!workActive(body)) return;
+                            if (!approval.matches(reviewed, data.revision, definition, reason))
+                                throw Object.assign(new Error(), { status: 409 });
                         } catch (error) {
+                            if (!workActive(body) || [401, 403, 404].includes(error.status)) return;
+                            if (error.status === 409) {
+                                const alert = node('p', { role: 'alert', tabindex: '-1' }, labels.scale_changed);
+                                const stale = node('div', { class: 'scale-reload' }, alert,
+                                    button(labels.scale_current, () => gradingScale(program, back)));
+                                body.querySelector('.scale-reload')?.remove();
+                                body.prepend(stale);
+                                alert.focus();
+                                return;
+                            }
                             showScaleErrors(error);
                             return;
                         }
@@ -6375,31 +6596,25 @@ window.createWorkspaceDegreeAudit = function (ui) {
                                 "Approve only after checking every grade and range. Published degree requirements retain their previous scale.",
                             ),
                         );
-                        if (!reviewed.definition)
-                            confirmation.append(node("p", {}, "Restore this program’s use of the global scale."));
-                        else
-                            for (const g of reviewed.definition.grades)
-                                confirmation.append(
-                                    node(
-                                        "p",
-                                        {},
-                                        `${g.code}: ${g.min_score_milli == null ? "No percentage range" : `${text(g.min_score_milli)}–${text(g.max_score_milli)}%`} · ${text(g.points_milli)} grade points · ${g.counts_gpa ? "Counts in GPA" : "Excluded from GPA"}`,
-                                    ),
-                                );
-                        confirmation.append(
-                            node("p", {}, reviewed.reason),
-                            actions(
-                                button("Change scale review", restore),
-                                button(
-                                    "Approve reviewed grading scale",
-                                    async () => {
-                                        await post(base + "commit/", { review_token: reviewed.review_token });
-                                        await gradingScale(program, back);
-                                    },
-                                    "btn-primary",
-                                ),
-                            ),
-                        );
+                        if (!reviewed.definition) {
+                            confirmation.append(node("p", {}, labels.scale_inherit_review));
+                            if (!data.global_scale.definition.grades.length)
+                                confirmation.append(node("p", {}, labels.scale_empty_global));
+                        }
+                        for (const g of (reviewed.definition ?? data.global_scale.definition).grades) {
+                            const range = g.min_score_milli == null ? labels.scale_no_range
+                                : `${text(g.min_score_milli)}–${text(g.max_score_milli)}%`;
+                            const points = labels.scale_points.replace('{points}', text(g.points_milli));
+                            confirmation.append(node('p', {}, [g.code + ': ' + range, points,
+                                g.counts_gpa ? labels.scale_gpa : labels.scale_no_gpa,
+                                g.passes ? labels.scale_passes : labels.scale_no_credit].join(' · ')));
+                        }
+                        confirmation.append(node("p", {}, reviewed.reason));
+                        const controls = exceptionControls(confirmation);
+                        exceptionDecision = { root: confirmation, controls };
+                        approval.confirm(confirmation, reviewed, button(labels.scale_revise, restore),
+                            button(labels.scale_current, () => gradingScale(program, back)), controls,
+                            receipt => gradingScale(program, back, null, receipt));
                     },
                     "btn-primary",
                 ),
@@ -6407,6 +6622,7 @@ window.createWorkspaceDegreeAudit = function (ui) {
             ),
         );
         render();
+        approval.lookup(body, accepted);
     }
     return {
         launch: (...args) => referenceEntry(() => launch(...args)),

@@ -5,6 +5,17 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Agreement decision reference'),
+    'receipt_find' => trans('Find agreement receipt'),
+    'receipt_title' => trans('Original agreement decision'),
+    'receipt_check' => trans('Check saved agreement decision'),
+    'receipt_help' => trans('Save this reference to check your decision later from Enrollment agreements.'),
+    'receipt_template_help' => trans('Save this reference to check later from Agreement publications.'),
+    'receipt_reading' => trans('Checking the recorded agreement decision…'),
+    'receipt_missing' => trans('The agreement decision could not be confirmed. Check the reference or try again.'),
+    'receipt_history' => trans('This is the original decision. Open the agreement for its current status and copies.'),
+    'receipt_published' => trans('Agreement publication recorded'),
+    'receipt_current' => trans('Open current agreement'),
     'title' => trans('Enrollment agreements'),
     'open' => trans('View enrollment agreements'),
     'intro' => trans('Review the exact assigned terms, choose whether to sign, and retain your original copy.'),

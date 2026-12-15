@@ -3,7 +3,7 @@ const drawer = page => page.locator('#drawer-body');
 async function fixture(page) {
     const state = { calls: [], errors: [], deny: false, stale: false, definition: null, faults: {}, gates: {}, proofs: new Map(), accepted: new Map() };
     const income = { id: id(1), code: 'REV', title: 'Fictional income', kind: 'income', currency: 'USD' };
-    const bill = { id: id(2), student_label: 'Fictional Alex', term_label: 'Fictional August', schedule_name: 'Fictional tuition',
+    const bill = { id: id(2), student_id: id(71), term_id: id(72), student_label: 'Fictional Alex', term_label: 'Fictional August', schedule_name: 'Fictional tuition',
         currency: 'USD', version: 2, credits_milli: 3000, pending_minor: 31000, adjustment_minor: 0, can_reprice: true,
         default_due_on: '2026-08-31', invoices: [], next_invoice_after: null, lines: [
             { key: 'tuition', name: 'Fictional tuition <script>', quoted_minor: 30000, minor: 30000 },
@@ -50,7 +50,7 @@ async function fixture(page) {
             result = { id: original.path.includes('/schedule/review/') ? id(4) : original.path.includes('/reprice/') ? id(2) : id(3), bill_id: bill.id };
             state.accepted.set(data.review_token, result);
         } else if (path === `/sis/tuition/invoices/${id(3)}/`) result = {
-            id: id(3), bill_id: id(2), reference: `INV-${id(3)}`, recipient: { name: 'Fictional Alex' }, term_label: bill.term_label,
+            id: id(3), bill_id: id(2), student_id: id(71), term_id: id(72), reference: `INV-${id(3)}`, recipient: { name: 'Fictional Alex' }, term_label: bill.term_label,
             issued_at: '2026-08-10T12:00:00Z', due_on: '2026-08-31', currency: 'USD',
             lines: state.definition.lines.map(l => ({ ...l, name: bill.lines.find(b => b.key === l.key).name })), total_minor: 25000 };
         if (state.alter?.[stage]) result = state.alter[stage](result);

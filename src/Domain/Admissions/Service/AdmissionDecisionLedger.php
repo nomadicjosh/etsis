@@ -13,6 +13,7 @@ use Domain\Admissions\Matriculation;
 use Domain\Admissions\ValueObject\AdmissionDecisionId;
 use Domain\Admissions\ValueObject\AdmissionDecisionSchema;
 use Domain\Admissions\ValueObject\AdmissionChecklistProof;
+use Domain\Admissions\ValueObject\AdmissionOfferSchema;
 use Domain\Admissions\ValueObject\MatriculationId;
 use Domain\Gradebook\ValueObject\PublishedGradeId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
@@ -41,6 +42,38 @@ final readonly class AdmissionDecisionLedger
     {
         return $this->load($a)["root"]->playhead();
     }
+
+    /** @return array{verified:bool, offer_status:?string, fee:?array, submission:?array} */
+    public function ownerProgress(
+        AdmissionApplication $application,
+        EntityId $owner,
+        HistoryReadBudget $budget,
+    ): array {
+        $loaded = $this->load($application, budget: $budget);
+        $root = $loaded['root'];
+        $verified = match ($application->status) {
+            ApplicationStatus::Matriculated => ($root->application() === null
+                ? $this->verifyMatriculation($application, $application->version - 1, $budget, true)
+                : $loaded['matriculation_position']) > 0,
+            ApplicationStatus::Submitted => true,
+            ApplicationStatus::Accepted => $root->acceptanceKnown(),
+            default => $loaded['at'] !== null,
+        };
+        $offer = $verified && $application->status === ApplicationStatus::Accepted
+        ? ($root->offer()['offer'] ?? null)
+        : null;
+        $offerStatus = ($offer['owner_id'] ?? null) === $owner->value ? $offer['status'] : null;
+        if ($offerStatus === 'pending' && AdmissionOfferSchema::deadlinePassed($offer, $this->clock->now())) {
+            $offerStatus = 'expired';
+        }
+        return [
+            'verified' => $verified,
+            'offer_status' => $offerStatus,
+            'fee' => $loaded['submission_fee'],
+            'submission' => $root->submission()['application'] ?? null,
+        ];
+    }
+
     /** Internal read-only inspection; callers capture/recheck projections around this shared replay. */
     public function inspect(
         AdmissionApplication $a,
@@ -143,6 +176,32 @@ final readonly class AdmissionDecisionLedger
         }
         return $p;
     }
+    public function formReceipt(AdmissionApplication $application, EntityId $submission, EntityId $actor): array
+    {
+        $loaded = $this->load($application, observe: static function ($stored) use ($submission): void {
+            if (
+                $stored->event instanceof \Domain\Admissions\Event\AdmissionApplicationWasSubmitted
+                && ($stored->operation?->value !== $submission->value
+                    || $stored->context->correlation?->value !== $submission->value
+                    || $stored->context->origin !== 'command')
+            ) {
+                throw new CorruptHistoryException();
+            }
+        });
+        $birth = $loaded['root']->submission();
+        if (
+            $birth === null || $birth['channel'] !== 'form' || $loaded['birth_actor'] !== $actor->value
+            || $birth['decision_id'] !== $submission->value
+            || $birth['source']['submission']['id'] !== $submission->value
+        ) {
+            throw new \Domain\Shared\Exception\RecordNotFoundException('Submission not found.');
+        }
+        if ($this->history->verifyOperation($submission) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        return $birth + ['recorded_at' => $loaded['birth_recorded_at']];
+    }
+
     /** Called after projection CAS succeeds in the same transaction.
      * @param array<string,mixed> $source
      * @return array<string,mixed>
@@ -216,6 +275,37 @@ final readonly class AdmissionDecisionLedger
         $this->verify($after);
         return $this->revisionResult($after->id, $p);
     }
+    public function answerReceipt(
+        AdmissionApplication $application,
+        EntityId $revision,
+        EntityId $operation,
+        EntityId $actor,
+    ): ?array {
+        $receipt = null;
+        $this->load($application, observe: function ($stored) use ($revision, $operation, $actor, &$receipt): void {
+            if (!$stored->event instanceof \Domain\Admissions\Event\ApplicationAnswersWereResubmitted) {
+                return;
+            }
+            $payload = $stored->event->payload();
+            $ref = $payload['revision'];
+            if (
+                $ref['id'] !== $revision->value || $payload['decision_id'] !== $operation->value
+                || $ref['submitted_by'] !== $actor->value
+            ) {
+                return;
+            }
+            if (
+                $receipt !== null || $stored->operation?->value !== $operation->value
+                || $stored->context->correlation?->value !== $operation->value
+                || $stored->context->origin !== 'command' || $this->history->verifyOperation($operation) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $receipt = ['submitted_at' => $ref['submitted_at']];
+        });
+        return $receipt;
+    }
+
     private function revisionResult(EntityId $id, array $p): array
     {
         return ['application_id' => $id->value, 'revision_id' => $p['revision']['id'],
@@ -652,7 +742,7 @@ final readonly class AdmissionDecisionLedger
     /**
      * @return array{root:AdmissionDecision,actor:?string,at:?string,recorded_at:?string,
          birth_actor:?string,birth_at:?string,birth_recorded_at:?string,
-             submission_fact:?\Domain\Admissions\ValueObject\SubmissionFact,receipt:?array<string,mixed>}
+             submission_fact:?\Domain\Admissions\ValueObject\SubmissionFact,submission_fee:?array,receipt:?array<string,mixed>}
      * @throws TypeException
      */
     private function load(
@@ -674,6 +764,7 @@ final readonly class AdmissionDecisionLedger
         $birthAt = null;
         $birthRecordedAt = null;
         $submissionFact = null;
+        $submissionFee = null;
         $actor = null;
         $at = null;
         $recordedAt = null;
@@ -716,6 +807,10 @@ final readonly class AdmissionDecisionLedger
                 }
                 if ($stored->event instanceof \Domain\Admissions\Event\AdmissionApplicationWasSubmitted) {
                     $submissionFact = \Domain\Admissions\ValueObject\SubmissionFact::fromEvent($stored);
+                    $submissionFee = $stored->event->metaParam('service_fee');
+                    if ($submissionFee !== null && !is_array($submissionFee)) {
+                        throw new CorruptHistoryException();
+                    }
                     $birthActor = $stored->context->actor?->value;
                     $birthAt = $stored->context->effectiveAt?->format(DATE_ATOM);
                     $birthRecordedAt = $stored->recordedAt->format(DATE_ATOM);
@@ -854,6 +949,7 @@ final readonly class AdmissionDecisionLedger
             "birth_at" => $birthAt,
             "birth_recorded_at" => $birthRecordedAt,
             'submission_fact' => $submissionFact,
+            'submission_fee' => $submissionFee,
             'evidence_documents' => $evidence,
             'matriculation_position' => $matriculationPosition,
         ];

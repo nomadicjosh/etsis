@@ -31,7 +31,8 @@ async function fixture(page, options = {}) {
                 state.version++;
                 result = { id: report, version: state.version, lifecycle: lifecycle() };
             } else result = { name: 'Fictional advising report', version: state.version, lifecycle: lifecycle() };
-        } else if (path === `${base}run/`) result = { columns: ['Institutional ID'], items: [{ c0: 'Fictional-S-1' }],
+        } else if (path === `${base}run/`) result = { report_version: state.version, export_revision: 'a'.repeat(64),
+            columns: ['Institutional ID'], items: [{ c0: 'Fictional-S-1' }],
             offset: 0, next_offset: null, limit: 50, grouped: false, lifecycle: lifecycle() };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

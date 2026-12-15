@@ -11,13 +11,18 @@ async function fixture(page, portal = false, options = {}) {
         const r = route.request(), u = new URL(r.url()), path = u.pathname;
         const data = r.postData() ? JSON.parse(new URLSearchParams(r.postData()).get('_workspace_json') || '{}') : {};
         state.calls.push({ path, query: u.search, data, csrf: r.headers()['x-csrf-token'] });
-        const stage = path.includes('/payment-receipts/') ? path.endsWith('/confirm/') ? 'commit' : 'review' : path.includes('/payment-activity/') ? path.endsWith('/retry/') ? 'verify' : 'activity' : null;
+        const stage = path.includes('/payment-receipts/') ? path.endsWith('/confirm/') ? 'commit' : path.endsWith('/status/') ? 'status' : 'review' : path.includes('/payment-activity/') ? path.endsWith('/retry/') ? 'verify' : 'activity' : null;
         if (state.gates[stage]) await state.gates[stage];
         if (state.faults[stage]) return route.fulfill({ status: state.faults[stage], json: { error: 'Fictional private provider diagnostic.' } });
         let result = { items: [], next_after: null };
         if (stage === 'review') {
             const proof = `fictional-receipt-${state.proofs.size + 1}`; state.proofs.set(proof, { ...data });
-            result = { review_token: proof, role: 'student', reason: data.reason.trim() };
+            result = { review_token: proof, role: 'student', reason: data.reason.trim(), receipt_id: id(16),
+                payment_id: state.next ? id(14) : payment, version: data.version, attempt_id: id(100 + state.proofs.size) };
+        } else if (stage === 'status') {
+            if (!state.accepted.has(data.review_token)) return route.fulfill({ status: 409, json: {} });
+            result = { receipt_id: id(16), payment_id: state.next ? id(14) : payment, role: 'student', status: state.receiptStatus,
+                attempt_id: state.wrongAttempt ? id(900) : id(100 + state.proofs.size), version: state.receiptVersion };
         } else if (stage === 'commit') {
             if (!state.accepted.has(data.review_token)) {
                 const proof = state.proofs.get(data.review_token);
@@ -44,7 +49,7 @@ async function fixture(page, portal = false, options = {}) {
                 receipts: state.receipt && (!state.next || after) ? [{ id: id(16), role: 'student', status: state.receiptStatus, version: state.receiptVersion }] : [],
                 can_retry: state.phase !== 'returned' };
             result = { items: state.next && !after ? Array.from({length:20}, (_,i) => ({...item,id:id(34-i)})) : [item],
-                target: {kind,id:targetId,after,channel:portal ? 'owner' : 'staff'},
+                target: {kind,id:targetId,after,channel:portal ? 'owner' : 'staff', ...(portal ? {} : {student_id: student})},
                 held_minor: 11345, next_after: state.next && !after ? payment : null };
         }
         if (stage === 'activity' && state.alter) result = state.alter(result);

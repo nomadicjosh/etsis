@@ -68,9 +68,16 @@ async function requestCorrections(office, interrupted = false, instructions = 'P
     if (lost) await office.unroute(lost.pattern);
     return lost;
 }
-async function editOwner(page, text = 'Fictional corrected study plans.') {
+async function editOwner(page, text = 'Fictional corrected study plans.', fromNextSteps = false) {
     await page.reload();
-    await page.getByRole('button', { name: /^View answers for / }).click();
+    if (fromNextSteps) {
+        await page.getByRole('button', { name: /^Next steps for / }).click();
+        const guidance = page.getByRole('region', { name: 'Application next steps', exact: true });
+        await expect(guidance).toContainText('Admissions requested changes to your submitted answers.');
+        await guidance.getByRole('button', { name: 'Open requested answer changes', exact: true }).press('Enter');
+    } else {
+        await page.getByRole('button', { name: /^View answers for / }).click();
+    }
     await answerPanel(page).getByRole('button', { name: 'Revise answers', exact: true }).click();
     await answerPanel(page).getByRole('textbox', { name: 'Your study plans', exact: true }).fill(text);
     await page.getByLabel('Reason for this change', { exact: true }).fill('Fictional owner clarification.');
@@ -92,6 +99,12 @@ test('application follow-up, retained answer correction, offer and matriculation
     await page.getByRole('button', { name: /^Application correction requests/ }).click();
     await followUp(page).getByLabel('What needs attention?', { exact: true }).selectOption('answers');
     await followUp(page).getByLabel('Describe the correction you would like', { exact: true }).fill('Please reopen my fictional study plans.');
+    const shortcut = followUp(page).getByRole('button', { name: 'Check my submitted answers' });
+    await shortcut.press('Enter');
+    await expect(answerPanel(page)).toContainText('Fictional original study plans.');
+    await page.getByRole('button', { name: 'Close answers', exact: true }).press('Enter');
+    await expect(shortcut).toBeFocused();
+    await expect(followUp(page).getByLabel('Describe the correction you would like')).toHaveValue('Please reopen my fictional study plans.');
     const follow = await lose(page, '**/change-requests/request/');
     await followUp(page).getByRole('button', { name: 'Send request', exact: true }).click();
     await followUp(page).getByRole('button', { name: 'Retry captured action', exact: true }).click();
@@ -106,7 +119,7 @@ test('application follow-up, retained answer correction, offer and matriculation
     await expect(followUp(office).getByLabel('Reply visible to the applicant', { exact: true })).toHaveValue('Fictional shared reply retained through correction.');
     expect(await facts(page)).toEqual(baseline);
     expect((await post(office, base + '/decision/review/', { decision: 'accept', reason: 'Fictional pending correction refusal.', documents: [] }, staff)).status()).toBe(422);
-    await editOwner(page);
+    await editOwner(page, undefined, true);
     await page.setViewportSize({ width: 320, height: 900 });
     expect((await new AxeBuilder({ page }).include('.campus-application-answers')
         .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
@@ -116,6 +129,9 @@ test('application follow-up, retained answer correction, offer and matriculation
     await expect(page.getByLabel('Answer version', { exact: true })).toBeDisabled();
     await answerPanel(page).getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(answerPanel(page)).toContainText('Fictional corrected study plans.');
+    const guidance = page.getByRole('region', { name: 'Application next steps', exact: true });
+    await expect(guidance).not.toContainText('Admissions requested changes to your submitted answers.');
+    await expect(guidance.getByRole('button', { name: 'Open requested answer changes', exact: true })).toHaveCount(0);
     await page.unroute(submitted.pattern);
     await history(page, application, 'Fictional corrected study plans.');
     const revised = await facts(page);
@@ -232,10 +248,25 @@ test('stale follow-up replies refresh with the same draft and owner cancellation
     const { application, baseline, office } = await setup(page);
     const ownerBase = `/portal/api/applications/${application}/change-requests/`;
     const staffBase = `/sis/applications/${application}/change-requests/`;
+    await page.getByRole('button', { name: /^Next steps for / }).click();
+    const guidance = page.locator('.admission-guidance:visible');
+    const corrections = guidance.getByRole('button', { name: 'Review open correction requests', exact: true });
+    await expect(guidance.getByRole('heading', { level: 3 })).toBeVisible();
+    await expect(corrections).toHaveCount(0);
     await page.getByRole('button', { name: /^Application correction requests/ }).click();
     await followUp(page).getByLabel('Describe the correction you would like', { exact: true }).fill('Fictional first program follow-up.');
     await followUp(page).getByRole('button', { name: 'Send request', exact: true }).click();
     await expect(followUp(page)).toContainText('Follow-up saved.');
+    await expect(followUp(page).getByRole('button', { name: 'Send request', exact: true })).toBeDisabled();
+    await expect(followUp(page)).toContainText('A new follow-up is currently unavailable for this topic.');
+    await expect(corrections).toBeVisible();
+    await expect(guidance).not.toContainText('Fictional first program follow-up.');
+    await followUp(page).getByRole('button', { name: 'Closed requests', exact: true }).click();
+    await expect(corrections).toBeEnabled();
+    await corrections.focus();
+    await page.keyboard.press('Enter');
+    await expect(followUp(page).getByRole('button', { name: 'Open requests', exact: true })).toBeFocused();
+    await expect(followUp(page)).toContainText('Fictional first program follow-up.');
     await office.getByRole('button', { name: /^Application correction requests/ }).click();
     await followUp(office).getByLabel('Reply visible to the applicant', { exact: true }).fill('Fictional current reply remains a separate follow-up.');
     // A separate protected answer resubmission changes the application source, never the working correspondence.
@@ -267,6 +298,8 @@ test('stale follow-up replies refresh with the same draft and owner cancellation
     await followUp(page).getByRole('button', { name: 'Cancel request', exact: true }).click();
     await followUp(page).getByRole('button', { name: 'Retry captured action', exact: true }).click();
     await expect(followUp(page)).toContainText('Follow-up saved.'); await page.unroute(cancelled.pattern);
+    await expect(corrections).toHaveCount(0);
+    await expect(guidance.getByRole('heading', { level: 3 })).toBeVisible();
     await followUp(page).getByRole('button', { name: 'Closed requests', exact: true }).click();
     await expect(followUp(page)).toContainText('Closed by admissions'); await expect(followUp(page)).toContainText('Cancelled by applicant');
     const rows = (await json(page, ownerBase + '?finished=1', undefined, {})).items;
@@ -279,3 +312,254 @@ test('stale follow-up replies refresh with the same draft and owner cancellation
     expect(answers.request_pending).toBe(false); expect(answers.answers.statement).toBe('Fictional separately corrected study plans.');
     expect(await facts(page)).toEqual(revised); await office.close();
 });
+
+test('lost answer change replies recover by reference across requests, resubmission and closure', async ({ page }) => {
+    test.setTimeout(180000);
+    const { office, application, baseline } = await setup(page);
+    const lookupPath = '**/answers/receipt/';
+    async function recover(actor, label, outcome) {
+        const panel = answerPanel(actor);
+        const reference = await panel.locator('code').textContent();
+        const intercepted = await lose(actor, '**/answers/commit/');
+        const commits = [];
+        actor.on('request', request => {
+            if (request.url().endsWith('/answers/commit/')) commits.push(request.method());
+        });
+        await panel.getByRole('button', { name: label, exact: true }).last().click();
+        const check = panel.getByRole('button', { name: 'Check saved answer change' });
+        await expect(check).toBeEnabled();
+        if (actor === page) {
+            await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
+            await expect(panel.getByRole('button', { name: 'Retry original request' })).toBeEnabled();
+            await page.getByRole('button', { name: 'Close answers', exact: true }).click();
+            await expect(check).toBeEnabled();
+        }
+        await actor.route(lookupPath, route => route.abort('failed'), { times: 1 });
+        await check.press('Enter');
+        await expect(actor.getByText(/This change could not be confirmed/)).toBeFocused();
+        await expect(panel.getByRole('button', { name: 'Edit changes' })).toBeDisabled();
+        const read = actor.waitForResponse(lookupPath);
+        await check.press('Enter');
+        const response = await read;
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        const { receipt } = await response.json();
+        expect(receipt).toEqual({ application_id: application, reference, status: outcome, at: expect.any(String) });
+        await expect(panel.locator('code')).toHaveCount(0);
+        expect(commits).toEqual(['POST']);
+        await actor.unroute(intercepted.pattern);
+        return reference;
+    }
+    async function lookup(actor, reference, message) {
+        const panel = answerPanel(actor);
+        await panel.locator('summary').filter({ hasText: 'Find answer change receipt' }).press('Enter');
+        const input = panel.getByRole('textbox', { name: 'Answer change reference' });
+        await input.fill(reference.toLowerCase());
+        await input.press('Enter');
+        await expect(panel.getByText(message)).toBeFocused();
+        await expect(panel.locator('details')).not.toContainText('Fictional');
+        await panel.locator('summary').filter({ hasText: 'Find answer change receipt' }).press('Enter');
+        await expect(panel.locator('details input')).toHaveCount(0);
+    }
+    const panel = answerPanel(office);
+    await panel.getByRole('button', { name: 'Request corrections' }).click();
+    await office.getByLabel('Instructions for the applicant').fill('Fictional private correction instructions.');
+    await panel.getByRole('button', { name: 'Review changes' }).click();
+    const request = await recover(office, 'Send request', 'requested');
+    await editOwner(page);
+    const revision = await recover(page, 'Resubmit answers', 'submitted');
+    await officeView(office);
+    await lookup(office, request, /Correction request recorded/);
+    await requestCorrections(office);
+    await panel.getByRole('button', { name: 'Close request', exact: true }).click();
+    await office.getByLabel('Reason for this change').fill('Fictional private closure reason.');
+    await panel.getByRole('button', { name: 'Review changes' }).click();
+    const closed = await recover(office, 'Close request', 'cancelled');
+    await officeView(office);
+    await lookup(office, closed, /Correction request closed/);
+    await lookup(office, revision, /This change could not be confirmed/);
+    await page.reload();
+    await page.getByRole('button', { name: /^View answers for / }).click();
+    await lookup(page, revision, /Revised answers submitted/);
+    await lookup(page, request, /This change could not be confirmed/);
+    const current = await history(page, application, 'Fictional corrected study plans.');
+    expect(current.versions).toHaveLength(1);
+    expect(await facts(page)).toMatchObject({ persons: baseline.persons, students: 0, credits: 0 });
+    expect(await page.evaluate(() => sessionStorage.length + localStorage.length)).toBe(0);
+});
+
+test('follow-up receipts recover lost sends, cancellations and office replies without repeating a write', async ({ page }) => {
+    test.setTimeout(180000);
+    const { application, baseline, office } = await setup(page);
+    const owner = `/portal/api/applications/${application}/change-requests/`;
+    const writes = [];
+    for (const actor of [page, office]) actor.on('request', request => {
+        if (/change-requests\/(request|cancel|close)\/$/.test(request.url())) writes.push(request.method());
+    });
+    const open = actor => actor.getByRole('button', { name: /^Application correction requests/ }).click();
+    async function confirm(actor, action, label, expected) {
+        const panel = followUp(actor);
+        const lost = await lose(actor, '**/change-requests/' + action + '/');
+        await panel.getByRole('button', { name: label, exact: true }).click();
+        const check = panel.getByRole('button', { name: 'Check saved follow-up' });
+        await expect(check).toBeEnabled();
+        const pattern = '**/change-requests/receipts/';
+        await actor.route(pattern, route => route.abort('failed'), { times: 1 });
+        await check.press('Enter');
+        await expect(panel.getByText(/No matching receipt/)).toBeFocused();
+        const reading = actor.waitForResponse(pattern);
+        await check.press('Enter');
+        const response = await reading;
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        const id = lost.command.request_id;
+        expect(await response.json()).toEqual({ items: [{ request_id: id, application_id: application,
+            area: 'program', status: expected, at: expect.any(String) }] });
+        await expect(panel).toContainText('Follow-up saved.');
+        await actor.unroute(lost.pattern);
+        return id;
+    }
+    async function lookup(actor, id, statuses) {
+        const details = followUp(actor).locator('details').filter({ hasText: 'Find follow-up receipts' });
+        await details.locator('summary').press('Enter');
+        const input = details.getByRole('textbox', { name: 'Follow-up reference' });
+        await input.fill(id.toLowerCase());
+        const reading = actor.waitForResponse('**/change-requests/receipts/');
+        await input.press('Enter');
+        const response = await reading;
+        expect(JSON.parse(new URLSearchParams(response.request().postData()).get('_workspace_json'))).toEqual({ request_id: id });
+        expect((await response.json()).items.map(item => item.status)).toEqual(statuses);
+        await expect(details.getByRole('status')).toBeFocused();
+        await expect(details).not.toContainText('Fictional');
+        await details.locator('summary').press('Enter');
+        await expect(details.locator('input')).toHaveCount(0);
+    }
+    await open(page);
+    const message = followUp(page).getByLabel('Describe the correction you would like', { exact: true });
+    await message.fill('Fictional program follow-up.');
+    const first = await confirm(page, 'request', 'Send request', 'requested');
+    await open(office);
+    await followUp(office).getByLabel('Reply visible to the applicant').fill('Fictional reply.');
+    expect(await confirm(office, 'close', 'Reply and close follow-up', 'closed')).toBe(first);
+    await page.reload();
+    await open(page);
+    await lookup(page, first, ['requested']);
+    await message.fill('Fictional second follow-up.');
+    const second = await confirm(page, 'request', 'Send request', 'requested');
+    expect(await confirm(page, 'cancel', 'Cancel request', 'cancelled')).toBe(second);
+    await page.reload();
+    await open(page);
+    await lookup(page, second, ['requested', 'cancelled']);
+    await officeView(office);
+    await open(office);
+    await lookup(office, first, ['closed']);
+    await lookup(office, second, []);
+    expect((await post(page, owner + 'receipts/', { request_id: second }, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, owner + 'receipts/', { request_id: first }, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
+    expect(writes).toHaveLength(4);
+    expect(await facts(page)).toEqual(baseline);
+});
+
+test('an applicant can reopen an older submission after fifty newer records without crossing ownership', async ({ page }) => {
+    test.setTimeout(100000);
+    const ids = await start(page, '?applicant=1&application_paging=1');
+    const baseline = await facts(page);
+    const path = '/portal/api/applications/';
+    const headers = { 'X-Profile-Person': ids.person };
+    const first = await json(page, path, undefined, headers);
+    expect(first.items).toHaveLength(50);
+    expect(first.next_after).toBe(first.items.at(-1).id);
+    await json(page, path + '?after=' + ids.other_application, undefined, headers, 403);
+    await json(page, path + '?after=invalid', undefined, headers, 422);
+    await json(page, path + '?application=' + ids.other_application, undefined, headers, 403);
+    await json(page, path + '?application=', undefined, headers, 422);
+    await page.goto('/portal/apply/');
+    const list = page.getByRole('table', { name: 'Your admissions applications' });
+    await expect(list.getByRole('row')).toHaveCount(51);
+    await page.getByRole('button', { name: 'Older applications', exact: true }).press('Enter');
+    await expect(list.getByRole('row')).toHaveCount(2);
+    const refresh = page.getByRole('button', { name: 'Refresh status', exact: true });
+    const refreshedPage = page.waitForResponse(response => {
+        const url = new URL(response.url());
+        return url.pathname === path && url.searchParams.get('after') === first.next_after;
+    });
+    await refresh.press('Enter');
+    expect((await refreshedPage).status()).toBe(200);
+    await expect(page.getByText('Application page 2', { exact: true })).toBeVisible();
+    await expect(list.getByRole('row')).toHaveCount(2);
+    const answerReads = [];
+    page.on('request', request => {
+        const url = new URL(request.url());
+        if (url.pathname.endsWith('/answers/') || url.pathname.startsWith('/sis/form-submissions/')) {
+            answerReads.push({ method: request.method(), owner: request.headers()['x-profile-person'] });
+        }
+    });
+    await list.getByRole('button', { name: /View answers for/ }).click();
+    await expect(answerPanel(page)).toContainText('Fictional earlier study plans.');
+    expect(answerReads).toEqual([{ method: 'GET', owner: ids.person }]);
+    await page.getByRole('button', { name: 'Newer applications', exact: true }).click();
+    await expect(list.getByRole('row')).toHaveCount(51);
+    await expect(answerPanel(page)).toHaveCount(0);
+    await page.getByText('Find submission receipt', { exact: true }).first().press('Enter');
+    const reference = page.getByRole('textbox', { name: 'Application submission reference' });
+    await reference.fill(ids.earlier_submission.toLowerCase());
+    await reference.press('Enter');
+    const open = page.getByRole('button', { name: 'View this application', exact: true });
+    await open.press('Enter');
+    await expect(list.getByRole('row')).toHaveCount(2);
+    await expect(list.getByRole('button', { name: /View answers for/ })).toBeVisible();
+    await expect(page.getByText('Fictional earlier study plans.')).toHaveCount(0);
+    await page.getByRole('button', { name: 'Return to latest applications', exact: true }).click();
+    await expect(list.getByRole('row')).toHaveCount(51);
+    expect(await facts(page)).toEqual(baseline);
+});
+
+for (const area of ['checklist', 'documents']) {
+    test('applicant and admissions resolve a ' + area + ' follow-up independently of the application', async ({ page }) => {
+        test.setTimeout(150000);
+        const { application, baseline, office } = await setup(page);
+        const topic = 'Application ' + area;
+        const message = 'Please check the fictional ' + area + ' status.';
+        const reply = 'Fictional separate review completed for ' + area + '.';
+        const writes = [];
+        for (const tab of [page, office]) tab.on('request', req => {
+            const path = new URL(req.url()).pathname;
+            if (req.method() === 'POST' && path.includes('/applications/' + application + '/')) writes.push(path);
+        });
+        await page.getByRole('button', { name: /^Application correction requests/ }).click();
+        await followUp(page).getByLabel('What needs attention?').selectOption(area);
+        const wording = followUp(page).getByLabel('Describe the correction you would like');
+        await wording.fill(message);
+        const ownerPanel = page.getByRole('region', { name: area === 'documents' ? topic : 'Application next steps', exact: true });
+        const openDetails = followUp(page).getByRole('button', { name: 'Check my application ' + area, exact: true });
+        await openDetails.press('Enter');
+        await expect(ownerPanel.locator(area === 'documents' ? 'legend' : 'h3').first()).toBeFocused();
+        await expect(wording).toHaveValue(message);
+        await followUp(page).getByRole('button', { name: 'Send request', exact: true }).click();
+        await expect(followUp(page)).toContainText('Follow-up saved.');
+        await office.getByRole('button', { name: /^Application correction requests/ }).click();
+        await expect(followUp(office)).toContainText(message);
+        const draft = followUp(office).getByLabel('Reply visible to the applicant');
+        await draft.fill(reply);
+        const review = followUp(office).getByRole('button', { name: 'Review application ' + area, exact: true });
+        await review.press('Enter');
+        const panel = office.getByRole('region', { name: area === 'documents' ? topic : 'Application checklist and follow-up', exact: true });
+        await expect(panel.locator('legend').first()).toBeVisible();
+        await expect(area === 'documents' ? panel.locator('legend').first() : panel).toBeFocused();
+        await review.press('Enter');
+        await expect(panel).toBeVisible();
+        await expect(draft).toHaveValue(reply);
+        await followUp(office).getByRole('button', { name: 'Reply and close follow-up' }).click();
+        await expect(followUp(office)).toContainText('Follow-up saved.');
+        await followUp(page).getByRole('button', { name: 'Closed requests' }).click();
+        await expect(followUp(page)).toContainText(reply);
+        await expect(followUp(page).getByRole('heading', { name: topic, exact: true })).toBeVisible();
+        await openDetails.press('Enter');
+        await expect(ownerPanel).toBeVisible();
+        await expect(followUp(page)).toContainText(reply);
+        expect(writes).toEqual([`/portal/api/applications/${application}/change-requests/request/`,
+            `/sis/applications/${application}/change-requests/close/`]);
+        expect(await facts(page)).toEqual(baseline);
+    });
+}

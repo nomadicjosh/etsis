@@ -13,6 +13,7 @@ final readonly class SectionChangeSelection
         public EntityId $student,
         public EntityId $from,
         public EntityId $to,
+        public EntityId $enrollment,
         public ?int $creditsMilli = null,
     ) {
         RequestedCreditChoices::validate($creditsMilli === null ? [] : [$to->value => $creditsMilli], [$to]);

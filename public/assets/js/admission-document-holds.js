@@ -309,6 +309,7 @@
                 }, "btn-primary");
                 preview.replaceChildren(
                   node("p", { class: "alert alert-warning" }, text(action === "place" ? "place_confirmation" : "release_confirmation")),
+                  node("p", { class: "text-break" }, text("decision_reference") + " · " + accepted.operation_id),
                   node("p", { class: "private-text text-break" }, accepted.reason),
                   node("div", { class: "record-form-actions" }, confirm, reviseButton),
                 );
@@ -366,7 +367,59 @@
         content.append(scopeButtons[scope]);
         scopes.append(card);
       }
-      section.append(scopes, editor);
+      const reference = node("input", { id: `hold-receipt-${++sequence}`, type: "text", required: true,
+        autocomplete: "off", spellcheck: "false", class: "form-control" });
+      const result = node("div", { tabindex: "-1", "aria-live": "polite", class: "text-break mt-2" });
+      const lookup = node("form", { class: "mt-3" },
+        node("label", { for: reference.id, class: "form-label" }, text("decision_reference")), reference,
+        node("button", { type: "submit", class: "btn btn-outline-primary mt-2" }, text("find_receipt")), result);
+      const report = key => {
+        result.replaceChildren(node("p", {}, text(key)));
+        result.focus();
+      };
+      reference.addEventListener("input", () => result.replaceChildren());
+      lookup.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!alive() || !section.contains(lookup) || !beforeChange()) return;
+        const id = reference.value.trim().toUpperCase();
+        if (!isId(id)) {
+          report("invalid_reference");
+          reference.focus();
+          return;
+        }
+        task(() => write(async () => {
+          report("checking_receipt");
+          let response;
+          try {
+            response = await request(base + "receipt/", "POST", { operation_id: id });
+          } catch (error) {
+            if (!alive()) return;
+            if (denied(error)) throw error;
+            report("receipt_failed");
+            return;
+          }
+          if (!alive()) return;
+          const saved = response?.receipt;
+          if (response?.application_id !== application || response.operation_id !== id || (saved !== null && (
+            !isId(saved?.hold_id) || !["person", "case"].includes(saved.scope)
+            || !["place", "release"].includes(saved.action) || (saved.action === "place") !== (id === saved.hold_id)
+            || typeof saved.recorded_at !== "string" || !Number.isFinite(Date.parse(saved.recorded_at))
+          ))) throw Object.assign(new Error(), { status: 403 });
+          if (saved === null) return report("missing_receipt");
+          const heading = node("h4", { class: "h6", tabindex: "-1" },
+            text(saved.action === "place" ? "placed_receipt" : "released_receipt"));
+          result.replaceChildren(heading, node("p", {}, scopeLabel(saved.scope) + " · " + stamp(saved.recorded_at)),
+            node("p", {}, text("original_hold") + " · " + saved.hold_id),
+            node("p", { class: "form-text" }, text("receipt_help")),
+            button("clear_receipt", () => {
+              reference.value = "";
+              result.replaceChildren();
+              reference.focus();
+            }));
+          heading.focus();
+        }));
+      });
+      section.append(scopes, editor, lookup);
       let opened = false,
         pageTicket = 0,
         cursor = null,

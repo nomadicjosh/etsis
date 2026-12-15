@@ -16,12 +16,15 @@ use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /** Review existing flat fees, then confirm exactly that bounded, actor-owned selection. */
 final readonly class BillingBatchService
@@ -78,6 +81,7 @@ final readonly class BillingBatchService
                 "expires_at" => $now->modify("+20 minutes")->format("Y-m-d\TH:i:s.uP"),
             ];
             return $context + [
+                "operation_id" => $proof["operation_id"],
                 "review_token" => $this->cipher->seal($this->encode($proof)),
                 "expires_at" => $proof["expires_at"],
             ];
@@ -165,6 +169,24 @@ final readonly class BillingBatchService
             $this->actor($actor);
             $this->fresh($proof);
             return $result;
+        });
+    }
+
+    /** @return array<string,mixed> */
+    public function receipt(EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($operation, $actor): array {
+            $receipt = $this->batches->receipt($operation);
+            if (
+                ($receipt['actor_id'] ?? null) !== $actor->value
+                || ($receipt['result']['batch_id'] ?? null) !== $operation->value
+            ) {
+                throw new RecordNotFoundException(trans('No billing receipt matches this account and reference.'));
+            }
+            $this->audit->record($actor, 'billing.batch_receipt_read', $operation);
+            $this->actor($actor);
+            return $receipt['result'];
         });
     }
 

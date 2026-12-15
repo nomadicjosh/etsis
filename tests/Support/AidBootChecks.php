@@ -50,6 +50,23 @@ $offered = $aidDecode(
     ]),
 );
 $id = $offered["id"];
+$lookup = '/aid/accounts/' . $aidFixture->account->value . '/receipt/';
+$offerProof = ['operation_id' => $review['operation_id']];
+$receipt = $aidDecode($teachingPost('/sis' . $lookup, $offerProof))['receipt'];
+if ($receipt['id'] !== $id || $receipt['status'] !== 'offered' || $receipt['version'] !== 1) {
+    throw new RuntimeException('Staff could not verify the original institutional grant offer.');
+}
+$publicationPath = '/sis/aid/funds/receipt/';
+$publicationProof = ['operation_id' => $aidFixture->publication->value];
+$publication = $aidDecode($teachingPost($publicationPath, $publicationProof))['receipt'];
+if (
+    $publication['id'] !== $aidFixture->fund->value || $publication['version'] !== 1
+    || $publication['definition']['liability']['id'] !== $aidFixture->liability->value
+    || $aidDecode($teachingPost($publicationPath, $offerProof))['receipt'] !== null
+    || $aidDecode($teachingPost('/sis' . $lookup, $publicationProof))['receipt'] !== null
+) {
+    throw new RuntimeException('Award publication verification crossed grant operation scopes.');
+}
 $aidFixture->asOwner();
 $owner = $aidDecode($aidRead("/portal/api/aid/packages/" . $id . "/"));
 if (str_contains(json_encode($owner, JSON_THROW_ON_ERROR), "liability")) {
@@ -66,6 +83,15 @@ $aidDecode(
         "review_token" => $decision["review_token"],
     ]),
 );
+$acceptanceProof = ['operation_id' => $decision['operation_id']];
+$receipt = $aidDecode($teachingPost('/portal/api' . $lookup, $acceptanceProof))['receipt'];
+if (
+    $receipt['id'] !== $id || $receipt['status'] !== 'accepted' || $receipt['version'] !== 2
+    || array_intersect(['reason', 'actor_id', 'student_id', 'event_id', 'lines', 'liability'], array_keys($receipt))
+    || $aidDecode($teachingPost('/portal/api' . $lookup, $offerProof))['receipt'] !== null
+) {
+    throw new RuntimeException('Owner grant receipt verification lost its decision or exposed staff details.');
+}
 $aidFixture->asStaff();
 $disburse = $aidDecode(
     $teachingPost("/sis/aid/packages/" . $id . "/review/", [

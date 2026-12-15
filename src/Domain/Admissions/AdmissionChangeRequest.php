@@ -21,6 +21,16 @@ final class AdmissionChangeRequest
     {
     }
 
+    /** @return list<string> */
+    public static function areas(bool $formSubmission): array
+    {
+        $areas = ['program', 'entry_term', 'checklist', 'documents', 'offer'];
+        if ($formSubmission) {
+            $areas[] = 'answers';
+        }
+        return $areas;
+    }
+
     public static function message(
         #[\SensitiveParameter] string $message,
     ): string {
@@ -54,13 +64,13 @@ final class AdmissionChangeRequest
         string $at,
     ): self {
         if (
-            !in_array($area, ["program", "entry_term", "answers"], true) ||
+            !in_array($area, self::areas(true), true) ||
             $applicationRevision < 0
         ) {
             throw new ValidationException([
                 [
                     "field" => "area",
-                    "message" => trans("Choose planned program, entry term or submitted answers."),
+                    "message" => trans("Choose a correction topic from the list."),
                 ],
             ]);
         }

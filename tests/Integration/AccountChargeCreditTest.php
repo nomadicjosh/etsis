@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Audit\Repository\ActorDirectory;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\Enum\AccountEntryAction;
 use Domain\Finance\Enum\EntryType;
 use Domain\Finance\Service\AccountEntryHistory;
 use Domain\Finance\Service\AccountEntryReviewService;
@@ -239,6 +240,10 @@ final class AccountChargeCreditTest extends TestCase
         $accepted = $service->commitChargeCredit($id, $source, $review["review_token"]);
         $s->finance()->reverse($id, $source, 3, "Fictional source reversal.");
         $s->clock->time = $s->clock->now()->modify("+1 day");
+        self::assertSame(
+            $accepted,
+            $service->decisionReceipt(AccountEntryAction::ChargeCredit, $id, $source, $review["review_token"]),
+        );
         $facts = $this->facts($s);
         self::assertSame($accepted, $service->commitChargeCredit($id, $source, $review["review_token"]));
         self::assertSame($facts, $this->facts($s));

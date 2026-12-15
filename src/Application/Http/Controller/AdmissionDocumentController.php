@@ -29,6 +29,25 @@ final readonly class AdmissionDocumentController
     {
         return new JsonResponse($this->service->listing(new EntityId($application), false));
     }
+    public function receiptMine(ServerRequest $request, string $application): ResponseInterface
+    {
+        return $this->uploadReceipt($request, $application, false);
+    }
+
+    public function receipt(ServerRequest $request, string $application): ResponseInterface
+    {
+        return $this->uploadReceipt($request, $application, true);
+    }
+
+    private function uploadReceipt(ServerRequest $request, string $application, bool $staff): ResponseInterface
+    {
+        return new JsonResponse($this->service->uploadReceipt(
+            new EntityId($application),
+            FormInput::from($request)->id('upload_id'),
+            $staff,
+        ));
+    }
+
     public function uploadMine(#[\SensitiveParameter] ServerRequest $request, string $application): ResponseInterface
     {
         return $this->uploadDocument($request, $application, false);

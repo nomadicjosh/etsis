@@ -70,6 +70,11 @@ final readonly class SqlPaymentRepository implements PaymentRepository
             . ' > ? ORDER BY ' . $q('id') . ' DESC', [$fee->value, $now], 1)[0] ?? null;
     }
 
+    public function hasFeeAttempt(EntityId $fee): bool
+    {
+        return $this->sql->rows('sis_portal_payments', ['fee_id' => $fee->value], 1) !== [];
+    }
+
     public function add(EntityId $id, array $record): void
     {
         $this->copies->insert('payment', ['id' => $id->value] + $record);

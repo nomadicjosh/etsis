@@ -1,6 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
 const { recordAction } = require('./support/workspace-actions.cjs');
+const { action: accountAction, recover: checkAccount, reference } = require('./support/finance-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' }, base = '/sis/tuition/refunds/';
 const body = page => page.locator('#drawer-body');
 const button = (page, name) => body(page).getByRole('button', { name, exact: true });
@@ -46,7 +47,7 @@ async function policyForm(page) {
     await body(page).getByLabel('Reason for this refund decision', { exact: false }).fill(reason);
     await button(page, 'Review refund decision').click(); await expect(button(page, 'Confirm refund decision')).toBeVisible();
 }
-async function setup(page, deniedSetup = false) {
+async function setup(page, deniedSetup = false, payBeforeWithdrawal = false) {
     const ids = await start(page, '?invoice_refund=1'); await page.clock.setFixedTime(new Date('2026-08-10T17:00:00Z'));
     await register(page); const before = await facts(page); expect(before).toMatchObject({ persons: 2, credits: 1, balance_minor: null });
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await policyForm(office);
@@ -71,10 +72,18 @@ async function setup(page, deniedSetup = false) {
     const print = await body(office).getByRole('link', { name: /print/i }).getAttribute('href');
     const original = await (await office.request.get(print)).text(), invoiced = await facts(page);
     expect(invoiced.balance_minor).toBe(40001); expect(identity(invoiced)).toEqual(identity(before));
+    let payment = null;
+    const account = `/sis/accounts/${invoiced.account_id}/`;
+    if (payBeforeWithdrawal) {
+        await accountAction({ office, account }, 'payment', null, '400.01');
+        payment = await checkAccount({ office, account }, account + 'entries/commit/', 'Confirm transaction');
+        expect((await facts(page)).balance_minor).toBe(0);
+    }
+    const atWithdrawal = await facts(page);
     await page.request.post('/fixture/advance/?phase=withdrawal');
     const dropped = await drop(page), id = dropped.receipt.tuition_refund.id;
-    const pending = await facts(page); expect(pending).toMatchObject({ enrollment_status: 'W', balance_minor: 40001, financial_digest: invoiced.financial_digest });
-    return { ids, office, policy, assignment, bill: bill.id, print, original, before: invoiced, dropped, id };
+    const pending = await facts(page); expect(pending).toMatchObject({ enrollment_status: 'W', balance_minor: atWithdrawal.balance_minor, financial_digest: atWithdrawal.financial_digest });
+    return { ids, office, policy, assignment, account, payment, bill: bill.id, print, original, before: invoiced, dropped, id };
 }
 async function drop(page) {
     await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
@@ -103,7 +112,7 @@ async function owner(s, page, expected) {
     await dialog.getByRole('button', { name: 'View refund credit', exact: true }).first().click(); await expect(dialog).toContainText(expected);
     await expect(dialog.getByRole('button', { name: 'Review credit approval', exact: true })).toHaveCount(0);
     const data = await json(page, `/portal/api/tuition/refunds/${s.id}/`, undefined, {});
-    expect(JSON.stringify(data)).not.toContain('confidential'); expect(data.lines.every(l => !Object.hasOwn(l, 'source_id') && !Object.hasOwn(l, 'invoice_id'))).toBe(true);
+    expect(JSON.stringify(data)).not.toContain('confidential'); expect(data.lines.every(l => !Object.hasOwn(l, 'source_id'))).toBe(true);
     return data;
 }
 function reinstatement(s) { return `/sis/students/${s.ids.student}/sections/${s.ids.section}/enrollments/${s.before.enrollment_id}/reinstatement/`; }
@@ -160,6 +169,10 @@ test('invoiced withdrawal credit stays pending through policy changes, needs Fin
     expect(calls[1]).toBe(calls[4]);
     expect(calls.slice(2, 4)).toEqual([detail, detail]);
     page.off('request', record);
+    const billRead = page.waitForResponse(response => new URL(response.url()).pathname === `/portal/api/tuition/bills/${s.bill}/`);
+    await dialog.getByRole('button', { name: 'Back to term bill', exact: true }).press('Enter');
+    expect((await (await billRead).json()).id).toBe(s.bill);
+    await expect(dialog.getByRole('button', { name: 'Withdrawal credits', exact: true })).toBeFocused();
     const retained = await json(page, detail, undefined, {});
     expect(retained).toMatchObject({ basis_points: 5000, decision_minor: 16000 });
     expect(retained.lines.map(line => line.approved_minor).sort((a, b) => a - b)).toEqual([4000, 12000]);
@@ -224,4 +237,190 @@ test('a pending invoice credit requires fresh review after competing payment and
     await json(p, account + 'entries/commit/', payment); expect(await facts(page)).toEqual(final);
     expect(await (await p.request.get(s.print)).text()).toBe(s.original);
     for (const view of [page, p]) expect(await view.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('a paid registration invoice leads to a separate withdrawal credit and a traced payment refund', async ({ page }) => {
+    test.setTimeout(180000);
+    const s = await setup(page, false, true);
+    const operation = s.payment.receipt.operation_id;
+    const statement = () => json(page, `/portal/api/accounts/${s.before.account_id}/`, undefined, {});
+    expect(s.dropped.receipt.cash_refund_issued).toBe(false);
+    expect((await statement()).balance_minor).toBe(0);
+    await decision(s);
+    const approval = await recover(s.office, base + s.id + '/', true);
+    const ownerCredit = await owner(s, page, 'Credit approved');
+    expect(ownerCredit).toMatchObject({ decision_minor: 16000 });
+    const invoiceIds = [...new Set(ownerCredit.lines.map(line => line.invoice_id))];
+    expect(invoiceIds).toHaveLength(1);
+    const invoicePath = `/portal/api/tuition/invoices/${invoiceIds[0]}/`;
+    await page.route('**' + invoicePath, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    const billing = page.locator('#campus-dialog');
+    const originalInvoice = billing.getByRole('button', { name: 'Open original invoice', exact: true }).first();
+    await originalInvoice.press('Enter');
+    await expect(billing.getByRole('alert')).toContainText('could not be read');
+    await billing.getByRole('button', { name: 'Retry billing read', exact: true }).press('Enter');
+    await expect(billing.getByRole('link', { name: 'Print invoice', exact: true })).toHaveAttribute('href', invoicePath + 'print/');
+    const openStatement = billing.getByRole('button', { name: 'Open student account', exact: true });
+    const statementRead = page.waitForResponse(response => response.url().endsWith(`/portal/api/accounts/${s.before.account_id}/`));
+    await openStatement.press('Enter');
+    expect((await (await statementRead).json()).balance_minor).toBe(-16000);
+    await expect(billing.getByRole('table')).toContainText('charge credit');
+    await billing.getByRole('button', { name: 'Back to invoice', exact: true }).press('Enter');
+    await expect(openStatement).toBeFocused();
+    await billing.getByRole('button', { name: 'Back to withdrawal credit details', exact: true }).press('Enter');
+    await expect(originalInvoice).toBeFocused();
+    const credited = await facts(page);
+    expect(credited).toMatchObject({ balance_minor: -16000, enrollment_status: 'W' });
+    expect(identity(credited)).toEqual(identity(s.before));
+    expect((await statement()).entries.find(entry => entry.operation_id === operation)).toMatchObject({
+        type: 'payment', minor: 40001, linked_refund_minor: 0,
+    });
+    const refund = s.account + `entries/${operation}/refund/`;
+    const current = await json(s.office, s.account);
+    await json(s.office, refund + 'review/', {
+        amount_minor: 16001, position: current.position, currency: 'USD', reason,
+    }, staff, 422);
+    expect(await facts(page)).toEqual(credited);
+    await accountAction(s, 'refund', operation, '160.00');
+    const completed = await checkAccount(s, refund + 'commit/', 'Confirm payment refund');
+    const settled = await facts(page);
+    expect(settled).toMatchObject({ balance_minor: 0, enrollment_status: 'W' });
+    expect(identity(settled)).toEqual(identity(s.before));
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'View statement', exact: true }).press('Enter');
+    const dialog = page.locator('#campus-dialog');
+    const link = dialog.getByRole('button', { name: `For payment ${operation.slice(-8)} · $160.00`, exact: true });
+    await expect(dialog.getByRole('row').filter({ hasText: 'Current refunds linked to this receipt' }))
+        .toContainText('Current refunds linked to this receipt · $160.00');
+    await link.press('Enter');
+    await expect(dialog.getByRole('heading', { name: 'Payment linked to this refund' })).toBeFocused();
+    const payment = dialog.getByRole('region', { name: 'Payment linked to this refund' });
+    await expect(payment).toContainText('$400.01');
+    await expect(payment.getByText('Current refunds linked to this receipt', { exact: true })
+        .locator('xpath=following-sibling::dd[1]')).toHaveText('$160.00');
+    await expect(dialog).not.toContainText(reference);
+    await dialog.getByRole('button', { name: 'Back to account statement', exact: true }).press('Enter');
+    await expect(link).toBeFocused();
+    const ownerView = await statement();
+    expect(ownerView.balance_minor).toBe(0);
+    const original = ownerView.entries.find(entry => entry.operation_id === operation);
+    expect(original).toMatchObject({ type: 'payment', minor: 40001, linked_refund_minor: 16000 });
+    expect(original).not.toHaveProperty('remaining_refundable_minor');
+    expect(JSON.stringify(ownerView)).not.toContain(reference);
+    expect(JSON.stringify(ownerView)).not.toContain('confidential');
+    for (const accepted of [s.payment, completed]) {
+        expect(await json(s.office, accepted.path, accepted.command)).toEqual(accepted.receipt);
+        await json(page, accepted.path, accepted.command, {}, 403);
+    }
+    expect(await json(s.office, base + 'confirm/', approval.command)).toEqual(approval.receipt);
+    expect(await (await s.office.request.get(s.print)).text()).toBe(s.original);
+    expect(await facts(page)).toEqual(settled);
+    await page.route(`**/portal/api/accounts/${s.before.account_id}/`, async route => {
+        const response = await route.fetch();
+        const historicalStatement = await response.json();
+        historicalStatement.entries = historicalStatement.entries.map(entry => {
+            if (entry.type !== 'refund') return entry;
+            const { refund_allocations, ...historicalRefund } = entry;
+            return historicalRefund;
+        });
+        await route.fulfill({ response, json: historicalStatement });
+    });
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'View statement', exact: true }).press('Enter');
+    const historicalRefund = dialog.getByRole('row').filter({ hasText: 'Original payment is unknown' });
+    await expect(historicalRefund).toContainText('$160.00');
+    await expect(historicalRefund.getByRole('button')).toHaveCount(0);
+});
+
+test('current directory restriction follows an invoice credit through its source and review', async ({ page }) => {
+    test.setTimeout(180000);
+    const s = await setup(page);
+    const p = s.office;
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice' });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    const before = await facts(page);
+    await finance(p);
+    await button(p, 'Tuition refund credits').click();
+    const notice = body(p).getByRole('region', { name: 'Student directory privacy' });
+    const restricted = () => expect(notice).toContainText('FERPA directory restriction recorded');
+    await body(p).getByRole('button', { name: /^Check directory privacy for / }).press('Enter');
+    await restricted();
+    await button(p, 'View refund credit').click();
+    await expect(button(p, 'Review credit approval')).toBeVisible();
+    await restricted();
+    await button(p, 'Open original invoice').first().click();
+    await expect(body(p).getByRole('link', { name: 'Print invoice' })).toBeVisible();
+    await restricted();
+    await button(p, 'Back to refund credit').click();
+    await expect(button(p, 'Review credit approval')).toBeVisible();
+    await restricted();
+    await button(p, 'Review credit approval').click();
+    await body(p).getByLabel('Reason for this refund decision', { exact: false }).fill(reason);
+    await restricted();
+    await p.route('**/sis/tuition/refunds/' + s.id + '/', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ json: { ...await response.json(), term_id: s.ids.section } });
+    }, { times: 1 });
+    await button(p, 'Refresh refund details').click();
+    await expect(body(p)).toContainText('Private workflow details have been cleared');
+    await expect(body(p)).not.toContainText('FERPA directory restriction recorded');
+    await expect(body(p).locator('textarea')).toHaveCount(0);
+    expect(await facts(page)).toEqual(before);
+});
+
+for (const decline of [false, true]) test(`recover a saved credit ${decline ? 'decline' : 'approval'} by reference without another posting`, async ({ page }) => {
+    test.setTimeout(180000);
+    const s = await setup(page), p = s.office, path = base + s.id + '/receipt/';
+    await decision(s, decline);
+    const operation = await body(p).locator('code').last().textContent(), data = { operation_id: operation };
+    expect(await json(p, path, data)).toEqual({ receipt: null });
+    let writes = 0;
+    p.on('request', request => { if (new URL(request.url()).pathname === base + 'confirm/') writes++; });
+    await p.route('**' + base + 'confirm/', async route => {
+        expect((await route.fetch()).status()).toBe(200);
+        await route.abort('failed');
+    }, { times: 1 });
+    await button(p, 'Confirm refund decision').press('Enter');
+    const check = button(p, 'Check saved refund decision');
+    await p.route('**' + path, route => route.abort('failed'), { times: 1 });
+    await check.press('Enter');
+    await expect(body(p).getByText(/refund decision could not be confirmed/)).toBeFocused();
+    await check.press('Enter');
+    const heading = body(p).getByRole('heading', { name: decline ? 'Credit declined' : 'Credit approved' });
+    await expect(heading).toBeFocused();
+    const saved = await facts(page);
+    expect(saved.balance_minor).toBe(decline ? 40001 : 24001);
+    const { receipt } = await json(p, path, data);
+    expect(receipt).toMatchObject({ case_id: s.id, bill_id: s.bill, operation_id: operation,
+        student_id: s.ids.student, term_id: s.ids.term, status: decline ? 'declined' : 'approved' });
+    expect(receipt.lines.reduce((sum, l) => sum + l.minor, 0)).toBe(decline ? 0 : 16000);
+    for (const key of ['actor', 'reason', 'definition', 'review_token']) expect(receipt).not.toHaveProperty(key);
+    await json(page, path, data, {}, 403);
+    await json(p, path, data, { ...staff, 'X-CSRF-Token': '' }, 403);
+    await button(p, 'Back to refund credit').click();
+    await finance(p);
+    await button(p, 'All term bills and invoices').click();
+    await button(p, 'Review term bill').click();
+    await button(p, 'Withdrawal credits').click();
+    await button(p, 'View refund credit').click();
+    await body(p).locator('summary').filter({ hasText: 'Find refund decision receipt' }).click();
+    const input = body(p).getByLabel('Refund decision reference');
+    await input.fill(s.id);
+    await input.press('Enter');
+    await expect(body(p).getByText(/refund decision could not be confirmed/)).toBeFocused();
+    await input.fill(operation.toLowerCase());
+    await input.press('Enter');
+    await expect(heading).toBeFocused();
+    await expect(body(p)).toContainText(operation);
+    await expect(body(p)).not.toContainText(reason);
+    await page.request.post('/fixture/account-authority/');
+    await json(p, path, data, staff, 403);
+    await page.request.post('/fixture/account-authority/?restore=1');
+    expect(await facts(page)).toEqual(saved);
+    expect(writes).toBe(1);
+    expect(await p.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });

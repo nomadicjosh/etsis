@@ -3,7 +3,7 @@ const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const id = n => String(n).padStart(26, '0');
 async function fixture(page, staff = false) {
-    let denied = false, conflict = false;
+    let conflict = false;
     const errors = [], calls = [];
     const checkin = {id: id(10), status: 'open', version: 0, held_on: '2026-08-10', due_on: null,
         next_step: 'Fictional exact follow-up <img> wording.', response: null, resolution: null,
@@ -21,7 +21,6 @@ async function fixture(page, staff = false) {
         calls.push({path: url.pathname, data, csrf: req.headers()['x-csrf-token']});
         let result = {items: [], next: null};
         if (url.pathname.startsWith('/portal/api/advising-updates/')) {
-            if (denied) return route.fulfill({status: 403, json: {error: 'Fictional denied source'}});
             if (conflict) return route.fulfill({status: 409, json: {error: 'Fictional changed source'}});
             if (req.method() === 'POST') {
                 expect(req.headers()['x-csrf-token']).toBe('fictional-test-token');
@@ -32,8 +31,7 @@ async function fixture(page, staff = false) {
             } else result = {items: items.filter(item => item.unread || url.searchParams.get('include_read') === '1'), next: null};
         } else if (url.pathname.endsWith('/checkins/list/')) {
             expect(data.checkin_id).toBe(checkin.id);
-            if (denied) return route.fulfill({status: 403, json: {error: 'Fictional denied check-in'}});
-            result = {items: [{...checkin}], next_after: null, new_id: id(20), today: '2026-08-10', can_record: false};
+            result = {student_id: id(1), pursuit_id: id(2), items: [{...checkin}], next_after: null, new_id: id(20), today: '2026-08-10', can_record: false};
         } else if (url.pathname.endsWith('/checkins/act/')) {
             expect(data).toMatchObject({checkin_id: checkin.id, action: 'respond', version: 0});
             checkin.response = data.message; checkin.status = 'responded'; checkin.version = 1;
@@ -47,7 +45,7 @@ async function fixture(page, staff = false) {
     await trigger.click();
     const dialog = page.getByRole('dialog', {name: staff ? 'Recent workspace notifications' : 'Recent notifications', exact: true});
     const section = dialog.locator('.notification-feed');
-    return {trigger, dialog, section, calls, errors, deny: () => {denied = true;},
+    return {trigger, dialog, section, calls, errors,
         conflict: () => {conflict = true;}, resolve: () => {
             checkin.status = 'closed'; checkin.version = 2; checkin.resolution = 'Fictional advisor outcome.';
             checkin.resolved_at = '2026-08-10T14:00:00Z'; items = [notice()];
@@ -104,8 +102,16 @@ test('stale notices preserve the list and denied selected follow-up clears its p
     const fresh = await fixture(page);
     await fresh.section.getByRole('button', {name: 'View check-in', exact: true}).click();
     await expect(fresh.section).toContainText('Fictional exact follow-up <img> wording.');
-    fresh.deny();
-    await fresh.section.getByRole('button', {name: 'Refresh check-ins', exact: true}).click();
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    const requested = page.waitForRequest('**/checkins/list/');
+    await page.route('**/checkins/list/', async route => {
+        await gate;
+        await route.fulfill({ status: 403, json: { error: 'Fictional denied check-in' } });
+    }, { times: 1 });
+    await fresh.section.getByRole('button', {name: 'Refresh check-ins', exact: true}).press('Enter');
+    await requested;
+    release();
     await expect(fresh.dialog).toBeVisible();
     await expect(fresh.dialog.getByText('Notifications are unavailable for this account.', { exact: true })).toBeFocused();
     await expect(page.locator('body')).not.toContainText('Fictional exact follow-up');

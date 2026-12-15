@@ -25,9 +25,34 @@ Student registration uses the published window and the section's self-registrati
 
 New enrollments retain the actual window dates and limit with their eligibility evidence. If a publication exists, they also retain its exact term/publication/version/hash reference in the same protected journal. Later policy changes leave earlier decisions and charges unchanged. Shared student/staff readiness shows the applicable dates, limit and whether a publication is recorded; restricted registration history shows the originally accepted values. These summaries omit raw event envelopes and protected reasons.
 
+The connected student journey publishes a closure while an earlier billed enrollment
+is active. After an early drop, a replacement review shows the window is closed.
+Reopening permits a fresh review, and publishing the same dates again makes that review
+stale. After a new registration, staff can verify each enrollment’s original window
+version and course limit in registration history.
+
+When the published limit blocks an addition, student and staff reviews show the number of registrations counted and the applicable limit. A pending review becomes stale if another accepted registration uses the remaining place under that limit. Replacing a section excludes the enrollment being replaced. Registration history shows the retained count before each acceptance with its original published limit.
+
+In **Review schedule**, each term shows current registrations, selected sections
+and the projected total against its limit. A term over its limit disables
+confirmation, and **Revise selection** returns to the current draft. Confirmation
+checks the reviewed counts again and rolls back the entire plan if the resulting
+term count differs from the reviewed projection.
+
 Existing window rows are not converted into invented approvals. The first genuine publication may record the earlier setup as an observation, with its original author/date explicitly unknown. Older enrollment eligibility remains intact. A missing or changed projection for a known publication blocks new registration until repaired; it is never silently treated as unpublished setup.
 
 Migration `20261120000002_AddSisRegistrationPolicyReferences` adds nullable reference columns and the nullable section self-registration fact. It does not rewrite earlier events, settings or publications. The migration has SQLite integration and five supported SQL-dialect compiler coverage; this does not certify every PDO driver or live database engine. Bounded verification on the configured MariaDB database preserved all twenty existing events and the event/stream/operation checksums.
+
+## Find a saved registration or drop policy
+
+Open **Academic catalog → Terms** and select **Registration policy** or **Drop / withdrawal policy**. For an override or return to inheritance, open **Sections → Drop policy** on the original section.
+
+1. At review, keep the **Policy publication reference** in the institution’s protected case record. A reviewed draft alone has no receipt.
+2. If confirmation is interrupted, choose **Check saved publication**. A verified receipt shows the original revision and reviewed policy. A failed check leaves the outcome uncertain. Retry the check or the same confirmation before starting another review.
+3. After closing the tab, return to the same editor and enter the reference under **Find saved publication**. This read leaves unsaved edits in place. **Clear publication receipt** removes the result. **Open current policy** after confirmation loads the latest setup.
+4. Compare the dates, course limit or grade and credit periods with the current editor. An earlier return to inheritance records the term policy at that decision. Later term changes govern subsequent inherited drops. Reading the receipt cannot restore an override, alter a student’s attempt or reverse a charge.
+
+Only the original publisher with current catalog maintenance permission can recover the receipt. A drop publication that added, replaced or removed account credits also requires current finance posting authority. Older section decisions that could have displaced inherited credits require that duty when the earlier parent credit schedule cannot be established. The protected audit records successful checks. No sealed review, private reason or staff identity appears in the receipt.
 
 ## Review and publish term drop policies
 
@@ -137,6 +162,29 @@ On **Course registration**, use **View enrollment status for …** on a register
 
 The accepted event retains the enrollment timestamps/status, selected course publication when known, section/term codes, delivery mode, assigned faculty reference, capacity and fee/currency in use. It also retains the evaluated prerequisite identities, accepted result, registration window, course limit and staff/self-service context. This is a snapshot of the admission basis, not a claim that complete immutable section definitions, every supporting prerequisite-grade identity or all historical eligibility policy versions are already implemented.
 
+### Refresh registered sections
+
+Use **Refresh registered sections** after an office decision or a registration change in another tab.
+This updates the list for the selected student and keeps the planned schedule, selected pursuit and
+saved confirmation on screen. A previous withdrawal receipt still describes the original decision
+after reinstatement. Check the refreshed row for available actions. Review the schedule again before
+submitting it. A temporary error leaves the previous list in place for retry. If the signed-in person
+or student records cannot be verified, the page clears private data and the draft.
+
+Open **Find a registered section by enrollment reference** and enter the 26-character enrollment
+reference to check one attempt. A saved status link also works in an open registration tab.
+A missing reference leaves the existing list in place. A new search replaces an interrupted
+lookup without discarding the planned schedule. Choose **Return to latest registered sections**
+to leave an exact result.
+
+Use **Older registered sections** to go beyond the latest 100 registrations. **Newer registered sections**
+moves back one page and **Return to latest registered sections** starts over. If a boundary enrollment
+disappears, refresh the list before continuing. Reopening an enrollment status link checks the exact
+attempt even when it falls outside the first page. An early removal stays private and a later registration
+in that section cannot stand in for it.
+
+### Registrar history
+
 In **Students → Student record → Registration history**, authorized registrars can review recorded enrollment decisions, including restricted early drops. The screen groups decisions by enrollment and shows effective/recorded times and section order. It has bounded pages, keyboard controls and narrow-screen reflow. Ordinary student ownership, teaching access and `sis:student:read` do not grant this restricted history: `sis:registration:manage` is required and rechecked after acquiring the student lock. Responses remain private/no-store and browser reads retain CSRF protection. Raw events, reasons, eligibility payloads, other students' identifiers and cross-enrollment predecessor references are withheld.
 
 ### Find an exact attempt in registration history
@@ -156,6 +204,22 @@ On a saved reinstatement, choose **View reinstated attempt history** to read tha
 On a registrar’s saved **Section changed** confirmation, **View removed enrollment history** and **View replacement enrollment history** open the two separate attempts from that receipt. Each button makes an independently authorized exact read and retries only that attempt if the read fails. **Back to saved section change** restores focus to the selected button, with the original charge breakdown and receipt reference still displayed. The original course-charge credit, replacement charges, and net account change come from the saved decision, not from the current student balance. The receipt also shows that the decision did not issue a cash refund. These amounts stay the same when a later drop changes the replacement’s status or the account balance. These are read-only views and do not repeat the section change.
 
 To reopen a receipt after leaving the drawer, use **Find saved section change** in that student’s Registration panel. Enter the **Section change reference** and choose **Check saved section change**. This reads the original receipt for that student and the account that submitted the change, while that account still has registration-management authority. Unknown references and references for another student or account do not return a receipt. A temporary failure leaves the same reference ready for retry. No review or confirmation is sent, and the two exact history links work the same way on the recovered receipt.
+
+### Read a long enrollment history
+
+An attempt with more than 20 decisions opens on its last page. **Earlier registration decisions**
+and **Later registration decisions** move through the verified timeline for that enrollment.
+The range counts decisions in this attempt. Section order counts decisions across the section.
+The timeline shows each page in recorded order and keeps the related offering and withdrawal
+charge controls with the selected decisions. Refresh the history to check for newer decisions.
+
+### Review the selected enrollment before a drop or section change
+
+Student and staff **Drop / withdraw** reviews require the selected row’s `enrollment_id`, including on refresh. **Change section** sends `from_enrollment_id` on every search, page, review and confirmation. When the same person registers for the same section again, a link from the earlier registration cannot select that replacement. A missing reference returns HTTP 422. A removed or replaced registration returns HTTP 409 during review. Close the old review and reopen the registration list before continuing.
+
+For **Drop selected courses**, the review pairs each section with the selected enrollment in `enrollment_ids`. This includes linked courses selected after a co-requisite warning. A stale pair blocks the entire review. Choose **Refresh drop choices** to check the current page. If a section now has a different enrollment, it is unchecked and must be selected again. Other choices stay selected. The review proof covers all original enrollment references without repeating them in the preview.
+
+If confirmation was interrupted, retry the unchanged command or check its saved reference. The original section-change receipt remains available after a later drop. Changing the source enrollment on a retry cannot retrieve that confirmation.
 
 ### Start a separate registration after an early drop
 
@@ -196,6 +260,21 @@ mean there was no charge. Lost authority clears private results. The original de
 unchanged after a separate re-registration or later account activity. Nothing is posted, refunded
 or reapplied by this read.
 
+### Compare charge decisions for two early drops
+
+Open the original course charge decision on the earlier enrollment. Enter the **Later removed
+enrollment reference** and select **Compare early drop charges**. Each decision shows the effective
+date and whether the original course charge was reversed or there was no charge to reverse.
+The section seat history must show the later registration after the first drop and before the
+second drop. Both records must belong to the same student and section. The read checks both
+protected receipts together. It leaves any third registration and its balance alone.
+
+A missing match leaves the first decision available. Check the order and references before retrying.
+**Clear charge comparison** returns focus to the empty reference field. Losing either required
+permission clears the private drawer.
+
+Staff with closed-gradebook access and the other required permissions can [review retained scores and attendance](academic-credit-history.md#review-retained-marks-after-an-early-drop) for the exact removed enrollment. A later registration has its own working marks.
+
 ### Review a correction to an early-removed attempt
 
 Use this evidence review when a registrar receives a claim that the archived attempt contains an
@@ -211,7 +290,10 @@ The review can reach three outcomes.
   original and corrected values, their effective dates, the reviewer and reason, and the exact
   evidence and prior decision references. Its effect is limited to the restricted archive. The
   registered-credit and numeric CEU award workflows recheck the original sources and archive version
-  at confirmation. Each confirmed correction has its own receipt reference.
+  at confirmation. Each confirmed correction has its own receipt reference. Use it to reopen
+  [archived registered credits](registered-credit-corrections.md#find-a-correction-made-to-the-archive)
+  or an [archived CEU correction](earned-ceu-records.md#find-a-saved-archived-ceu-correction-by-reference)
+  from the selected student's record.
 - **The requested outcome requires a separate decision.** Restoring a seat, active load, transcript
   entry, grade or CEU award changes the student's current academic record. Refer the case for
   independent academic review with both the original and later decisions available. An ordinary
@@ -354,7 +436,7 @@ A failed lookup offers **Retry person search** with the exact raw search retaine
 
 The placement editor reads current office choices and prepares a request identity before enabling **Place restriction**. **Refresh placement offices** retains the exact office, code, severity, start/end dates, staff-blocking choice and private note through failed reads and definite refusals. A selected office that is retired or no longer available stays identified; explicitly select another eligible office. No active office leaves the draft inspectable with placement disabled. An administrator can open office setup. Blank optional end dates are submitted as `null`; severity zero and an unchecked staff block remain distinct explicit choices.
 
-**Place restriction** captures one immutable request. Pending and uncertain requests lock all fields, competing actions and ordinary exits. **Retry original request** resends the same operation, person, office, hold facts and note. A definite refusal requires a fresh office read and request identity while retaining the draft. Field-associated validation rejects invalid codes, severities, dates, office choices and notes before sending a request.
+**Place restriction** captures one immutable request. Pending and uncertain requests lock all fields, competing actions and ordinary exits. Choose **Check recorded placement** after a lost reply. This checks the original person, operation, office, hold facts and note against the protected placement and the signed-in author. Staff must still have access to the current owning office. **Retry original request** resends the same placement. A definite refusal requires a fresh office read and request identity while retaining the draft. Field-associated validation rejects invalid codes, severities, dates, office choices and notes before sending a request.
 
 **Hold placed.** acknowledges the original submitted placement. Its office, dates, effects, note and request reference remain separate from **Current hold facts**. Later handoffs, follow-up, notes and end decisions are not reapplied or undone by the original placement retry. A failed current read offers **Retry current hold read**, which retains the acknowledgement and submits no placement. **Review current hold** deliberately opens current details and private notes after an authorized read. Returning to the student or hold worklist closes this draft; a new placement is an explicit new task.
 
@@ -364,7 +446,7 @@ All private drafts, query results and acknowledgements are cleared on close or d
 
 **Add staff note** and **Set or shorten end date** now read the selected hold again before editing. The source must match the selected hold and canonical person. Note text and the optional end-date proposal remain in memory through failed source/request-identity reads and refused saves. **Refresh hold source** performs a fresh read without submitting a decision. An end-date draft keeps its exact date and reason when a newer scheduled end is read; explicitly correct the proposal if it no longer shortens that period. An already-ended source remains inspectable with the draft retained, while its new end-date action is disabled.
 
-**Save staff note** or **Save restriction end date** captures the current fields and operation identity once. Fields, competing actions and ordinary exits are locked while the request is pending. An unknown result offers **Retry original request**, which sends that same immutable command. Do not change the note, date or reason to recover that original request. A definite refusal disables the old save; refresh the source, compare the retained draft and submit under a new operation identity. Invalid dates, blank text and control characters have field-associated errors and send no command.
+**Save staff note** or **Save restriction end date** captures the current fields and operation identity once. Fields, competing actions and ordinary exits are locked while the request is pending. After an unknown result, choose **Check recorded note** or **Check recorded end date**. The check verifies the original author, hold, action, request and text. An end-date check also verifies the date and original revision against protected history. A missing match can mean the save is still pending. **Retry original request** sends the same immutable command. Do not change the note, date or reason to recover that original request. A definite refusal disables the old save; refresh the source, compare the retained draft and submit under a new operation identity. Invalid dates, blank text and control characters have field-associated errors and send no command.
 
 **Staff note saved.** or **Hold end date saved.** acknowledges the submitted request. Its request reference and original text/date remain separate from **Current hold facts**. A known end-date result can differ from a later, earlier clearance. The original retry does not restore the old date, append another reason, change a later office handoff or clear later follow-up. A note retry does not duplicate the original note or replace later notes. Appending notes remains encrypted operational work; it creates no academic hold decision.
 
@@ -440,6 +522,10 @@ An administrator with both hold-management and access-administration authority c
 
 The editor rereads the selected hold/person, current administrative scope, bounded office choices and request identity. Office/reason drafts survive failed reads and refused or unknown saves. **Compare current routing** submits no assignment and does not replace the proposal. A failed comparison offers **Retry routing read** or **Resume routing draft**. If the hold is still unassigned, explicitly choose **Use current unassigned source and keep my draft** before a fresh save. An unavailable proposed office remains identified until replaced. No active office leaves the draft inspectable with assignment disabled.
 
+After a lost assignment reply, choose **Check recorded assignment**. This verifies the exact submitted office, revision, operation, reason and signed-in author with current administrative and hold access. The original assignment remains separate from later handoffs. A successful lookup writes only an access audit. The check remains available during comparison until you adopt a new source or leave the task.
+
+New standalone notes and initial routing reasons keep their request type and identifiers bound to the encrypted text. Earlier untyped notes remain readable. They cannot prove which operation produced them. Review those cases with the owning office before recording anything else.
+
 If an office is already assigned, initial routing is unavailable. Use current details and the separate reviewed handoff for a later move. A matching current office does not prove which request assigned it or whether this draft's reason was recorded. No original-request receipt or automatic resend is inferred. This initialization endpoint now refuses already assigned offices, including matching-office calls; it cannot acknowledge an unrecorded replacement reason or act as a handoff/recovery receipt.
 
 **Assign owning office** locks fields, competing actions and ordinary exits until its response arrives. A received **Office assigned.** acknowledgement applies to that accepted save. Its submitted office/reason remain separate from current routing. If the following read fails, retrying it retains the acknowledgement and creates no extra assignment. Closing clears private drafts and acknowledgements. Denial, malformed sources or lost administrative scope clears private content; an older successful reply or detached input cannot restore it.
@@ -469,9 +555,11 @@ The handoff draft retains the exact receiving-office choice and reason through s
 
 **Review office handoff** displays the person, original and receiving offices, unchanged hold effects, private-note count and current individual follow-up. Every new review requires a new access acknowledgement. **Change handoff** preserves the draft. A refused or stale confirmation requires **Refresh handoff review**, a current-source check and a new review; the old proof cannot be submitted again as a new decision. These reads and draft actions create no note, routing change or academic decision.
 
-If the confirmation result is unknown, **Retry original request** sends the same protected proof and access acknowledgement. Resolve that original request before changing or leaving the task. Consent, competing actions and ordinary exits are locked while confirmation is pending. An accepted original handoff returns its own office comparison and decision reference even after another authorized handoff. It cannot move the hold back, append another reason or clear the later office's follow-up.
+Keep the decision reference shown during review. If the confirmation result is unknown, choose **Check recorded handoff** to verify that exact review without submitting it again. **Retry original request** sends the same protected proof and access acknowledgement. A missing receipt alone cannot establish that a pending request failed. Consent, competing actions and ordinary exits are locked while confirmation is pending. An accepted original handoff returns its own office comparison and decision reference even after another authorized handoff. It cannot move the hold back, append another reason or clear the later office's follow-up.
 
 **Office handoff recorded.** identifies the original acknowledgement. **Current owning office** comes from a separate current read. Later routing is explicitly distinguished from that accepted result. If the current read fails, retrying it retains the acknowledgement and creates no additional confirmation. **Start another handoff** begins a blank draft from current routing. Closing the task clears its private state; this is not a saved draft or persistent recovery inbox. Denied/malformed replies clear private details, and delayed replies cannot restore a closed, revised or denied task.
+
+After closing the drawer or tab, reopen the same hold and choose **Review hold history**. Enter the decision reference and choose **Find recorded handoff**. Only the original coordinator with current hold and handoff duties and access to the current owning office can recover this receipt. It shows the offices as recorded at the time and the recording timestamp. It leaves current routing, notes, assignment, deadlines and registration eligibility unchanged. A missing match can also mean the selected hold or account differs. Check those details before considering another handoff.
 
 The [connected handoff recovery bundle](student-browser-qualification.md#hold-office-handoff-recovery-completion-bundle) qualifies genuine handoffs, changed work/notes, current duty and receiving-delegation loss, later routing, separately reasoned clearance and billed student registration. Moving or assigning work leaves the hold's registration effect intact. Institution-led retention, native database contention/replay and independent manual accessibility acceptance remain open.
 
@@ -521,6 +609,8 @@ This extends the existing acceptance event with explicitly optional historical e
 
 Staff can recover a confirmed batch with **Check batch receipt** or reopen it later with **Find a completed batch**. Both show a separate enrollment-history action for each saved student. When the original review is no longer open, the receipt numbers students in saved order rather than guessing their names from another roster. Opening one action reads only that student’s exact enrollment, and a failed read retries only that history. **Back to saved registration batch** restores focus to the same student’s button.
 
+A completed batch lookup checks the submitting registrar and current registration duty again after reading the saved result. The reference must identify exactly one registration batch, schedule or grouped drop. If a lookup is interrupted, the reference remains available for retry. Losing access or receiving an inconsistent result clears the private lookup and return to the previous selection.
+
 If the confirmation reply is interrupted, selection, credit editing and a fresh review stay locked while the outcome is unknown. **Check batch receipt** reads without submitting, and **Retry original batch** resends the same reviewed command. A missing receipt does not unlock the batch. A definitive refusal requires a new review, and revoked access clears the private group details.
 
 A later drop appears in the affected enrollment’s history without changing the batch’s original created and kept counts. Neither checking a receipt nor opening a history registers anyone again or changes charges.
@@ -528,6 +618,12 @@ A later drop appears in the affected enrollment’s history without changing the
 ### Registration checks and next steps
 
 Student self-service, individual staff entry and group registration now share **Registration checks** details. The current registration policy produces both enforcement errors and these explanations: student activity, prerequisite support, blocking restrictions, self-service dates, section self-service availability and the term course limit. A blocked check includes a practical next step. Missing prerequisite support no longer misleadingly suggests that an otherwise active student is inactive.
+
+If the office clears a hold while a student’s review is open, choose **Refresh review** in the same dialog. Open registration checks stay open and show the refreshed result. The student still reviews the updated details and explicitly confirms before any charge or enrollment is recorded.
+
+If the refresh is interrupted, the dialog keeps the selected credits and disables confirmation. Choose **Refresh review** again to load current eligibility, timetable and fees for the same selection. The checks reopen if they were open before the interruption.
+
+For a schedule with several sections, **Refresh schedule review** retries an interrupted read using the same student, pursuit, sections and credit choices. **Revise selection** returns to the schedule draft. A fresh review must succeed before the dialog can offer confirmation.
 
 Authorized staff registration marks the two self-service availability checks **Not applicable**, following the existing policy. Activity, prerequisite, applicable hold and course-limit checks still apply; this display grants no override permission. Section activity, seat availability, timetable and charge checks remain separate parts of the same review. Passing the six policy checks alone does not establish that registration can be confirmed.
 
@@ -574,7 +670,7 @@ Fictional SQLite checks cover deterministic replay, registration/release/retake 
 
 Provider/router checks exercise real dependency wiring, CSRF and private responses; browser checks cover restricted-history visibility, literal text escaping, paging, mobile reflow and automated accessibility scans. Live migrations require prior database inspection and bounded preservation checks; isolated compiler tests do not prove runtime locking on every engine.
 
-Waitlists, durable denied-request/request-arrival histories, full immutable section/eligibility definitions, closed-enrollment replacement and student program/lifecycle/admissions conversions remain staged work. Attendance and assignment scores retain their earlier student/section storage and need a separate attempt-binding review. Operational rebuild coordination, retention/key lifecycle and external integrity anchors remain production acceptance work.
+Waitlists, durable denied-request/request-arrival histories, full immutable section/eligibility definitions, closed-enrollment replacement and student program/lifecycle/admissions conversions remain staged work. New [scores and attendance](academic-credit-history.md#scores-and-attendance-after-re-registration) follow the enrollment ID through an early drop and re-registration. Earlier marks without an enrollment reference require separate reconciliation. Operational rebuild coordination, retention/key lifecycle and external integrity anchors remain production acceptance work.
 
 ## Timetable checks before registration
 
@@ -688,6 +784,15 @@ Students, staff, grouped registration and schedule plans consume the same approv
 
 Revoking or expiring an exception blocks its use for a new registration; it does not cancel an already accepted enrollment. Accepted registration history keeps the original approval reference and its exact scope. Retrying a completed confirmation returns its original result even after revocation, expiry or a program change. Pending reviews must be repeated after a changed approval. Fresh checks through final audit/confirmation roll back all coupled registration, credit, financial and receipt writes if the approval no longer applies.
 
+At the recorded expiry instant, an unfinished registration confirmation is refused.
+**Current exception** identifies an approval that no longer applies and shows its
+recorded expiry. The original receipt still shows the accepted approval. After a
+renewal, the student can open a fresh registration review.
+
+A new section bound to a later course publication requires its own approval. The
+original approval still applies to a pending registration on its original section
+and course publication while the approval is current.
+
 Approvals and revocations are genuine `PrerequisitePermissionWasRecorded` decisions in a `prerequisite_permission` stream in the existing protected `sis_history_events` journal. `sis_prerequisite_permissions` is a reconstructible scope/current-state projection with ULID identities and a unique pursuit/section key; it is not another event store. Selected maintenance uses bounded replay, expected versions, actor/instruction-bound twenty-minute proofs, original receipts and ordered student/section/course locks. Runtime eligibility compares the projection to its authenticated current head. Missing approvals grant nothing; inconsistent known history blocks the operation. The history screen returns paged decisions, effective time and protected reason, without exposing raw streams through ordinary reporting.
 
 Migration `20261120000013_CreateSisPrerequisitePermissions` adds this projection and independent permission only. It infers no earlier decisions and rewrites no events. The configured `nomadicjosh_sis` MariaDB database was upgraded from migration 12 to 13 with all 20 existing events and event/stream/operation checksums unchanged; the new projection is empty and role/user grants remain 16/0. Fictional SQLite integration, actual-provider HTTP/CSRF checks and a single-worker mobile accessibility/browser check cover the connected flow. Schema definitions compile for the five framework dialects; live multi-engine transaction/load qualification remains open. Course equivalence and broader institutional override policy remain separate roadmap work.
@@ -703,15 +808,41 @@ Every section has its own **Allow waitlisting for this section** setting, disabl
 
 Students use **Course registration → full section → Waitlist options**, select their student record and review/confirm joining. **Your waitlist requests** shows their own waiting places and completed outcomes, with ten-request pages. A waiting student may review and confirm withdrawal; joining again creates a new request at the back. Joining records interest only: no enrollment, credit, charge, reserved seat, prerequisite waiver or eligibility guarantee results. An active student, active section/course and no current or closed enrollment are required. Owner requests also require student self-registration and an open registration window. Joining is available when the section is full or has an existing queue, within its limit. Staff retain the existing registration-window override; no browser flag supplies staff authority.
 
+**Waitlist options** checks student activity and enrollment for the selected section. It explains when the student is inactive, already enrolled, or has an earlier enrollment that requires registrar review. Refresh after the record changes. An accepted request keeps its place and can still be withdrawn. A new registration after reactivation uses the ordinary eligibility and fee review.
+
+When a standard registration review finds a full section or an earlier waiting request, **Waitlist options** can open the queue for the same student and section. It checks availability again and carries the reviewed credit choice if the section allows variable credits. Joining still requires the separate waitlist review and confirmation.
+
+**Back to registration review** returns to the same section and checks eligibility, timetable, fees and priority again using the retained student, pursuit and credit selection. The accepted waitlist request remains in place.
+
+A blocked schedule review also offers **Waitlist options** beside the affected section. **Back to schedule review** refreshes the original student, pursuit, selected sections and credit choices. The waitlist confirmation leaves the section in the draft. To register the remaining classes separately, choose **Revise selection**, remove the blocked section, then review and confirm the remaining schedule. The accepted waitlist place stays available in **Your waitlist requests**.
+
+If another request takes the last waitlist place during confirmation, choose
+**Review waitlist change again** to read current capacity. The full queue hides
+the join and credit controls. **Refresh waitlist** restores the unfinished
+credit choice when a place becomes available so the student can review again.
+
 A section queue displays twenty active requests per page in accepted order, with explicitly current names and institutional IDs. **Review removal** requires a reason and binds the selected request identity, so an old row cannot remove a replacement request. The removal reason remains restricted; students receive their own outcome without private reasons, other students' identities or raw journal data. Queue access and staff interest changes require both `sis:registration:waitlist` and `sis:registration:manage`. Policy setup requires `sis:registration:policy` and registration management. The new protected duty receives no automatic role or user grants. Assigned teaching access alone does not grant queue or policy access.
 
 When a seat is available, the oldest waiting student or authorized registrar opens the **existing eligibility-and-fee registration review**. Holds, prerequisite/co-requisite rules, meeting conflicts, current publications, window rules, capacity and charges are all checked normally. A blocked oldest request keeps its place until withdrawn or removed through reasoned review; the system never silently skips it. Individual, grouped, schedule-plan and section-change registration all use the same seat guard. Later requests and nonqueued students cannot take an available seat ahead of the queue, including after new joining is disabled. Individual registration remains sequential. Staff can also [review consecutive oldest requests together](#register-several-oldest-requests-together) through the shared group workflow; it processes actual seat decisions in accepted FIFO order. The enrollment, authoritative academic credit, financial charge, completed waitlist request, accepted histories, receipt and required audit commit or roll back together. Retrying an accepted registration cannot register or charge again, including after a later drop.
+
+**Waitlist options** explains whether all seats are taken, an earlier request
+has priority, or the course, section or registration window prevents
+self-service. **Refresh waitlist** updates that guidance. An existing request
+keeps its place and remains withdrawable when the window closes or its
+publication cannot be verified. An available seat still requires the normal
+registration and fee review.
 
 Queue priority follows the protected section stream's accepted sequence under the existing section lock. Browser timestamps, preview ULIDs and preview order establish no priority. Two join reviews can coexist; whichever confirmation is durably accepted first receives the earlier place. Every confirmation rechecks capacity, current policy and source eligibility. Withdrawals/removals pin the exact request; policy changes pin the reviewed section stream version. Actor-bound protected proofs expire after twenty minutes. An original accepted retry returns its original receipt after expiry or subsequent resolution under current authorization; it never reopens a request. Unaccepted stale or expired reviews require another review. Browser drafts/proofs use no local or session storage.
 
 `section_waitlist` uses typed `WaitlistPolicyWasSet` and `WaitlistPlaceWasChanged` events in the **existing `sis_history_events` journal**. Attributed command context retains effective/recorded dates, reasons and operation identities. The registered outcome references the genuine enrollment even if an early drop later removes its current projection. `sis_waitlist_state` is an encrypted, reconstructible current-policy/active-place projection; `sis_waitlist_entries` is a minimized indexed discovery projection. Both are checked against protected history for selected decisions. They are not additional event journals. Missing/damaged/current-read disagreement fails closed. No earlier requests or priorities are inferred from enrollment rows.
 
 Execution is deliberately bounded: one hundred active places per section, two thousand accepted stream events, no new join once the stream reaches 1,800 events and no policy change once it reaches 1,900. Reserved space permits resolution of existing places. Selected queue commands share a 6,000-event, four-MiB, five-second cooperative replay allowance; grouped/schedule context uses the existing stricter shared academic-history budget and verifies a section once per group. Owner discovery shares its allowance across the page. Exhausted verification saves no partial decision. Larger/long-lived queues need separately qualified checkpoint/archive/rebuild support. [Reviewed individual bypasses](#review-a-waitlist-priority-bypass) and [private outcome updates](#private-waitlist-outcome-updates) are implemented below. Automatic offers, held seats, expirations, ranked priority categories and lotteries still need additional institutional policies. Live multi-engine contention, large-institution load and institutional retention/disposition acceptance remain separate deployment gates.
+
+At the new-request history limit, **Waitlist options** explains that the queue
+is closed to new requests even when its active count is below the configured
+maximum. Students with accepted places can still withdraw or proceed through
+the normal registration review when their place reaches the front and a seat
+is available.
 
 Staff API roots are `/sis/sections/{id}/waitlist/` and its `policy/` resource; mutations use `review/` and `confirm/`, and student-specific staff context uses `context/`. Owner reads use `/portal/api/waitlists/{student}/` and `sections/{id}/`, with reviewed mutations beneath the latter. Selected-request review requires explicit `entry_id` (null for joining, the exact active request for withdrawal/removal). Every owner route checks the canonical person/account link, even for privileged users. Browser mutations retain framework CSRF; responses are private/no-store with debug collection suppressed.
 
@@ -723,11 +854,17 @@ In **Your waitlist requests**, use the acceptance date to distinguish requests f
 
 The original acceptance time and outcome come from verified protected events, not from browser time or the current enrollment. The owner sees no staff reasons, bypass evidence, other students' details, or raw events. Joining again creates a distinct request. If an active request has been withdrawn, removed, or completed by the time you open its options, the old request cannot redirect you to the replacement or withdraw it.
 
+**Review registration and fees** from an active waitlist keeps the selected student and request. If a fresh review finds that the active request changed or ended, this action offers no registration confirmation. Reopen the request to see its current status and options. A queue change after review still requires fresh confirmation against the current queue. Staff opening **Review registration for oldest request** keep the same student, section and request through their normal review. If the request changes, refresh or return to the waitlist before proceeding.
+
 **Retry waitlist request read** requests the same record. **Back to your waitlist requests** rereads the originating page and focuses the selected request if present. **Start from newest waitlist requests** starts a fresh first page. Denied or mismatched responses clear private content, and a late response cannot reopen the detail. The read-only owner endpoint is `GET /portal/api/waitlists/{student}/requests/{id}/`. These reads do not change priority, notices, enrollment, charges, or historical facts.
 
 ### Recover staff waitlist decisions and reads
 
+**Check directory privacy** opens the [selected student’s current notice](student-directory-privacy.md#waitlists) for authorized staff. **Back to queue** checks the current entries again. **Back to bypass history** returns to the original page of recorded decisions.
+
 **Section waitlist** now retries a failed initial or later accepted-position page with **Retry waitlist page**. The failed page clears its old rows and actions; **Previous waitlist page** restores the prior cursor. **Refresh waitlist** starts a current first page. Returns from removal, registration, allocation, bypass and restricted support checks reread the originating queue page and focus the selected request when it is still present. Source section, unique request/student identities, ordered positions/ranks, counts, policy and next cursor are validated before controls appear. **Bypass decision history** has its own **Retry bypass history page**; older/newer pages retain the original upper position, and **Refresh bypass history** starts a new boundary. Both readers stop at fifty manual pages and offer an explicit fresh read. They never fetch an entire live queue automatically.
+
+A queue page identifies the requested acceptance position and the number of still-active requests up to that position. If earlier students leave, the next page keeps the accepted order and shows the new ranks. The same cursor works even when the request at that position was withdrawn. The bypass history must match the selected section, requested position and original upper boundary. A mismatched response clears private details.
 
 **Waitlist policy** uses **Retry section policy** after a failed context read. **Reload section policy** retains the enabled choice, raw limit draft (including an unfinished empty value) and reason. **Review waitlist policy** and **Refresh policy review** recheck current context before requesting the reasoned proposal; an obsolete dependent read cannot start another proposal. The comparison shows the actual current and proposed policies, existing request count, reason and expiry. **Revise policy** preserves the draft. Reaching the existing bounded policy-history allowance offers registrar guidance while preserving resolution of earlier requests; it does not manufacture a new stream or discard history.
 
@@ -780,6 +917,13 @@ Open the header bell in the student portal or staff workspace and find the waitl
 **Delete notification** physically removes its database row, including read metadata. It stays deleted after reopening, reloading and retrying the original accepted registration/removal. There is no notification archive, tombstone, second event journal or retained notification body. Deletion preserves the actual waitlist, enrollment, academic and financial histories. Required administrative audit stores only the actor, action and notice reference; repeated deletion does not duplicate that audit. Notifications pinned to an earlier account are not transferred to a new account when a person is relinked.
 
 From a completed request in **Your waitlist requests** or from a saved waitlist outcome, **View resulting enrollment** opens the current status of the exact enrollment created by that request. It still works after an early drop removes the current registration row. The private request detail returns the enrollment reference only for a verified registration decision, not in the request list or for a request that did not result in registration. The enrollment status is separately checked for current ownership. Returning from the status in the dialog rereads the same request and focuses **View resulting enrollment**. From there, return to the selected row on its original page. On the standalone saved outcome page, the same link opens the status in place, with **Back to waitlist request** restoring the exact outcome and link focus. Opening the link in a new tab still opens the standalone enrollment status. A late status reply cannot replace the waitlist request after returning.
+
+From the resulting enrollment’s status page, **View original waitlist request** returns to the
+verified request that supplied the seat. From the registration dialog, the same action opens
+that request in a new tab. The link follows the original enrollment even after an early drop
+or a staff-authorized priority bypass. The shortcut appears only when the saved queue decision
+matches the selected enrollment.
+
 
 From a verified saved outcome, **Back to your waitlist requests** opens the owner's history and focuses the exact request when it is listed. If it is older than the first page, **Open the saved waitlist request** reads that exact outcome without paging. **Next request page** remains available for manual browsing. A failed direct read retries only that request, and returning to the list restores focus to the shortcut. A failed or denied outcome read offers a plain return to registration, and a later request for the same section is never selected in place of the original.
 
@@ -845,7 +989,7 @@ Apply `20261121000010_AddSisEnrollmentReinstatementPermission`. It creates only 
 
 ### Recover reinstatement and registration history
 
-**Registration history** now has **Retry registration history page** for initial or later read failures. Retry uses the same attempt cursor; **Previous history page** returns to the prior page, and **Refresh registration history** starts current discovery. Returns from reinstatement reread the originating page and focus the selected attempt when present. A failed page clears its old rows and actions. Sources must match the selected student, unique enrollment identities, ordered cursors and supported curated decision shapes before controls appear. Twenty-attempt pages stop at fifty manual pages. Existing per-attempt summary/replay limits remain; this does not qualify complete long-history navigation or archive recovery. Unknown earlier history and removed current records keep their separate explanations and cannot gain a reinstatement action.
+**Registration history** now has **Retry registration history page** for initial or later read failures. Retry uses the same attempt cursor; **Previous history page** returns to the prior page, and **Refresh registration history** starts current discovery. Returns from reinstatement reread the originating page and focus the selected attempt when present. A failed page clears its old rows and actions. The response must match the selected student and the exact page cursor or enrollment reference, including when it contains no attempts. Enrollment identities, cursor order and decision details are checked before controls appear. Twenty-attempt pages stop at fifty manual pages. Existing per-attempt summary/replay limits remain; this does not qualify complete long-history navigation or archive recovery. Unknown earlier history and removed current records keep their separate explanations and cannot gain a reinstatement action.
 
 **Review reinstatement** retains its submitted reason through a failed comparison; **Refresh reinstatement review** retries the same attempt and reason, while **Revise reason** restores the draft. A successful comparison keeps the service's normalized reason. Replaced comparisons, current sources and restored origins must agree with the selected student, section and explicit withdrawn-attempt reference. The shared seat-readiness assessment intentionally has no active enrollment; it is not the authoritative withdrawn-attempt identity. Registered-quantity preservation, zero/revoked earned CEUs, retained offering changes and unchanged financial effects remain explicit and distinct.
 
@@ -920,6 +1064,11 @@ A selected course publication can explicitly accept another institutional course
 
 Equivalent work still requires genuine passing academic evidence, receiving-pursuit eligibility and the applicable source, grade and completion-date rules. A formal transfer award remains necessary before external work is represented by its receiving course. This setting does not create academic credit, approve graduated-program reuse or confer a degree. The original accepted registration retains its actual support and selected equivalence rules; later corrections affect fresh reviews and leave the earlier decision intact.
 
+The published-section integration test removes an equivalent after a billed enrollment
+has already used it. The accepted enrollment retains its course publication and the
+actual supporting course and enrollment. A section bound to the later publication
+refuses that evidence without adding an enrollment or charge.
+
 ## Program and graduate-course eligibility
 
 A section can now publish an explicit [eligible-program list](section-publication.md#eligible-programs-for-a-section). Readiness and acceptance compare the verified current receiving pursuit with that retained offering policy. A working draft does not silently replace published rules or previously accepted decisions.
@@ -940,7 +1089,7 @@ Publishing a [term registration window](account-notifications.md#registration-is
 
 ## Course discovery and program-choice recovery
 
-**Student portal → Course registration** now mounts its current owned overview with an accessible loading state. **Retry registration overview** recovers a temporary first-load failure before dependent controls appear. Malformed student/enrollment context is refused without starting course or pursuit reads. The existing `/portal/api/me/` contract and its server-side dependencies remain in use; this bundle adds no replacement domain model or API.
+**Student portal → Course registration** now mounts its current owned overview with an accessible loading state. **Retry registration overview** recovers a temporary first-load failure before dependent controls appear. Malformed student/enrollment context is refused without starting course or pursuit reads. The [registration context](campus-portal.md#private-student-workspace-reads) supplies the original attempt references without loading the full profile, fee history or academic record.
 
 Registered sections, the schedule planner and course discovery mount before either the course search or pursuit choices finish. A failed course search therefore leaves the verified registrations and planner available. **Retry course search** repeats the exact submitted term, query, selected-section constraint and failed cursor. Unsubmitted field edits do not change that source; **Find sections** explicitly starts a new search. A successful append retains earlier results and the schedule draft. Invalid, duplicate, mismatched-term/section or cycling results are refused without adding partial new rows; a new search can recover. Reads follow the existing 24-result pages and stop at 1,000 displayed sections, with a request to narrow the search. Driver integer strings are accepted only when their values are exact bounded integers. No balance, fee quote or eligibility decision is calculated from the search cards.
 
@@ -969,6 +1118,8 @@ The [connected grouped-drop recovery evidence](student-browser-qualification.md#
 From the grouped-drop confirmation, students can open the current status of each original attempt. Selecting a section reads only its exact child confirmation and then the corresponding owner-only enrollment status. A temporary failure retries that child, and returning restores focus to the chosen section. A later registration in the same section is not substituted for the dropped attempt.
 
 ### Read the original charge outcome
+
+From the status page for a tracked early drop or withdrawal, the student can open **Original drop or withdrawal charge outcome**. The page checks the selected enrollment against the retained closure and the saved financial result. It shows any posted account credit and labels any proposed tuition credit separately. A later registration leaves the original attempt’s charge outcome available. For a reinstated enrollment that is withdrawn again, the status page shows the closure currently in effect.
 
 The single-course confirmation and each selected grouped-drop result explain what the accepted decision did to the course charge. An early drop distinguishes a recorded reversal from no charge to reverse. A withdrawal explains that the decision did not reverse a course charge. A separately recorded registration-charge credit is shown when present. None of these decisions issues a cash refund, and the display does not state today's balance or rule out later refunds.
 
@@ -1010,7 +1161,7 @@ The [connected individual-change evidence](student-browser-qualification.md#indi
 
 ## Recover owned waitlist requests and decisions
 
-**Your waitlist requests** and **Waitlist options** now share private read and decision recovery. Request pages load ten rows at a time, retry the exact failed cursor and stop at fifty manual pages. Returning from section options reloads the retained page and focuses its selected request. Current waiting places, withdrawn requests, registrar removals and completed registrations retain their different meanings; closed entries offer no new mutation. A recorded zero-credit choice is displayed as zero, while an absent earlier choice remains undisclosed rather than inferred. Malformed pages, duplicate entries and repeated/cyclic cursors are refused before partial rows appear.
+**Your waitlist requests** and **Waitlist options** now share private read and decision recovery. Request pages load ten rows at a time, retry the exact failed cursor and stop at fifty manual pages. Returning from section options reloads the retained page and focuses its selected request. Current waiting places, withdrawn requests, registrar removals and completed registrations retain their different meanings; closed entries offer no new mutation. A recorded zero-credit choice is displayed as zero, while an absent earlier choice remains undisclosed rather than inferred. The page verifies descending request references, excludes rows at or above the continuation cursor, and checks that the next cursor names the last row of a full page. A mismatched page clears the list before offering actions.
 
 Section options retry locally and retain an unsubmitted credit draft through failed refreshes. Drafts stay bound to the current section. Join/withdraw reviews first recheck the current owned section context, then bind the exact selected request, action and credit choice to the protected operation/revision/proof. An obsolete context response cannot start another review after returning to options. Neither joining nor this preview reserves a seat, enrolls the student or posts a charge; registration still uses its own eligibility-and-fee confirmation.
 

@@ -97,7 +97,8 @@ final class DirectoryPrivacyChoiceTest extends TestCase
             $s->access,
             $s->transactions,
             $s->audit,
-            $s->clock
+            $s->clock,
+            $s->finance(),
         )->read($this->student->id)['status'];
     }
 
@@ -203,6 +204,24 @@ final class DirectoryPrivacyChoiceTest extends TestCase
         self::assertSame('restricted', $this->staffStatus());
         self::assertSame('restricted', $this->service()->view()['legacy_status']);
         self::assertSame($holds, $s->sql->rows('sis_restrictions'));
+    }
+
+    public function testChangingLegacyDateStatusRequiresFreshConsentWithoutAnotherHoldWrite(): void
+    {
+        $s = $this->sis;
+        $s->restrictions()->create(new Restriction(
+            EntityId::generate(),
+            $this->student->personId,
+            'FERPA',
+            0,
+            new DateRange(new \DateTimeImmutable('2026-08-11'))
+        ), 'Fictional pending restriction.');
+        self::assertSame('not_current', $this->service()->view()['legacy_status']);
+        $choice = $this->choice('requested');
+        $s->clock->time = $s->clock->time->modify('+1 day');
+        self::assertSame('restricted', $this->service()->view()['legacy_status']);
+        $this->expectException(ConcurrentModificationException::class);
+        $this->service()->choose($choice);
     }
 
     public function testAChangedLegacySourceRequiresFreshConsent(): void

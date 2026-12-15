@@ -79,6 +79,13 @@ async function fixture(page) {
             policy: { minor: 2500, currency: "USD", waivers: true }, net_minor: 2500,
             cleared: true, waived: false, applied_to: id(13), accounting: "retained", version: 3,
             payments: [{ payment_id: id(14), minor: 2500, currency: "USD", channel: "provider" }], refunds: [] };
+        if (path === `/sis/service-fees/${id(10)}/history/`) result = {
+            fee_id: id(10), before: value.before, next_before: null,
+            items: ["apply", "payment", "assess"].map((action, i) => ({
+                action, version: 3 - i, minor: i === 1 ? 2500 : null, net_minor: i === 2 ? 0 : 2500, payment_version: null,
+                recorded_at: "2026-08-10T10:00:00Z", reason: "Fictional fee history.",
+            })),
+        };
         if (result.review_token) {
             if (state.reviewFailure) {
                 const status = state.reviewFailure; state.reviewFailure = null;
@@ -244,6 +251,7 @@ test("a service fee journal opens its original fee and returns to the journal an
     await body(page).getByRole("button", { name: "Reconcile period", exact: true }).click();
     await body(page).getByRole("button", { name: "View journal", exact: true }).click();
     await body(page).getByRole("button", { name: "Open service fee", exact: true }).click();
+    await expect(body(page)).toContainText("Fictional fee history.");
     await expect(body(page)).toContainText("Automatic journals use the accounting setup retained by this quote.");
     await body(page).getByRole("button", { name: "Back to journal", exact: true }).click();
     await expect(body(page)).toContainText("Journal lines");

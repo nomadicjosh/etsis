@@ -5,6 +5,13 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_find' => trans('Find an assignment receipt'),
+    'receipt_reference' => trans('Degree assignment reference'),
+    'receipt_reading' => trans('Checking the recorded degree assignment…'),
+    'receipt_missing' => trans('No assignment could be verified for this account, pursuit and reference.'),
+    'receipt_check' => trans('Check saved assignment'),
+    'receipt_keep' => trans('Keep this reference privately to check the original assignment later.'),
+    'receipt_date' => trans('Assignment {version} recorded on {date}.'),
     'REGISTRAR REVIEW' => trans('REGISTRAR REVIEW'),
     'Retry degree assignment source' => trans('Retry degree assignment source'),
     'Reading the current degree assignment…' => trans('Reading the current degree assignment…'),

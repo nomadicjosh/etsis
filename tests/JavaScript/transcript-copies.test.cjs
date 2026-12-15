@@ -38,10 +38,14 @@ function fixture(request) {
         scope: () => walk(host).find(item => item.id === 'unofficial-pursuit-student') };
 }
 
-test('scope loading clears old links, resets calculations and ignores an older completed selection', async () => {
+test('scope loading clears old links, resets calculations and ignores queued events from retired controls', async () => {
     const prior = deferred(), next = deferred();
-    const f = fixture(path => path.includes('assignment_ids[]=prior') ? prior.promise
-        : path.includes('assignment_ids[]=next') ? next.promise : Promise.resolve(page()));
+    const calls = [];
+    const f = fixture(path => {
+        calls.push(path);
+        return path.includes('assignment_ids[]=prior') ? prior.promise
+        : path.includes('assignment_ids[]=next') ? next.promise : Promise.resolve(page());
+    });
     await f.button.events.click();
     assert.equal(f.links().length, 2);
     const choice = f.scope();
@@ -50,13 +54,19 @@ test('scope loading clears old links, resets calculations and ignores an older c
     assert.equal(f.links().length, 0);
     // A queued event on the former control must not let its slower reply replace the later choice.
     choice.value = 'next';
-    const second = choice.events.change();
+    await choice.events.change();
+    assert.equal(calls.length, 2);
+    assert.equal(f.links().length, 0);
+    prior.resolve(page('prior'));
+    await first;
+    assert.equal(f.scope().value, 'prior');
+    f.scope().value = 'next';
+    const second = f.scope().events.change();
+    assert.equal(f.links().length, 0);
     next.resolve(page('next'));
     await second;
     assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next/);
     assert.doesNotMatch(f.links()[0].getAttribute('href'), /calculation_profile_id/);
-    prior.resolve(page('prior'));
-    await first;
     assert.equal(f.scope().value, 'next');
     assert.match(f.links()[0].getAttribute('href'), /assignment_ids\[\]=next/);
 });

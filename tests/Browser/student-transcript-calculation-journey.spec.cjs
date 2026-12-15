@@ -30,7 +30,7 @@ test('an explicit profile connects owner printable copies to reviewed originals 
     await page.goto('/portal/student/transcripts/');
     await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
-    const me = await (await page.request.get('/portal/api/me/')).json();
+    const me = await (await page.request.get('/portal/api/transcript-context/')).json();
     const request = me.transcript_requests[0].id;
     const base = `/sis/transcript-requests/${request}/`;
     await page.setExtraHTTPHeaders(staff);
@@ -52,11 +52,28 @@ test('an explicit profile connects owner printable copies to reviewed originals 
     expect(scan.violations).toEqual([]);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.getByLabel('I reviewed the academic record and institutional release requirements', { exact: true }).check();
+    const preparePath = '**' + base + 'prepare/';
+    const prepareAttempts = [];
+    await page.route(preparePath, async route => {
+        prepareAttempts.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        if (prepareAttempts.length === 1) {
+            expect((await route.fetch()).status()).toBe(201);
+            return route.abort('failed');
+        }
+        await route.continue();
+    });
     const prepareRequest = page.waitForRequest(request => request.method() === 'POST'
         && new URL(request.url()).pathname === `${base}prepare/`);
     await page.getByRole('button', { name: 'Prepare transcript', exact: true }).click();
     const prepareCommand = JSON.parse(new URLSearchParams((await prepareRequest).postData()).get('_workspace_json'));
+    const retryPreparation = page.getByRole('button', { name: 'Retry original request', exact: true });
+    await expect(retryPreparation).toBeEnabled();
+    await expect(page.getByRole('radio', { name: 'Modern · A4', exact: true })).toBeDisabled();
+    await expect(page.getByLabel('Transcript calculation profile', { exact: true })).toBeDisabled();
+    await retryPreparation.press('Enter');
     await expect(page.locator('#drawer-title')).toHaveText('Prepared transcript');
+    expect(prepareAttempts).toEqual([prepareCommand, prepareCommand]);
+    await page.unroute(preparePath);
     const current = await (await page.request.get(`${base}fulfillment/`, { headers: staff })).json();
     const document = current.document.id;
     const documentBase = `${base}documents/${document}/`;
@@ -134,7 +151,7 @@ test('an explicit pursuit set retains one union and rejects same-GPA ownership d
     await page.goto('/portal/student/transcripts/');
     await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
-    const request = (await (await page.request.get('/portal/api/me/')).json()).transcript_requests[0].id;
+    const request = (await (await page.request.get('/portal/api/transcript-context/')).json()).transcript_requests[0].id;
     const base = `/sis/transcript-requests/${request}/`;
     await page.setExtraHTTPHeaders(staff);
     await page.goto('/admin/');
@@ -243,7 +260,7 @@ test('a closed-pursuit copy uses original ownership and a later correction requi
     await page.goto('/portal/student/transcripts/');
     await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
-    const request = (await (await page.request.get('/portal/api/me/')).json()).transcript_requests[0].id;
+    const request = (await (await page.request.get('/portal/api/transcript-context/')).json()).transcript_requests[0].id;
     const base = `/sis/transcript-requests/${request}/`;
     await page.setExtraHTTPHeaders(staff);
     await page.goto('/admin/');
@@ -349,7 +366,7 @@ test('original calculation publication recovery preserves a later retired policy
     const ids = await start(page, '?transcript_calculation=1'), before = await facts(page);
     await page.goto('/portal/student/transcripts/'); await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
-    const request = (await (await page.request.get('/portal/api/me/')).json()).transcript_requests[0].id;
+    const request = (await (await page.request.get('/portal/api/transcript-context/')).json()).transcript_requests[0].id;
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
     await office.locator('.workspace-nav-link[data-workspace="transcripts"]').click();
     await office.getByRole('button', { name: `Open Record ${request.slice(-6)}`, exact: true }).click();

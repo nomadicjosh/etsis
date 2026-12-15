@@ -2,6 +2,7 @@ const { recordAction } = require('./support/workspace-actions.cjs');
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const person = '00000000000000000000000001';
+const student = '00000000000000000000000005';
 async function fixture(page, options = {}) {
     const calls = [], errors = [];
     let saved = options.saved || null;
@@ -15,7 +16,13 @@ async function fixture(page, options = {}) {
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path.startsWith('/sis/ui/data/people/')) result = { items: [{ id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }], next_after: null };
-        else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, givenName: 'Alex', familyName: 'Example', institutionalId: { value: 'S-FICTIONAL' }, ownerUserId: null }, students: [], applications: [], employees: [], accounts: [] };
+        else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, givenName: 'Alex', familyName: 'Example', institutionalId: { value: 'S-FICTIONAL' }, ownerUserId: null },
+            students: options.student ? [{ id: student, person_id: person, program_code: 'FICT', status: 'active' }] : [],
+            applications: [], employees: [], accounts: [] };
+        else if (path === `/sis/students/${student}/directory-privacy/`) result = {
+            student_id: student, person_id: person, name: 'Alex Example', institutional_id: 'S-FICTIONAL',
+            status: 'restricted', directory_sharing_restricted: false, as_of: '2026-11-12', timezone: 'UTC',
+        };
         else if (path.endsWith('/moodle/account-request/')) result = { enabled: !options.disabled, installation_approved: true,
             processing_available: Boolean(options.processing), receipt_inspection_available: !options.connectionDisabled,
             request: saved, link, defaults: { username: 'alex_example', email: 'fictional@example.invalid' },
@@ -78,6 +85,29 @@ const uncertainRequest = {
     disabled: true,
     saved: { id: '00000000000000000000000002', state: 'review_required', issue_code: 'attempt_limit', issue: 'Reconcile the original operation first.' },
 };
+
+test('Moodle account status keeps current student privacy scoped to the verified person', async ({ page }) => {
+    const f = await fixture(page, { student: true });
+    const notice = page.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    await recordAction(page, 'Create a Moodle account');
+    await expect(page.getByLabel('Account email address')).toBeVisible();
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    let reads = 0;
+    await page.route('**/moodle/account-request/', async route => {
+        if (++reads === 1) return route.fulfill({ status: 503, json: { error: 'Fictional unavailable status.' } });
+        return route.fulfill({ json: { person: { id: student } } });
+    });
+    const refresh = page.getByRole('button', { name: 'Refresh request status', exact: true });
+    await refresh.click();
+    await expect(refresh).toBeFocused();
+    await expect(notice).toHaveCount(0);
+    await refresh.press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: 'Student record unavailable' })).toBeFocused();
+    await expect(page.getByLabel('Account email address')).toHaveCount(0);
+    await expect(notice).not.toContainText('Alex Example');
+    expect(f.calls.filter(call => call.path.endsWith('/directory-privacy/'))).toHaveLength(2);
+});
 
 async function recoveryReview(page) {
     await recordAction(page, 'Create a Moodle account');
@@ -147,10 +177,12 @@ test('refresh recovers interrupted link confirmation without a repeated operatio
 });
 
 test('receipt-inspection authority does not expose recovery without link permission', async ({ page }) => {
-    const f = await fixture(page, { ...uncertainRequest, recoveryDenied: true });
+    const f = await fixture(page, { ...uncertainRequest, recoveryDenied: true, student: true });
+    await expect(page.getByRole('region', { name: 'Student directory privacy', exact: true })).toHaveCount(0);
     await recordAction(page, 'Create a Moodle account');
     await page.getByRole('button', { name: 'Check original Moodle operation', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Review recovery link', exact: true })).toHaveCount(0);
+    expect(f.calls.some(c => c.path.endsWith('/directory-privacy/'))).toBe(false);
     expect(f.calls.some(c => c.path.includes('/recovery/'))).toBe(false);
     expect(f.errors).toEqual([]);
 });

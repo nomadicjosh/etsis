@@ -1,6 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
-const { start, facts, post, register } = require('./student-workflows-helpers.cjs');
+const { start, facts, post, register, drop } = require('./student-workflows-helpers.cjs');
 const { recordAction } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 const payload = request => JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
@@ -81,12 +81,6 @@ async function blockedDrop(page, state) {
         await page.getByRole('dialog').getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
         expect((await command).status()).toBe(422);
     } else expect(response.status()).toBe(422);
-}
-async function drop(page) {
-    await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
-    const done = page.waitForResponse(r => new URL(r.url()).pathname === '/portal/api/drop/');
-    await page.getByRole('dialog').getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
-    expect((await done).status()).toBe(200); await expect(page.getByRole('dialog')).toBeHidden();
 }
 async function reinstatement(state) {
     const { office } = state; await office.goto('/admin/workspace/students/');
@@ -588,18 +582,27 @@ test('staff correct an archived CEU award and recover its receipt after response
     await office.keyboard.press('Escape');
     await expect(office.locator('#record-drawer')).toBeVisible();
     await expect(drawer.getByRole('button', { name: 'Check saved CEU decision', exact: true })).toBeEnabled();
+    const laterInput = { ...competing, expected_version: 2, earned_milli: 625 };
+    const laterReview = await json(office, archivePath + 'review/', laterInput);
+    await json(office, archivePath + 'confirm/', {
+        ...laterInput,
+        operation_id: laterReview.operation_id,
+        review_token: laterReview.review_token,
+    });
     await click('Check saved CEU decision');
+    await expect(drawer.getByRole('heading', { name: 'The archived CEU correction is confirmed.' })).toBeFocused();
     await expect(drawer).toContainText(operation);
     await expect(drawer).toContainText('0.75');
-    await expect(drawer.getByRole('heading', { name: 'Correct archived CEU award', exact: true })).toBeFocused();
+    await expect(drawer).toContainText('2026-08-08');
+    await expect(drawer).not.toContainText('Current archived quantity');
+    await expect(drawer).not.toContainText('0.625');
+    await click('Return to CEU evidence');
+    await expect(drawer.getByLabel('Earned continuing education units (CEUs)', { exact: true })).toHaveValue('0.625');
     const { history_digest: digest, events, ...currentFacts } = await facts(page);
     const { history_digest: originalDigest, events: originalEvents, ...removedFacts } = removed;
     expect(currentFacts).toEqual(removedFacts);
-    expect(events).toBe(originalEvents + 2);
+    expect(events).toBe(originalEvents + 3);
     expect(digest).not.toBe(originalDigest);
-    await click('Archived CEU decision');
-    await click('Correct archived CEU award');
-    await expect(drawer.getByLabel('Earned continuing education units (CEUs)', { exact: true })).toHaveValue('0.75');
     await drawer.getByLabel('Verified CEU completion date', { exact: true }).fill('2026-08-07');
     await drawer.getByLabel('Reason and institutional completion evidence', { exact: true })
         .fill('Fictional evidence supporting a later date-only correction.');
@@ -610,6 +613,16 @@ test('staff correct an archived CEU award and recover its receipt after response
     await click('Confirm CEU decision');
     expect((await laterConfirmation).status()).toBe(200);
     await expect(drawer).toContainText(later);
+    await office.route('**/archived-awards/*/history/', async route => {
+        const response = await route.fetch();
+        const history = await response.json();
+        expect(history.items).toHaveLength(4);
+        history.items.splice(1, 1);
+        await route.fulfill({ response, json: history });
+    }, { times: 1 });
+    await click('Archived CEU correction history');
+    await expect(drawer).toContainText('Private workflow details have been cleared');
+    await expect(drawer).not.toContainText('0.625');
     await office.close();
     await register(page);
     const replacement = await facts(page);
@@ -624,6 +637,30 @@ test('staff correct an archived CEU award and recover its receipt after response
     await openCeuList({ ...state, office: fresh });
     const reopened = fresh.locator('#drawer-body');
     const press = name => reopened.getByRole('button', { name, exact: true }).press('Enter');
+    const direct = `/sis/students/${state.ids.student}/earned-ceus/archived-corrections/receipt/`;
+    await press('Find saved archived CEU correction');
+    const directInput = reopened.getByLabel('CEU decision reference', { exact: true });
+    await expect(directInput).toBeFocused();
+    await directInput.fill(original);
+    await press('Check saved CEU decision');
+    await expect(reopened).toContainText('No saved archived CEU correction was found for this student.');
+    await directInput.fill(operation.toLowerCase());
+    const found = fresh.waitForResponse(response => response.url().endsWith(direct));
+    await press('Check saved CEU decision');
+    const reply = await found;
+    expect(reply.status()).toBe(200);
+    expect(reply.headers()['cache-control']).toContain('no-store');
+    expect(reply.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(payload(reply.request())).toEqual({ operation_id: operation });
+    await expect(reopened.getByRole('status').filter({ hasText: 'The archived CEU correction is confirmed.' })).toBeFocused();
+    await expect(reopened).toContainText(original);
+    await expect(reopened).toContainText(state.registered.enrollment_id);
+    await expect(reopened).not.toContainText(replacement.enrollment_id);
+    await expect(reopened).toContainText('2026-08-08');
+    await expect(reopened).not.toContainText(/2026-08-07|Fictional archive correction/);
+    expect(await facts(page)).toEqual(replacement);
+    expect((await post(fresh, direct, { operation_id: operation }, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    await press('Back to CEU records');
     await press('Removed attempts with CEU history');
     await reopened.locator('[data-ceu-record]').press('Enter');
     await press('Earned CEU history');
@@ -660,6 +697,7 @@ test('staff correct an archived CEU award and recover its receipt after response
     const history = state.base + `earned-ceus/archived-awards/${original}/history/`;
     expect((await page.request.post('/fixture/ceu-authority/?closed=1')).ok()).toBe(true);
     await json(fresh, history, {}, staff, 403);
+    await json(fresh, direct, { operation_id: operation }, staff, 403);
     expect((await page.request.post('/fixture/ceu-authority/?closed=1&restore=1')).ok()).toBe(true);
     await press('Find saved archived CEU correction');
     await reopened.getByLabel('CEU decision reference', { exact: true }).fill(operation);

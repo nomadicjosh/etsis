@@ -4,8 +4,10 @@ const program = '01K00000000000000000000001', term = '01K00000000000000000000002
 async function fixture(page, purpose = 'application') {
     const state = { calls: [], errors: [], cleared: false, waived: false, used: false, methods: ['card'], pending: null, denied: false, bankReturns: [], faults: {}, gates: {}, payments: [], refunds: [], receipts: new Set(), netMinor: null, version: 1, reviews: 0, transcriptRequests: [] };
     const policy = { revision: 1, minor: 2500, currency: 'USD', waivers: true };
-    const fee = () => ({ required: true, fee_id: feeId, purpose, labels: { title: 'Fictional <b>program</b>', term: purpose === 'application' ? '26/FA' : '' },
+    const fee = () => ({ person_id: person, ...(state.linkedStudent ? { linked_student_id: state.linkedStudent } : {}),
+        required: true, fee_id: feeId, purpose, labels: { title: 'Fictional <b>program</b>', term: purpose === 'application' ? '26/FA' : '' },
         target: purpose === 'application' ? { program_id: program, term_id: term } : { student_id: student }, policy,
+        ...(state.waived && state.waiverId ? { correctable_waiver_id: state.waiverId } : {}),
         cleared: state.cleared, waived: state.waived, net_minor: state.netMinor ?? (state.cleared && !state.waived ? 2500 : 0),
         applied_to: state.used ? id(6) : null, version: state.version, payments: state.payments, refunds: state.refunds, bank_returns: state.bankReturns, methods: state.methods, pending: state.pending, available_minor: state.pending ? 0 : 2500 });
     page.on('pageerror', error => state.errors.push(error.message));
@@ -38,32 +40,34 @@ async function fixture(page, purpose = 'application') {
         else if (path === '/sis/service-fees/policies/') result = { application: policy, transcript: policy };
         else if (/^\/sis\/service-fees\/policies\//.test(path)) result = { ...policy, ...data, revision: 2 };
         else if (path.endsWith('/service-fees/page/')) {
-            result = { items: [fee()], next_after: null };
-            if (path.startsWith('/portal/')) {
-                Object.assign(result, { person_id: person, after: data.after ?? null });
-                if (state.feePages && !data.after) {
-                    result.items = Array.from({ length: 10 }, (_, i) => ({ ...fee(), fee_id: id(20 - i) }));
-                    result.next_after = id(11);
-                }
+            result = { person_id: state.wrongPerson ? id(99) : person, after: data.after ?? null, items: [fee()], next_after: null };
+            if (path.startsWith('/portal/')) Object.assign(result, { person_id: person, purpose });
+            if (data.fee_id) {
+                result.fee_id = data.fee_id;
+                result.items = data.fee_id === feeId ? [fee()] : [];
+                Object.assign(result, state.lookupOverride);
+            } else if (state.feePages && !data.after) {
+                result.items = Array.from({ length: 10 }, (_, i) => ({ ...fee(), fee_id: id(20 - i) }));
+                result.next_after = id(11);
             }
         }
         else if (path.includes('/payment-activity/')) result = { items: [{ id: id(15), currency: 'USD',
             authorized_minor: 2500, capture_minor: 2500, received_minor: state.cleared ? 2500 : null,
             state: state.cleared ? 'paid' : 'reserved', can_retry: !state.cleared, collection: 'card', origin: 'owner', receipts: [] }],
-            target: {kind:'fee',id:feeId,after:null,channel:path.startsWith('/sis/') ? 'staff' : 'owner'},
+            target: {kind:'fee',id:feeId,after:null,channel:path.startsWith('/sis/') ? 'staff' : 'owner',
+                ...(path.startsWith('/sis/') ? { person_id: person, linked_student_id: state.linkedStudent } : {}),
+                student_id: purpose === 'transcript' ? student : null, ...state.activityOverride },
             held_minor: state.cleared ? 0 : 2500, next_after: null };
         else if (path.endsWith('/service-fees/prepare/')) result = fee();
-        else if (path.endsWith(`/service-fees/${feeId}/`)) result = fee();
+        else if (path.endsWith(`/service-fees/${feeId}/`)) result = { ...fee(), ...state.detailOverride };
         else if (path.endsWith('/history/')) {
-            result = { items: [{ version: 1, action: 'assess', recorded_at: '2026-08-10T10:00:00Z',
+            result = { items: [{ version: 1, action: 'assess', minor: null, net_minor: 0, payment_version: null, recorded_at: '2026-08-10T10:00:00Z',
                 reason: path.startsWith('/sis/') ? 'Fictional assessment.' : null }], next_before: null };
-            if (path.startsWith('/portal/')) {
-                Object.assign(result, { fee_id: state.wrongHistory ? id(99) : path.split('/').at(-3), before: data.before ?? 201 });
-                if (state.historyPages && data.before === 201) {
-                    result.items = Array.from({ length: 20 }, (_, i) => ({ version: 21 - i, action: 'payment',
-                        recorded_at: '2026-08-11T10:00:00Z', reason: 'Fictional private amount evidence' }));
-                    result.next_before = 2;
-                }
+            Object.assign(result, { fee_id: state.wrongHistory ? id(99) : path.split('/').at(-3), before: data.before ?? 201 });
+            if (state.historyPages && data.before === 201) {
+                result.items = Array.from({ length: 20 }, (_, i) => ({ version: 21 - i, action: 'payment', minor: 10, net_minor: (20 - i) * 10, payment_version: null,
+                    recorded_at: '2026-08-11T10:00:00Z', reason: 'Fictional private amount evidence' }));
+                result.next_before = 2;
             }
         }
         else if (path.endsWith(`/service-fees/${feeId}/review/`)) result = { fee_id: feeId, operation_id: id(20 + ++state.reviews), action: data.action, details: data.details,
@@ -71,7 +75,8 @@ async function fixture(page, purpose = 'application') {
         else if (path.endsWith(`/service-fees/${feeId}/confirm/`)) {
             if (!state.receipts.has(data.operation_id)) {
                 state.receipts.add(data.operation_id); state.version++;
-                if (data.action === 'waive') state.waived = true;
+                if (data.action === 'waive') { state.waived = true; state.waiverId = data.operation_id; }
+                else if (data.action === 'void_waiver') { state.waived = false; state.waiverId = null; }
                 else if (data.action === 'payment') {
                     state.payments.push({ ...data.details, payment_id: data.operation_id, currency: 'USD' });
                     state.netMinor = (state.netMinor || 0) + data.details.minor;
@@ -80,14 +85,19 @@ async function fixture(page, purpose = 'application') {
                 }
                 state.cleared = state.waived || state.netMinor >= 2500;
             }
-            result = { status: 'recorded' };
+            result = { status: 'recorded', fee_id: feeId, action: data.action, operation_id: data.operation_id };
+        }
+        else if (path.endsWith(`/service-fees/${feeId}/receipt/`)) {
+            if (!state.receipts.has(data.operation_id)) return route.fulfill({ status: 404, json: {} });
+            result = { status: 'recorded', fee_id: feeId, action: data.action,
+                operation_id: state.wrongReceipt ? id(97) : data.operation_id };
         }
         else if (path.endsWith(`/service-fees/${feeId}/checkout/`)) result = { url: 'https://checkout.stripe.com/c/pay/fictional', cleared: false };
-        else if (path === '/portal/api/me/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Applicant' }, students: purpose === 'transcript' ? [{ id: student, primary_program_id: program }] : [],
+        else if (['/portal/api/me/', '/portal/api/transcript-context/'].includes(path)) result = { person: { id: person, given_name: 'Fictional', family_name: 'Applicant' }, students: purpose === 'transcript' ? [{ id: student, primary_program_id: program }] : [],
             applications: [], accounts: [], contact: {}, news: [], transcript_requests: state.transcriptRequests, request_id: id(10) };
         else if (path === '/portal/api/applications/') result = { person_id: person, items: [] };
         else if (path.includes('/forms/programs/')) result = { id: id(8), submission_id: id(11), application_program_id: program, name: 'Fictional application', fields: [{ key: 'statement', label: 'Fictional plans', type: 'textarea', required: true }], layout: [] };
-        else if (path === `/sis/forms/${id(8)}/submissions/`) { state.used = true; result = { status: 'submitted' }; }
+        else if (path === `/sis/forms/${id(8)}/submissions/`) { state.used = true; result = { id: id(13), submission_id: feeId, status: 'submitted' }; }
         else if (path === '/portal/api/transcripts/') { state.used = true; state.transcriptRequests = [{ id: data.request_id, student_id: data.student_id, delivery: data.delivery, status: 'pending', requested_at: '2026-08-10T17:00:00Z', version: 0 }]; result = { status: 'submitted' }; }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });

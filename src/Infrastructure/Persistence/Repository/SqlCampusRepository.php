@@ -367,7 +367,16 @@ final readonly class SqlCampusRepository implements CampusRepository
 
     public function personForUser(EntityId $user): EntityId
     {
-        return new EntityId($this->sql->one("sis_persons", ["owner_user_id" => $user->value])["id"]);
+        $matches = $this->sql->rows('sis_persons', ['owner_user_id' => $user->value], 2);
+        if (count($matches) > 1) {
+            throw new AccessDeniedException();
+        }
+        return new EntityId($matches[0]['id'] ?? throw new RecordNotFoundException('Record not found.'));
+    }
+
+    public function lockTranscriptStudent(EntityId $student): void
+    {
+        $this->sql->lock('sis_students', $student->value, 'id');
     }
 
     public function lockPerson(EntityId $person): void
@@ -381,40 +390,128 @@ final readonly class SqlCampusRepository implements CampusRepository
         $this->ownedStudent($user, new EntityId($record["student_id"]));
     }
 
-    public function overview(EntityId $user): array
+    public function registrationStudents(EntityId $person): array
+    {
+        $students = [];
+        foreach ($this->sql->rows('sis_students', ['person_id' => $person->value], 20) as $row) {
+            $students[] = [
+                'id' => $row['id'],
+                'primary_program_id' => $row['primary_program_id'],
+                ...$this->registeredSections(new EntityId($row['id'])),
+            ];
+        }
+        return $students;
+    }
+
+    public function gradeContext(EntityId $user): array
     {
         $person = $this->personForUser($user);
-        $profile = $this->sql->one("sis_persons", ["id" => $person->value]);
-        $identity = $this->sql->one("sis_person_identifiers", ["person_id" => $person->value]);
-        $students = $this->sql->rows("sis_students", ["person_id" => $person->value], 20);
-        $accounts = [];
-        foreach ($students as $student) {
-            array_push(
-                $accounts,
-                ...$this->sql->rows("sis_student_accounts", ["student_id" => $student["id"]], 50),
-            );
+        $filter = ['person_id' => $person->value];
+        $students = [];
+        foreach ($this->sql->rows('sis_students', $filter, 20) as $row) {
+            $students[] = [
+                'id' => $row['id'],
+                'primary_program_id' => $row['primary_program_id'],
+                'entry_term_id' => $row['entry_term_id'],
+                'active' => $row['active'],
+                ...$this->courseworkChoices(new EntityId($row['id'])),
+            ];
         }
         return [
-            "person" => [
-                "id" => $person->value,
-                "given_name" => $profile["given_name"],
-                "family_name" => $profile["family_name"],
-                "institutional_id" => $identity["institutional_id"],
-            ],
-            "students" => $students,
-            "accounts" => $accounts,
-            "applications" => $this->applicationsForPerson($person),
-            "restrictions" => $this->sql->rows("sis_restrictions", ["person_id" => $person->value], 50),
+            'person_id' => $person->value,
+            'students' => $students,
+            'restrictions' => array_map(
+                static fn(array $row): array => [
+                    'code' => $row['code'],
+                    'starts_on' => $row['starts_on'],
+                    'ends_on' => $row['ends_on'],
+                ],
+                $this->sql->rows('sis_restrictions', $filter, 50),
+            ),
         ];
+    }
+
+    public function courseworkChoices(EntityId $student, ?EntityId $after = null): array
+    {
+        $q = $this->sql->quote(...);
+        $course = new \Infrastructure\Persistence\SectionCourseSql($this->sql);
+        $parameters = [$student->value, 'A', 'N'];
+        $boundary = '';
+        if ($after !== null) {
+            $anchor = $this->sql->rows('sis_enrollments', [
+                'student_id' => $student->value,
+                'id' => $after->value,
+            ], 1);
+            if (!in_array($anchor[0]['status'] ?? null, ['A', 'N'], true)) {
+                throw new ConcurrentModificationException('Refresh coursework before continuing.');
+            }
+            $boundary = ' AND e.' . $q('id') . ' < ?';
+            $parameters[] = $after->value;
+        }
+        $rows = $this->sql->fetch(
+            'SELECT e.' . $q('id') . ', e.' . $q('section_id') . ', e.' . $q('status') .
+            ', s.' . $q('code') . ' AS ' . $q('section_code') .
+            ', ' . $course->value('code', 'c.' . $q('code')) . ' AS ' . $q('course_code') .
+            ' FROM ' . $q('sis_enrollments') . ' e JOIN ' . $q('sis_sections') .
+            ' s ON s.' . $q('id') . ' = e.' . $q('section_id') . ' AND s.' . $q('term_id') . ' = e.' . $q('term_id') .
+            ' JOIN ' . $q('sis_courses') . ' c ON c.' . $q('id') . ' = s.' . $q('course_id') .
+            $course->joins('s') .
+            ' WHERE e.' . $q('student_id') . ' = ? AND e.' . $q('status') . ' IN (?, ?)' .
+            $boundary . ' ORDER BY e.' . $q('id') . ' DESC',
+            $parameters,
+            101,
+        );
+        return [
+            'enrollments' => array_slice($rows, 0, 100),
+            'next_after' => count($rows) > 100 ? $rows[99]['id'] : null,
+        ];
+    }
+
+    public function profileContext(EntityId $user): array
+    {
+        $person = $this->personForUser($user);
+        return ['person' => $this->portalIdentity($person), 'students' => $this->studentLinks($person)];
+    }
+
+    public function transcriptContext(EntityId $user): array
+    {
+        $person = $this->personForUser($user);
+        return [
+            'person' => $this->portalIdentity($person),
+            'students' => array_map(
+                static fn(array $row): array => [
+                    'id' => $row['id'],
+                    'primary_program_id' => $row['primary_program_id'],
+                ],
+                $this->sql->rows('sis_students', ['person_id' => $person->value], 20),
+            ),
+        ];
+    }
+
+    private function portalIdentity(EntityId $person): array
+    {
+        $profile = $this->sql->one('sis_persons', ['id' => $person->value]);
+        $identity = $this->sql->one('sis_person_identifiers', ['person_id' => $person->value]);
+        return [
+            'id' => $person->value,
+            'given_name' => $profile['given_name'],
+            'family_name' => $profile['family_name'],
+            'institutional_id' => $identity['institutional_id'],
+        ];
+    }
+
+    public function studentLinks(EntityId $person): array
+    {
+        return array_map(
+            static fn(array $student): array => ['id' => $student['id']],
+            $this->sql->rows('sis_students', ['person_id' => $person->value], 20),
+        );
     }
 
     public function accountOverview(EntityId $user): array
     {
         $person = $this->personForUser($user);
-        $students = array_map(
-            static fn(array $student): array => ['id' => $student['id']],
-            $this->sql->rows('sis_students', ['person_id' => $person->value], 20),
-        );
+        $students = $this->studentLinks($person);
         $accounts = [];
         foreach ($students as $student) {
             array_push($accounts, ...$this->sql->rows('sis_student_accounts', ['student_id' => $student['id']], 50));
@@ -422,18 +519,40 @@ final readonly class SqlCampusRepository implements CampusRepository
         return ['person_id' => $person->value, 'students' => $students, 'accounts' => $accounts];
     }
 
-    public function applications(EntityId $user): array
-    {
+    public function applications(
+        EntityId $user,
+        ?EntityId $after = null,
+        ?EntityId $application = null,
+    ): array {
         $person = $this->personForUser($user);
 
-        return ['person_id' => $person->value, 'items' => $this->applicationsForPerson($person)];
+        if (
+            $after !== null
+            && $this->sql->rows('sis_applications', ['id' => $after->value, 'person_id' => $person->value], 1) === []
+        ) {
+            throw new AccessDeniedException();
+        }
+        $rows = $this->applicationsForPerson($person, $after, $application);
+        if ($application !== null && count($rows) !== 1) {
+            throw new AccessDeniedException();
+        }
+        return [
+            'person_id' => $person->value,
+            'items' => array_slice($rows, 0, 50),
+            'next_after' => count($rows) > 50 ? $rows[49]['id'] : null,
+        ];
     }
 
     /** List only routing metadata; protected answers are loaded through their independently authorized read.
      * @return list<array<string, mixed>> */
-    private function applicationsForPerson(EntityId $person): array
-    {
+    private function applicationsForPerson(
+        EntityId $person,
+        ?EntityId $after = null,
+        ?EntityId $application = null,
+    ): array {
         $q = $this->sql->quote(...);
+        $reference = $application ?? $after;
+        $filter = $reference === null ? '' : ' AND a.' . $q('id') . ($application === null ? ' < ?' : ' = ?');
         $columns = array_map(
             static fn (string $name): string => 'a.' . $q($name),
             ['id', 'person_id', 'program_id', 'entry_term_id', 'status', 'version'],
@@ -448,9 +567,10 @@ final readonly class SqlCampusRepository implements CampusRepository
             ' s ON s.' . $q('application_id') . ' = a.' . $q('id') .
             ' LEFT JOIN ' . $q('sis_programs') . ' p ON p.' . $q('id') . ' = a.' . $q('program_id') .
             ' LEFT JOIN ' . $q('sis_terms') . ' t ON t.' . $q('id') . ' = a.' . $q('entry_term_id') .
-            ' WHERE a.' . $q('person_id') . ' = ? ORDER BY a.' . $q('id') . ' DESC',
-            [$person->value],
-            50,
+            ' WHERE a.' . $q('person_id') . ' = ?' .
+            $filter . ' ORDER BY a.' . $q('id') . ' DESC',
+            $reference === null ? [$person->value] : [$person->value, $reference->value],
+            $application === null ? 51 : 2,
         );
     }
 
@@ -490,9 +610,59 @@ final readonly class SqlCampusRepository implements CampusRepository
         return $rows[0];
     }
 
-    public function enrollments(EntityId $student): array
+    public function registrationStudent(EntityId $person, EntityId $enrollment): ?EntityId
     {
         $q = $this->sql->quote(...);
+        $rows = $this->sql->fetch(
+            'SELECT e.' . $q('student_id') . ' FROM ' . $q('sis_enrollments') . ' e JOIN ' .
+            $q('sis_students') . ' s ON s.' . $q('id') . ' = e.' . $q('student_id') .
+            ' WHERE s.' . $q('person_id') . ' = ? AND e.' . $q('id') . ' = ?',
+            [$person->value, $enrollment->value],
+            1,
+        );
+        return $rows === [] ? null : new EntityId($rows[0]['student_id']);
+    }
+
+    public function registeredSections(
+        EntityId $student,
+        ?EntityId $after = null,
+        ?EntityId $enrollment = null,
+    ): array {
+        if (
+            $after !== null && $this->sql->rows('sis_enrollments', [
+                'student_id' => $student->value,
+                'id' => $after->value,
+            ], 1) === []
+        ) {
+            throw new ConcurrentModificationException('Refresh the registered sections before continuing.');
+        }
+        $fields = array_flip([
+            'id', 'section_id', 'section_code', 'course_code', 'status', 'basis', 'continuing_education', 'earned_ceus',
+        ]);
+        $rows = $this->enrollmentRows($student, $enrollment === null ? 101 : 1, $after, $enrollment);
+        return [
+            'enrollments' => array_map(
+                static fn(array $item): array => array_intersect_key($item, $fields),
+                array_slice($rows, 0, 100),
+            ),
+            'next_after' => count($rows) > 100 ? $rows[99]['id'] : null,
+        ];
+    }
+
+    public function enrollments(EntityId $student): array
+    {
+        return $this->enrollmentRows($student, 100);
+    }
+
+    private function enrollmentRows(
+        EntityId $student,
+        int $limit,
+        ?EntityId $after = null,
+        ?EntityId $enrollment = null,
+    ): array {
+        $q = $this->sql->quote(...);
+        $reference = $enrollment ?? $after;
+        $filter = $reference === null ? '' : ' AND e.' . $q('id') . ($enrollment === null ? ' < ?' : ' = ?');
         $course = new \Infrastructure\Persistence\SectionCourseSql($this->sql);
         $rows = $this->sql->fetch(
             "SELECT e." .
@@ -547,11 +717,11 @@ final readonly class SqlCampusRepository implements CampusRepository
                     ' = e.' . $q('id') .
                 " WHERE e." .
                 $q("student_id") .
-                " = ? ORDER BY e." .
+                " = ?" . $filter . " ORDER BY e." .
                 $q("id") .
                 " DESC",
-            [$student->value],
-            100,
+            $reference === null ? [$student->value] : [$student->value, $reference->value],
+            $limit,
         );
         foreach ($rows as &$row) {
             if ($row['basis'] === 'audit') {
@@ -576,14 +746,34 @@ final readonly class SqlCampusRepository implements CampusRepository
         $this->sql->insert("sis_transcript_requests", ["id" => $id->value] + $data);
     }
 
-    public function transcriptRequests(?EntityId $owner, ?EntityId $after = null): array
-    {
+    public function transcriptRequests(
+        ?EntityId $owner,
+        ?EntityId $after = null,
+        int $limit = 50,
+    ): array {
         $q = $this->sql->quote(...);
         $where = [];
         $params = [];
         if ($owner !== null) {
             $where[] = $q("owner_user_id") . " = ?";
             $params[] = $owner->value;
+            $where[] = (
+                $q('student_id') . ' IN (SELECT s.' . $q('id') . ' FROM ' . $q('sis_students')
+                . ' s JOIN ' . $q('sis_persons') . ' p ON p.' . $q('id') . ' = s.' . $q('person_id')
+                . ' WHERE p.' . $q('owner_user_id') . ' = ?)'
+            );
+            $params[] = $owner->value;
+        }
+        if ($owner !== null && $after !== null) {
+            $boundary = $this->sql->fetch(
+                'SELECT ' . $q('id') . ' FROM ' . $q('sis_transcript_requests')
+                . ' WHERE ' . implode(' AND ', $where) . ' AND ' . $q('id') . ' = ?',
+                [...$params, $after->value],
+                1,
+            );
+            if ($boundary === []) {
+                throw new AccessDeniedException();
+            }
         }
         if ($after !== null) {
             $where[] = $q("id") . " < ?";
@@ -609,7 +799,7 @@ final readonly class SqlCampusRepository implements CampusRepository
                 $q("id") .
                 " DESC",
             $params,
-            50,
+            min(51, max(1, $limit)),
         );
     }
 

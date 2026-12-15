@@ -95,10 +95,13 @@ final readonly class FeeClearance
         ]);
         new EntityId($ref["fee_id"]);
         new EntityId($ref["decision_id"]);
-        FeeSchema::amount($ref["minor"]);
+        if ($ref['minor'] !== 0) {
+            FeeSchema::amount($ref['minor']);
+        }
         new \Domain\Finance\ValueObject\Money($ref["minor"], $ref["currency"]);
         if (
             !is_bool($ref["waived"]) ||
+            ($ref["minor"] === 0 && $ref["waived"]) ||
             !is_int($ref["version"]) ||
             $ref["version"] < 1
         ) {
@@ -145,6 +148,29 @@ final readonly class FeeClearance
                 "The fee clearance changed during submission.",
             );
         }
+    }
+
+    public function verifiesApplication(
+        array $reference,
+        EntityId $person,
+        EntityId $owner,
+        EntityId $application,
+        array $target,
+    ): bool {
+        $fee = $reference['fee_id'] ?? null;
+        if (!is_string($fee)) {
+            return false;
+        }
+        $state = $this->ledger->load(new EntityId($fee))->state();
+        $assessment = $state['assessment'];
+        return (
+            $state['applied_to'] === $application->value &&
+            FeeSchema::hash($state['applied_reference']) === FeeSchema::hash($reference) &&
+            $assessment['purpose'] === 'application' &&
+            $assessment['person_id'] === $person->value &&
+            $assessment['owner_id'] === $owner->value &&
+            FeeSchema::hash($assessment['target']) === FeeSchema::hash($target)
+        );
     }
 
     public function verifyTranscript(array $request): void

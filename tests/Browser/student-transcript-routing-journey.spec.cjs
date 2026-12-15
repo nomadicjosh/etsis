@@ -13,13 +13,13 @@ async function setup(page) {
     const ids = await start(page, '?transcript_routing=1'); await register(page);
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff); await office.goto('/admin/');
     const graded = `/sis/sections/${ids.section}/`, before = await facts(page);
-    const grades = await json(office, graded + `students/${ids.student}/grade-choices/`, {}, staff);
+    const grades = await json(office, graded + `students/${ids.student}/grade-choices/`, { enrollment_id: before.enrollment_id }, staff);
     const r = await json(office, graded + 'final-grades/review/', { student_id: ids.student, enrollment_id: before.enrollment_id,
         grade_id: grades.items.find(item => item.code === 'P').id, version: 0, reason: 'Fictional verified original transcript grade.' }, staff);
     await json(office, graded + 'final-grades/commit/', { student_id: ids.student, review_token: r.review_token }, staff);
     await page.goto('/portal/student/transcripts/'); await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
-    const request = (await json(page, '/portal/api/me/')).transcript_requests[0].id;
+    const request = (await json(page, '/portal/api/transcript-context/')).transcript_requests[0].id;
     const other = await page.context().newPage(); await other.setExtraHTTPHeaders(colleague); await other.goto('/admin/');
     return { ids, office, other, request, base: `/sis/transcript-requests/${request}/`, before: await facts(page) };
 }
@@ -51,7 +51,36 @@ async function original(s) {
 }
 test('owner request moves through recovered claims and delegation to independently prepared and delivered originals while routing never changes academic or financial facts', async ({ page }) => {
     test.setTimeout(150000); const s = await setup(page); expect(s.before).toMatchObject({ persons: 3, students: 1, credits: 1, balance_minor: 10001 });
-    await open(s); await button(s.office, 'Assign to me').click(); const claim = await lostSave(s);
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    s.before = await facts(page);
+    const reads = [];
+    s.office.on('request', request => {
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith('/directory-privacy/')) reads.push(path);
+    });
+    await s.office.goto('/admin/workspace/transcripts/');
+    const queue = s.office.locator('#directory-results');
+    const check = queue.getByRole('button', { name: 'Check directory privacy for transcript request ' + s.request.slice(-8) });
+    await expect(check).toBeVisible();
+    expect(reads).toEqual([]);
+    const restricted = root => expect(root.getByRole('region', { name: 'Student directory privacy' }))
+        .toContainText('FERPA directory restriction recorded');
+    await check.press('Enter');
+    await restricted(queue);
+    await queue.getByRole('button', { name: 'Close privacy notice' }).press('Enter');
+    await expect(check).toBeFocused();
+    await check.press('Enter');
+    await restricted(queue);
+    await queue.getByRole('button', { name: 'Open Record ' + s.request.slice(-6) }).press('Enter');
+    await restricted(body(s.office));
+    await expect(queue.getByRole('region', { name: 'Student directory privacy' })).toHaveCount(0);
+    expect(reads).toEqual(Array(3).fill('/sis/students/' + s.ids.student + '/directory-privacy/'));
+    await button(s.office, 'Assign to me').click(); const claim = await lostSave(s);
     await expect(body(s.office)).toContainText('You'); const assigned = await json(s.office, s.base + 'assignment/', undefined, staff);
     await button(s.office, 'Save assignment').click(); await expect(body(s.office)).toContainText('Transcript assignment saved.');
     expect((await json(s.office, s.base + 'assignment/', undefined, staff)).version).toBe(assigned.version);
@@ -61,19 +90,99 @@ test('owner request moves through recovered claims and delegation to independent
     await s.other.goto('/admin/workspace/transcripts/'); await s.other.getByLabel('Assigned work', { exact: true }).selectOption('mine');
     await expect(s.other.locator('#directory-results')).toContainText('Fictional Routing Colleague');
     await s.other.getByRole('button', { name: `Open Record ${s.request.slice(-6)}`, exact: true }).click(); await button(s.other, 'Review preparation').click();
-    await body(s.other).getByLabel('I reviewed the academic record and institutional release requirements', { exact: true }).check(); await button(s.other, 'Prepare transcript').click();
+    await restricted(body(s.other));
+    let preparations = 0;
+    const preparation = '**' + s.base + 'prepare/';
+    await s.other.route(preparation, async route => {
+        preparations++;
+        const accepted = await route.fetch();
+        expect(accepted.status()).toBe(201);
+        await route.abort('failed');
+    });
+    await body(s.other).getByLabel('I reviewed the academic record and institutional release requirements', { exact: true }).check();
+    await button(s.other, 'Prepare transcript').click();
+    await expect(button(s.other, 'Retry original request')).toBeEnabled();
+    await expect(button(s.other, 'Refresh review')).toBeDisabled();
+    await s.other.keyboard.press('Escape');
+    const checkSaved = button(s.other, 'Check saved preparation');
+    await expect(checkSaved).toBeVisible();
+    await checkSaved.press('Enter');
     await expect(s.other.locator('#drawer-title')).toHaveText('Prepared transcript'); const packet = await original(s);
+    expect(preparations).toBe(1);
+    await restricted(body(s.other));
     expect(packet.html.toString()).toContain('Fictional Browser Student');
     await open(s); await button(s.office, 'Clear assignment').click();
     await button(s.other, 'Record delivery').click(); await body(s.other).getByLabel('Actual delivery time').fill('2026-08-10T17:00');
     await body(s.other).getByLabel('Delivery evidence / institutional reference').fill('Fictional independently verified pickup.');
-    await button(s.other, 'Review delivery').click(); await button(s.other, 'Confirm delivery').click();
+    await restricted(body(s.other));
+    await button(s.other, 'Review delivery').click();
+    await restricted(body(s.other));
+    await expect(body(s.other)).toContainText('Delivery reference');
+    const confirmations = [];
+    const deliveryPath = '**' + packet.path + 'deliver/';
+    await s.other.route(deliveryPath, async route => {
+        confirmations.push(payload(route.request()));
+        if (confirmations.length === 1) {
+            expect((await route.fetch()).status()).toBe(200);
+            return route.abort('failed');
+        }
+        await route.continue();
+    });
+    await button(s.other, 'Confirm delivery').click();
+    const retry = button(s.other, 'Retry original request');
+    await expect(retry).toBeEnabled();
+    await expect(button(s.other, 'Change details')).toBeDisabled();
+    await expect(button(s.other, 'Back to document')).toBeDisabled();
+    await s.other.keyboard.press('Escape');
+    await expect(retry).toBeVisible();
+    const afterAccepted = await facts(page);
+    const receiptPath = packet.path + `delivery-receipts/${confirmations[0].operation_id}/`;
+    const savedDelivery = button(s.other, 'Check saved delivery');
+    const receiptRead = s.other.waitForResponse(response => new URL(response.url()).pathname === receiptPath);
+    await savedDelivery.press('Enter');
+    const receipt = await receiptRead;
+    expect(receipt.request().method()).toBe('GET');
+    expect(receipt.status()).toBe(200);
+    expect(receipt.headers()['cache-control']).toContain('no-store');
+    expect(await receipt.json()).toEqual({
+        request_id: s.request, document_id: packet.path.split('/').at(-2),
+        operation_id: confirmations[0].operation_id, status: 'fulfilled', delivered_at: confirmations[0].delivered_at,
+    });
+    expect((await s.office.request.get(receiptPath, { headers: { ...staff, Accept: 'application/json' } })).status()).toBe(404);
+    await expect(s.other.locator('#drawer-title')).toHaveText('Prepared transcript');
+    expect(confirmations).toHaveLength(1);
+    expect(await facts(page)).toEqual(afterAccepted);
     await button(s.office, 'Save assignment').click(); await expect(body(s.office)).toContainText('The request or assignment changed');
     await button(s.office, 'Reload assignment').click(); await expect(body(s.office)).toContainText('Finished requests retain their assignment'); await expect(button(s.office, 'Save assignment')).toHaveCount(0);
     const finished = await json(s.office, s.base + 'assignment/', undefined, staff); expect(finished.assignee_id).toBe(routed.assignee_id); expect(finished.version).toBe(routed.version);
     expect(await (await s.other.request.get(packet.path + 'view/', { headers: colleague })).body()).toEqual(packet.html);
     expect(await (await post(s.other, packet.path + 'pdf/', {}, colleague)).body()).toEqual(packet.pdf);
+    await s.other.close();
+    const reopened = await page.context().newPage();
+    await reopened.setExtraHTTPHeaders(colleague);
+    await reopened.goto('/admin/');
+    await reopened.goto('/admin/workspace/transcripts/');
+    await reopened.getByLabel('Request status', { exact: true }).selectOption('finished');
+    await reopened.getByRole('button', { name: `Open Record ${s.request.slice(-6)}`, exact: true }).click();
+    await button(reopened, 'Review transcript').click();
+    await button(reopened, 'Find saved delivery').click();
+    const reference = body(reopened).getByLabel('Delivery reference', { exact: true });
+    await expect(reference).toBeFocused();
+    await reference.fill('00000000000000000000000001');
+    await reference.press('Enter');
+    await expect(body(reopened).getByText('No saved delivery was found for this reference on this document.', { exact: true })).toBeFocused();
+    await reference.fill(confirmations[0].operation_id.toLowerCase());
+    await reference.press('Enter');
+    await expect(body(reopened).getByText('Saved transcript delivery', { exact: true })).toBeFocused();
+    await expect(body(reopened)).toContainText(confirmations[0].delivered_at);
+    await expect(body(reopened)).not.toContainText('Fictional independently verified pickup.');
+    expect(await facts(page)).toEqual(afterAccepted);
     await page.goto('/portal/student/transcripts/'); await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('fulfilled');
+    await page.goto(`/portal/student/transcripts/requests/${s.request}/`);
+    const current = page.getByRole('region', { name: 'Current status', exact: true });
+    await expect(current).toContainText('Transcript delivery recorded');
+    await expect(current).toContainText('Contact the registrar if you have questions about the recorded delivery.');
+    await expect(current).not.toContainText('Fictional independently verified pickup.');
     expect((await facts(page)).financial_digest).toBe(s.before.financial_digest); expect((await facts(page)).credit_id).toBe(s.before.credit_id);
     expect((await page.request.get(s.base + 'assignment/')).status()).toBe(403);
     expect((await post(s.office, s.base + 'assignment/', { ...claim, version: finished.version, request_version: finished.request_version }, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
@@ -95,7 +204,10 @@ test('unavailable colleagues, competing assignments and lost operator duty requi
     await expect(body(p)).toContainText('Transcript assignment access changed'); await expect(body(p).getByRole('textbox')).toHaveCount(0); expect(await facts(page)).toEqual(s.before);
     await page.request.post('/fixture/transcript-routing-authority/?restore=1'); await open(s); await button(p, 'Assign to me').click(); await button(p, 'Save assignment').click(); await expect(body(p)).toContainText('Transcript assignment saved.');
     const assigned = await json(p, s.base + 'assignment/', undefined, staff); await button(p, 'Clear assignment').click();
-    await page.goto('/portal/student/transcripts/'); await page.getByRole('button', { name: 'Cancel request', exact: true }).click(); await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('cancelled');
+    await page.goto('/portal/student/transcripts/');
+    await page.getByRole('button', { name: 'Cancel request', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm cancellation', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('cancelled');
     await button(p, 'Save assignment').click(); await expect(button(p, 'Save assignment')).toBeDisabled(); await button(p, 'Reload assignment').click(); await expect(body(p)).toContainText('Finished requests retain their assignment');
     const ended = await json(p, s.base + 'assignment/', undefined, staff); expect(ended.assignee_id).toBe(assigned.assignee_id); expect(ended.version).toBe(assigned.version); expect(await facts(page)).toEqual(s.before);
     await p.goto('/admin/workspace/transcripts/'); await p.getByLabel('Request status', { exact: true }).selectOption('finished'); await expect(p.locator('#directory-results')).toContainText('Cancelled');

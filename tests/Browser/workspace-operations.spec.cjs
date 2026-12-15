@@ -30,21 +30,23 @@ test('staff post and reverse payments, grade a roster and save catalog edits', a
         };
         else if (path === '/sis/ui/operation-id/') result = { id: operation };
         else if (path === `/sis/accounts/${account}/entries/review/`) result = {
-            review_token: 'fictional-posting-review', type: payload.type, amount_minor: Number(payload.amount_minor),
+            operation_id: operation, review_token: 'fictional-posting-review', type: payload.type, amount_minor: Number(payload.amount_minor),
             currency: payload.currency, balance_minor: 10000, resulting_balance_minor: 8750, reason: payload.reason,
         };
-        else if (path === `/sis/accounts/${account}/entries/commit/`) { posted = true; result = { status: 'posted' }; }
-        else if (path.endsWith('/reverse/review/')) result = { review_token: 'fictional-reversal-review', type: 'payment',
+        else if (path === `/sis/accounts/${account}/entries/commit/`) { posted = true; result = { status: 'posted', operation_id: operation, balance_minor: 8750, position: 2 }; }
+        else if (path.endsWith('/reverse/review/')) result = { operation_id: operation, review_token: 'fictional-reversal-review', type: 'payment',
             amount_minor: 1250, currency: 'USD', balance_minor: 8750, resulting_balance_minor: 10000, reason: payload.reason };
-        else if (path.endsWith('/reverse/commit/')) { reversed = true; result = { status: 'reversed' }; }
+        else if (path.endsWith('/reverse/commit/')) { reversed = true; result = { status: 'reversed', operation_id: operation, balance_minor: 10000, position: 3 }; }
         else if (path === `/sis/ui/context/roster/${section}/`) result = { can_grade: true, items: [{ id: id('08'), student_id: student, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', status: 'A', grade_version: 2, grade_code: null }], next_after: null };
         else if (path === `/sis/ui/context/assignments/${section}/`) result = { items: [], next_after: null };
         else if (path === `/sis/sections/${section}/students/${student}/grade-choices/`) result = { enrollment_id: id('08'), items:[{id:grade,code:'A',points_milli:4000}], pursuits:[], needs_assignment:false, current_version:2, effective_on_default:'2026-08-10' };
         else if(path.endsWith('/final-grades/review/')) result={grade:{code:'A',points_milli:4000},reason:'Initial final grade recorded.',review_token:'fictional-grade-review'};
-        else if (path === `/sis/sections/${section}/students/${student}/score-page/`) result = { next_after: null, items: [{ assignment_id: assignment, title: 'Quiz one', possible_hundredths: 1000, earned_hundredths: null, version: 0 }] };
+        else if (path === `/sis/sections/${section}/students/${student}/score-page/`) result = { next_after: null, items: [{ assignment_id: assignment, assignment_revision: 'a'.repeat(64), title: 'Quiz one', possible_hundredths: 1000, earned_hundredths: null, version: 0 }] };
         else if (path === `/sis/sections/${section}/students/${student}/attendance/`) result = { items: [], counts: {}, next_after: null };
         else if (path === `/sis/ui/context/prerequisites/${course}/`) result = { items: [], next_after: null };
         else if (path === `/sis/ui/catalog/courses/${course}/`) result = { id: course, code: 'MATH.101', title: 'Algebra', credits_milli: 3000, active: 1, revision: 'fictional-revision' };
+        if (path.includes('/context/roster/')) result.roster_scope = { section_id: path.split('/').at(-2),
+            after: payload?.after || null, search: payload?.search || '', grade_status: payload?.grade_status || 'all' };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     async function accessible() {
@@ -89,7 +91,7 @@ test('staff post and reverse payments, grade a roster and save catalog edits', a
     await page.getByRole('button', { name: 'Enter score', exact: true }).click();
     await page.getByLabel('Points earned').fill('8.25');
     await page.getByRole('button', { name: 'Save score', exact: true }).click();
-    await expect.poll(() => requests.find(item => item.path === `/sis/assignments/${assignment}/scores/`)?.payload).toEqual({ student_id: student, earned_hundredths: 825, version: 0, excused: false });
+    await expect.poll(() => requests.find(item => item.path === `/sis/assignments/${assignment}/scores/`)?.payload).toEqual({ student_id: student, enrollment_id: id('08'), assignment_revision: 'a'.repeat(64), earned_hundredths: 825, version: 0, excused: false });
     await page.getByRole('button', { name: 'Record final grade', exact: true }).click();
     await page.getByLabel('Institutional grade').selectOption(grade);
     await page.getByRole('button', { name: 'Review final grade', exact: true }).click();
@@ -149,14 +151,20 @@ test('balanced journals, billing batches, transfer awards and deliberate campaig
             counts_gpa: 0, passes: 1, minimum_grade_rank: 2, revision: 'fictional-transfer-revision',
         };
         else if (path === `/sis/transfer-equivalencies/${equivalency}/course-versions/`) result = {
+            operation_id: id('71'), completed_through: '2026-08-10',
             items: [{ version_id: id('21'), version: 1, code: 'CS.101', transcript_title: 'Computing', credits_milli: 3000 }], next_cursor: null };
+        else if (path === `/sis/students/${student}/programs/`) result = {
+            items: [{ id: id('73'), status: 'active', program_code: 'BSCS', program_title: 'Computing',
+                term_code: '26/FA', is_primary: true }], next_after: null,
+        };
+        else if (path === '/sis/transfer-awards/') result = { credit_id: id('72') };
         else if (path.endsWith('/awards/')) result = { items: [], next_after: null };
         else if (path === '/sis/journals/') result = { id: journal };
         else if (path === `/sis/journals/${journal}/reverse/`) { journalReversed = true; result = { status: 'reversed' }; }
         else if (path === `/sis/journals/${journal}/`) result = { reference: 'FICT-J1', currency: 'USD', position: journalReversed ? 2 : 1, reversed: journalReversed, lines: [] };
         else if (path === '/sis/billing-rules/') { ruleCreated = true; result = { id: billingRule }; }
         else if (path === `/sis/billing-rules/${billingRule}/retire/`) { ruleRetired = true; result = { status: 'retired' }; }
-        else if (path === `/sis/billing-rules/${billingRule}/`) result = { name: 'Fictional fee', kind: 'fee', amount_minor: 250, amount_decimal: '2.50', currency: 'USD', pricing_basis: 'registered_credit', position: ruleRetired ? 2 : 1, retired: ruleRetired };
+        else if (path === `/sis/billing-rules/${billingRule}/`) result = { id: billingRule, term_id: term, program_id: null, name: 'Fictional fee', kind: 'fee', amount_minor: 250, amount_decimal: '2.50', currency: 'USD', pricing_basis: 'registered_credit', position: ruleRetired ? 2 : 1, retired: ruleRetired };
         else if (path === '/sis/billing-batches/review/') result = {
             term: { id: term, code: '26/FA' },
             rules: [{ id: id('23'), name: 'Fictional new fee', minor: 250, currency: 'USD' }],
@@ -166,11 +174,11 @@ test('balanced journals, billing batches, transfer awards and deliberate campaig
                 new_charges: 1, already_posted: 0, previously_reversed: 0,
                 items: [{ rule_id: id('23'), status: 'new' }], problems: [] }],
             blocked: 0, new_charges: 1, totals: [{ currency: 'USD', minor: 250 }],
-            review_token: 'fictional-billing-review', expires_at: '2026-11-16T09:20:00Z',
+            operation_id: id('25'), review_token: 'fictional-billing-review', expires_at: '2026-11-16T09:20:00Z',
         };
         else if (path === '/sis/billing-batches/') result = {
-            posted: 1, accounts_created: 1, totals: [{ currency: 'USD', minor: 250 }],
-            students: [{ student_id: student, account_id: id('24') }],
+            batch_id: id('25'), term_id: term, posted: 1, accounts_created: 1, totals: [{ currency: 'USD', minor: 250 }],
+            students: [{ student_id: student, account_id: id('24'), created: true, posted: 1 }],
         };
         else if (path === `/sis/campaigns/${campaign}/`) result = { id: campaign, subject: 'Fictional announcement', body: 'Fictional body; never sent to a real mailbox.', status: campaignStatus, version: 0, can_dispatch: true };
         else if (path === '/sis/campaigns/recipients/search/') result = { items: [{ id: person, user_id: user, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }], next_after: null };
@@ -269,12 +277,13 @@ test('balanced journals, billing batches, transfer awards and deliberate campaig
     await page.getByRole('button', { name: 'Open EXT.101 → CS.101', exact: true }).click();
     await page.getByRole('button', { name: 'Award transfer credit', exact: true }).click();
     await page.locator('#drawer-body').getByRole('combobox', { name: /^Student/ }).selectOption(student);
+    await page.getByLabel('Receiving program pursuit').selectOption(id('73'));
     await page.getByLabel('Posting term').selectOption(term);
     await page.getByLabel('External course completion date').fill('2026-05-10');
     await page.getByLabel('External grade rank').fill('3');
     await page.getByLabel('Accepted institutional course publication').selectOption(id('21'));
     await page.getByRole('button', { name: 'Confirm transfer award', exact: true }).click();
-    await expect.poll(() => sent.find(item => item.path === '/sis/transfer-awards/')?.payload).toMatchObject({ student_id: student, equivalency_id: equivalency, institution_id: institution, term_id: term, grade_rank: 3, revision: 'fictional-transfer-revision' });
+    await expect.poll(() => sent.find(item => item.path === '/sis/transfer-awards/')?.payload).toMatchObject({ student_id: student, assignment_id: id('73'), operation_id: id('71'), equivalency_id: equivalency, institution_id: institution, term_id: term, grade_rank: 3, revision: 'fictional-transfer-revision' });
     await close(); await nav('campaigns');
     await page.getByRole('button', { name: `…${campaign.slice(-8)}`, exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Fictional announcement');
@@ -356,7 +365,7 @@ for (const outcome of ['confirmed_sent', 'closed']) {
         await expect(page.getByRole('option', { name: 'Close without resending', exact: true })).toHaveAttribute('value', 'closed');
         await expect(page.getByRole('option', { name: 'Confirm sent using evidence', exact: true })).toHaveAttribute('value', 'confirmed_sent');
         await page.getByRole('combobox', { name: /^Decision/ }).selectOption(outcome);
-        const evidence = page.getByLabel('Mail-service receipt or institutional case reference', { exact: true });
+        const evidence = page.getByLabel('Delivery-service receipt or institutional case reference', { exact: true });
         if (outcome === 'confirmed_sent') await expect(evidence).toHaveAttribute('required', '');
         else await expect(evidence).not.toHaveAttribute('required', '');
         await page.getByRole('textbox', { name: /^Reason for this decision/ }).fill('Fictional evidence reviewed by staff.');
@@ -372,7 +381,7 @@ for (const outcome of ['confirmed_sent', 'closed']) {
         await expect(page.getByRole('progressbar', { name: 'Confirmed sends', exact: true })).toHaveAttribute('aria-valuenow', outcome === 'confirmed_sent' ? '100' : '0');
         if (outcome === 'closed') await expect(page.locator('#drawer-body')).toContainText('1 closed without resending');
         await page.getByRole('button', { name: 'View delivery decision', exact: true }).click();
-        await expect(page.locator('#drawer-body')).toContainText('Mail-service result: Unconfirmed');
+        await expect(page.locator('#drawer-body')).toContainText('Delivery-service result: Unconfirmed');
         await expect(page.locator('#drawer-body')).toContainText(outcome === 'confirmed_sent' ? 'Staff confirmed sending' : 'Closed without resending');
         await expect(page.locator('#drawer-body')).toContainText('CASE-FICTIONAL');
         await expect(page.getByRole('button', { name: 'Confirm delivery decision', exact: true })).toHaveCount(0);
@@ -581,8 +590,10 @@ test('final grade selection asks for the student pursuit when grading scales dif
         else if(path==='/sis/ui/data/teaching/')result={items:[{id:section,code:'MATH.101.A',capacity:20}],next_after:null};
         else if(path===`/sis/ui/context/roster/${section}/`)result={can_grade:true,items:[{id:id(6),student_id:student,given_name:'Alex',family_name:'Example',institutional_id:'FICTIONAL',status:'A',grade_code:null,grade_version:0}],next_after:null};
         else if(path.endsWith('/attendance/'))result={items:[],counts:{},next_after:null};
-        else if(path.endsWith('/grade-choices/'))result=data.assignment_id?{enrollment_id:id(6),items:[{id:grade,code:'A+',points_milli:5000}],pursuits:[],needs_assignment:false,current_version:0,effective_on_default:'2026-08-10'}:{items:[],pursuits:[{id:pursuit,code:'GRAD',title:'Graduate degree'},{id:other,code:'UG',title:'Undergraduate degree'}],needs_assignment:true};
+        else if(path.endsWith('/grade-choices/'))result=data.assignment_id?{enrollment_id:id(6),items:[{id:grade,code:'A+',points_milli:5000}],pursuits:[],needs_assignment:false,current_version:0,effective_on_default:'2026-08-10'}:{enrollment_id:id(6),items:[],pursuits:[{id:pursuit,code:'GRAD',title:'Graduate degree'},{id:other,code:'UG',title:'Undergraduate degree'}],needs_assignment:true};
         else if(path.endsWith('/final-grades/review/'))result={grade:{code:'A+',points_milli:5000},reason:'Initial final grade recorded.',review_token:'fictional-program-grade'};
+        if (path.includes('/context/roster/')) result.roster_scope = { section_id: path.split('/').at(-2),
+            after: data?.after || null, search: data?.search || '', grade_status: data?.grade_status || 'all' };
         await route.fulfill({json:result,headers:{'Cache-Control':'private, no-store'}});
     });
     await page.goto('/admin/');
@@ -633,10 +644,10 @@ for (const scenario of [
             };
             else if (path === `/sis/accounts/${account}/entries/review/`) {
                 reviewed = payload;
-                result = { review_token: 'fictional-currency-review', type: payload.type, amount_minor: payload.amount_minor,
+                result = { operation_id: operation, review_token: 'fictional-currency-review', type: payload.type, amount_minor: payload.amount_minor,
                     currency: payload.currency, balance_minor: 0, resulting_balance_minor: -1234, reason: payload.reason };
             }
-            else if (path === `/sis/accounts/${account}/entries/commit/`) { posted.push(reviewed); saved = true; result = { status: 'posted' }; }
+            else if (path === `/sis/accounts/${account}/entries/commit/`) { posted.push(reviewed); saved = true; result = { status: 'posted', operation_id: operation, balance_minor: -1234, position: 2 }; }
             await route.fulfill({ json: result });
         });
         await page.goto('/admin/');
@@ -664,3 +675,54 @@ for (const scenario of [
         expect(posted[0]).toMatchObject({ amount_minor: 1234, currency: scenario.currency, position: 1 });
     });
 }
+
+test('billing rule validation keeps the draft and interrupted writes keep the same request until access is lost', async ({ page }) => {
+    const operation = '01K00000000000000000000010', term = '01K00000000000000000000011';
+    const writes = [];
+    let reads = 0;
+    await page.route('**/sis/**', route => {
+        const path = new URL(route.request().url()).pathname;
+        if (path === '/sis/ui/metrics/') return route.fulfill({ json: { cards: [], intake: [], pipeline: [], queue: [] } });
+        if (path === '/sis/ui/operation-id/') return route.fulfill({ json: { id: operation } });
+        if (path === '/sis/billing-rules/') {
+            writes.push(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+            return writes.length === 1 ? route.fulfill({ status: 422, json: {} }) : route.abort();
+        }
+        if (path === '/sis/billing-rules/' + operation + '/') {
+            if (++reads === 1) return route.fulfill({ json: { ...JSON.parse(writes[1]), id: operation, position: 1,
+                retired: false, program_id: null, amount_minor: 4000 } });
+            return route.fulfill({ status: 403, json: {} });
+        }
+        return route.fulfill({ json: { items: path === '/sis/ui/data/terms/' ? [{ id: term, code: '26/FA' }] : [],
+            next_after: null } });
+    });
+    await page.goto('/admin/');
+    await page.locator('.workspace-nav-link[data-workspace="accounts"]').click();
+    await page.locator('#directory-tabs [data-workspace="billing"]').click();
+    await page.getByRole('button', { name: 'Define a billing rule', exact: true }).click();
+    const drawer = page.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await drawer.getByRole('combobox', { name: /^Term/ }).selectOption(term);
+    await drawer.getByLabel('Rule name').fill('Fictional lab fee');
+    await drawer.getByRole('combobox', { name: /^Type/ }).selectOption('fee');
+    const amount = drawer.getByLabel('Amount per term', { exact: false });
+    await amount.fill('4');
+    const reason = drawer.getByLabel('Reason for billing rule');
+    await reason.fill('Fictional initial reason.');
+    await button('Save and continue').click();
+    await expect(drawer.getByText(/review is no longer current/)).toBeFocused();
+    await expect(amount).toHaveValue('4');
+    await reason.fill('Fictional revised reason.');
+    await button('Save and continue').click();
+    await button('Retry original request').press('Enter');
+    await expect(drawer.getByText(/result is uncertain/)).toBeFocused();
+    expect(writes).toHaveLength(3);
+    expect(writes[2]).toBe(writes[1]);
+    await button('Check saved billing rule').click();
+    await expect(drawer.getByText(/saved billing rule could not be verified/)).toBeFocused();
+    await expect(reason).toBeDisabled();
+    await button('Check saved billing rule').click();
+    await expect(drawer.getByText(/Private workflow details have been cleared/)).toBeFocused();
+    await expect(drawer.locator('input, textarea, select, code')).toHaveCount(0);
+    expect(writes).toHaveLength(3);
+});

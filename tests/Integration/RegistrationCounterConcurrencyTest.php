@@ -61,12 +61,21 @@ final class RegistrationCounterConcurrencyTest extends TestCase
             }
             file_put_contents($root . '/start', 'start');
             $statuses = [];
-            foreach ($workers as $process) {
+            foreach ($workers as $index => $process) {
                 $process->wait();
                 self::assertSame(0, $process->getExitCode(), $process->getErrorOutput());
                 $results = json_decode($process->getOutput(), true, flags: JSON_THROW_ON_ERROR);
+                self::assertCount(20, $results);
+                if ($index === 0) {
+                    $serial = array_splice($results, 14);
+                    self::assertNotContains(503, $serial);
+                    self::assertSame(429, $serial[5]);
+                }
                 $statuses = array_merge($statuses, $results);
             }
+            self::assertCount(34, $statuses);
+            self::assertContains(200, $statuses);
+            $statuses = array_merge($statuses, $serial);
             self::assertCount(40, $statuses);
             $accepted = count(array_filter($statuses, static fn (int $status): bool => $status === 200));
             self::assertGreaterThanOrEqual(1, $accepted);

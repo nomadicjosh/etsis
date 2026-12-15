@@ -22,7 +22,24 @@ final readonly class SisRestrictionController
     public function create(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        $restriction = new Restriction(
+        $restriction = $this->placement($f);
+        $this->service->create($restriction, $f->bodyText('note'), $f->optionalId('office_id'));
+
+        return new JsonResponse(['id' => $restriction->id->value], 201);
+    }
+
+    public function placementReceipt(ServerRequest $request): ResponseInterface
+    {
+        $f = FormInput::from($request);
+        $restriction = $this->placement($f);
+        $this->service->placementReceipt($restriction, $f->bodyText('note'), $f->id('office_id'));
+
+        return new JsonResponse(['id' => $restriction->id->value]);
+    }
+
+    private function placement(FormInput $f): Restriction
+    {
+        return new Restriction(
             $f->id('operation_id'),
             $f->id('person_id'),
             $f->text('code', 22),
@@ -30,9 +47,6 @@ final readonly class SisRestrictionController
             new DateRange($f->date('starts_on'), $f->optionalDate('ends_on')),
             $f->requiredBoolean('blocks_staff')
         );
-        $this->service->create($restriction, $f->bodyText('note'), $f->optionalId('office_id'));
-
-        return new JsonResponse(['id' => $restriction->id->value], 201);
     }
 
     public function show(string $id): ResponseInterface
@@ -51,15 +65,16 @@ final readonly class SisRestrictionController
     public function end(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
+        $operation = $f->id('operation_id');
         $this->service->end(
             new EntityId($id),
             $f->date('ends_on'),
             $f->text('revision', 64),
-            $f->id('operation_id'),
+            $operation,
             $f->bodyText('reason')
         );
 
-        return new JsonResponse(['status' => 'saved']);
+        return $this->saved($id, $operation, 'end');
     }
 
     public function notes(ServerRequest $request, string $id): ResponseInterface
@@ -73,9 +88,44 @@ final readonly class SisRestrictionController
     public function appendNote(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
-        $this->service->appendNote(new EntityId($id), $f->id('operation_id'), $f->bodyText('note'));
+        $operation = $f->id('operation_id');
+        $this->service->appendNote(new EntityId($id), $operation, $f->bodyText('note'));
 
-        return new JsonResponse(['status' => 'saved']);
+        return $this->saved($id, $operation, 'note');
+    }
+
+    public function noteReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $f = FormInput::from($request);
+        $operation = $f->id('operation_id');
+        $this->service->noteReceipt(new EntityId($id), $operation, $f->bodyText('note'));
+
+        return $this->saved($id, $operation, 'note');
+    }
+
+    public function endReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $f = FormInput::from($request);
+        $operation = $f->id('operation_id');
+        $this->service->endReceipt(
+            new EntityId($id),
+            $f->date('ends_on'),
+            $f->text('revision', 64),
+            $operation,
+            $f->bodyText('reason'),
+        );
+
+        return $this->saved($id, $operation, 'end');
+    }
+
+    private function saved(string $id, EntityId $operation, string $action): ResponseInterface
+    {
+        return new JsonResponse([
+            'status' => 'saved',
+            'id' => $id,
+            'operation_id' => $operation->value,
+            'action' => $action,
+        ]);
     }
 
     public function history(ServerRequest $request, string $id): ResponseInterface
@@ -129,14 +179,41 @@ final readonly class SisRestrictionController
     public function bind(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
+        $office = $f->id('office_id');
+        $operation = $f->id('operation_id');
         $this->service->bind(
             new EntityId($id),
-            $f->id('office_id'),
-            $f->id('operation_id'),
+            $office,
+            $operation,
             $f->text('revision', 64),
-            $f->bodyText('reason')
+            $f->bodyText('reason'),
         );
-        return new JsonResponse(['status' => 'saved']);
+        return $this->routingResult($id, $office, $operation);
+    }
+
+    public function routingReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $f = FormInput::from($request);
+        $office = $f->id('office_id');
+        $operation = $f->id('operation_id');
+        $this->service->routingReceipt(
+            new EntityId($id),
+            $office,
+            $operation,
+            $f->text('revision', 64),
+            $f->bodyText('reason'),
+        );
+        return $this->routingResult($id, $office, $operation);
+    }
+
+    private function routingResult(string $id, EntityId $office, EntityId $operation): ResponseInterface
+    {
+        return new JsonResponse([
+            'status' => 'saved',
+            'id' => $id,
+            'office_id' => $office->value,
+            'operation_id' => $operation->value,
+        ]);
     }
 
     public function reviewHandoff(ServerRequest $request, string $id): ResponseInterface
@@ -146,6 +223,22 @@ final readonly class SisRestrictionController
             new EntityId($id),
             $f->id('to_office_id'),
             $f->bodyText('reason')
+        ));
+    }
+
+    public function findHandoff(ServerRequest $request, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->findHandoff(
+            new EntityId($id),
+            new EntityId(FormInput::from($request)->bodyText('operation_id')),
+        ));
+    }
+
+    public function handoffReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->handoffReceipt(
+            new EntityId($id),
+            FormInput::from($request)->bodyText('review_token'),
         ));
     }
 

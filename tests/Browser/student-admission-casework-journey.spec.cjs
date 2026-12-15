@@ -16,9 +16,10 @@ async function officeView(office) {
     await expect(office.getByLabel('Answer version', { exact: true })).toBeEnabled();
     await office.getByRole('button', { name: 'Checklist & follow-up', exact: true }).click();
 }
-async function setup(page, presets = false) {
+async function setup(page, presets = false, readStudents = false) {
     const errors = []; page.on('pageerror', e => errors.push(e.message));
-    const ids = await start(page, '?applicant=1&admission_evidence=1' + (presets ? '&checklist_authoring=1' : ''));
+    const ids = await start(page, '?applicant=1&admission_evidence=1'
+        + (presets ? '&checklist_authoring=1' : '') + (readStudents ? '&admission_student_read=1' : ''));
     await page.goto('/portal/apply/'); await page.getByLabel('Choose your academic program').selectOption(ids.program);
     await page.getByLabel('When would you like to begin?').selectOption(ids.term); await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
     await page.getByRole('textbox', { name: 'Your study plans', exact: true }).fill('Fictional original plans retained through checklist handoff.');
@@ -67,21 +68,46 @@ async function finish(page, s) {
     const offer = await json(s.office, s.base + 'offer/review/', { action: 'issue', title: 'Fictional checklist-complete offer', message: 'Fictional reviewed initial intake.', respond_by: '', reason: 'Fictional separate required letter.' }, staff);
     await json(s.office, s.base + 'offer/commit/', { review_token: offer.review_token }, staff);
     await page.reload();
-    await page.getByRole('row').filter({ has: page.getByText('Accepted', { exact: true }) }).getByRole('button', { name: /^Admission offer for / }).click();
+    const acceptedRow = page.getByRole('row').filter({ has: page.getByText('Accepted', { exact: true }) });
+    await acceptedRow.getByRole('button', { name: /^Next steps for / }).click();
+    await expect(guidance(page)).toContainText('Admission accepted');
+    await expect(guidance(page).getByRole('link', { name: 'Check registration options', exact: true })).toHaveCount(0);
+    await acceptedRow.getByRole('button', { name: /^Admission offer for / }).click();
     await page.getByRole('button', { name: 'Accept offer', exact: true }).click();
     await page.getByRole('button', { name: 'Review', exact: true }).click(); await page.getByRole('button', { name: 'Confirm', exact: true }).click();
     await expect(page.getByText('Offer accepted', { exact: true })).toBeVisible();
+    await guidance(page).getByRole('button', { name: 'Reload next steps', exact: true }).click();
+    await expect(guidance(page)).toContainText('Your offer response is recorded.');
+    await expect(guidance(page).getByRole('link', { name: 'Check registration options', exact: true })).toHaveCount(0);
     const matriculation = await json(s.office, s.base + 'matriculate/review/', { reason: 'Fictional separate initial student creation.' }, staff);
-    await json(s.office, s.base + 'matriculate/commit/', { review_token: matriculation.review_token }, staff, 201); await register(page);
+    await json(s.office, s.base + 'matriculate/commit/', { review_token: matriculation.review_token }, staff, 201);
+    await guidance(page).getByRole('button', { name: 'Reload next steps', exact: true }).click();
+    await expect(guidance(page)).toContainText('Matriculation complete');
+    const registration = guidance(page).getByRole('link', { name: 'Check registration options', exact: true });
+    await expect(registration).toHaveAttribute('href', '/portal/student/registration/');
+    await registration.press('Enter');
+    await expect(page).toHaveURL('/portal/student/registration/');
+    expect((await facts(page)).credits).toBe(0);
+    await register(page);
     const current = await facts(page); expect(current).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10000 }); return current;
 }
 test('uncertain casework reaches private owner guidance, completed readiness, fresh admission and charged registration while older working retries remain superseded', async ({ page }) => {
-    test.setTimeout(150000); const s = await setup(page);
+    test.setTimeout(180000); const s = await setup(page, false, true);
     const saved = await recover(s.office, `**${s.base}casework/`, `**${s.base}casework/`, 'Save casework');
     expect((await json(s.office, s.base + 'casework/', undefined, staff)).case.version).toBe(1); expect(await facts(page)).toEqual(s.baseline);
     const before = await json(page, '/portal/api/admissions-updates/'); await json(s.office, s.base + 'casework/', saved.command, staff);
     expect(await json(page, '/portal/api/admissions-updates/')).toEqual(before);
-    await page.reload(); await page.getByRole('button', { name: /^Next steps for / }).click();
+    await page.goto('/portal/admissions-updates/');
+    await page.getByRole('button', { name: 'Read update', exact: true }).first().click();
+    const detail = page.getByRole('region', { name: 'Admissions update details' });
+    await expect(detail).toContainText('Update marked read');
+    const specific = page.waitForResponse('**/portal/api/applications/?application=' + s.application);
+    await detail.getByRole('link', { name: 'View application', exact: true }).press('Enter');
+    const selected = await (await specific).json();
+    expect(selected.items.map(item => item.id)).toEqual([s.application]);
+    await expect(page.getByRole('heading', { name: 'Your applications', exact: true })).toBeFocused();
+    expect(new URL(page.url()).hash).toBe('');
+    await page.getByRole('button', { name: /^Next steps for / }).click();
     await expect(guidance(page)).toContainText('Fictional owner handoff before admission.'); await expect(guidance(page)).toContainText('Received');
     await expect(guidance(page)).not.toContainText('restricted checklist review');
     const owner = await json(page, `/portal/api/applications/${s.application}/next-steps/`); expect(JSON.stringify(owner)).not.toContain('restricted checklist review');
@@ -97,7 +123,39 @@ test('uncertain casework reaches private owner guidance, completed readiness, fr
     expect((await post(page, s.base + 'casework/', saved.command)).status()).toBe(403);
     expect((await post(s.office, s.base + 'casework/', saved.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await page.request.get(`/portal/api/applications/${s.application}/next-steps/`, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
-    expect(await facts(page)).toEqual(registered); expect(s.errors).toEqual([]); await s.office.close();
+    expect(await facts(page)).toEqual(registered);
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    const afterPrivacy = await facts(page);
+    const review = await json(s.office, s.base + 'review/', undefined, staff);
+    expect(Object.keys(review.submission)).toEqual(['id']);
+    expect(review.linked_student_id).toBe((await json(page, '/portal/api/me/')).students[0].id);
+    const noticeRead = s.office.waitForResponse('**/directory-privacy/?person_id=' + s.ids.person);
+    await officeView(s.office);
+    const response = await noticeRead;
+    expect((await response.json()).student_id).toBe(review.linked_student_id);
+    const notice = s.office.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    await s.office.goto('/admin/workspace/applications/');
+    await s.office.locator('#directory-create').click();
+    const drawer = s.office.locator('#drawer-body');
+    const people = drawer.getByRole('searchbox', { name: 'Search people options' });
+    await people.fill('Browser Student');
+    await people.press('Enter');
+    const read = s.office.waitForResponse('**/sis/people/' + s.ids.person + '/admissions/directory-privacy/');
+    await drawer.getByRole('combobox', { name: 'Person', exact: true }).selectOption(s.ids.person);
+    const intake = await read;
+    expect(intake.headers()['cache-control']).toContain('no-store');
+    expect(intake.headers()['phpdebugbar-id']).toBeUndefined();
+    expect((await intake.json()).student_id).toBe(review.linked_student_id);
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    expect(await facts(page)).toEqual(afterPrivacy);
+    expect(s.errors).toEqual([]);
+    await s.office.close();
 });
 test('reusable checklist recovery preserves the separate unsaved casework before deliberate student readiness and registration', async ({ page }) => {
     test.setTimeout(150000); const s = await setup(page, true);
@@ -125,7 +183,7 @@ test('reusable checklist recovery preserves the separate unsaved casework before
 });
 
 test('genuine follow-up pages recover their exact cursor and selected case before readiness, admission and billed registration', async ({ page }) => {
-    test.setTimeout(240000); const s = await setup(page), office = s.office;
+    test.setTimeout(240000); const s = await setup(page, false, true), office = s.office;
     const savedRequest = office.waitForRequest(r => r.url().endsWith(s.base + 'casework/') && r.method() === 'POST');
     await work(office).getByRole('button', { name: 'Save casework', exact: true }).click();
     const originalSave = payload(await savedRequest);
@@ -151,7 +209,17 @@ test('genuine follow-up pages recover their exact cursor and selected case befor
     await office.getByRole('button', { name: 'Close record', exact: true }).click();
     await workspaceTool(office, 'Open admissions follow-up queue');
     await expect(office.locator('[data-admission-queue-row]')).toHaveCount(20);
+    const privacy = office.waitForResponse('**/sis/applications/*/directory-privacy/');
+    await office.getByRole('button', { name: /Check directory privacy for/ }).first().press('Enter');
+    const response = await privacy;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await response.json()).toEqual({ application_id: new URL(response.url()).pathname.split('/')[3],
+        person_id: person, student_id: null });
+    await expect(office.getByText('No student record is linked to this applicant.')).toBeVisible();
     await office.getByRole('button', { name: 'Next', exact: true }).click();
+    await expect(office.getByRole('region', { name: 'Student directory privacy' })).toHaveCount(0);
     await expect(office.getByRole('button', { name: 'Retry queue page', exact: true })).toBeVisible();
     await office.getByLabel('Assignment', { exact: true }).selectOption('unassigned');
     await office.getByRole('button', { name: 'Retry queue page', exact: true }).click();

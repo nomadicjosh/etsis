@@ -36,19 +36,24 @@ window.createWaitlistRequests = function (ui) {
     ];
     const validPolicy = policy => policy && typeof policy.enabled === 'boolean' && integer(policy.maximum_active)
         && policy.maximum_active >= 1 && policy.maximum_active <= 100 && policy.ordering === 'accepted_fifo' && policy.allocation === 'oldest_may_register';
-    const validContext = (data, section) => data && data.section_id === section && text(data.section_code) && text(data.course_code)
+    const validContext = (data, section, student) => data && data.student_id === student && data.section_id === section
+        && text(data.section_code) && text(data.course_code)
         && validPolicy(data.policy) && integer(data.waiting_count) && data.waiting_count <= 100 && integer(data.seats_remaining)
+        && ['open', 'inactive', 'staff_only', 'window_closed', 'unverified'].includes(data.section_access)
+        && ['open', 'inactive', 'enrolled', 'prior_enrollment', 'unverified'].includes(data.student_access)
+        && (data.request_history_limit_reached === undefined || data.request_history_limit_reached === true)
         && (data.entry_id === null || id(data.entry_id)) && (data.entry_id === null ? data.rank === null : integer(data.rank) && data.rank >= 1 && data.rank <= data.waiting_count)
         && credits(data.credits_milli) && (data.student_selectable_credits === undefined || typeof data.student_selectable_credits === 'boolean')
         && (!data.student_selectable_credits || data.credit_policy && ['minimum_milli', 'maximum_milli', 'increment_milli'].every(key => integer(data.credit_policy[key]))
             && data.credit_policy.increment_milli > 0 && data.credit_policy.maximum_milli <= 999999 && data.credit_policy.minimum_milli <= data.credit_policy.maximum_milli);
     let session = null;
-    function start(student, back, title, locate = null) {
+    function start(student, back, title, locate = null, backLabel = t.back) {
         if (!id(student) || session && !session.beforeLeave()) return null;
         session?.dispose();
         const parent = ui.context?.() || (() => true);
         let draft = null, draftSection = null;
         const s = window.createRegistrationChangeSession({ ...ui, isCurrent: parent,
+            open: label => ui.open(label, student),
             clear: () => { draft = draftSection = null; },
             labels: { pending: t.pending, refresh: t.refresh, loading: t.loading_review, fresh: t.stale,
                 read_failed: t.review_failed, return: t.current, saved: t.saved, return_failed: t.return_failed },
@@ -68,7 +73,7 @@ window.createWaitlistRequests = function (ui) {
             s.root.replaceChildren(heading, message(t[receipt.action]), message(t.original),
                 node('p', {}, t.reference, node('code', {}, receipt.operation_id)), ...(exact ? [exact] : []),
                 s.button(t.current, () => showPlace(section, returnTo, owner), true),
-                s.button(returnLabel || (returnTo === leave ? t.back : t.revise), returnTo));
+                s.button(returnLabel || (returnTo === leave ? backLabel : t.revise), returnTo));
             (focusRequest && exact ? exact : heading).focus();
         }
         function findSavedChange(draftReference = '') {
@@ -109,9 +114,10 @@ window.createWaitlistRequests = function (ui) {
         }
         function validPage(data, source) {
             return data?.student_id === student && data.after === source.after && Array.isArray(data.items) && data.items.length <= 10
-                && (data.next_after == null || id(data.next_after) && data.next_after !== source.after && !source.previous.includes(data.next_after) && data.items.length > 0)
-                && new Set(data.items.map(item => item?.entry_id)).size === data.items.length
-                && data.items.every(validEntry);
+                && data.items.every((item, index) => validEntry(item)
+                    && (index > 0 ? item.entry_id < data.items[index - 1].entry_id
+                        : source.after === null || item.entry_id < source.after))
+                && (data.next_after === null || data.items.length === 10 && data.next_after === data.items.at(-1).entry_id);
         }
         function history(source = { after: null, previous: [] }, focus = null) {
             if (!s.live() || !s.beforeLeave()) return;
@@ -211,7 +217,7 @@ window.createWaitlistRequests = function (ui) {
                             if (s.current(enrollmentTurn)) showRequest(verified, position, true, returnToSaved);
                         }));
                         void ui.enrollmentOutcome(host, { student_id: student, enrollment_id: result.enrollment_id },
-                            { navigation: false, focus: true, active: () => s.current(enrollmentTurn) });
+                            { navigation: false, fromWaitlist: true, focus: true, active: () => s.current(enrollmentTurn) });
                     }) : null;
                     s.root.replaceChildren(heading, ...outcomeFacts(result), s.status,
                         ...(result.status === 'active' ? [s.button(t.options, () => {
@@ -238,20 +244,27 @@ window.createWaitlistRequests = function (ui) {
             const retry = s.button(t.retry_options, read);
             let reading = false;
             const readContext = () => owner ? request(base) : request(base + 'context/', 'POST', { student_id: student });
-            s.root.replaceChildren(s.status, retry, s.button(returnTo === leave ? t.back : t.revise, returnTo));
+            s.root.replaceChildren(s.status, retry, s.button(returnTo === leave ? backLabel : t.revise, returnTo));
             async function read() {
                 if (!s.current(turn) || reading) return;
                 reading = true; retry.hidden = true; s.announce(t.checking);
                 try {
                     const context = await readContext();
                     if (!s.current(turn)) return;
-                    if (!validContext(context, section)) { s.deny(); return; }
+                    if (!validContext(context, section, student)) { s.deny(); return; }
                     if (expectedEntry !== null && context.entry_id !== expectedEntry) {
-                        s.root.replaceChildren(s.status, s.button(t.revise, returnTo));
+                        s.root.replaceChildren(s.status, s.button(returnTo === leave ? backLabel : t.revise, returnTo));
                         s.announce(t.request_changed, true);
                         return;
                     }
-                    const credit = !context.entry_id ? window.createRegistrationCreditInput(ui, context, typeof draft === 'number' ? draft : null, () => {}) : null;
+                    const open = context.section_access === 'open' && context.student_access === 'open';
+                    const canJoin = open && !context.entry_id && context.policy.enabled
+                        && !context.request_history_limit_reached
+                        && context.waiting_count < context.policy.maximum_active
+                        && (context.waiting_count > 0 || context.seats_remaining === 0);
+                    const credit = canJoin
+                        ? window.createRegistrationCreditInput(ui, context, typeof draft === 'number' ? draft : null, () => {})
+                        : null;
                     const input = credit?.card.querySelector('input');
                     if (input) {
                         if (typeof draft === 'string') input.value = draft;
@@ -262,18 +275,26 @@ window.createWaitlistRequests = function (ui) {
                     const refresh = s.button(t.refresh_options, () => {
                         if (s.current(turn)) showPlace(section, returnTo, owner, undefined, expectedEntry);
                     });
+                    const queueStatus = context.request_history_limit_reached && context.policy.enabled
+                        ? t.history_capacity : (context.policy.enabled ? t.enabled : t.disabled);
                     s.root.replaceChildren(heading, explanation(), message(context.entry_id
                         ? t.place.replace('{rank}', context.rank).replace('{count}', context.waiting_count).replace('{seats}', context.seats_remaining)
-                        : (context.policy.enabled ? t.enabled : t.disabled).replace('{count}', context.waiting_count)), s.status,
+                        : queueStatus.replace('{count}', context.waiting_count)), s.status,
                     ...(credit ? [credit.card] : []),
-                    ...(context.entry_id && context.credits_milli != null ? [message(`${creditLabel}: ${context.credits_milli / 1000}`)] : []), actions, refresh, s.button(returnTo === leave ? t.back : t.revise, returnTo));
+                    ...(context.entry_id && context.credits_milli != null ? [message(`${creditLabel}: ${context.credits_milli / 1000}`)] : []), actions, refresh, s.button(returnTo === leave ? backLabel : t.revise, returnTo));
+                    const priority = context.rank === 1 || context.waiting_count === 0;
                     if (context.entry_id) actions.append(s.button(t.withdraw, () => review('cancelled', context.entry_id, null)));
-                    else if (context.policy.enabled && context.waiting_count < context.policy.maximum_active && (context.waiting_count > 0 || context.seats_remaining === 0))
+                    if (context.student_access !== 'open') actions.append(message(t['student_' + context.student_access]));
+                    if (context.section_access !== 'open') actions.append(message(t['section_' + context.section_access]));
+                    else if (canJoin)
                         actions.append(s.button(t.join, () => review('requested', null, credit?.read() ?? null), true));
-                    else if (context.policy.enabled && context.waiting_count >= context.policy.maximum_active) actions.append(message(t.full));
-                    else if (context.seats_remaining > 0 && !context.waiting_count) actions.append(message(t.available));
-                    if (ui.register && context.seats_remaining > 0 && (context.rank === 1 || !context.entry_id && !context.waiting_count))
-                        actions.append(s.button(t.register, () => { if (s.current(turn) && s.beforeLeave()) { s.dispose(); return ui.register(student, section, returnTo); } }, true));
+                    else if (open && !context.entry_id && context.policy.enabled && !context.request_history_limit_reached
+                        && context.waiting_count >= context.policy.maximum_active) actions.append(message(t.full));
+                    else if (open && (context.entry_id || context.seats_remaining > 0))
+                        actions.append(message(context.seats_remaining === 0 ? t.seat_waiting
+                            : priority ? t.available : t.seat_earlier_priority));
+                    if (open && ui.register && context.seats_remaining > 0 && priority)
+                        actions.append(s.button(t.register, () => { if (s.current(turn) && s.beforeLeave()) { s.dispose(); return ui.register(student, section, returnTo, context.entry_id, context.section_code); } }, true));
                     s.announce('');
                 } catch (error) {
                     if (!s.current(turn)) return;
@@ -289,8 +310,10 @@ window.createWaitlistRequests = function (ui) {
                     read: async ({ current }) => {
                         const source = await readContext();
                         if (!current()) return null;
-                        if (!validContext(source, section)) { s.deny(); return null; }
-                        if (source.entry_id !== entry) throw Object.assign(new Error(t.stale), { status: 409 });
+                        if (!validContext(source, section, student)) { s.deny(); return null; }
+                        if (source.entry_id !== entry || action === 'requested'
+                            && (source.section_access !== 'open' || source.student_access !== 'open'))
+                            throw Object.assign(new Error(t.stale), { status: 409 });
                         return request(base + 'review/', 'POST', { student_id: student, action, entry_id: entry, credits_milli: chosen });
                     },
                     valid: data => data && id(data.operation_id) && id(data.entry_id) && data.action === action
@@ -353,7 +376,7 @@ window.createWaitlistRequests = function (ui) {
                         if (current() && selection === generation) return load(true, true);
                     }));
                     void ui.enrollmentOutcome(child, { student_id: result.student_id, enrollment_id: result.enrollment_id },
-                        { navigation: false, focus: true, active: () => current() && selection === generation });
+                        { navigation: false, fromWaitlist: true, focus: true, active: () => current() && selection === generation });
                 });
                 root.replaceChildren(facts, ...(enrollment ? [node('p', {}, enrollment)] : []), node('p', {}, node('a', {
                     href: `${registration}#waitlist-${result.student_id}-${result.entry_id}`,
@@ -379,9 +402,10 @@ window.createWaitlistRequests = function (ui) {
         recover(student, back) {
             const work = start(student, back, t.find_saved_change); work?.s.begin(() => work.findSavedChange());
         },
-        place(student, section, back, owner = false, draft = null) {
+        place(student, section, back, owner = false, draft = null, expectedEntry = null, backLabel = t.back) {
             if (!id(section.id)) return;
-            const work = start(student, back, t.options); work?.s.begin(() => work.showPlace(section.id, undefined, owner, draft));
+            const work = start(student, back, t.options, null, backLabel);
+            work?.s.begin(() => work.showPlace(section.id, undefined, owner, draft, expectedEntry));
         },
     };
 };

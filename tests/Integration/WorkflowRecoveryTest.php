@@ -72,7 +72,10 @@ final class WorkflowRecoveryTest extends TestCase
         $campus->contacts->save('Latest', '00012345', '', 1);
         $latest = $s->sql->one($table, $key);
         $mode = $this->createStub(MaintenanceMode::class);
-        $mode->method('status')->willReturn(MaintenanceState::down(300, $s->clock->now()));
+        $maintenance = MaintenanceState::down(300, $s->clock->now());
+        $mode->method('status')->willReturnCallback(static function () use (&$maintenance): MaintenanceState {
+            return $maintenance;
+        });
         $repair = new \Infrastructure\Projection\SqlPersonProfileReconciliation(
             $s->sql,
             \EventStoreFixture::history($s->connection->queryBuilder()),
@@ -159,7 +162,12 @@ final class WorkflowRecoveryTest extends TestCase
         self::assertSame($projection, $s->sql->one('sis_persons', ['id' => $person->id->value]));
         self::assertSame($before, $journal());
         $restoredIdentifier = $s->sql->one('sis_person_identifiers', $key);
-        $latestPerson = $s->admissionsService()->updateInstitutionalId($person->id, null, $person->identityVersion);
+        $latestPerson = $s->admissionsService()->updateInstitutionalId(
+            $person->id,
+            null,
+            $person->identityVersion,
+            'Fictional ID correction.',
+        );
         $before = $journal();
         $s->sql->update('sis_person_identifiers', ['version' => $person->identityVersion], $key);
         $command->execute($identifierOptions + ['--restore-stale' => true, '--apply' => true]);
@@ -261,18 +269,34 @@ final class WorkflowRecoveryTest extends TestCase
         $canonicalOptions = array_replace($options, ['--person' => $other->id->value, '--component' => 'person']);
         $s->sql->execute('DELETE FROM sis_person_identifiers WHERE person_id = ?', [$other->id->value]);
         $s->sql->execute('DELETE FROM sis_persons WHERE id = ?', [$other->id->value]);
-        $command->execute($canonicalOptions);
+        self::assertSame(3, $command->execute($canonicalOptions));
         self::assertSame(['status' => 'missing_projection'], json_decode($command->getDisplay(), true));
         self::assertSame([], $s->sql->rows('sis_persons', $otherPersonKey));
+        $maintenance = MaintenanceState::up();
+        self::assertSame(1, $command->execute($canonicalOptions + ['--apply' => true]));
+        self::assertSame(['status' => 'maintenance_required'], json_decode($command->getDisplay(), true));
+        self::assertSame([], $s->sql->rows('sis_persons', $otherPersonKey));
+        self::assertSame([], $s->sql->rows('sis_person_identifiers', $otherKey));
+        self::assertSame($before, $journal());
+        $maintenance = MaintenanceState::down(300, $s->clock->now());
         $s->sql->update('sis_person_identifiers', ['institutional_id' => $otherIdentifier['institutional_id']], $key);
-        $command->execute($canonicalOptions + ['--apply' => true]);
+        self::assertSame(1, $command->execute($canonicalOptions + ['--apply' => true]));
         self::assertSame('not_verified', json_decode($command->getDisplay(), true)['status']);
         self::assertSame([], $s->sql->rows('sis_persons', $otherPersonKey));
         $s->sql->update('sis_person_identifiers', ['institutional_id' => $latestPerson->institutionalId->value], $key);
-        $command->execute($canonicalOptions + ['--apply' => true]);
+        self::assertSame(0, $command->execute($canonicalOptions + ['--apply' => true]));
         self::assertSame(['status' => 'restored'], json_decode($command->getDisplay(), true));
-        $command->execute($canonicalOptions);
+        $restoredIdentifier = $s->sql->one('sis_person_identifiers', $otherKey);
+        // The row key is generated locally. Only the link, institutional ID and version are historical facts.
+        self::assertSame($otherIdentifier['person_id'], $restoredIdentifier['person_id']);
+        self::assertSame($otherIdentifier['institutional_id'], $restoredIdentifier['institutional_id']);
+        self::assertSame($otherIdentifier['version'], $restoredIdentifier['version']);
+        self::assertEquals($other, $s->admissions->personByInstitutionalId($other->institutionalId));
+        self::assertSame(0, $command->execute($canonicalOptions));
         self::assertSame(['status' => 'ready'], json_decode($command->getDisplay(), true));
+        self::assertSame(0, $command->execute($canonicalOptions + ['--apply' => true]));
+        self::assertSame(['status' => 'ready'], json_decode($command->getDisplay(), true));
+        self::assertSame($restoredIdentifier, $s->sql->one('sis_person_identifiers', $otherKey));
         self::assertEquals($other, $s->admissions->person($other->id));
         self::assertSame($before, $journal());
     }
@@ -538,7 +562,7 @@ final class WorkflowRecoveryTest extends TestCase
         $r = $this->fixture;
         $s = $r->sis;
         $student = $s->student();
-        $section = $s->section(1, 1250);
+        $section = $s->section(1, 1250, $s->access->actor);
         $command = $this->registration($section->id, $student->id);
         $worker = $r->start('confirm_registration', $command, loseReply: true);
         $r->send($worker, 'go');
@@ -549,6 +573,14 @@ final class WorkflowRecoveryTest extends TestCase
         $accepted = $r->facts();
         $receipt = $this->confirmRegistration($command);
         self::assertSame($accepted, $r->facts());
+        $book = $s->gradebook();
+        $date = new \DateTimeImmutable('2026-08-11');
+        $task = new \Domain\Gradebook\Assignment(EntityId::generate(), $section->id, 'Fictional quiz', 1000, $date);
+        $book->addAssignment($task);
+        $book->score($task->id, $student->id, 0, 0, true, enrollmentId: $original->id);
+        $book->attendance($student->id, $section->id, $date, 'absent', enrollmentId: $original->id);
+        $earlierScore = $s->sql->one('sis_scores', ['enrollment_id' => $original->id->value]);
+        $earlierMark = $s->sql->one('sis_attendance', ['enrollment_id' => $original->id->value]);
         $drop = ['student' => $student->id->value, 'section' => $section->id->value,
             'review' => $s->drops->review($student->id, $section->id)];
         $this->confirmDrop($drop);
@@ -560,10 +592,20 @@ final class WorkflowRecoveryTest extends TestCase
         $this->confirmRegistration($new);
         $later = $s->registration->enrollment($student->id, $section->id);
         self::assertNotSame($original->id->value, $later->id->value);
+        $ungraded = $book->scorePage($student->id, $section->id)['items'][0];
+        self::assertFalse($ungraded['excused']);
+        self::assertNull($ungraded['earned_hundredths']);
+        self::assertSame([], $book->attendanceHistory($student->id, $section->id)['items']);
+        $book->score($task->id, $student->id, 900, 0, enrollmentId: $later->id);
+        $book->attendance($student->id, $section->id, $date, 'present', enrollmentId: $later->id);
         $beforeRetry = $r->facts();
         self::assertSame($receipt, $this->confirmRegistration($command));
         self::assertSame($beforeRetry, $r->facts());
         self::assertSame($later->id->value, $s->registration->enrollment($student->id, $section->id)->id->value);
+        self::assertSame($earlierScore, $s->sql->one('sis_scores', ['enrollment_id' => $original->id->value]));
+        self::assertSame($earlierMark, $s->sql->one('sis_attendance', ['enrollment_id' => $original->id->value]));
+        self::assertSame(900, $book->scores($student->id, $section->id)[0]['earned_hundredths']);
+        self::assertSame('present', $book->attendanceHistory($student->id, $section->id)['items'][0]['status']);
         self::assertSame(1250, $s->accounts->get($this->account($student->id))->balance()->minor);
     }
 

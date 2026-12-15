@@ -161,12 +161,13 @@ test('returning from a resulting enrollment refuses a mismatched waitlist reques
         enrollmentReads++;
         return route.fulfill({ json: { enrollment_id: enrollment, student_id: student, course_code: 'HIST.100',
             course_title: 'Fictional enrollment course', section_code: 'Fictional enrollment section',
-            term_code: 'FALL26', status: 'dropped', effective_at: '2026-11-25T12:00:00Z' } });
+            term_code: 'FALL26', label_source: 'observed', status: 'dropped', effective_at: '2026-11-25T12:00:00Z' } });
     });
     await page.goto(`/portal/student/${student}/waitlists/${exact}/`);
     const content = page.locator('#campus-service-content');
     await content.getByRole('link', { name: 'View resulting enrollment', exact: true }).press('Enter');
     await expect(content).toContainText('Course dropped');
+    await expect(content).toContainText('Section and term codes are from the first recorded update.');
     entry = id(301);
     await content.getByRole('button', { name: 'Back to waitlist request', exact: true }).press('Enter');
     await expect(content.getByRole('alert')).toBeFocused();

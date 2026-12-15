@@ -278,6 +278,13 @@ final class AttendanceReportTest extends TestCase
             ValidationException::class,
         );
         self::assertSame($marks, $s->sql->rows("sis_attendance"));
+        $s->service->register($student, $section);
+        self::assertSame([], $reports->preview($this->definition(), 0)["items"]);
+        $s->gradebook()->attendance($student, $section, new DateTimeImmutable("2026-08-11"), "present");
+        $live = $reports->preview($this->definition(), 0)["items"];
+        self::assertCount(1, $live);
+        self::assertSame("present", $live[0]["c3"]);
+        self::assertCount(2, $reports->run($id, 0)["items"]);
     }
 
     public function testGlobalSourceDutiesRemainNecessaryForOwnersFacultyAndSharedOrStaticReports(): void

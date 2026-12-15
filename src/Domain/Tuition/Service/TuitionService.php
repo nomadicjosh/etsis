@@ -304,6 +304,7 @@ final readonly class TuitionService
                 ),
             ];
         }
+        $account = $this->ledger->records->account($student->id, new EntityId($r['term_id']));
         $this->billScope($id, $mode, $actor);
         return [
             "id" => $id->value,
@@ -325,10 +326,7 @@ final readonly class TuitionService
             "pending_minor" => $pending["total_minor"],
             "adjustment_minor" => $pending["adjustment_minor"],
             "schedule_name" => $state["snapshot"]["definition"]["name"],
-            ...($mode === 'staff' ? ['account_id' => $this->ledger->records->account(
-                $student->id,
-                new EntityId($r['term_id'])
-            )['id'] ?? null] : []),
+            'account_id' => $account['id'] ?? null,
             "can_reprice" => $state["invoices"] === [],
             "invoices" => $invoices,
             "next_invoice_after" =>
@@ -568,6 +566,7 @@ final readonly class TuitionService
             "version" => $version,
             "definition" => $d,
             "reason" => $reason,
+            ...(in_array($action, ['invoice', 'reprice'], true) ? ['operation_id' => $claim['operation']] : []),
             "review_token" => $this->cipher->seal(
                 json_encode($claim, JSON_THROW_ON_ERROR),
             ),
@@ -619,6 +618,59 @@ final readonly class TuitionService
                 "The tuition source changed. Review again.",
             );
         }
+    }
+
+    public function billReceipt(EntityId $bill, EntityId $operation): ?array
+    {
+        $actor = $this->staff(true);
+        return $this->transactions->run(function () use ($actor, $bill, $operation): ?array {
+            [, $student, , $row, $root] = $this->lockedBill($bill);
+            $this->sameActor($actor, true);
+            $decision = $this->ledger->decisionEvidence($root, $bill, $operation, $actor, $this->evidence);
+            if ($decision === null) {
+                return null;
+            }
+            [$payload, $stored] = $decision;
+            $action = $payload['action'];
+            if (!in_array($action, ['invoice', 'reprice'], true)) {
+                return null;
+            }
+            $reprice = $action === 'reprice';
+            $this->sameActor($actor, true, $reprice);
+            $details = $payload['details'];
+            if ($reprice) {
+                $snapshot = $details['snapshot'];
+                $result = [
+                    'schedule_id' => $snapshot['schedule_id'],
+                    'schedule_event_id' => $snapshot['schedule_event_id'],
+                    'schedule_name' => $snapshot['definition']['name'],
+                ];
+            } else {
+                $invoice = $this->invoice(new EntityId($details['invoice_id']));
+                if (
+                    $invoice['bill_id'] !== $bill->value || $invoice['student_id'] !== $student->id->value
+                    || $invoice['term_id'] !== $row['term_id'] || $invoice['reference'] !== $details['reference']
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $result = [
+                    'invoice_id' => $invoice['id'],
+                    'reference' => $invoice['reference'],
+                    'total_minor' => $invoice['total_minor'],
+                    'currency' => $invoice['currency'],
+                ];
+            }
+            $this->billScope($bill, 'staff', $actor);
+            $this->sameActor($actor, true, $reprice);
+            return [
+                'bill_id' => $bill->value,
+                'student_id' => $student->id->value,
+                'term_id' => $row['term_id'],
+                'operation_id' => $operation->value,
+                'action' => $action,
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+            ] + $result;
+        });
     }
 
     public function confirm(string $token): array
@@ -931,10 +983,17 @@ final readonly class TuitionService
         ) {
             throw new CorruptHistoryException();
         }
-        $this->billScope($bill, $mode, $actor);
+        [, $student] = $this->billScope($bill, $mode, $actor);
+        if ($student->id->value !== $root->state()['student_id']) {
+            throw new CorruptHistoryException();
+        }
         return [
             "id" => $id->value,
             "bill_id" => $bill->value,
+            ...($mode === 'staff' ? [
+                'student_id' => $student->id->value,
+                'term_id' => $root->state()['term_id'],
+            ] : []),
             "reference" => $d["reference"],
             "issued_at" => $d["issued_at"],
             "due_on" => $d["due_on"],

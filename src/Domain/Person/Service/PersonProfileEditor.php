@@ -8,6 +8,8 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Person;
 use Domain\Person\Repository\PersonProfileRepository;
+use Domain\Person\ValueObject\ProfileCorrectionReason;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -33,13 +35,69 @@ final readonly class PersonProfileEditor
     ) {
     }
 
-    /** @return array{person: Person, revision: string} */
+    /** @return array{person: Person, revision: string, version: int} */
     public function view(EntityId $id): array
     {
         $this->access->requirePermission('sis:person:manage');
         $person = $this->people->person($id);
 
-        return ['person' => $person, 'revision' => $this->revision($person)];
+        $version = $this->history->verify($person);
+        return ['person' => $person, 'revision' => $this->revision($person, $version), 'version' => $version];
+    }
+
+    public function receipt(EntityId $id, int $version, #[\SensitiveParameter] ?array $submission = null): ?array
+    {
+        $actor = $this->access->requirePermission('sis:person:manage');
+        $owner = $this->people->person($id)->ownerUserId;
+        if ($owner === null) {
+            throw new AccessDeniedException('A linked account is required.');
+        }
+        $intent = null;
+        if ($submission !== null) {
+            foreach (['given_name', 'family_name', 'revision', 'reason'] as $field) {
+                if (!is_string($submission[$field] ?? null)) {
+                    throw new \InvalidArgumentException('Supply the original profile correction.');
+                }
+            }
+            if (!is_bool($submission['directory_restricted'] ?? null)) {
+                throw new \InvalidArgumentException('Supply the original directory decision.');
+            }
+            $intent = self::instruction(
+                $submission['revision'],
+                $submission['given_name'],
+                $submission['family_name'],
+                $submission['directory_restricted'],
+                ProfileCorrectionReason::normalize($submission['reason']),
+            );
+        }
+        return $this->accounts->update($owner, function () use ($id, $owner, $actor, $version, $intent): ?array {
+            $this->profiles->lock($id);
+            $current = $this->people->person($id);
+            if (
+                $current->ownerUserId?->value !== $owner->value
+                || $this->access->requirePermission('sis:person:manage')->value !== $actor->value
+            ) {
+                throw new AccessDeniedException('The profile editor or linked account changed.');
+            }
+            $receipt = $this->history->profileCorrection($current, $actor, $version, $intent);
+            if ($receipt !== null) {
+                $this->audit->record($actor, 'person.profile_correction_receipt', $id);
+            }
+            if ($this->access->requirePermission('sis:person:manage')->value !== $actor->value) {
+                throw new AccessDeniedException('The profile editor changed.');
+            }
+            return $receipt;
+        });
+    }
+
+    private static function instruction(
+        string $revision,
+        string $givenName,
+        string $familyName,
+        bool $restricted,
+        #[\SensitiveParameter] string $reason,
+    ): string {
+        return ProfileLedger::intent([$revision, trim($givenName), trim($familyName), $restricted, $reason]);
     }
 
     public function save(
@@ -51,20 +109,12 @@ final readonly class PersonProfileEditor
         #[\SensitiveParameter] string $reason,
     ): void {
         $actor = $this->access->requirePermission('sis:person:manage');
-        $reason = trim($reason);
-        if (
-            $reason === '' || !mb_check_encoding($reason, 'UTF-8') || mb_strlen($reason) > 1000
-            || preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $reason)
-        ) {
-            throw new \Domain\Shared\Exception\ValidationException([
-                ['field' => 'reason', 'message' => 'Enter a profile correction reason of 1–1,000 characters.'],
-            ]);
-        }
+        $reason = ProfileCorrectionReason::normalize($reason);
         $initial = $this->people->person($id);
         if ($initial->ownerUserId === null) {
             throw new \DomainException('A person must have a sign-in account.');
         }
-        $intent = ProfileLedger::intent([$revision, trim($givenName), trim($familyName), $restricted, $reason]);
+        $intent = self::instruction($revision, $givenName, $familyName, $restricted, $reason);
         $operation = ProfileLedger::operation($id, $actor, $intent);
         $this->transactions->run(function () use (
             $id,
@@ -89,7 +139,7 @@ final readonly class PersonProfileEditor
                 $intent,
                 $operation,
                 $reason,
-): void {
+            ): void {
                 $this->profiles->lock($id);
                 if ($this->access->requirePermission('sis:person:manage')->value !== $actor->value) {
                     throw new \Domain\Shared\Exception\AccessDeniedException('The profile editor changed.');
@@ -100,7 +150,7 @@ final readonly class PersonProfileEditor
                 $person = $this->people->person($id);
                 if (
                     $person->ownerUserId?->value !== $initial->ownerUserId->value
-                    || !hash_equals($this->revision($person), $revision)
+                    || !hash_equals($this->revision($person, $this->history->verify($person)), $revision)
                 ) {
                     throw new ConcurrentModificationException('Reload this person before saving.');
                 }
@@ -155,14 +205,14 @@ final readonly class PersonProfileEditor
         });
     }
 
-    private function revision(Person $person): string
+    private function revision(Person $person, int $version): string
     {
         return hash('sha256', json_encode(
             [$person->id->value, $person->ownerUserId?->value,
             $person->givenName,
                 $person->familyName,
                 $person->directoryRestricted,
-                $this->history->verify($person)],
+                $version],
             JSON_THROW_ON_ERROR
         ));
     }

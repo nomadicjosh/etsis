@@ -1,3 +1,4 @@
+const { recordAction } = require('./workspace-actions.cjs');
 const {expect}=require('@playwright/test');
 const {fixture:workspace,id}=require('./registration-eligibility-fixture.cjs');
 const section={id:id(1),section_code:'SCI.501.A',course_code:'SCI.501',title:'Fictional research',term_code:'26/FA'};
@@ -22,7 +23,7 @@ async function fixture(page,options={}){
         const url=new URL(route.request().url()),search=url.searchParams.get('q')||'',after=url.searchParams.get('after'),phase='sections';calls.push({phase,search,after});
         let result=(()=>{const matches=sections.filter(row=>(!after||row.id<after)&&(!search||`${row.title} ${row.course_code}`.includes(search))).sort((a,b)=>b.id.localeCompare(a.id));return{items:matches.slice(0,24),next_after:matches.length>24?matches[23].id:null};})();const gate=gates.get(phase);if(gate){gates.delete(phase);gate.arrive();await gate.waiting;}const status=faults.get(phase);faults.delete(phase);if(status)return route.fulfill({status,json:{error:'Fictional private section upstream payload.'}});const change=damage.get(phase);damage.delete(phase);if(change)result=change(result);await route.fulfill({json:result});
     });
-    await page.goto('/admin/workspace/students/');await page.getByRole('searchbox',{name:'Search this workspace',exact:true}).fill('Fictional');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Fictional Student',exact:true}).click();await page.getByRole('button',{name:'Review graduate-course approvals',exact:true}).click();
+    await page.goto('/admin/workspace/students/');await page.getByRole('searchbox',{name:'Search this workspace',exact:true}).fill('Fictional');await page.getByRole('button',{name:'Search',exact:true}).click();await page.getByRole('button',{name:'Fictional Student',exact:true}).click();await recordAction(page, 'Review graduate-course approvals');
     if(options.chooser)await expect(page.getByRole('button',{name:'SCI.501 · SCI.501.A · 26/FA — Fictional research',exact:true})).toBeVisible();
     if(!options.chooser){await page.getByRole('button',{name:'SCI.501 · SCI.501.A · 26/FA — Fictional research',exact:true}).click();if(!options.openingStatus)await expect(page.getByRole('region',{name:'Current graduate-course eligibility',exact:true})).toBeVisible();}
     return f;

@@ -58,7 +58,7 @@ $sis->access->actor = $sis->admissions->person($advisingStudent->personId)->owne
 $mine = $checkInPost('/portal/api/advising-appointments/calendar/', ['date' => $appointmentDay,
     'include_cancelled' => true]);
 $appointmentFile = $checkInPost('/portal/api/advising-appointments/export/', ['date' => $appointmentDay,
-    'include_cancelled' => true, 'owner_user_id' => $advisingActor->value]);
+    'include_cancelled' => true, 'revision' => $mine['revision'], 'owner_user_id' => $advisingActor->value]);
 if (
     !str_contains($appointmentFile['calendar'] ?? '', 'STATUS:CANCELLED')
     || !str_contains($appointmentFile['calendar'], 'CLASS:PRIVATE')
@@ -68,7 +68,9 @@ if (
 ) {
     throw new RuntimeException('The private advising export lost owner scope or exposed appointment details.');
 }
-$appointmentEmpty = $checkInPost('/portal/api/advising-appointments/export/', ['date' => $appointmentDay]);
+$emptyCalendar = $checkInPost('/portal/api/advising-appointments/calendar/', ['date' => $appointmentDay]);
+$appointmentEmpty = $checkInPost('/portal/api/advising-appointments/export/', ['date' => $appointmentDay,
+    'revision' => $emptyCalendar['revision']]);
 if (str_contains($appointmentEmpty['calendar'] ?? '', 'BEGIN:VEVENT')) {
     throw new RuntimeException('The advising export included an unrequested cancelled appointment.');
 }
@@ -77,8 +79,12 @@ if (count($mine['items']) !== 1 || $exact['items'][0]['status'] !== 'cancelled' 
     throw new RuntimeException('The exact finished owner appointment or independent calendar failed.');
 }
 $sis->access->actor = $advisingActor;
+$staffCalendar = $checkInPost('/portal/api/advising-appointments/calendar/', [
+    'date' => $appointmentDay, 'include_cancelled' => true,
+]);
 $staffAppointmentFile = $checkInPost('/portal/api/advising-appointments/export/', [
     'date' => $appointmentDay, 'include_cancelled' => true,
+    'revision' => $staffCalendar['revision'],
     'student_id' => $advisingStudent->id->value, 'pursuit_id' => $advisingPursuit,
 ]);
 if (str_contains($staffAppointmentFile['calendar'] ?? '', 'BEGIN:VEVENT')) {

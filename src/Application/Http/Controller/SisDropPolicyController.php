@@ -68,6 +68,20 @@ final readonly class SisDropPolicyController
         );
     }
 
+    public function receipt(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $term,
+        ?string $section = null,
+    ): ResponseInterface {
+        return new JsonResponse(
+            $this->service->receipt(
+                new EntityId($term),
+                FormInput::from($request)->id('publication_id'),
+                $section === null ? null : new EntityId($section),
+            ),
+        );
+    }
+
     public function history(
         ServerRequest $request,
         string $term,

@@ -3495,7 +3495,12 @@ final class AcademicAdmissionsRecoveryTest extends TestCase
         $definition[0]['points_milli'] = 4500;
         $latest = $s->gradeScale($definition);
         $programReceipt = $s->gradeScale($definition, $s->program);
-        $inherited = $service->review($s->program, null, 'Fictional return to institutional grading.');
+        $inherited = $service->review(
+            $s->program,
+            null,
+            'Fictional return to institutional grading.',
+            $service->view($s->program)['revision'],
+        );
         $inheritReceipt = $service->commit($s->program, $inherited['review_token']);
 
         $globalId = \Domain\Gradebook\Service\GradingScaleService::GLOBAL_ID;

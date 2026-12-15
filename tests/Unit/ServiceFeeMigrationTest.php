@@ -21,7 +21,7 @@ final class ServiceFeeMigrationTest extends TestCase
         $f = $c->sis;
         $student = $f->student();
         $f->service->register($student->id, $f->section(fee: 1000)->id);
-        $account = new EntityId($c->service->me()["accounts"][0]["id"]);
+        $account = new EntityId($c->service->accountOverview()["accounts"][0]["id"]);
         $c->checkout->checkout(EntityId::generate(), $account);
         $before = [];
         foreach (

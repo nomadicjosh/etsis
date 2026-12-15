@@ -5,7 +5,7 @@ const requestId = n => id(10 + n), studentId = n => id(n);
 const notice = page => page.getByRole('region', { name: 'Student directory privacy', exact: true });
 const drawer = page => page.locator('#drawer-body');
 
-async function fixture(page) {
+async function fixture(page, { paged = false } = {}) {
     const state = { calls: [], errors: [], sourceFailure: null, reviewFailure: null, commitFailure: null,
         sourceGate: null, reviewGate: null, commitGate: null, privacyGate: null, privacyFailure: null,
         sourceOverride: {}, reviewOverride: {}, resolved: false };
@@ -16,9 +16,13 @@ async function fixture(page) {
         state.calls.push({ path, data, csrf: request.headers()['x-csrf-token'] });
         let result = { items: [], next_after: null }, failure;
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path === '/sis/grade-changes/') result.items = (state.resolved ? [2] : [1, 2]).map(n => ({
-            id: requestId(n), institutional_id: `STUDENT-${n}`, course_code: `FICT.${n}`, before: 'B', proposed: 'A',
-        }));
+        else if (path === '/sis/grade-changes/') {
+            result.items = (state.resolved || data.after ? [2] : paged ? [1] : [1, 2]).map(n => ({
+                id: requestId(n), student_id: studentId(n), institutional_id: `STUDENT-${n}`,
+                course_code: `FICT.${n}`, before: 'B', proposed: 'A',
+            }));
+            if (paged && !data.after && !state.resolved) result.next_after = requestId(1);
+        }
         else if (path === '/sis/grade-change-policy/') result = { mode: 'approval', revision: 1 };
         else if (path.endsWith('/directory-privacy/')) {
             const student = path.split('/')[3], n = student === studentId(1) ? 1 : 2;
@@ -80,6 +84,29 @@ async function cleared(page) {
     await expect(page.getByRole('textbox', { name: 'Reason for decision', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Confirm decision', exact: true })).toHaveCount(0);
 }
+
+test('pending grade corrections check only the selected student and clear the notice on paging', async ({ page }) => {
+    const state = await fixture(page, { paged: true });
+    const first = page.getByRole('button', { name: 'Check directory privacy for STUDENT-1' });
+    await expect(first).toBeVisible();
+    expect(state.calls.filter(call => call.path.endsWith('/directory-privacy/'))).toHaveLength(0);
+    await first.press('Enter');
+    await expect(notice(page)).toContainText('STUDENT-1');
+    await page.getByRole('button', { name: 'Close privacy notice' }).click();
+    await expect(first).toBeFocused();
+    await first.click();
+    await expect(notice(page)).toContainText('STUDENT-1');
+    await page.getByRole('button', { name: 'Next page' }).click();
+    const second = page.getByRole('button', { name: 'Check directory privacy for STUDENT-2' });
+    await expect(second).toBeVisible();
+    await expect(notice(page)).toHaveCount(0);
+    await second.click();
+    await expect(notice(page)).toContainText('STUDENT-2');
+    await page.getByRole('button', { name: 'Review request', exact: true }).click();
+    await expect(drawer(page)).toContainText('Private fictional request 2');
+    await expect(notice(page)).toContainText('STUDENT-2');
+    expect(state.errors).toEqual([]);
+});
 
 test('independent grade review, revised decisions and exact retry retain the correct current privacy notice', async ({ page }) => {
     const state = await fixture(page); await open(page);

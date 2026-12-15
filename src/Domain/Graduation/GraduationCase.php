@@ -108,6 +108,10 @@ final class GraduationCase extends EventSourcedAggregate
             "actor" => $stored->context->actor->value,
             "action" => $p["action"],
             "operation_id" => $p["decision_id"],
+            "version" => $event->playhead(),
+            ...($p['action'] === 'confer' ? [
+                'evaluation_version' => $this->receipts[$details['eligibility_id']]['version'],
+            ] : []),
         ];
     }
 

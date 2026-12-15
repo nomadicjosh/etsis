@@ -14,8 +14,12 @@ use SisFixture;
 /** Canonical fictional office/advisor accounts only; every advising outcome belongs to the browser. */
 final class StudentAdvisingJourneySetup
 {
-    public static function create(SisFixture $sis, EntityId $student): array
-    {
+    public static function create(
+        SisFixture $sis,
+        EntityId $student,
+        bool $retainedLoad = false,
+        bool $directoryPrivacy = false,
+    ): array {
         $accounts = $sis->registrationService();
         $advisor = $accounts->register(
             EntityId::generate(),
@@ -36,7 +40,11 @@ final class StudentAdvisingJourneySetup
             ));
         }
         $roles->assign(GrantKind::UserRole, $advisor->ownerUserId, $facultyId, true);
-        foreach (['sis:advising:appointments:manage', 'sis:advising:checkin'] as $duty) {
+        $duties = ['sis:advising:appointments:manage', 'sis:advising:checkin'];
+        if ($directoryPrivacy) {
+            $duties[] = 'sis:student:read';
+        }
+        foreach ($duties as $duty) {
             $permission = $sis->sql->rows('sis_access_permissions', ['name' => $duty], 1)[0];
             $roles->assign(GrantKind::UserPermission, $advisor->ownerUserId, new EntityId($permission['id']), true);
         }
@@ -52,7 +60,23 @@ final class StudentAdvisingJourneySetup
         StudentJourneyStaffSetup::grant($sis, [
             'admin:dashboard', 'sis:student:read', 'sis:advising:manage',
             'sis:advising:appointments:manage', 'sis:advising:appointments:correct', 'sis:advising:checkin',
+            ...($retainedLoad ? ['sis:load:policy', 'sis:load:determine'] : []),
         ]);
+        if ($retainedLoad) {
+            $policy = $sis->loadPolicies();
+            $review = $policy->review(null, ['bands' => [
+                ['code' => 'PART', 'label' => 'Fictional part time', 'min_credits_milli' => 0],
+                ['code' => 'FULL', 'label' => 'Fictional full time', 'min_credits_milli' => 3000],
+            ]], $policy->view()['revision'], 'Fictional advising load policy.');
+            $policy->publish(
+                null,
+                new EntityId($review['operation_id']),
+                $review['definition'],
+                $review['revision'],
+                $review['reason'],
+                $review['review_token'],
+            );
+        }
         return ['pursuit' => $sis->workPursuits()->activePursuit($student)->value,
             'advisor_person' => $advisor->id->value, 'advisor_user' => $advisor->ownerUserId->value,
             'checked_authority' => true];

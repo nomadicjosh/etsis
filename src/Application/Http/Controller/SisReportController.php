@@ -67,7 +67,12 @@ final readonly class SisReportController
 
     public function export(ServerRequest $request, string $id): ResponseInterface
     {
-        $page = $this->service->export(new EntityId($id), FormInput::from($request)->optionalId('after'));
+        $input = FormInput::from($request);
+        $page = $this->service->export(
+            new EntityId($id),
+            $input->optionalText('export_revision', 64) ?? '',
+            $input->optionalId('after'),
+        );
         $csv = Writer::fromString();
         $csv->setEscape('');
         $escape = new EscapeFormula("'", [' ', "\n"]);

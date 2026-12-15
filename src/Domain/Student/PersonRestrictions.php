@@ -19,6 +19,8 @@ final class PersonRestrictions extends EventSourcedAggregate
     public const int MAX_EVENTS = 5000;
     /** @var array<string,Restriction> */
     private array $restrictions = [];
+    /** @var array<string,true> Only explicit placements establish origin, independent of later office changes. */
+    private array $placements = [];
     /** @var array<string,string> Recorded current office; an explicit handoff preserves preceding ownership. */
     private array $offices = [];
     private ?string $lastOperation = null;
@@ -118,6 +120,9 @@ final class PersonRestrictions extends EventSourcedAggregate
                 }
             }
             $this->restrictions[$hold->id->value] = $hold;
+            if ($p['action'] === 'placed') {
+                $this->placements[$hold->id->value] = true;
+            }
             if ($p['action'] !== 'observed') {
                 $office = $p['authority']['office_id'];
                 if (isset($this->offices[$hold->id->value]) && $this->offices[$hold->id->value] !== $office) {
@@ -176,6 +181,11 @@ final class PersonRestrictions extends EventSourcedAggregate
         }
         $this->offices[$id] = $p['to_authority']['office_id'];
         $this->lastOperation = $p['operation_id'];
+    }
+
+    public function hasPlacement(EntityId $id): bool
+    {
+        return isset($this->placements[$id->value]);
     }
 
     public function lastOperation(): ?string

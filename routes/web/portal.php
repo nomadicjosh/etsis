@@ -18,6 +18,7 @@ return static function (Psr7Router $router): void {
     $agreements = \Application\Http\Controller\EnrollmentAgreementController::class;
     $router->get('/portal/api/agreements/', [$agreements, 'ownerHome']);
     $router->get('/portal/api/students/{student}/agreements/', [$agreements, 'ownerListing']);
+    $router->post('/portal/api/students/{student}/agreements/receipt/', [$agreements, 'ownerReceipt']);
     $router->post('/portal/api/agreements/review/', [$agreements, 'ownerReview']);
     $router->post('/portal/api/agreements/confirm/', [$agreements, 'ownerConfirm']);
     $router->get('/portal/api/agreements/{id}/copy/{kind}/', [$agreements, 'ownerCopy']);
@@ -57,6 +58,9 @@ return static function (Psr7Router $router): void {
     $router
         ->map(['POST'], '/portal/api/person/photo/confirm/', [$photos, 'confirm'])
         ->name('portal.person.photo.confirm');
+    $router
+        ->map(['POST'], '/portal/api/person/photo/receipt/', [$photos, 'receipt'])
+        ->name('portal.person.photo.receipt');
     /** @var Psr7Router&Mappable $router */
     $aid = \Application\Http\Controller\AidController::class;
     $sapOutcomes = \Application\Http\Controller\SapOutcomeController::class;
@@ -109,6 +113,8 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/portal/api/aid/accounts/{account}/', [$aid, 'ownerPackages'])->name('portal.aid.packages');
     $router->map(['GET'], '/portal/api/aid/packages/{id}/', [$aid, 'ownerShow'])->name('portal.aid.show');
     $router->map(['POST'], '/portal/api/aid/packages/{id}/review/', [$aid, 'ownerReview'])->name('portal.aid.review');
+    $router->map(['POST'], '/portal/api/aid/accounts/{account}/receipt/', [$aid, 'ownerReceipt'])
+        ->name('portal.aid.receipt');
     $router->map(['POST'], '/portal/api/aid/confirm/', [$aid, 'ownerConfirm'])->name('portal.aid.confirm');
     $websiteForms = \Application\Http\Controller\WebsiteFormController::class;
     $router->get('/portal/api/website-forms/{page}/{form}/prepare/', [$websiteForms, 'prepare'])
@@ -183,6 +189,8 @@ return static function (Psr7Router $router): void {
     $graduateApproval = \Application\Http\Controller\SisGraduateApprovalController::class;
     $router->post('/portal/api/students/{student}/graduate-courses/{section}/current/', [$graduateApproval, 'view'])
         ->name('portal.graduate.current');
+    $router->post('/portal/api/students/{student}/graduate-courses/{section}/receipt/', [$graduateApproval, 'receipt'])
+        ->name('portal.graduate.receipt');
     $router->post('/portal/api/students/{student}/graduate-courses/{section}/review/', [$graduateApproval, 'review'])
         ->name('portal.graduate.review');
     $router->post('/portal/api/students/{student}/graduate-courses/{section}/confirm/', [$graduateApproval, 'confirm'])
@@ -195,6 +203,9 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/api/students/{student}/enrollment-outcomes/{enrollment}/', [
         $enrollmentUpdates, 'ownerOutcome',
     ])->name('portal.enrollment.outcome');
+    $router->get('/portal/api/students/{student}/enrollment-outcomes/{enrollment}/closure-charge/', [
+        \Application\Http\Controller\SisRegistrationController::class, 'ownerClosureCharge',
+    ])->name('portal.enrollment.closure-charge');
     $router->get('/portal/api/enrollment-updates/', [$enrollmentUpdates, 'page']);
     $router->post('/portal/api/enrollment-updates/{id}/read/', [$enrollmentUpdates, 'read']);
     $router->post('/portal/api/enrollment-updates/{id}/delete/', [$enrollmentUpdates, 'delete']);
@@ -214,8 +225,11 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/api/announcements/{id}/', [$announcements, 'detail'])->name('portal.announcements.detail');
     $router->post('/portal/api/announcements/{id}/read/', [$announcements, 'read'])
         ->name('portal.announcements.read');
+    $contactReceipts = \Application\Http\Controller\ContactChangeReceiptController::class;
+    $router->post('/portal/api/contact-receipts/', [$contactReceipts, 'mine']);
     $profileRequests = \Application\Http\Controller\ProfileUpdateRequestController::class;
     $router->get('/portal/api/profile-update-requests/', [$profileRequests, 'mine']);
+    $router->post('/portal/api/profile-update-requests/receipts/', [$profileRequests, 'mineReceipts']);
     $router->get('/portal/api/profile-update-requests/identity/', [$profileRequests, 'mineIdentity']);
     $router->post('/portal/api/profile-update-requests/{requestId}/respond/', [$profileRequests, 'respond']);
     $revisions = \Application\Http\Controller\ApplicationRevisionController::class;
@@ -223,6 +237,7 @@ return static function (Psr7Router $router): void {
     $router->get('/portal/api/applications/{id}/change-requests/', [$changes, 'mine']);
     $router->post('/portal/api/applications/{id}/change-requests/request/', [$changes, 'request']);
     $router->post('/portal/api/applications/{id}/change-requests/cancel/', [$changes, 'cancel']);
+    $router->post('/portal/api/applications/{id}/change-requests/receipts/', [$changes, 'receiptsMine']);
     $dropPlans = \Application\Http\Controller\SisCourseDropPlanController::class;
     $router->post('/portal/api/drop-plan/choices/', [$dropPlans, 'ownerChoices']);
     $router->post('/portal/api/drop-plan/review/', [$dropPlans, 'ownerReview']);
@@ -231,6 +246,7 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/portal/api/applications/{id}/answers/', [$revisions, 'mine']);
     $router->map(['POST'], '/portal/api/applications/{id}/answers/review/', [$revisions, 'reviewMine']);
     $router->map(['POST'], '/portal/api/applications/{id}/answers/commit/', [$revisions, 'commitMine']);
+    $router->map(['POST'], '/portal/api/applications/{id}/answers/receipt/', [$revisions, 'receiptMine']);
     $withdrawals = \Application\Http\Controller\AdmissionWithdrawalController::class;
     $router->map(['GET'], '/portal/api/applications/{id}/withdrawal/', [$withdrawals, 'mine']);
     $router->map(['POST'], '/portal/api/applications/{id}/withdrawal/review/', [$withdrawals, 'reviewMine']);
@@ -240,6 +256,11 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/portal/api/applications/{id}/offer/review/', [$offers, 'reviewMine']);
     $router->map(['POST'], '/portal/api/applications/{id}/offer/commit/', [$offers, 'commitMine']);
     $router->map(['GET'], '/portal/api/applications/{application}/documents/', [Documents::class, 'listingMine']);
+    $router->map(
+        ['POST'],
+        '/portal/api/applications/{application}/documents/receipt/',
+        [Documents::class, 'receiptMine'],
+    );
     $router->map(['POST'], '/portal/api/applications/{application}/documents/', [Documents::class, 'uploadMine']);
     $router->map(
         ['GET'],
@@ -262,6 +283,7 @@ return static function (Psr7Router $router): void {
         ->name('portal.admissionsupdates.delete');
     $router->map(['GET'], '/portal/api/applications/{id}/next-steps/', [Casework::class, 'applicant'])
         ->name('portal.application.nextsteps');
+    $router->post('/portal/api/education/receipt/', [Education::class, 'mineReceipt']);
     $router->map(['GET'], '/portal/api/education/', [Education::class, 'mine'])->name('portal.education');
     $router->map(['POST'], '/portal/api/education/', [Education::class, 'saveMine'])->name('portal.education.save');
     $router->map(['GET'], '/portal/api/addresses/', [Addresses::class, 'mine'])
@@ -316,7 +338,7 @@ return static function (Psr7Router $router): void {
         ->name('portal.transcripts.request-status');
     $router->get('/portal/student/coursework/{section}/', [Portal::class, 'courseworkPage'])
         ->name('portal.coursework.section');
-    $router->get('/portal/api/coursework/{section}/', [Portal::class, 'sectionCoursework'])
+    $router->map(['GET', 'POST'], '/portal/api/coursework/{section}/', [Portal::class, 'sectionCoursework'])
         ->name('portal.coursework.read');
     $router->get('/portal/student/{student}/enrollments/{enrollment}/', [Portal::class, 'enrollmentOutcome'])
         ->name('portal.enrollment.status');
@@ -362,6 +384,8 @@ return static function (Psr7Router $router): void {
     $router
         ->map(["GET"], "/portal/api/campus-news/", [Portal::class, "campusNews"])
         ->name("portal.campus.news");
+    $router->get('/portal/api/campus-news/{code}/', [Portal::class, 'campusArticle'])
+        ->name('portal.campus.article');
     $router->map(["GET"], "/portal/api/courses/", [Portal::class, "courses"])->name("portal.catalog");
     $load = \Application\Http\Controller\SisEnrollmentLoadController::class;
     $router->map(['POST'], '/portal/api/students/{student}/programs/{pursuit}/load/determinations/', [
@@ -370,6 +394,13 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/portal/api/advising/students/{student}/programs/{pursuit}/load/determinations/', [
         $load, 'advisorRecords',
     ]);
+    $router->get('/portal/api/students/{student}/programs/{pursuit}/load/terms/{term}/determinations/{reference}/', [
+        $load, 'ownerDetermination',
+    ]);
+    $router->get(
+        '/portal/api/advising/students/{student}/programs/{pursuit}/load/terms/{term}/determinations/{reference}/',
+        [$load, 'advisorDetermination'],
+    );
     $router->map(['POST'], '/portal/api/students/{student}/programs/{pursuit}/load/terms/', [
         $load, 'ownerTerms',
     ])->name('owner.load.terms');
@@ -387,6 +418,9 @@ return static function (Psr7Router $router): void {
         $standing, 'owner',
     ])
         ->name('portal.standing.owner');
+    $router->get('/portal/api/students/{student}/programs/{pursuit}/standing/decisions/{reference}/', [
+        $standing, 'ownerDecision',
+    ]);
     $router->map(['POST'], '/portal/api/advising/students/{student}/programs/{pursuit}/standing/', [
         $standing, 'advisor',
     ])
@@ -395,10 +429,13 @@ return static function (Psr7Router $router): void {
     $router->map(['POST'], '/portal/api/advising-availability/{action}/', [$availability, 'mine'])
         ->name('advising.availability.mine');
     $appointments = \Application\Http\Controller\AdvisingAppointmentController::class;
-    $router->get('/portal/api/students/{student}/programs/{pursuit}/appointments/{appointment}/receipts/{reference}/', [
-        $appointments, 'ownerReceipt',
-    ])->name('owner.appointments.receipt');
-    $router->get(
+    $router->map(
+        ['GET', 'POST'],
+        '/portal/api/students/{student}/programs/{pursuit}/appointments/{appointment}/receipts/{reference}/',
+        [$appointments, 'ownerReceipt']
+    )->name('owner.appointments.receipt');
+    $router->map(
+        ['GET', 'POST'],
         '/portal/api/advising/students/{student}/programs/{pursuit}/appointments/{appointment}/receipts/{reference}/',
         [$appointments, 'advisorReceipt']
     )->name('advisor.appointments.receipt');
@@ -470,6 +507,9 @@ return static function (Psr7Router $router): void {
         ->name('advisor.checkins.act');
     $advising = \Application\Http\Controller\SisAdvisingController::class;
     $router->map(['POST'], '/portal/api/advising/', [$advising, 'mine'])->name('portal.advising.mine');
+    $router->get('/portal/api/advising/students/{student}/programs/{pursuit}/directory-privacy/', [
+        $advising, 'directoryPrivacy',
+    ])->name('portal.advising.directory_privacy');
     $router->map(
         ['POST'],
         '/portal/api/advising/students/{student}/programs/{pursuit}/progress/',
@@ -516,6 +556,8 @@ return static function (Psr7Router $router): void {
     $plans = \Application\Http\Controller\PaymentPlanController::class;
     $router->map(['POST'], '/portal/api/tuition/plans/bills/{id}/request/', [$plans, 'submitRequest'])
         ->name('portal.tuition.plans.request');
+    $router->map(['POST'], '/portal/api/tuition/plans/bills/{id}/receipt/', [$plans, 'ownerReceipt'])
+        ->name('portal.tuition.plans.receipt');
     $router->map(['GET'], '/portal/api/tuition/plans/bills/{id}/', [$plans, 'ownerShow'])
         ->name('portal.tuition.plans.ownerShow');
     $refunds = \Application\Http\Controller\TuitionRefundController::class;
@@ -583,7 +625,7 @@ return static function (Psr7Router $router): void {
         ->map(["GET"], "/portal/api/students/{id}/transcript/", [Portal::class, "transcript"])
         ->name("portal.transcript");
     $router
-        ->map(["GET"], "/portal/api/students/{id}/sections/{section}/scores/", [Portal::class, "scores"])
+        ->map(["POST"], "/portal/api/students/{id}/sections/{section}/scores/", [Portal::class, "scores"])
         ->name("portal.scores");
     $router->map(['GET'], '/portal/api/accounts/context/', [Portal::class, 'accountOverview'])
         ->name('portal.accountOverview');
@@ -593,6 +635,24 @@ return static function (Psr7Router $router): void {
     $router
         ->map(["POST"], "/portal/api/transcripts/", [Portal::class, "requestTranscript"])
         ->name("portal.transcript.request");
+    $router->get('/portal/api/student-links/', [Portal::class, 'studentLinks'])
+        ->name('portal.student.links');
+    $router->get('/portal/api/registration-context/', [Portal::class, 'registrationContext'])
+        ->name('portal.registration.context');
+    $router->post('/portal/api/registered-sections/', [Portal::class, 'registeredSections'])
+        ->name('portal.registration.sections');
+    $router->post('/portal/api/coursework-choices/', [Portal::class, 'courseworkChoices'])
+        ->name('portal.grades.choices');
+    $router->get('/portal/api/grade-context/', [Portal::class, 'gradeContext'])
+        ->name('portal.grades.context');
+    $router->get('/portal/api/profile-context/', [Portal::class, 'profileContext'])
+        ->name('portal.profile.context');
+    $router->get('/portal/api/transcript-context/', [Portal::class, 'transcriptContext'])
+        ->name('portal.transcripts.context');
+    $router->get('/portal/api/transcripts/', [Portal::class, 'ownerTranscripts'])
+        ->name('portal.transcripts.owner');
+    $router->post('/portal/api/transcripts/receipt/', [Portal::class, 'transcriptReceipt'])
+        ->name('portal.transcript.receipt');
     $router
         ->map(["GET"], "/portal/api/transcripts/{id}/", [Portal::class, "transcriptRequest"])
         ->name("portal.transcript.show");

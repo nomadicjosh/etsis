@@ -47,6 +47,40 @@ final class InstitutionalAidTest extends TestCase
         $f->service->fund($f->fund);
     }
 
+    public function testPublicationReceiptRetainsAnEarlierLiabilityAndRequiresCurrentManagementAuthority(): void
+    {
+        $f = new AidFixture();
+        $input = $f->fundInput;
+        $input['name'] = 'Fictional annual grant';
+        $review = $f->service->reviewFund($f->fund, 1, $input, 'Private review reason.');
+        $operation = new EntityId($review['operation_id']);
+        self::assertNull($f->service->publicationReceipt($operation));
+        $f->service->confirm($review['review_token']);
+        $input['active'] = false;
+        $later = $f->service->reviewFund($f->fund, 2, $input, 'Fictional retirement.');
+        $f->service->confirm($later['review_token']);
+        $digest = \EventStoreFixture::historyDigest($f->g->sis->sql);
+        $receipt = $f->service->publicationReceipt($operation);
+        self::assertSame(2, $receipt['version']);
+        self::assertSame(
+            \Domain\Finance\ValueObject\LedgerSchema::hash($review['definition']),
+            \Domain\Finance\ValueObject\LedgerSchema::hash($receipt['definition'])
+        );
+        self::assertArrayNotHasKey('actor_id', $receipt);
+        self::assertArrayNotHasKey('reason', $receipt);
+        self::assertFalse($f->service->fund($f->fund)['definition']['active']);
+        self::assertSame($digest, \EventStoreFixture::historyDigest($f->g->sis->sql));
+        $permission = $f->g->sis->sql->one('sis_access_permissions', ['name' => 'sis:aid:manage']);
+        $f->g->roles->assign(
+            \Domain\Access\Enum\GrantKind::UserPermission,
+            $f->staff,
+            new EntityId($permission['id']),
+            false
+        );
+        $this->expectException(\Domain\Shared\Exception\AccessDeniedException::class);
+        $f->service->publicationReceipt($operation);
+    }
+
     public function testStudentAcceptancePrecedesAtomicDisbursementAndSourceLinkedReturn(): void
     {
         $f = new AidFixture();
@@ -60,6 +94,8 @@ final class InstitutionalAidTest extends TestCase
         );
         $f->accept($id);
         $r = $f->disbursement($id);
+        $operationId = new EntityId($r['operation_id']);
+        self::assertNull($f->service->packageReceipt($f->account, $operationId, 'staff'));
         $paid = $f->service->confirm($r["review_token"]);
         self::assertSame(3, $paid["version"]);
         $account = $s->accounts->get(new AccountId($f->account->value));
@@ -98,6 +134,33 @@ final class InstitutionalAidTest extends TestCase
             $s->accounts->get(new AccountId($f->account->value))->balance()
                 ->minor,
         );
+        $line = $r['definition']['lines'][0];
+        $source = new AidReceipt([
+            'package_id' => $id->value,
+            'event_id' => $paid['event_id'],
+            'fund_id' => $line['fund_id'],
+            'minor' => $line['minor'],
+            'currency' => 'USD',
+            'liability' => $line['fund']['liability'],
+        ]);
+        $returnId = new EntityId($returned['event_id']);
+        self::assertTrue($account->matchesAidPosting($source, null));
+        self::assertFalse($account->matchesAidPosting($source, $returnId));
+        $after = $s->accounts->get(new AccountId($f->account->value));
+        self::assertTrue($after->matchesAidPosting($source, $returnId));
+        self::assertFalse($after->matchesAidPosting($source, new EntityId($paid['event_id'])));
+        $wrong = new AidReceipt(['event_id' => $returned['event_id']] + $source->facts);
+        self::assertFalse($after->matchesAidPosting($wrong, $returnId));
+        $original = $f->service->packageReceipt($f->account, $operationId, 'staff');
+        self::assertSame('disbursed', $original['status']);
+        self::assertSame($paid['version'], $original['version']);
+        self::assertSame(3000, $original['total_minor']);
+        self::assertArrayNotHasKey('reason', $original);
+        $returnReceipt = $f->service->packageReceipt($f->account, new EntityId($review['operation_id']), 'staff');
+        self::assertSame('returned', $returnReceipt['status']);
+        $f->asOwner();
+        self::assertNull($f->service->packageReceipt($f->account, $operationId, 'owner'));
+        $f->asStaff();
         self::assertSame($paid, $f->service->confirm($r["review_token"]));
         self::assertSame(
             "returned",
@@ -110,6 +173,9 @@ final class InstitutionalAidTest extends TestCase
         $f = new AidFixture();
         $offer = $f->offer();
         $id = new EntityId($offer["id"]);
+        $packages = $f->service->packages($f->account);
+        self::assertSame($f->student->value, $packages["student_id"]);
+        self::assertSame($packages["student_id"], $packages["items"][0]["definition"]["student_id"]);
         try {
             $f->service->reviewAction($id, 1, "accept", "Staff proxy attempt.");
             self::fail("Staff accepted for the owner.");
@@ -118,6 +184,8 @@ final class InstitutionalAidTest extends TestCase
         }
         $f->asOwner();
         $owner = $f->service->show($id, "owner");
+        self::assertArrayNotHasKey("student_id", $f->service->packages($f->account, "owner"));
+        self::assertArrayNotHasKey("student_id", $owner["definition"]);
         $json = json_encode($owner, JSON_THROW_ON_ERROR);
         foreach (
             ["liability", "fund_event_id", "assessed institutional", "actor_id"] as $private

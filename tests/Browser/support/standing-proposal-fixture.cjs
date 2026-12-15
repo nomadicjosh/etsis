@@ -92,7 +92,8 @@ async function fixture(page) {
             state.lastAssessment = data.term_id ? { basis: 'term', term_code: state.terms.find(t => t.id === data.term_id).code } : { basis: 'cumulative' };
             state.lastLoad = data.load_id ? { record_id: data.load_id, term_code: 'TERM.0', determined_on: '2026-05-01',
                 credits_milli: state.loadCredits ?? 12000, classification: state.loadClassification === undefined ? { code: 'FULL', label: 'Fictional full time' } : state.loadClassification } : null;
-            result = { ...(state.lastLoad ? { load: state.lastLoad } : {}), standing: { ...definitions[1], definition_id: definitions[1].id },
+            result = { student_id: id(1), pursuit_id: id(3),
+                ...(state.lastLoad ? { load: state.lastLoad } : {}), standing: { ...definitions[1], definition_id: definitions[1].id },
             scope: state.proposalScope || { kind: 'institution' }, assessment: state.lastAssessment, gpa_milli: 2000, gpa_credits_milli: 3000, as_of: '2026-11-25', policy_version: 1, policy_publication_id: id(20),
             proposal: { ...(data.load_id ? { load_id: data.load_id } : {}), ...(data.term_id ? { term_id: data.term_id } : {}), period_id: id(state.sequence++), revision: 'b'.repeat(64), token: 'fictional-proposal-proof' } };
         }
@@ -110,13 +111,16 @@ async function fixture(page) {
         } else if (path.endsWith('/standing/commit/')) {
             if (!state.standingReceipts.has(data.operation_id)) {
                 state.rows = data.rows; state.historyAssessment = state.lastAssessment; state.historyLoad = state.lastLoad;
+                state.historyPeriod = data.proposal?.period_id;
                 state.standingReceipts.set(data.operation_id, { status: 'updated', operation_id: data.operation_id, version: state.standingReceipts.size + 1 });
             }
             result = state.standingReceipts.get(data.operation_id);
             if (state.standingLost) { state.standingLost = false; return route.abort('failed'); }
         }
         else if (path.endsWith('/standing/history/')) result = state.historyPage ? state.historyPage(data) : { items: [{ version: 1, rows: state.rows, reason: 'Fictional accepted decision.', recorded_at: '2026-11-25T10:00:00Z',
-            proposal: { ...(state.historyLoad ? { load: state.historyLoad } : {}), scope: state.historyScope, assessment: state.historyAssessment, gpa_milli: 2000, gpa_credits_milli: 3000, as_of: '2026-11-25', policy_version: 1 } }], next_cursor: null };
+            proposal: { period_id: state.historyPeriod, ...(state.historyLoad ? { load: state.historyLoad } : {}),
+                scope: state.historyScope, assessment: state.historyAssessment, gpa_milli: 2000, gpa_credits_milli: 3000,
+                as_of: '2026-11-25', policy_version: 1 } }], next_cursor: null };
         else if (path.endsWith('/degree-requirements/progress/')) result = { status: 'needs_selection' };
         if (state.many === stage) {
             const next = id(data.after ? Number(data.after) + 1 : 1000);

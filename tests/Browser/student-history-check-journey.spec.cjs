@@ -23,3 +23,41 @@ test('acknowledged account check retries only its receipt read and genuine audit
     let release,arrive;const gate=new Promise(r=>{release=r;}),requested=new Promise(r=>{arrive=r;});let reads=0;await office.route('**/history-checks/account/**/history/',async route=>{if(++reads===1){const response=await route.fetch();expect(response.status()).toBe(200);arrive();await gate;return route.fulfill({response});}await route.continue();});await button(office,'Refresh previous checks').click();await requested;await page.request.post('/fixture/history-check-authority/?duty=audit');await button(office,'Refresh previous checks').click();await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');release();await expect(current(office)).toHaveCount(0);await expect(history(office)).toHaveCount(0);expect(await facts(page)).toEqual(removed);await button(office,'Back to record').click();await expect(current(office)).toHaveCount(0);
     await page.request.post('/fixture/history-check-authority/?duty=audit&restore=1');await open(state,'account');await expect(current(office)).toBeEmpty();expect((await json(office,base+'history/',{})).items).toHaveLength(2);expect(await facts(page)).toEqual(removed);
 });
+
+test('an account directory restriction follows the verified term account through a history check', async ({ page }) => {
+    test.setTimeout(150000);
+    const { office, ids } = await setup(page);
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    const before = await facts(page);
+    const reads = [];
+    office.on('request', request => {
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith('/directory-privacy/')) reads.push(path);
+    });
+    await office.goto('/admin/workspace/accounts/');
+    const results = office.locator('#directory-results');
+    const check = results.getByRole('button', { name: /^Check directory privacy for Fictional Browser Student/ });
+    await expect(check).toBeVisible();
+    expect(reads).toEqual([]);
+    const restricted = root => expect(root.getByRole('region', { name: 'Student directory privacy' }))
+        .toContainText('FERPA directory restriction recorded');
+    await check.press('Enter');
+    await restricted(results);
+    await button(office, 'Fictional Browser Student').press('Enter');
+    const drawer = office.locator('#drawer-body');
+    await restricted(drawer);
+    await expect(results.getByRole('region', { name: 'Student directory privacy' })).toHaveCount(0);
+    await button(office, 'Check account history').press('Enter');
+    await restricted(drawer);
+    await expect(button(office, 'Run history check')).toBeEnabled();
+    await button(office, 'Run history check').press('Enter');
+    await expect(current(office)).toContainText('Verified within this check');
+    await restricted(drawer);
+    expect(reads).toEqual(Array(3).fill('/sis/students/' + ids.student + '/directory-privacy/'));
+    expect(await facts(page)).toEqual(before);
+});

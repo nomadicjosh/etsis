@@ -36,6 +36,7 @@ final class GraduateRegistrationPolicy extends EventSourcedAggregate
             !($event instanceof GraduateRegistrationPolicyWasPublished) ||
             !$event->aggregateId()->equals($this->aggregateId()) ||
             $event->playhead() !== $this->playhead() + 1 ||
+            $stored->operation?->value !== $p['publication_id'] ||
             $stored->context->origin !== "command" ||
             $stored->context->actor === null ||
             $stored->context->reason === null ||

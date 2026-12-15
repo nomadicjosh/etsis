@@ -2,6 +2,8 @@
 
 declare(strict_types=1);
 
+namespace Tests\Integration;
+
 require_once dirname(__DIR__) . '/Support/StudentSpecializationRequirementsFixture.php';
 require_once dirname(__DIR__) . '/Support/DegreeProgressFixture.php';
 
@@ -15,6 +17,10 @@ use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlAcademicInputRepository;
 use PHPUnit\Framework\TestCase;
+use DegreeProgressFixture;
+use ReusableGroupFixture;
+use StudentSpecializationRequirementsFixture;
+use TransferAwardFixture;
 
 final class CombinedDegreeProgressTest extends TestCase
 {
@@ -30,8 +36,7 @@ final class CombinedDegreeProgressTest extends TestCase
         ?string $cardOrigin = null,
         ?int $cardGrade = null,
         bool $sinceStart = false,
-    ): StudentSpecializationRequirementsFixture
-    {
+    ): StudentSpecializationRequirementsFixture {
         $r = new ReusableGroupFixture();
         $includeTransferGrade = $transferSource || $cardOrigin !== null;
         $r->sis->gradeScale([
@@ -364,6 +369,31 @@ final class CombinedDegreeProgressTest extends TestCase
             self::assertSame($b, $p['allocation']['groups'][0]['placements'][0]['course_id']);
         }
         self::assertSame($before, $this->snapshot($f));
+
+        $minimum = $adjustments->reviewGrant(
+            $f->student,
+            $f->assignment,
+            [
+                'kind' => 'minimum',
+                'group_id' => $f->r->group->value,
+                'minimum' => 'min_credits_milli',
+                'required_milli' => 2000,
+            ],
+            'Fictional degree-only reduction.',
+        );
+        $adjustments->commit($f->student, $f->assignment, $minimum['review_token']);
+        $records = $this->recordedService($f);
+        $record = $records->review($f->student, $f->assignment, 'Fictional retained component review.');
+        $components = $record['summary']['components'];
+        foreach ($components as $component) {
+            self::assertSame(1, $component['groups'][0]['waived_course_count']);
+        }
+        self::assertSame(
+            [['key' => 'min_credits_milli', 'published_milli' => 3000, 'required_milli' => 2000]],
+            $components[0]['groups'][0]['minimum_reductions'],
+        );
+        self::assertArrayNotHasKey('minimum_reductions', $components[1]['groups'][0]);
+        self::assertStringNotContainsString($a, json_encode($components, JSON_THROW_ON_ERROR));
     }
     public function testLaterProgramPolicyChangesDoNotMoveSelectionsAndChangedCohortsRequireReview(): void
     {
@@ -505,6 +535,10 @@ final class CombinedDegreeProgressTest extends TestCase
         self::assertSame($before, $a->view($f->student, $f->assignment)["effective_minimums"]);
         $combined = $this->preview($f);
         self::assertSame(2000, $combined["components"][1]["progress"]["minimums"][1]["required_milli"]);
+        $operation = new EntityId($r['adjustment']['adjustment_id']);
+        $recorded = $a->receipt($f->student, $f->assignment, $operation, $id);
+        self::assertSame(2000, $recorded['required_milli']);
+        self::assertStringContainsString('DATA', $recorded['component_label']);
         $independent = $this->service($f)->specialization($f->student, $f->assignment, $id);
         self::assertSame(2000, $independent["minimums"][1]["required_milli"]);
         $version = $f->publish();
@@ -622,8 +656,7 @@ final class CombinedDegreeProgressTest extends TestCase
                 "reason",
                 "adjustment_id",
                 "requirement_decision_id",
-            ]
-            as $secret
+            ] as $secret
         ) {
             self::assertStringNotContainsString($secret, $json);
         }
@@ -653,8 +686,7 @@ final class CombinedDegreeProgressTest extends TestCase
             self::assertSame($before, $this->snapshot($f));
         }
         foreach (
-            [array_replace($d, ["target_version_id" => EntityId::generate()->value]), $d + ["component" => []]]
-            as $invalid
+            [array_replace($d, ["target_version_id" => EntityId::generate()->value]), $d + ["component" => []]] as $invalid
         ) {
             try {
                 $a->reviewGrant($f->student, $f->assignment, $invalid, "Fictional invalid routing.");
@@ -973,12 +1005,15 @@ final class CombinedDegreeProgressTest extends TestCase
         );
     }
 
-    private function subgroupFixture(string $sharing = "one_component"): StudentSpecializationRequirementsFixture
-    {
+    private function subgroupFixture(
+        string $sharing = "one_component",
+        int $scarceCourses = 2,
+    ): StudentSpecializationRequirementsFixture {
         $f = $this->fixture($sharing);
         $r = $f->r;
         $pool = $r->groupDefinition["courses"];
-        foreach (["SCI.103", "SCI.104"] as $code) {
+        foreach (range(103, 102 + $scarceCourses) as $number) {
+            $code = "SCI." . $number;
             $id = EntityId::generate();
             $r->sis->registration->addCourse(new \Domain\Catalog\Course($id, $code, "Fictional " . $code, 3000));
             $review = $r->catalog->publications()->review($id, "Fictional surplus coursework.");
@@ -986,10 +1021,14 @@ final class CombinedDegreeProgressTest extends TestCase
             $pool[] = ["course_id" => $id->value, "version_id" => $version["operation_id"]];
         }
         $references = $r->definition["groups"];
-        foreach (["Second scarce group", "Connected surplus group"] as $index => $name) {
+        foreach (range(1, $scarceCourses) as $index) {
+            $surplus = $index === $scarceCourses;
+            $name = $surplus ? "Connected surplus group" : "Scarce group " . $index;
             $definition = $r->groupDefinition;
             $definition["name"] = $name;
-            $definition["courses"] = $index === 0 ? array_slice($pool, 0, 2) : [$pool[0], $pool[2], $pool[3]];
+            $definition["courses"] = $surplus
+            ? [$pool[0], ...array_slice($pool, $scarceCourses)]
+            : array_slice($pool, 0, $scarceCourses);
             $definition["rules"][0]["id"] = EntityId::generate()->value;
             $definition["rules"][0]["course_ids"] = array_column($definition["courses"], "course_id");
             $group = EntityId::generate();
@@ -1020,6 +1059,36 @@ final class CombinedDegreeProgressTest extends TestCase
         // The work helper uses this course list; the retained first group remains the original two-course pool.
         $r->groupDefinition["courses"] = $pool;
         return $f;
+    }
+
+    public function testFiveGroupShortagePreservesTheEarlierBoundDuringReplay(): void
+    {
+        $f = $this->subgroupFixture(scarceCourses: 4);
+        $sis = $f->r->sis;
+        $sis->registration->configureWindow(
+            $sis->term,
+            new \Domain\Registration\RegistrationWindow($sis->registration->window($sis->term)->dates, 6),
+        );
+        foreach (range(0, 5) as $index) {
+            $this->work($f, $index);
+        }
+        $before = $this->snapshot($f);
+        $service = $this->service($f);
+        $basis = $service->capture($f->student, $f->assignment, new HistoryReadBudget());
+        $snapshot = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot($basis);
+        self::assertTrue($service->verifySnapshot($snapshot));
+        $owner = new \Domain\Portal\ValueObject\StudentDegreeProgress($basis['result'])->describe();
+        self::assertCount(1, $owner['competition']['conflicts']);
+        $shortage = $owner['competition']['conflicts'][0];
+        self::assertCount(5, $shortage['groups']);
+        self::assertSame(3000, $shortage['credit_shortfall_milli']);
+        self::assertSame(1, $shortage['course_shortfall']);
+        self::assertArrayNotHasKey('analysis_limited', $owner['competition']);
+        unset($basis['shortage_search']);
+        self::assertFalse($service->verifySnapshot(new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot($basis)));
+        $basis['result']['competition'] = ['conflicts' => [], 'more_conflicts' => false, 'analysis_limited' => true];
+        self::assertTrue($service->verifySnapshot(new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot($basis)));
+        self::assertSame($before, $this->snapshot($f));
     }
 
     public function testSubgroupShortageSurvivesOwnerCurationAndFrozenReplayAfterGradeCorrection(): void
@@ -1894,6 +1963,12 @@ final class CombinedDegreeProgressTest extends TestCase
         $snapshot = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot(
             $event->payload()["snapshot"],
         );
+        self::assertSame('candidate_relevance', $snapshot->data['saved_rule_evidence']);
+        $earlierBasis = $snapshot->data;
+        unset($earlierBasis['saved_rule_evidence']);
+        $earlierSnapshot = new \Domain\DegreeAudit\ValueObject\DegreeProgressSnapshot($earlierBasis);
+        self::assertSame($snapshot->summary(), $earlierSnapshot->summary());
+        self::assertTrue($this->service($f)->verifySnapshot($earlierSnapshot));
         $correction = $s
             ->academicCredits()
             ->review(
@@ -1911,5 +1986,4 @@ final class CombinedDegreeProgressTest extends TestCase
         self::assertSame($receipt, $records->confirm(...$args));
         self::assertSame($original, $records->show($f->student, $f->assignment, $args[2], "staff"));
     }
-
 }

@@ -88,7 +88,7 @@ final readonly class ServiceFeeCheckout
             'available_minor' => max(0, $root->due() - CaptureState::held($root->captures()))];
     }
 
-    public function checkout(EntityId $fee, ?string $collection = null): array
+    public function checkout(EntityId $fee, ?string $collection = null, ?int $policyRevision = null): array
     {
         $actor = $this->access->authenticatedUserId();
         $data = $this->fees->show($fee, "owner");
@@ -109,12 +109,18 @@ final readonly class ServiceFeeCheckout
             $fee,
             $actor,
             $collection,
+            $policyRevision,
         ): array {
             $r =
                 $this->records->find($fee) ?? throw new AccessDeniedException();
             $this->admissions->lockPerson(new EntityId($r["person_id"]));
             $current = $this->fees->show($fee, "owner");
             $root = $this->ledger->load($fee);
+            if ($root->reassessed() && $policyRevision !== $current['policy']['revision']) {
+                throw new \Domain\Shared\Exception\ConcurrentModificationException(
+                    trans('The fee was reassessed. Refresh its status and review the new quote before checkout.'),
+                );
+            }
             if (
                 $this->access->authenticatedUserId()->value !== $actor->value ||
                 $current["applied_to"] !== null ||

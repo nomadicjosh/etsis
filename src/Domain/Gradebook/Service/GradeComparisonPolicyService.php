@@ -17,6 +17,7 @@ use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
@@ -233,14 +234,58 @@ final readonly class GradeComparisonPolicyService
             ];
         });
     }
-    private function restore(HistoryReadBudget $budget): GradeComparisonPolicy
+
+    /** @return array<string,mixed> */
+    public function receipt(EntityId $publication): array
     {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($publication, $actor): array {
+            $this->roles->lock();
+            $this->authorize($actor);
+            $root = $this->restore($this->budget(), $publication);
+            if ($root->playhead() !== $this->state->current()) {
+                throw new ConcurrentModificationException(
+                    \Codefy\Framework\Helpers\trans('The grade-comparison policy source changed. Refresh it.'),
+                );
+            }
+            $entry = array_find(
+                $root->records(),
+                static fn(array $record): bool => $record['publication_id'] === $publication->value,
+            );
+            if ($entry === null || $entry['actor_id'] !== $actor->value) {
+                throw new RecordNotFoundException();
+            }
+            if ($this->history->verifyOperation($publication) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'gradebook.comparison_policy_receipt_read', $publication);
+            $this->authorize($actor);
+
+            return [
+                'status' => 'published',
+                'publication_id' => $publication->value,
+                'version' => $entry['version'],
+                'rules' => $entry['rules'],
+            ];
+        });
+    }
+
+    private function restore(
+        HistoryReadBudget $budget,
+        ?EntityId $publication = null,
+    ): GradeComparisonPolicy {
         $root = GradeComparisonPolicy::root(new GradeComparisonPolicyId(GradeComparisonPolicy::ID));
         $cursor = null;
         do {
             $page = $budget->page($this->history, $this->stream(), $cursor);
             foreach ($page->events as $stored) {
                 $root->accept($stored);
+                if (
+                    $publication !== null && $stored->event->payload()['publication_id'] === $publication->value
+                    && $stored->operation?->value !== $publication->value
+                ) {
+                    throw new CorruptHistoryException();
+                }
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);

@@ -33,6 +33,8 @@ Search by student name, institutional ID or program. **Previous advisees** and *
 
 **Program and degree progress** opens the exact selected student and pursuit. Degree progress and standing load independently and each offers its own retry after a temporary failure. A slow or failed degree read leaves standing and separately authorized advising actions available. A read-only degree refresh preserves that student's unfinished check-in or appointment work. **Refresh advising review** reloads the complete selected context. **Back to advisees** reloads the current worklist page and restores keyboard focus to the selected row, or Search if it no longer appears; this focus target survives repeated failed return reads.
 
+The degree progress and standing responses identify the verified student and pursuit. If either identity differs from the selected record, the worklist clears the private review before showing the response or offering further student actions.
+
 Searching, changing a worklist page, switching students and replacing the selected review honor the existing check-in and appointment leave guards. Unsaved follow-up requires deliberate discard. An uncertain action and its required current read must recover through the original request before the student context can be replaced. Changing search text alone never transfers or discards the selected student's private draft.
 
 Lost current assignment access clears both the worklist and selected private review, including nested check-in or appointment details and dependent load views. Malformed bounded contexts fail closed. Replies from an earlier student, replaced view or exited page cannot restore details or start another dependent read. A denied dependent read is bound to its own selected context and cannot clear a newer student's view. Refresh checks current dated assignments again. Own availability retains its separate account scope.
@@ -114,6 +116,10 @@ In **Academic advisors**, authorized support staff can choose **Check advisor as
 The action requires `sis:history:verify`, `sis:audit:read`, `sis:student:read` and `sis:advising:manage` together, with the existing super-owner safeguards. A student or assigned advisor gains no support permission through ownership or the advising relationship. The shared drawer uses a fixed 200-event allowance, private responses, framework CSRF and minimized audited receipts. **Back to record** preserves unsaved advisor rows and correction reasons. Missing earlier history is explicitly unknown; a deliberately cleared recorded list can still verify with zero current assignments. See [selected checks and their limits](event-history-foundation.md#selected-advisor-and-degree-selection-checks).
 
 ## Working check-ins
+
+If an older, previous or finished check-in page fails to load, the current page
+and any unsent response stay available. **Retry check-in page** repeats the same
+page request. Sending a response is still a separate action.
 
 A completed check-in can now carry student-visible next steps, an optional follow-up date and an optional private advising note. This operational record does not assign an advisor, book an appointment or change registration, standing, degree requirements, awarded work or any other authoritative academic fact. Newly recorded and resolved follow-up now creates a private disposable [advising update](#private-advising-updates). Do not use private notes to collect unrelated sensitive information.
 
@@ -214,13 +220,17 @@ Both participants must be free of overlapping scheduled advising appointments ac
 
 ## Reschedule and record appointment outcomes
 
+If **Finished appointments**, **More appointments** or **Previous appointments** fails to load, the last successful page stays visible. Choose **Retry appointment page** to retry that view and page position.
+
 Use **Reschedule appointment** on the saved card to choose a fresh future time for the same host. The current primary pursuit, dated host assignment, account links, timezone and conflicts are checked again. Changing the host is an explicit cancellation followed by a new appointment. Original instructions, times and timezone stay visible under **Appointment changes**. After ten reschedules, cancel and create a replacement if necessary; cancellation remains available at the limit.
 
 Use **Cancel appointment** with a student-visible reason, or record **Held** or **No-show** after the scheduled end. The original scheduling and every accepted change remain retained. Finished appointments cannot be rescheduled; held/no-show corrections use the separate office duty described below. Attendance is an operational observation, never a completed check-in, a grade, eligibility approval, advisor assignment or academic standing decision. Record an actual completed check-in separately using the existing workflow; attendance never manufactures one automatically. Reasoned held/no-show corrections are described below; institutional retention/disposition remains separate work.
 
 ## Recover appointment changes and attendance
 
-Scheduling, rescheduling, cancellation, Held/No-show and both attendance corrections keep one exact command while confirmation is uncertain. Choose **Check saved appointment action** to verify whether it was accepted without sending the command again. The receipt shows the original action, outcome, recorded time and, for scheduling or rescheduling, the original appointment time. The current appointment page loads separately. If that refresh fails after the receipt is verified, use **Refresh appointments** to retry only the read.
+Scheduling, rescheduling, cancellation, Held/No-show and both attendance corrections keep one exact command while confirmation is uncertain. Choose **Check saved appointment action** to compare the original submission with the saved action without repeating the write. The comparison sends the original fields privately to the receipt endpoint. It verifies the submitting account, references, action, previous version and wording, including the host for a new appointment and the proposed times and time zone for a schedule or reschedule. The receipt shows the original action, outcome, recorded time and, for scheduling or rescheduling, the original appointment time. The current appointment page loads separately. If that refresh fails after the receipt is verified, use **Refresh appointments** to retry only the read.
+
+An unexpected appointment identifier, outcome or version in a successful response also leaves confirmation uncertain. If a receipt comparison fails, the current appointment list cannot establish that the original request was accepted. After leaving the screen, a separate reference lookup reads only the saved action. It cannot compare a discarded draft.
 
 If no receipt can be verified, the original command remains guarded and **Retry original request** is still available. The appointment and operation IDs, expected version, advisor, proposed times and reason do not change on retry. Accepted scheduling returns to the first scheduled page. Other actions retain the original page or exact calendar/timetable selection.
 
@@ -314,7 +324,9 @@ Import the file deliberately using your calendar application's calendar-file imp
 
 Download preparation requires the current signed-in owner, both the recorded owner and current canonical person/account link, verified appointment data and current pursuit context. A supplied student/account ID cannot select someone else's appointments, including for a privileged user. The service rechecks the complete selected snapshot and owner after its required metadata preparation audit, rolling back that audit if preparation fails. Existing encrypted appointment receipts and academic history are unchanged. There is no saved server artifact, job, new schema or academic event.
 
-The button uses the existing private, CSRF-protected portal transport. Changing a date/view/filter invalidates the displayed download source; refresh before downloading again. Delayed responses cannot download another period or a closed screen. Preparation has a timeout, failures show safe retry guidance, lost authority clears private cards, and temporary browser object URLs are released. No appointment data is put in browser storage.
+The calendar checks that each date in the selected period is present, that the day boundaries are continuous in the institution timezone, and that each appointment appears on every date it spans. An inconsistent response clears the appointment cards and disables downloads until a valid period is loaded.
+
+The button uses the existing private, CSRF-protected portal transport. The download must match the revision of the displayed calendar for that owner, date range, view and cancellation filter. Changing those controls invalidates the displayed source. If an appointment or its verified context changed, preparation clears the obsolete calendar and offers a retry of the same period before another download. Delayed responses cannot download another period or a closed screen. Preparation has a timeout, failures show safe retry guidance, lost authority clears private cards, and temporary browser object URLs are released. No appointment data is put in browser storage.
 
 ## Offer dated advisor availability
 

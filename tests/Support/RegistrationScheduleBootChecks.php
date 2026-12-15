@@ -18,14 +18,28 @@ $windowReview = json_decode((string) $windowReviewResponse->getBody(), true, fla
 if ($windowReviewResponse->getStatusCode() !== 200 || !isset($windowReview['review_token'])) {
     throw new RuntimeException('The registration-policy HTTP review failed.');
 }
+$windowReference = ['publication_id' => $windowReview['publication_id']];
+if ($teachingPost($windowBase . 'receipt/', $windowReference)->getStatusCode() !== 404) {
+    throw new RuntimeException('A registration policy review returned an unaccepted publication.');
+}
 $sis->access->staff = false;
 $sis->access->grants = ['sis:registration:manage'];
 if ($teachingPost($windowBase . 'publish/', ['review_token' => $windowReview['review_token']])->getStatusCode() !== 403 ||
+    $teachingPost($windowBase . 'receipt/', $windowReference)->getStatusCode() !== 403 ||
     $teachingPost($windowBase . 'page/', [])->getStatusCode() !== 403) {
     throw new RuntimeException('Registration duty changed or read restricted catalog policy.');
 }
 $sis->access->staff = true;
 $windowPublished = $teachingPost($windowBase . 'publish/', ['review_token' => $windowReview['review_token']]);
+$windowReceipt = $teachingPost($windowBase . 'receipt/', $windowReference);
+$windowSaved = json_decode((string) $windowReceipt->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $windowReceipt->getStatusCode() !== 200 || $windowSaved['definition'] != $windowReview['definition']
+    || !str_contains($windowReceipt->getHeaderLine('Cache-Control'), 'no-store')
+    || $windowReceipt->hasHeader('phpdebugbar-id')
+) {
+    throw new RuntimeException('The original registration publication lost its private receipt.');
+}
 $windowPublishedData = json_decode((string) $windowPublished->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if ($windowPublished->getStatusCode() !== 200 || $windowPublishedData['version'] !== 1 ||
     $teachingPost($windowBase . 'page/', [])->getStatusCode() !== 200) {
@@ -258,13 +272,14 @@ foreach ([true, false] as $staffChange) {
     $from = $sis->section(fee: 1000);
     $to = $sis->section(fee: 1500);
     $sis->sql->update("sis_sections", ["course_id" => $from->courseId->value], ["id" => $to->id->value]);
-    $sis->service->register($changeStudent->id, $from->id, true);
+    $changeEnrollment = $sis->service->register($changeStudent->id, $from->id, true);
     $sis->access->actor = $changeOwner;
     $sis->access->staff = $staffChange;
     $path = $staffChange ? "/sis/section-changes/" : "/portal/api/section-changes/";
     $input = [
         "student_id" => $changeStudent->id->value,
         "from_section_id" => $from->id->value,
+        "from_enrollment_id" => $changeEnrollment->id->value,
         "to_section_id" => $to->id->value,
     ];
     $before = $t->digest();
@@ -277,6 +292,10 @@ foreach ([true, false] as $staffChange) {
         );
         if ($app->router->match($unprotected->withParsedBody($input))->getStatusCode() !== 403) {
             throw new RuntimeException("Section change bypassed framework CSRF protection.");
+        }
+        $stale = ["from_enrollment_id" => $changeStudent->id->value] + $input;
+        if ($teachingPost($path . $action . "/", $stale)->getStatusCode() !== 409) {
+            throw new RuntimeException("Section change accepted another enrollment.");
         }
         $response = $teachingPost($path . $action . "/", $input);
         if (

@@ -11,12 +11,15 @@ window.createRegistrationDrops = function (ui) {
         && (value.minor === 0 || typeof value.currency === 'string' && /^[A-Z]{3}$/.test(value.currency));
     let session = null;
     async function start(student, back, seed = [], recover = false) {
-        if (!id(student) || seed.some(value => !id(value)) || new Set(seed).size > 10) throw new Error(t.limit);
+        if (!id(student) || seed.length > 10 || seed.some(row => !id(row.id) || !id(row.enrollment_id))) {
+            throw new Error(t.limit);
+        }
         if (session && !session.beforeLeave()) return;
         session?.dispose();
-        const root = open(recover ? ui.recoverTitle || t.saved_find : t.title); root.classList.add('registration-drops');
+        const root = open(recover ? ui.recoverTitle || t.saved_find : t.title, student); root.classList.add('registration-drops');
         const parentActive = ui.context?.() || (() => true);
-        const selected = new Map([...new Set(seed)].map(value => [value, { id: value, code: t.seed_section, course_code: t.seed_course }]));
+        const seeded = row => ({ ...row, code: t.seed_section, course_code: t.seed_course });
+        const selected = new Map(seed.map(row => [row.id, seeded(row)]));
         const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', class: 'form-text text-break' });
         let disposed = false, started = false, phase = 'choices', generation = 0, busy = false, reading = false, ready = false, reviewing = false;
         let view = { search: '', after: null, stack: [] }, page = [], failed = null, plan = null, controls = null, receiptPending = false;
@@ -25,7 +28,8 @@ window.createRegistrationDrops = function (ui) {
         const live = () => !disposed && root.isConnected && parentActive() && window.privateWorkflowActive(root)
             && !root.closest('[hidden], [inert]') && (!ui.active || ui.active(root));
         const current = turn => live() && generation === turn;
-        const fingerprint = () => [...selected.keys()].sort().join('|');
+        const references = () => Object.fromEntries([...selected].map(([section, row]) => [section, row.enrollment_id]));
+        const fingerprint = () => JSON.stringify(Object.entries(references()).sort());
         const pending = () => busy || receiptPending || !!controls?.pending;
         function announce(message, alert = false) { status.textContent = message; status.setAttribute('role', alert ? 'alert' : 'status'); if (alert && live()) status.focus({ preventScroll: true }); }
         function button(label, run, style = 'btn-outline-primary') {
@@ -46,7 +50,7 @@ window.createRegistrationDrops = function (ui) {
             if (disposed) return;
             generation++; plan = null; failed = null; page = []; selected.clear(); controls = null; receiptPending = busy = false;
             root.removeAttribute('data-private-confirmation-pending'); root.replaceChildren(status); announce(R.denied, true);
-            ui.onDenied?.(); dispose(false);
+            ui.onDenied?.(root); dispose(false);
         }
         function beforeLeave() {
             if (!live()) return true;
@@ -81,7 +85,8 @@ window.createRegistrationDrops = function (ui) {
             return data && Array.isArray(data.items) && data.items.length <= 20
                 && (next === null || id(next) && next !== source.after && !source.stack.includes(next) && data.items.length > 0)
                 && new Set(data.items.map(row => row?.id)).size === data.items.length
-                && data.items.every(row => row && id(row.id) && ['code', 'course_code', 'course_title', 'term_code'].every(key => text(row[key])));
+                && new Set(data.items.map(row => row?.enrollment_id)).size === data.items.length
+                && data.items.every(row => row && id(row.id) && id(row.enrollment_id) && ['code', 'course_code', 'course_title', 'term_code'].every(key => text(row[key])));
         }
         async function readChoices(source, turn) {
             if (!current(turn) || phase !== 'choices' || reading || pending()) return;
@@ -91,9 +96,19 @@ window.createRegistrationDrops = function (ui) {
                 if (!current(turn) || phase !== 'choices') return;
                 if (!validChoices(data, source)) { deny(); return; }
                 page = data.items; view = source; ready = true;
-                for (const row of page) if (selected.has(row.id)) selected.set(row.id, row);
+                let changed = false;
+                for (const row of page) {
+                    const previousChoice = selected.get(row.id);
+                    if (!previousChoice) continue;
+                    if (previousChoice.enrollment_id === row.enrollment_id) selected.set(row.id, row);
+                    else {
+                        selected.delete(row.id);
+                        changed = true;
+                    }
+                }
                 previous.hidden = !source.stack.length; more.hidden = !data.next_after; more.dataset.after = data.next_after || '';
-                announce(t.count.replace('{count}', selected.size)); draw();
+                draw();
+                announce(changed ? t.replaced : t.count.replace('{count}', selected.size), changed);
             } catch (error) {
                 if (!current(turn)) return;
                 if ([401, 403, 404].includes(error.status)) deny(); else { failed = source; retry.hidden = false; announce(t.failed, true); }
@@ -138,7 +153,9 @@ window.createRegistrationDrops = function (ui) {
             if (!live() || !ready || reviewing || pending() || !selected.size) return;
             const turn = generation, submitted = fingerprint(); reviewing = true; announce(t.reviewing); sync();
             try {
-                const data = await request(prefix + 'review/', 'POST', { student_id: student, section_ids: [...selected.keys()] });
+                const data = await request(prefix + 'review/', 'POST', {
+                    student_id: student, section_ids: [...selected.keys()], enrollment_ids: references(),
+                });
                 if (!current(turn)) return;
                 if (fingerprint() !== submitted) { announce(t.changed, true); return; }
                 if (!validPlan(data, submitted)) { deny(); return; }
@@ -150,17 +167,8 @@ window.createRegistrationDrops = function (ui) {
                 else announce(t.review_failed, true);
             } finally { if (current(turn)) { reviewing = false; sync(); } }
         }
-        function validReceipt(data, operation, sectionIds = null) {
-            return data && data.drop_plan_id === operation && data.student_id === student
-                && Number.isInteger(data.removed) && data.removed >= 0 && Number.isInteger(data.withdrawn) && data.withdrawn >= 0
-                && Array.isArray(data.drops) && data.drops.length >= 1 && data.drops.length <= 10
-                && data.removed + data.withdrawn === data.drops.length
-                && (sectionIds === null || sectionIds.length === data.drops.length)
-                && new Set(data.drops.map(row => row?.section_id)).size === data.drops.length
-                && new Set(data.drops.map(row => row?.operation_id)).size === data.drops.length
-                && data.drops.every(row => row && id(row.section_id) && id(row.operation_id)
-                    && (sectionIds === null || sectionIds.includes(row.section_id)));
-        }
+        const validReceipt = (data, operation, sections = null) =>
+            window.validRegistrationDropPlanReceipt(data, student, operation, sections);
         function findReceipt() {
             const turn = ++generation;
             const field = node('input', { id: 'grouped-drop-reference', class: 'form-control',
@@ -192,6 +200,7 @@ window.createRegistrationDrops = function (ui) {
         }
         function receipt(data) {
             if (!live()) return;
+            const reviewed = references();
             const labels = new Map(data.drops.map((row, index) => [row.section_id,
                 t.saved_section_number.replace('{number}', index + 1)]));
             for (const course of plan?.courses ?? []) labels.set(course.section_id, course.section_code);
@@ -232,6 +241,7 @@ window.createRegistrationDrops = function (ui) {
                         if (!current(turn)) return;
                         if (child?.operation_id !== row.operation_id || child.student_id !== student
                             || child.section_id !== row.section_id || !id(child.enrollment_id)
+                            || (reviewed[row.section_id] && child.enrollment_id !== reviewed[row.section_id])
                             || child.enrollment_id !== child.enrollment_id.toUpperCase()
                             || !window.validRegistrationDropCharge(child)) {
                             deny(); return;
@@ -277,7 +287,21 @@ window.createRegistrationDrops = function (ui) {
             blockedReview = blocked; refused = false;
             const revise = button(t.change, () => { if (!pending()) choose(view); });
             refresh = button(t.refresh, () => { if (!pending()) choose(view); });
-            const include = button(t.include, () => { if (pending()) return; for (const value of required) if (!selected.has(value)) selected.set(value, { id: value, code: t.seed_section, course_code: t.seed_course }); choose(view); }, 'btn-primary');
+            const include = button(t.include, () => {
+                if (pending()) return;
+                const linked = new Map();
+                for (const row of data.courses) {
+                    for (const section of row.corequisites?.required_sections || []) {
+                        const enrollment = row.corequisites.required_enrollments?.[section];
+                        if (!id(enrollment) || (linked.has(section) && linked.get(section) !== enrollment)) return deny();
+                        linked.set(section, enrollment);
+                    }
+                }
+                for (const [section, enrollment] of linked) {
+                    if (!selected.has(section)) selected.set(section, seeded({ id: section, enrollment_id: enrollment }));
+                }
+                choose(view);
+            }, 'btn-primary');
             include.disabled = new Set([...selected.keys(), ...required]).size > 10;
             const creditNotice = summary => node('p', { class: 'alert alert-info' }, summary.minor > 0
                 ? (ui.creditLabels?.review || t.credit_review).replace('{amount}', ui.money(summary.minor, summary.currency)) : (ui.creditLabels?.none || t.credit_none));
@@ -367,4 +391,17 @@ window.createRegistrationDrops = function (ui) {
         if (!surface || surface.tagName === 'DIALOG' || surface.classList.contains('show') && !surface.classList.contains('showing')) requestAnimationFrame(begin);
     }
     return { start, recover: (student, back) => start(student, back, [], true) };
+};
+
+window.validRegistrationDropPlanReceipt = function (data, student, operation, sectionIds = null) {
+    const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    return id(student) && id(operation) && data && data.drop_plan_id === operation && data.student_id === student
+        && Number.isInteger(data.removed) && data.removed >= 0 && Number.isInteger(data.withdrawn) && data.withdrawn >= 0
+        && Array.isArray(data.drops) && data.drops.length >= 1 && data.drops.length <= 10
+        && data.removed + data.withdrawn === data.drops.length
+        && (sectionIds === null || sectionIds.length === data.drops.length)
+        && new Set(data.drops.map(row => row?.section_id)).size === data.drops.length
+        && new Set(data.drops.map(row => row?.operation_id)).size === data.drops.length
+        && data.drops.every(row => row && id(row.section_id) && id(row.operation_id)
+            && (sectionIds === null || sectionIds.includes(row.section_id)));
 };

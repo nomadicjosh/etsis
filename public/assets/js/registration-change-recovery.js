@@ -26,7 +26,7 @@ window.createRegistrationChangeSession = function (ui, title) {
     const { node, request, task } = ui;
     const L = ui.labels || JSON.parse(document.getElementById('registration-change-labels').textContent);
     const R = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
-    const root = ui.open(title);
+    const root = ui.open(title, ui.student);
     root.classList.add('registration-change');
     const status = node('p', { role: 'status', 'aria-live': 'polite', tabindex: '-1', class: 'text-break' });
     const surface = root.closest('.modal, #record-drawer, dialog');
@@ -64,7 +64,7 @@ window.createRegistrationChangeSession = function (ui, title) {
     }
     function deny() {
         if (disposed) return;
-        root.replaceChildren(status); announce(R.denied, true); ui.onDenied?.(); dispose(false);
+        root.replaceChildren(status); announce(R.denied, true); ui.onDenied?.(root); dispose(false);
     }
     function next() {
         if (!beforeLeave()) return null;
@@ -97,6 +97,7 @@ window.createRegistrationChangeSession = function (ui, title) {
         } catch (error) {
             if (!current(turn)) return;
             if ([401, 403, 404].includes(error.status)) deny();
+            else if (error.status === 409 && options.conflict) announce(options.conflict, true);
             else announce([400, 409, 410, 422].includes(error.status) ? L.fresh : L.read_failed, true);
             return;
         } finally { if (current(turn)) refresh.disabled = false; }
@@ -123,7 +124,7 @@ window.createRegistrationChangeSession = function (ui, title) {
             busy = true; sync(); check.disabled = confirm.disabled = true;
             announce(options.checkingLabel || L.checking);
             try {
-                const receipt = await readSaved(proof);
+                const receipt = await readSaved(proof, binding);
                 if (!current(turn)) return;
                 if (!options.validReceipt(receipt, proof, binding)) { deny(); return; }
                 await finish(receipt);
@@ -215,14 +216,14 @@ window.createRegistrationDrop = function (ui) {
     const text = value => typeof value === 'string' && value.length <= 2000;
     const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value);
     let session = null;
-    return { start(student, section, back) {
-        if (!id(student) || !id(section)) return;
+    return { start(student, section, enrollment, back) {
+        if (!id(student) || !id(section) || !id(enrollment)) return;
         if (session && !session.beforeLeave()) return;
         session?.dispose();
         const parent = ui.context?.() || (() => true);
-        session = window.createRegistrationChangeSession({ ...ui, isCurrent: parent }, L.drop_title);
+        session = window.createRegistrationChangeSession({ ...ui, student, isCurrent: parent }, L.drop_title);
         const s = session, { node, request } = ui;
-        const valid = plan => plan && plan.student_id === student && plan.section_id === section && id(plan.enrollment_id)
+        const valid = plan => plan && plan.student_id === student && plan.section_id === section && plan.enrollment_id === enrollment
             && id(plan.operation_id) && /^[a-f0-9]{64}$/.test(plan.revision) && Number.isSafeInteger(plan.version) && plan.version >= 0
             && date(plan.effective_on) && ['section_code', 'given_name', 'family_name', 'institutional_id'].every(key => text(plan[key]))
             && plan.outcome && typeof plan.outcome.delete_records === 'boolean' && date(plan.outcome.grace_ends_on)
@@ -235,7 +236,10 @@ window.createRegistrationDrop = function (ui) {
                 && Array.isArray(plan.corequisites.required_sections) && plan.corequisites.required_sections.length <= 1000 && plan.corequisites.required_sections.every(id));
         const options = {
             label: ui.confirmLabel || L.drop_confirm,
-            read: () => request(ui.reviewPath(student, section), 'POST', { student_id: student, section_id: section }),
+            conflict: L.drop_changed,
+            read: () => request(ui.reviewPath(student, section), 'POST', {
+                student_id: student, section_id: section, enrollment_id: enrollment,
+            }),
             valid, blocked: plan => plan.corequisites?.blocked,
             command: plan => Object.fromEntries(['student_id', 'section_id', 'enrollment_id', 'version', 'operation_id', 'revision', 'effective_on'].map(key => [key, plan[key]])),
             submit: command => request(ui.commitPath, 'POST', command),
@@ -269,7 +273,10 @@ window.createRegistrationDrop = function (ui) {
         options.present = plan => [...originalPresent(plan), ...(plan.corequisites?.blocked ? [s.button(L.linked, () => {
             const sections = [...new Set([section, ...plan.corequisites.required_sections])];
             if (sections.length > 10) { s.announce(D.limit, true); return; }
-            if (s.beforeLeave()) { s.dispose(); return ui.linked(student, back, sections); }
+            const rows = sections.map(value => ({ id: value, enrollment_id: value === section
+                ? enrollment : plan.corequisites.required_enrollments?.[value] }));
+            if (!rows.every(row => id(row.enrollment_id))) return s.deny();
+            if (s.beforeLeave()) { s.dispose(); return ui.linked(student, back, rows); }
         })] : [])];
         s.begin(() => s.review(options));
     } };
@@ -289,17 +296,17 @@ window.createSectionChange = function (ui) {
         && (value.new_charge_minor === null || Number.isSafeInteger(value.new_charge_minor) && value.new_charge_minor >= 0)
         && (value.net_change_minor === null || Number.isSafeInteger(value.net_change_minor)) && Array.isArray(value.problems) && value.problems.length <= 100;
     let session = null;
-    return async function start({ student, from, baseUrl, readReceipt, onComplete, onBack = null }) {
-        if (!id(student) || !id(from)) return;
+    return async function start({ student, from, enrollment, baseUrl, readReceipt, onComplete, onBack = null }) {
+        if (!id(student) || !id(from) || !id(enrollment)) return;
         if (session && !session.beforeLeave()) return;
         session?.dispose();
         const drafts = new Map();
         const L = JSON.parse(document.getElementById('registration-change-labels').textContent);
-        session = window.createRegistrationChangeSession({ ...ui, clear: () => drafts.clear() }, L.change_title);
+        session = window.createRegistrationChangeSession({ ...ui, student, clear: () => drafts.clear() }, L.change_title);
         const s = session;
-        const selection = { student_id: student, from_section_id: from };
+        const selection = { student_id: student, from_section_id: from, from_enrollment_id: enrollment };
         let view = { search: '', after: null, stack: [] };
-        const validChoices = (data, source) => data && text(data.from_code) && date(data.grace_ends_on)
+        const validChoices = (data, source) => data && data.from_enrollment_id === enrollment && text(data.from_code) && date(data.grace_ends_on)
             && Array.isArray(data.items) && data.items.length <= 20
             && (data.next_after == null || id(data.next_after) && data.next_after !== source.after && !source.stack.includes(data.next_after) && data.items.length > 0)
             && new Set(data.items.map(row => row?.id)).size === data.items.length
@@ -362,9 +369,9 @@ window.createSectionChange = function (ui) {
         function review(to, creditsMilli) {
             const command = { ...selection, to_section_id: to, credits_milli: creditsMilli };
             return s.review({
-                label: L.change_confirm, returns: [[L.choose, () => choose(view, true)]],
+                label: L.change_confirm, conflict: L.drop_changed, returns: [[L.choose, () => choose(view, true)]],
                 read: () => request(baseUrl + 'review/', 'POST', structuredClone(command)),
-                valid: data => data && data.from?.section_id === from && id(data.from.enrollment_id) && text(data.from.code)
+                valid: data => data && data.from?.section_id === from && data.from.enrollment_id === enrollment && text(data.from.code)
                     && date(data.from.effective_on) && date(data.from.grace_ends_on) && data.target?.section?.id === to
                     && ['code', 'course_code', 'course_title'].every(key => text(data.target.section[key]))
                     && date(data.target.section.term_starts_on) && date(data.target.section.term_ends_on)

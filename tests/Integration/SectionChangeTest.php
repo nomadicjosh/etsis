@@ -46,8 +46,8 @@ final class SectionChangeTest extends TestCase
                 );
             }
         }
-        $f->service->register($student, $a, true);
-        return [$f, new SectionChangeSelection($student, $a, $b), $owner];
+        $enrollment = $f->service->register($student, $a, true);
+        return [$f, new SectionChangeSelection($student, $a, $b, $enrollment->id), $owner];
     }
 
     private function rules(SisFixture $f): \Domain\Finance\Service\TermBillingService
@@ -190,6 +190,14 @@ final class SectionChangeTest extends TestCase
         self::assertSame($receipt, $this->commit($f, $selection, $review));
         self::assertSame($before, $this->snapshot($f));
         self::assertSame([], $f->sql->rows("sis_enrollments"));
+        $other = new SectionChangeSelection(
+            $selection->student,
+            $selection->from,
+            $selection->to,
+            new EntityId($receipt["enrollment_id"]),
+        );
+        $this->expectException(ConcurrentModificationException::class);
+        $this->commit($f, $other, $review);
     }
 
     public function testChangedPriceFullSectionExpiredReviewAndForeignActorNeverRemoveSource(): void
@@ -243,6 +251,7 @@ final class SectionChangeTest extends TestCase
                     $selection->student,
                     $selection->from,
                     $f->section()->id,
+                    $selection->enrollment,
                 );
             }
             if ($case === "term") {
@@ -408,12 +417,13 @@ final class SectionChangeTest extends TestCase
         }
         $f->section();
         $before = $this->snapshot($f);
-        $page = $f->sectionChanges()->choices($selection->student, $selection->from, true);
+        $service = $f->sectionChanges();
+        $source = [$selection->student, $selection->from, $selection->enrollment, true];
+        $page = $service->choices(...$source);
+        self::assertSame($selection->enrollment->value, $page["from_enrollment_id"]);
         self::assertCount(20, $page["items"]);
         self::assertNotNull($page["next_after"]);
-        $next = $f
-            ->sectionChanges()
-            ->choices($selection->student, $selection->from, true, after: new EntityId($page["next_after"]));
+        $next = $service->choices(...$source, after: new EntityId($page["next_after"]));
         self::assertCount(3, $next["items"]);
         self::assertSame(
             [],
@@ -421,7 +431,7 @@ final class SectionChangeTest extends TestCase
         );
         self::assertSame(
             [],
-            $f->sectionChanges()->choices($selection->student, $selection->from, true, "%")["items"],
+            $service->choices(...$source, search: "%")["items"],
         );
         self::assertSame($before, $this->snapshot($f));
     }

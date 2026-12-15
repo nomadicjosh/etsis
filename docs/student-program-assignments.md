@@ -145,6 +145,24 @@ Assignment, page, review and receipt responses are bound to the same student, ca
 
 [Selected student curriculum](curriculum-reporting.md#selected-student-curriculum) reports show each currently recorded component with its retained program/owner/required-major labels. They distinguish changed cohorts and current pursuit status. Save a live detail report containing student and pursuit references to open this exact selection workflow and return to refreshed results. Reporting does not assign components or requirements, and editing retains its independent authority and reviewed confirmation.
 
+### Check a specialization decision
+
+Keep the **Specialization decision reference** privately before confirming a selection or
+requirements assignment. If the reply is interrupted, **Check saved specialization decision**
+verifies the original selection or publication before reading current choices. The check
+does not submit another change.
+
+After closing the drawer, return to the same pursuit and choose **Specializations →
+Specialization history → Find a specialization receipt**. Enter the original reference.
+A selection receipt shows the earlier choices. A requirements receipt identifies the
+specialization and its assigned publication. Each decision has a separate reference.
+Replacing a publication or removing the specialization preserves the earlier receipt.
+
+The original reviewer must still have student-read and degree-assignment permission.
+A closed pursuit allows verification without reopening the pursuit or enabling edits.
+The receipt omits the actor and protected reason. Refresh the pursuit to check what
+applies now.
+
 ## Recover a pursuit status and cohort
 
 Use the internal pursuit ULID, not the student or program ULID.
@@ -196,3 +214,9 @@ Inspection writes nothing. If it reports `needs_reconciliation`, preserve the ev
 The command verifies the complete selected designation history and its referenced receipts. Before changing a view it also verifies the exact active pursuit, its marker and receipts, and that the pursuit belongs to the same student. It restores the pointer and marker together. It does not reopen a closed pursuit, choose between competing active pursuits, or infer a designation when none was recorded. If the target pursuit's own projections are damaged, use [pursuit recovery](#recover-a-pursuit-status-and-cohort) first. A healthy closed designation may still be read for historical work. This command does not change pursuit status, the original institutional entry term, the cohort, credits, or billing.
 
 The isolated PostgreSQL drill verified rollback after an injected pointer-write failure, refusal of a closed target and a missing target receipt, and preservation of later selections and original retries. A normal later primary-program selection still worked after recovery.
+
+## Find an assignment or cohort receipt
+
+Save the decision reference at review. If confirmation is interrupted, check the saved decision before trying again. To return after closing the tab, open the same student and choose **Student programs** → **Find assignment or change receipt**. For a curriculum change, open **Matriculation cohort** on the same pursuit and choose **Find cohort decision receipt**.
+
+The original staff member needs current access. A replacement receipt requires the original closure, the linked assignment and the primary designation to agree. A cohort receipt identifies the curriculum selected at that decision. Later changes remain in effect. Check the current pursuit before approving earlier coursework. Earlier cohort records without protected decision history remain available separately under **Earlier receipts**.

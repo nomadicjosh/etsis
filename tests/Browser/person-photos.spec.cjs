@@ -12,6 +12,7 @@ async function fixture(page, options = {}) {
     const base = options.portal ? '/portal/api/person/photo/' : `/sis/people/${person}/photo/`;
     await page.route('**' + base + '**', async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
+        if (options.portal) expect(req.headers()['x-profile-person']).toBe(person);
         let data = null;
         if (req.postDataBuffer()) {
             const raw = req.postDataBuffer().toString('utf8');
@@ -124,6 +125,7 @@ test('owner Gravatar requests require consent and use private local previews', a
 
 test('institution-managed owner photos have no upload camera removal or Gravatar controls', async ({ page }) => {
     const f = await fixture(page, { portal: true, locked: true }); f.state.has = true; await f.open();
+    await expect.poll(() => page.getByRole('img', { name: 'Current profile photo' }).evaluate(img => img.naturalWidth)).toBe(64);
     await expect(page.getByText('Your institution manages this photo. Contact staff for a correction.', { exact: true })).toBeVisible();
     await expect(page.getByLabel('Choose a PNG or JPG', { exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Use camera', exact: true })).toHaveCount(0);
@@ -229,5 +231,50 @@ test('the account profile mounts the owner editor with the same private crop and
     await expect(page.getByText('Profile photo updated.', { exact: true })).toBeVisible();
     await expect(page.getByText('Institution-managed photo', { exact: true })).toHaveCount(0);
     expect(f.state.calls.find(c => c.path.endsWith('/confirm/')).csrf).toBe('fictional-test-token');
+    expect(f.errors).toEqual([]);
+});
+
+test('a lost staff photo response retains the same confirmation and suppresses unverified details', async ({ page }) => {
+    const f = await fixture(page);
+    await f.open(); await f.choose();
+    await page.getByRole('button', { name: 'Review photo change', exact: true }).click();
+    let attempts = 0, first;
+    await page.route('**/photo/confirm/', async route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (++attempts === 1) {
+            first = data;
+            return route.abort('failed');
+        }
+        expect(data).toEqual(first);
+        await route.fallback();
+    });
+    await page.route('**/photo/receipt/', route => route.fulfill({
+        status: 503, json: { error: 'Fictional private upstream diagnostic.' },
+    }));
+    await page.getByRole('button', { name: 'Confirm photo change', exact: true }).click();
+    const photo = page.getByRole('region', { name: 'Profile photo', exact: true });
+    await photo.getByRole('button', { name: 'Check saved photo change' }).press('Enter');
+    await expect(photo).toContainText('No matching photo receipt');
+    await expect(photo).not.toContainText('Fictional private upstream diagnostic.');
+    await expect(photo.locator('img, textarea, input')).toHaveCount(0);
+    await photo.getByRole('button', { name: 'Retry this photo confirmation' }).press('Enter');
+    await expect(photo).toContainText('Profile photo updated.');
+    expect(attempts).toBe(2);
+    expect(f.state.calls.filter(c => c.path.endsWith('/review/'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
+test('accepted photo confirmation with lost current read recovers through refresh alone', async ({ page }) => {
+    const f = await fixture(page);
+    await f.open(); await f.choose();
+    await page.getByRole('button', { name: 'Review photo change', exact: true }).click();
+    await page.route('**' + f.base, route => route.abort('failed'), { times: 1 });
+    await page.getByRole('button', { name: 'Confirm photo change', exact: true }).click();
+    const photo = page.getByRole('region', { name: 'Profile photo', exact: true });
+    await expect(photo).toContainText('The change was accepted.');
+    await expect(photo.getByRole('button')).toHaveCount(1);
+    await photo.getByRole('button', { name: 'Reload current photo' }).click();
+    await expect(photo).toContainText('Institution-managed photo');
+    expect(f.state.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });

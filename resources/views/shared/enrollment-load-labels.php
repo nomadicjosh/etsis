@@ -9,6 +9,33 @@ return [
         'This receipt identifies the original correction. '
         . 'It does not restore the removed attempt or change its charges.'
     ),
+    'credit_compare_later' => trans('Compare with a later enrollment'),
+    'credit_compare_reference' => trans('Later enrollment reference'),
+    'credit_compare_type' => trans('Later enrollment record'),
+    'credit_compare_retained' => trans('Retained academic record'),
+    'credit_compare_removed' => trans('Another early removal'),
+    'credit_compare_removed_heading' => trans('Later removed enrollment credits'),
+    'credit_compare_original' => trans('Originally registered for {original} credits.'),
+    'credit_compare_version' => trans('Later archive revision {version}'),
+    'credit_compare_help' => trans(
+        'Use a later registration for this student in the same section. '
+        . 'Its credits do not establish what the removed attempt should have earned.'
+    ),
+    'credit_compare_invalid' => trans('Enter a different 26-character enrollment reference.'),
+    'credit_compare_missing' => trans('No verified later enrollment was found for this student and section.'),
+    'credit_compare_failed' => trans('The comparison could not be loaded. Try the same reference again.'),
+    'credit_compare_loading' => trans('Checking both enrollment records…'),
+    'credit_compare_heading' => trans('Later enrollment credits'),
+    'credit_compare_registered' => trans(
+        'Originally registered for {original} credits. Current quantity is {current}.'
+    ),
+    'credit_compare_awards' => trans('The award records {attempted} attempted and {completed} completed credits.'),
+    'credit_compare_course' => trans('Course publication at registration — {result}'),
+    'credit_compare_section' => trans('Section publication at registration — {result}'),
+    'credit_compare_same' => trans('same publication'),
+    'credit_compare_different' => trans('different publications'),
+    'credit_compare_unknown' => trans('insufficient evidence to compare'),
+    'credit_compare_clear' => trans('Clear enrollment comparison'),
     'credit_archive_history' => trans('Archived registered-credit correction history'),
     'credit_archive_page_limit' => trans('Reopen the removed attempt to start a new history read.'),
     'credit_archive_title' => trans('Archived registered credits'),
@@ -20,8 +47,11 @@ return [
         'This correction applies only to the archive. '
         . 'Enrollment, academic awards and account entries stay as recorded.',
     ),
+    'credit_archive_lookup' => trans('Enter your archived registered-credit correction reference for this student.'),
+    'credit_archive_missing' => trans('No archived registered-credit correction was found for this student.'),
+    'credit_back_registration' => trans('Back to registration history'),
     'credit_archive_reference_keep' => trans(
-        'Keep both references to find this receipt from the same removed attempt in Registration history.',
+        'Keep the correction reference to find this receipt in Registration history.',
     ),
     'credit_back_archived' => trans('Back to removed attempt history'),
     'policy' => trans('Policy for this determination'),
@@ -171,6 +201,9 @@ return [
     'load_not_registered' => trans('No active registrations in this term.'),
     'load_total' => trans('{credits} registered credits · {classification}'),
     'load_unclassified' => trans('No load classification configured'),
+    'load_review_day' => trans('Registrations checked on {date}.'),
+    'load_term_past' => trans('This term has ended. This review shows the registrations currently on record.'),
+    'load_term_future' => trans('This term has yet to start. The review shows registrations currently on record.'),
     'load_program' => trans(
         '{code} · {title}. All active registrations in this term count, including registrations made '
         . 'before a program change.'

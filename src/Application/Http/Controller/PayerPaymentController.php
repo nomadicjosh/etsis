@@ -152,6 +152,13 @@ final readonly class PayerPaymentController
             ),
         );
     }
+    public function resendStatus(ServerRequest $request): ResponseInterface
+    {
+        return $this->json(
+            $this->receipts->resendStatus(FormInput::from($request)->text('review_token', 65536)),
+        );
+    }
+
     public function confirmResend(ServerRequest $request): ResponseInterface
     {
         return $this->json(

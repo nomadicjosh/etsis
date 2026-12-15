@@ -234,3 +234,72 @@ test('ordinary CEU readers do not receive a removed-attempt launcher', async ({ 
     await expect(body(page).getByRole('heading',{ name:'Earned CEU records', exact:true })).toBeVisible();
     await expect(body(page).getByRole('button',{ name:'Removed attempts with CEU history', exact:true })).toHaveCount(0);
 });
+
+const directPath = '**/earned-ceus/archived-corrections/receipt/';
+function archivedReceipt() {
+    const before = { earned_milli: 500, offered_milli: 1250, section_version_id: id(5), completed_on: '2026-08-02' };
+    return { student_id: id(1), section_id: id(2), enrollment_id: id(17), award_decision_id: id(20),
+        operation_id: id(21), version: 1, before, after: { ...before, earned_milli: 0 },
+        effective_at: '2026-08-09T00:00:00-07:00', recorded_at: '2026-08-10T00:00:00-07:00' };
+}
+
+test('direct archived correction lookup keeps its reference during retry and returns to the selected CEU list', async ({ page }) => {
+    const f = await fixture(page, { list: true });
+    const requests = [];
+    await page.route(directPath, route => {
+        requests.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        return requests.length === 1
+            ? route.fulfill({ status: 503, json: { error: 'Fictional private failure' } })
+            : route.fulfill({ json: archivedReceipt() });
+    });
+    await click(page, 'Removed attempts with CEU history');
+    await click(page, 'Find saved archived CEU correction');
+    const reference = page.getByLabel('CEU decision reference', { exact: true });
+    await expect(reference).toBeFocused();
+    await reference.fill('bad');
+    await reference.press('Enter');
+    expect(requests).toEqual([]);
+    await reference.fill(id(21));
+    await reference.press('Enter');
+    await expect(body(page)).toContainText('The receipt could not be read.');
+    await expect(body(page)).not.toContainText('Fictional private failure');
+    await expect(reference).toHaveValue(id(21));
+    await reference.press('Enter');
+    await expect(body(page)).toContainText(id(17));
+    await expect(body(page)).toContainText(id(20));
+    expect(requests).toEqual([{ operation_id: id(21) }, { operation_id: id(21) }]);
+    await page.setViewportSize({ width: 320, height: 860 });
+    const result = await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
+    expect(result.violations.map(item => item.id)).toEqual([]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await click(page, 'Back to CEU records');
+    await expect(body(page).getByRole('heading', { name: 'Removed attempts with CEU history', exact: true })).toBeFocused();
+    expect(f.errors).toEqual([]);
+});
+
+for (const fault of ['student', 'operation', 'offering', 'completion', 'denial']) {
+    test(`direct CEU receipt clears the private drawer on ${fault} failure`, async ({ page }) => {
+        await fixture(page, { list: true });
+        await page.route(directPath, route => {
+            const value = archivedReceipt();
+            if (fault === 'denial') return route.fulfill({ status: 403, json: { error: 'Fictional private failure' } });
+            if (fault === 'student') value.student_id = id(77);
+            if (fault === 'operation') value.operation_id = id(77);
+            if (fault === 'offering') value.after.section_version_id = id(77);
+            if (fault === 'completion') value.after.completed_on = '2026-08-11';
+            return route.fulfill({ json: value });
+        });
+        await click(page, 'Find saved archived CEU correction');
+        await page.getByLabel('CEU decision reference', { exact: true }).fill(id(21));
+        await click(page, 'Check saved CEU decision');
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(body(page)).not.toContainText(/Fictional private failure|Alex Example|2026-08-02/);
+        await expect(body(page).locator('input')).toHaveCount(0);
+    });
+}
+
+test('a reader without closed-record duties has no archive receipt lookup', async ({ page }) => {
+    await fixture(page, { list: true, readOnly: true });
+    await expect(body(page).locator('[data-ceu-record]').first()).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Find saved archived CEU correction' })).toHaveCount(0);
+});

@@ -34,7 +34,12 @@ async function fixture(page, { readOnly = false, reject = false } = {}) {
             as_of: '2026-08-10', timezone: 'UTC' };
         else if (path.endsWith('/programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Fictional computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (path.endsWith('/load/terms/')) result = { items: [{ id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-31' }], next_after: null };
-        else if (path.endsWith('/load/review/')) result = { status: 'ready', term: { code: '26/FA' }, term_timing: 'current', program: { code: 'BS.CS', title: 'Fictional computing' }, credits_milli: current, classification: { label: current >= 4000 ? 'Full time' : 'Part time' }, policy: { source: 'global' }, items: [{ enrollment_id: enrollment, section_id: section, course_code: 'MATH.101', course_title: 'Fictional <b>Algebra</b>', credits_milli: current }] };
+        else if (path.endsWith('/load/review/')) result = { status: 'ready', student_id: student, pursuit_id: pursuit,
+            term: { id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-31' }, term_timing: 'current',
+            reviewed_on: '2026-11-21', reviewed_at: '2026-11-21T12:00:00Z', basis: 'active_registered_credits', official: false,
+            program: { code: 'BS.CS', title: 'Fictional computing' }, credits_milli: current,
+            classification: { label: current >= 4000 ? 'Full time' : 'Part time' }, policy: { source: 'global' },
+            items: [{ enrollment_id: enrollment, section_id: section, course_code: 'MATH.101', course_title: 'Fictional <b>Algebra</b>', credits_milli: current }] };
         else if (path === base + 'view/') result = view();
         else if (path === base + 'review/') {
             prepared = { ...view(), ...data, reason: data.reason.trim(), operation_id: id(20 + ++operations), previous_registered_milli: current, review_token: `fictional-registered-credit-proof-${operations}` }; result = prepared;

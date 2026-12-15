@@ -72,7 +72,12 @@ final class EmergencyContactsTest extends TestCase
         $person = $s->student()->personId;
         $c->contacts->save('Preferred', '000999', 'Fictional address', 0);
         $c->emergency->save([$this->contact()], 0);
-        $s->admissionsService()->updateInstitutionalId($person, 'SAME-PERSON', 0);
+        $s->admissionsService()->updateInstitutionalId(
+            $person,
+            'SAME-PERSON',
+            0,
+            'Fictional ID correction.',
+        );
         self::assertSame('000999', $c->contacts->view($person)['phone']);
         self::assertSame('001234', $c->emergency->view($person)['contacts'][0]['phone']);
         self::assertSame(4, $s->profileLedger()->verify($s->admissions->person($person)));

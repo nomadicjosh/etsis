@@ -171,8 +171,22 @@ final class ReportLifecycleTest extends TestCase
             $s->clock,
             $service
         );
-        self::assertSame('LATEST', $reports->run($dynamic, 0)['items'][0]['c1']);
-        self::assertSame('BSCS', $reports->run($id, 0)['items'][0]['c1']);
+        $live = $reports->run($dynamic, 0);
+        $captured = $reports->run($id, 0);
+        self::assertSame('LATEST', $live['items'][0]['c1']);
+        self::assertSame('BSCS', $captured['items'][0]['c1']);
+        $s->sql->update('sis_programs', ['code' => 'NOW'], ['id' => $s->program->value]);
+        self::assertSame($captured, $reports->exportPage($id, 0, $captured['export_revision']));
+        foreach ([[$id, 50, $captured], [$dynamic, 0, $live], [$dynamic, 0, $captured]] as [$report, $offset, $old]) {
+            try {
+                $reports->exportPage($report, $offset, $old['export_revision']);
+                self::fail('A changed page was exported.');
+            } catch (ConcurrentModificationException) {
+                $this->addToAssertionCount(1);
+            }
+        }
+        $updated = $reports->run($dynamic, 0);
+        self::assertSame('NOW', $reports->exportPage($dynamic, 0, $updated['export_revision'])['items'][0]['c1']);
         self::assertNotContains('registration', $reports->view($id)['student_actions']);
         self::assertContains('registration', $reports->view($dynamic)['student_actions']);
         $this->expectException(ValidationException::class);

@@ -13,6 +13,7 @@ use Domain\Finance\StudentAccount;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
 use Domain\Finance\ValueObject\PaymentDetails;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -122,10 +123,10 @@ final readonly class StudentAccountService
         return $this->accountProfile($id)->account;
     }
 
-    public function accountProfile(AccountId $id): StudentAccountProfile
+    public function accountProfile(AccountId $id, ?HistoryReadBudget $budget = null): StudentAccountProfile
     {
         $actor = $this->access->authenticatedUserId();
-        $account = $this->accounts->get($id);
+        $account = $this->accounts->get($id, $budget);
         $student = $this->admissions->student($account->studentId());
         $person = $this->admissions->person($student->personId);
         $reader = $this->access->requireOwnerOrPermission($person->ownerUserId, 'sis:finance:read');

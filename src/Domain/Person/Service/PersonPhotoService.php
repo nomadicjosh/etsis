@@ -261,6 +261,7 @@ final readonly class PersonPhotoService
                 "institutional" => $facts["institutional"] ?? false,
                 "source" => $facts["source"] ?? null,
                 "enabled" => $this->policy->available(),
+                "can_verify" => !$staff || $this->roles->allows($actor->value, self::MANAGE),
                 "gravatar_enabled" => !$staff && $this->policy->gravatarEnabled,
                 "can_edit" =>
                     $this->policy->available() &&
@@ -566,6 +567,67 @@ final readonly class PersonPhotoService
             }
         }
         return $manifest;
+    }
+
+    public function receipt(
+        ?EntityId $person,
+        bool $staff,
+        EntityId $id,
+        #[\SensitiveParameter] ?string $token = null,
+    ): ?array {
+        return $this->withPerson($person, $staff, true, function (
+            Person $person,
+            EntityId $actor,
+        ) use (
+            $staff,
+            $id,
+            $token,
+        ): ?array {
+            $events = $this->evidence->operationEvents($id);
+            if (count($events ?? []) !== 1 || !$events[0]->event instanceof PersonPhotoWasRecorded) {
+                return null;
+            }
+            $stored = $events[0];
+            $facts = $stored->event->payload();
+            PhotoHistory::validate($facts);
+            $mode = $staff ? 'staff' : 'owner';
+            if (
+                $stored->context->actor?->value !== $actor->value || $facts['person_id'] !== $person->id->value
+                || $facts['owner_user_id'] !== $person->ownerUserId?->value || $facts['mode'] !== $mode
+                || $facts['source'] === 'import'
+            ) {
+                return null;
+            }
+            $version = $stored->event->playhead();
+            if (
+                $stored->context->reason === null || $stored->context->origin !== 'command'
+                || $stored->operation?->value !== $id->value || $facts['operation_id'] !== $id->value
+                || $stored->context->correlation?->value !== $id->value
+                || (string) $stored->event->aggregateId() !== $person->id->value
+                || !hash_equals($facts['intent'], PhotoHistory::intent($facts, $stored->context->reason, $version - 1))
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if ($token !== null) {
+                $this->proofs->validate(
+                    $token,
+                    'person.photo',
+                    $mode,
+                    $person->id,
+                    $actor,
+                    $id,
+                    $facts['intent'],
+                    true,
+                );
+            }
+            $this->audit->record($actor, 'person.photo_receipt_read', $person->id);
+            return [
+                'reference' => $id->value,
+                'version' => $version,
+                'removed' => $facts['source'] === 'removed',
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+            ];
+        });
     }
 
     public function confirm(

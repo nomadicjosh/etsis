@@ -118,3 +118,39 @@ for (const mode of ['waiver', 'minimum', 'revoke', 'record']) {
         expect(s.f.errors).toEqual([]);
     });
 }
+
+for (const field of ['student_id', 'assignment_id', 'operation_id', 'kind', 'adjustment_id', 'action']) {
+    test(`an uncertain waiver cannot be settled with a different ${field}`, async ({ page }) => {
+        const state = await setup(page, 'waiver');
+        await review(page, state);
+        const operation = await studio(page).getByText('Exception decision reference', { exact: false })
+            .locator('code').textContent();
+        state.commitFailure = 503;
+        await studio(page).getByRole('button', { name: state.confirm, exact: true }).click();
+        const receipt = {
+            student_id: state.base.split('/')[3], assignment_id: state.base.split('/')[5],
+            operation_id: operation, adjustment_id: operation, kind: 'waiver', action: 'grant', active: true,
+            recorded_at: '2026-08-01T11:00:00Z', effective_at: '2026-08-01T10:00:00Z', version: 1,
+        };
+        await page.route('**/degree-adjustments/receipt/', async route => {
+            const request = route.request();
+            expect(request.method()).toBe('POST');
+            expect(request.headers()['x-csrf-token']).toBeTruthy();
+            expect(JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')))
+                .toEqual({ operation_id: operation });
+            const replacement = field === 'kind' ? 'minimum' : field === 'action' ? 'revoke' : '7'.repeat(26);
+            await route.fulfill({ json: { receipt: { ...receipt, [field]: replacement } } });
+        });
+        await studio(page).getByRole('button', { name: 'Check saved exception decision', exact: true }).click();
+        if (['student_id', 'assignment_id'].includes(field)) {
+            await expect(studio(page)).toContainText('Private workflow details have been cleared');
+            await expect(studio(page)).not.toContainText(operation);
+            await expect(studio(page)).not.toContainText('Fictional private retained exception draft.');
+        } else {
+            await expect(studio(page)).toContainText('No matching receipt could be verified');
+            await expect(studio(page).getByRole('button', { name: 'Retry original request' })).toBeEnabled();
+        }
+        expect(state.calls.filter(call => call.path === state.commit)).toHaveLength(1);
+        expect(state.f.errors).toEqual([]);
+    });
+}

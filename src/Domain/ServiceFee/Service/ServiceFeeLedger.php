@@ -13,8 +13,10 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 
 /** Internal source port. Caller owns authorization, the person lock and the shared transaction. */
@@ -38,7 +40,11 @@ final readonly class ServiceFeeLedger
         EntityId $fee,
         ?HistoryReadBudget $budget = null,
     ): ServiceFee {
-        $budget ??= new HistoryReadBudget();
+        return $this->replay($fee, $budget ?? new HistoryReadBudget());
+    }
+
+    private function replay(EntityId $fee, HistoryReadBudget $budget, ?\Closure $observe = null): ServiceFee
+    {
         $root = ServiceFee::root(new ServiceFeeId($fee->value));
         $cursor = null;
         $through = null;
@@ -50,6 +56,7 @@ final readonly class ServiceFeeLedger
             }
             foreach ($page->events as $stored) {
                 $root->accept($stored);
+                $observe?->__invoke($stored, $root);
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
@@ -72,19 +79,147 @@ final readonly class ServiceFeeLedger
         }
         return $root;
     }
-    public function decisions(EntityId $fee): array
+
+    /** Return only the original staff decision, without reasons, payment instruments or provider data. */
+    public function staffReceipt(EntityId $fee, EntityId $person, EntityId $operation, EntityId $actor): array
     {
-        $budget = new HistoryReadBudget();
-        $this->load($fee, $budget);
-        $cursor = null;
-        $result = [];
-        do {
-            $page = $budget->page($this->history, self::stream($fee), $cursor);
-            array_push($result, ...$page->events);
-            $cursor = $page->nextCursor;
-        } while ($cursor !== null);
-        return $result;
+        $receipt = null;
+        $due = 0;
+        $root = $this->replay(
+            $fee,
+            new HistoryReadBudget(),
+            static function (StoredEvent $stored, ServiceFee $state) use ($operation, $actor, &$receipt, &$due): void {
+                $payload = $stored->event->payload();
+                if ($payload['operation_id'] === $operation->value) {
+                    $details = $payload['details'];
+                    $action = $payload['action'];
+                    if (
+                        $stored->context->actor?->value !== $actor->value
+                        || !in_array($action, ['payment', 'waive', 'void_waiver', 'refund', 'reassess'], true)
+                        || ($action === 'payment' && ($details['channel'] ?? null) !== 'staff')
+                    ) {
+                        throw new RecordNotFoundException();
+                    }
+                    if ($stored->operation?->value !== $operation->value) {
+                        throw new CorruptHistoryException();
+                    }
+                    $receipt = [
+                        'action' => $action,
+                        'version' => $stored->event->playhead(),
+                        'minor' => match ($action) {
+                            'waive' => $due,
+                            'reassess' => $details['policy']['minor'],
+                            default => $details['minor'],
+                        },
+                        ...($action === 'reassess' ? [
+                            'previous_policy' => $details['previous_policy'],
+                            'policy' => $details['policy'],
+                            'currency' => $details['policy']['currency'],
+                        ] : []),
+                        ...($action === 'void_waiver' ? ['waiver_id' => $details['waiver_id']] : []),
+                        'payment_id' => $action === 'refund' ? $details['payment_id'] : null,
+                        'net_minor' => $state->net(),
+                        'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+                    ];
+                }
+                $due = $state->due();
+            }
+        );
+        $assessment = $root->state()['assessment'];
+        if ($receipt === null || $assessment['person_id'] !== $person->value) {
+            throw new RecordNotFoundException();
+        }
+        $this->verifyReceipt($operation);
+        return $receipt + [
+            'fee_id' => $fee->value,
+            'operation_id' => $operation->value,
+            'currency' => $assessment['policy']['currency'],
+        ];
     }
+
+    public function verifyReceipt(EntityId $operation): void
+    {
+        if ($this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    /** @return array{ServiceFee, list<array<string, mixed>>} */
+    public function decisions(
+        EntityId $fee,
+        int $before,
+        bool $includeReasons,
+        ?int $paymentVersion = null,
+    ): array {
+        $items = [];
+        $payments = [];
+        $waivers = [];
+        $due = 0;
+        $root = $this->replay(
+            $fee,
+            new HistoryReadBudget(),
+            static function (
+                StoredEvent $stored,
+                ServiceFee $state
+            ) use (
+                &$items,
+                &$payments,
+                &$waivers,
+                &$due,
+                $before,
+                $includeReasons,
+                $paymentVersion
+            ): void {
+                $version = $stored->event->playhead();
+                if ($version >= $before) {
+                    return;
+                }
+                $payload = $stored->event->payload();
+                $details = $payload['details'];
+                $action = $payload['action'];
+                if ($action === 'payment') {
+                    $payments[$details['payment_id']] = $version;
+                } elseif ($action === 'waive') {
+                    $waivers[$payload['operation_id']] = $version;
+                }
+                $item = [
+                    'version' => $version,
+                    'action' => $action,
+                    'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+                    'reason' => $includeReasons ? $stored->context->reason : null,
+                    'minor' => match ($action) {
+                        'waive' => $due,
+                        'payment', 'refund', 'bank_return', 'void_waiver' => $details['minor'],
+                        default => null,
+                    },
+                    'net_minor' => $state->net(),
+                    ...($action === 'reassess' ? [
+                        'previous_policy' => $details['previous_policy'],
+                        'policy' => $details['policy'],
+                    ] : []),
+                    'waiver_version' => $action === 'void_waiver'
+                        ? $waivers[$details['waiver_id']] ?? throw new CorruptHistoryException()
+                        : null,
+                    'payment_version' => in_array($action, ['refund', 'bank_return'], true)
+                        ? $payments[$details['payment_id']] ?? throw new CorruptHistoryException()
+                        : null,
+                ];
+                $due = $state->due();
+                if (
+                    $paymentVersion === null
+                    || ($action === 'payment' && $version === $paymentVersion)
+                    || $item['payment_version'] === $paymentVersion
+                ) {
+                    $items[] = $item;
+                }
+                if ($paymentVersion === null && count($items) > 21) {
+                    array_shift($items);
+                }
+            }
+        );
+        return [$root, array_reverse($items)];
+    }
+
     public function record(
         EntityId $fee,
         EntityId $operation,

@@ -5,6 +5,8 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'page_changed' => trans_html('The report changed. Reopen it and review the results before exporting.'),
+    'reopen' => trans_html('Reopen report'),
     'next_operation' => trans_html('Add another operation'),
     'edit_start' => trans_html('Edit starting expression'),
     'back_calculation' => trans_html('Back to calculation'),

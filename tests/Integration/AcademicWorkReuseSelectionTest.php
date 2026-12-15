@@ -181,6 +181,25 @@ final class AcademicWorkReuseSelectionTest extends TestCase
         self::assertSame($receipt, $service->commitReuse($student, $review['review_token']));
         self::assertSame($before, $this->digest($s));
         self::assertFalse($s->workPursuitLedger()->load(new EntityId($credits[0]))->appliesTo($assignment->value));
+        $operation = new EntityId($review['operation_id']);
+        $group = $service->receipt($student, $operation, receiving: $assignment);
+        self::assertSame('closed', $group['target']['status']);
+        self::assertSame(array_column($review['items'], 'id'), array_column($group['items'], 'credit_id'));
+        $rows = array_column($group['items'], null, 'credit_id');
+        self::assertFalse($rows[$credits[0]]['applies_now']);
+        self::assertSame('approve_reuse', $rows[$credits[0]]['action']);
+        self::assertTrue($rows[$credits[1]]['applies_now']);
+        $revocation = new EntityId($revoke['operation_id']);
+        $saved = $service->receipt($student, $revocation, credit: new EntityId($credits[0]));
+        self::assertSame('revoke_reuse', $saved['items'][0]['action']);
+        self::assertFalse($saved['items'][0]['applies_now']);
+        self::assertNull($service->receipt($student, $revocation, credit: new EntityId($credits[1])));
+        self::assertNull($service->receipt($student, $operation, receiving: EntityId::generate()));
+        self::assertStringNotContainsString('reason', json_encode($group, JSON_THROW_ON_ERROR));
+        self::assertStringNotContainsString('actor_id', json_encode($group, JSON_THROW_ON_ERROR));
+        $s->access->actor = $s->user();
+        self::assertNull($service->receipt($student, $operation, receiving: $assignment));
+        self::assertNull($service->receipt($student, $revocation, credit: new EntityId($credits[0])));
     }
 
     public function testACompetingDecisionOnTheLastRecordRollsBackTheWholeNewSelection(): void
@@ -250,7 +269,13 @@ final class AcademicWorkReuseSelectionTest extends TestCase
         $service = $s->workPursuits();
         $review = $this->review($service, $student, $assignment, $credits);
         self::assertLessThanOrEqual(65536, strlen($review['review_token']));
+        $operation = new EntityId($review['operation_id']);
+        self::assertNull($service->receipt($student, $operation, receiving: $assignment));
         self::assertSame(20, $service->commitReuse($student, $review['review_token'])['approved']);
+        $saved = $service->receipt($student, $operation, receiving: $assignment);
+        sort($credits, SORT_STRING);
+        self::assertSame($credits, array_column($saved['items'], 'credit_id'));
+        self::assertNull($service->receipt($student, $operation, credit: new EntityId($credits[0])));
         $repository = $this->createMock(AcademicInputRepository::class);
         $repository->expects(self::never())->method('inventory');
         foreach ([[], [$credits[0], $credits[0]], array_merge($credits, [EntityId::generate()->value])] as $invalid) {
@@ -261,6 +286,18 @@ final class AcademicWorkReuseSelectionTest extends TestCase
                 self::assertTrue(true);
             }
         }
+    }
+
+    public function testReceiptRequiresCurrentAuthorityEvenForTheOriginalApprover(): void
+    {
+        [$s, $student, , $assignment, $credits] = $this->fixture();
+        $service = $s->workPursuits();
+        $review = $this->review($service, $student, $assignment, $credits);
+        $service->commitReuse($student, $review['review_token']);
+        $s->access->staff = false;
+        $s->access->grants = ['sis:student:read'];
+        $this->expectException(AccessDeniedException::class);
+        $service->receipt($student, new EntityId($review['operation_id']), receiving: $assignment);
     }
 
     public function testAnotherActorOrReadOnlyStaffCannotConfirmAnApprovalSelection(): void

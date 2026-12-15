@@ -4,6 +4,14 @@
 
 `sis_persons.id` is the stable ULID used by connected records. The assigned institutional ID is a separate staff-editable identifier, generated when omitted. Changing it preserves the person identity and resolves through connected records without rewriting earlier academic events or issued documents. `users` remains the credential/account child rather than a second independent person directory. A guardian relationship between two people is distinct from this model's parent/child terminology.
 
+## Correct an institutional ID
+
+Open **People**, select the person, then choose **More → Change institutional ID**. This action requires both person management and ID assignment. Review the current ID. Enter the replacement, keeping any leading zeros, or select **Generate a new institutional ID**. Supply the verified correction reason and choose **Save ID**. Leaving the field blank cannot generate an ID. New person creation retains its own automatic assignment process.
+
+Keep the **Institutional ID revision**. If the response is lost, use **Check saved change** to verify the original choice and reason without another write. An exact retry of a successful generation returns the same assignment. Reopen the person to see the current ID. A later correction may have replaced the earlier assignment.
+
+After closing the drawer or tab, return to the editor and expand **Find my saved change**. Enter the institutional ID revision. The receipt gives the date and revision without exposing an earlier ID or correction reason. Unchanged IDs and initial creation do not produce correction receipts. Verification requires the original editor and both current permissions.
+
 ## Creating accounts
 
 The portal offers **Login** and **Apply**. Login accepts an email address and password, normalizing email case and surrounding spaces; internal usernames are not login credentials. Ambiguous active case-variant email rows are refused for private staff resolution. A new prospect uses Apply with their given name, family name, email address and password. The system generates a random internal username; neither public form displays or asks for one. Apply creates the person and basic sign-in account together before continuing the private application; it does not create a student record or grant staff access. Staff accounts are created by an administrator and use the private password-setup workflow. An accepted applicant becomes a student through the existing reviewed matriculation workflow, retaining the same person and account.
@@ -208,7 +216,11 @@ The applicant sees **Changes requested** and the message in the same institution
 
 ### Recover an interrupted education save or review
 
-An education save and a staff entry review each retain their exact submitted entries or outcome, original revision and reason through the write and current-record refresh. If either response is unavailable, **Retry original request** recovers that instruction. Fields, institution additions/removals/reordering, other review actions and **Close institutions** remain locked until recovery. An accepted save with a failed refresh also retains this retry. Successful recovery loads current background and restores focus to the panel toggle; it cannot restore older dates or feedback over a later correction/review.
+If a reply is lost, choose **Check saved education action**. The check verifies the exact submitted details or review, original revision and reason without another save. The editor then loads the current background. **Retry original request** remains available if the outcome cannot be verified. The editor keeps the original submission in memory and locks other edits and reviews while the outcome is uncertain.
+
+Keep the **Education revision** shown after a save. To check an earlier action after closing the editor, open **Institutions attended**, choose **Find my education receipt** and enter that revision. Each accepted change has its own revision. The receipt shows the original action and recording time. It does not return institutions, GPA, private reasons or feedback. The revision alone is insufficient to verify a lost reply during editing, since someone else could have saved a different change first.
+
+The owner, staff and admissions review paths check the original actor and current access. Staff review receipts still require admissions authority. A read verifies the protected person history and current education projection before returning an original receipt. An unchanged submission produces no new revision. Checking an older action does not restore earlier details or review feedback.
 
 A definite validation refusal keeps the draft available for correction. After a revision conflict, **Compare saved educational background** reads the current list without discarding the draft. Keeping independent edits preserves the reason and takes the saved order and review feedback. If the same institution's details changed in both versions, the saved entry takes precedence so attendance dates and GPA scales are never mixed. Entries removed by another editor are not silently restored. Choose the saved list to discard the draft, or go back to edit and compare again. Comparing or adopting does not submit a save or review. A failed read leaves the draft available to retry.
 
@@ -226,9 +238,13 @@ The projection can be reconstructed from recorded education events, subject to t
 
 ## Profile update requests
 
-Staff open **People → Contact information → Profile update requests**. Choose **Request a profile update**, select **Contact information**, **Dated addresses**, **Emergency contacts**, **Educational background** or **Recorded identity**, and enter instructions visible to the account owner. Each person can have one active request per area. Requests stay attached to the canonical person through their applicant, student or employment capabilities; a prospect does not need a student record to respond. Actual educational-background corrections and their separate per-institution review continue through the education editor above; a request records follow-up only.
+Staff open **People → Contact information → Profile update requests**. Choose **Request a profile update**, select **Contact information**, **Dated addresses**, **Emergency contacts**, **Educational background**, **Profile photo** or **Recorded identity**, and enter instructions visible to the account owner. Each person can have one active request per area. Requests stay attached to the canonical person through their applicant, student or employment capabilities; a prospect does not need a student record to respond. Actual educational-background corrections and their separate per-institution review continue through the education editor above; a request records follow-up only.
 
-Owners open **Portal → Personal information → Requested updates**. **Open contact information**, **Open dated addresses**, **Open emergency contacts** or **Open educational background** takes them to the existing editor. They save actual changes there, then enter **Update for staff** and choose **Send update for review**. They may instead explain why the current details are already correct. Sending this response does not itself change profile values or claim an edit occurred. The panel shows **Ready for staff review** until staff resolve it.
+Signed-in applicants can open **Contact information requests**, **Address update requests** or **Emergency contact requests** on the application page. Open the requested editor, save any changes, then send a separate reply. The application stays open and unsent. If a save response is interrupted, check the original change before starting another edit. Opening a request does not load the student dashboard.
+
+The portal sends the person associated with the open page as a check against the signed-in account. Contact, address and emergency-contact saves require `person_id`. The server rejects a mismatch even when the account has staff permissions. The `X-Profile-Person` header on reads and follow-up requests provides the same check. Neither value grants access to another person.
+
+Owners open **Portal → Personal information → Requested updates**. **Open contact information**, **Open dated addresses**, **Open emergency contacts**, [**Open profile photo**](profile-photos.md#respond-to-a-photo-request) or **Open educational background** takes them to the existing editor. They save actual changes there, then enter **Update for staff** and choose **Send update for review**. They may instead explain why the current details are already correct. Sending this response does not itself change profile values or claim an edit occurred. The panel shows **Ready for staff review** until staff resolve it.
 
 Staff review the current details, choose **Close after reviewing details** or **Cancel this request**, and provide a resolution note. All instructions, owner replies and resolution notes are visible to the owner; confidential internal commentary belongs elsewhere. Staff may close an open request without an owner response when the issue is already resolved, with an explicit note. Closing records follow-up, not verification of identity, educational credentials or academic eligibility. Further corrections use a new request after the earlier one is closed/cancelled. No request creates an admissions requirement, hold, financial charge or access grant.
 
@@ -236,13 +252,29 @@ Staff review the current details, choose **Close after reviewing details** or **
 
 ### Recover an interrupted profile update
 
-Contact information, dated addresses and emergency contacts retain the exact submitted instruction through both saving and reloading the current record. If a response is lost or unavailable, the editor locks its fields, additions, removals and ordering controls and offers **Retry original request**. Retry that original instruction before editing again. A successful retry reads the current record; it does not replace a later saved correction with the older receipt. Drafts and recovery instructions stay in current-page memory, without local or session storage.
+Contact information, dated addresses and emergency contacts retain the exact submitted instruction through both saving and reloading the current record. If a response is lost or unavailable, the editor locks its fields, additions, removals and ordering controls and offers **Retry original request**. Use **Check saved change** first. It verifies the original submission and reloads the current record, including any later corrections. If the check cannot confirm a save, the original instruction stays locked for another check or an exact retry. Drafts and recovery instructions stay in current-page memory, without local or session storage.
 
-Profile request creation, owner replies and staff resolution apply the same recovery boundary. While the result is uncertain, request fields, **Refresh requests**, paging and active/finished switching remain locked. An accepted save followed by a failed list refresh also retains the original retry. Definite validation or version refusals release the draft for correction or deliberate refresh and review; they do not silently advance the submitted version. For a stale contact/address/emergency edit, reload the current personal-information page or reopen the staff editor before saving against newer facts.
+Profile request creation, owner replies and staff resolution each have an original receipt. While the outcome is uncertain, request fields, paging and list changes stay locked. Use **Check saved profile request action** to verify the exact submission without sending it again. If the save succeeded and only the list failed to reload, this check refreshes the list without another write. If a change was refused, refresh and review the current request before editing your retained draft.
+
+For a stale contact, address or emergency contact edit, reload the current personal information page or reopen the staff editor before saving against newer facts.
 
 Saving dated mailing information preserves an unsaved phone/preferred-name draft in the separate contact form and makes the derived mailing text read-only. Contact-version coordination still checks the earlier baseline: it cannot silently incorporate an intervening staff contact change. Returning from a request to an already open address/emergency editor focuses its existing draft without adding an entry. Access denial clears the affected private form/request details; delayed replies cannot repopulate a closed drawer. Restored staff authority requires reopening or refreshing the affected work.
 
 Follow-up messages and closure remain working records, separate from actual protected profile changes. These actions do not change sign-in email, roles, the canonical Person or Student, registration, academic credit or account charges. See the [connected profile qualification](student-browser-qualification.md#profile-follow-up-and-canonical-contact-bundle) for the actual owner/staff continuation, stale-write and original-receipt checks. Identity and education editors retain their separate contracts below and above.
+
+### Check a saved contact change
+
+Keep the revision number and editor name together. After leaving the page, reopen **Contact information**, **Address book** or **Emergency contacts** for the same person. Expand **Find my saved change**, enter the revision and press Enter. The result shows the original save time. It leaves unsaved work in place and omits the earlier private details.
+
+Each editor counts revisions independently. Only the original signer with current access can verify a change. A revision can exist without a matching receipt, for example when dated addresses automatically replace the old mailing text. Saving unchanged details creates no new revision. A missing receipt alone cannot establish that a save failed.
+
+### Find a profile request receipt
+
+Keep the **Profile request reference** on the request or confirmation. After leaving the page, open **Find my profile request receipts** in the same profile request panel. Enter the reference to see the original date and action. Use **Finished requests** to check the current outcome. Closing a request does not replace the original reply.
+
+The owner sees only their own response. Authorized staff see only the instructions and outcomes that they personally recorded. An education or identity panel checks only its own area. A replacement account cannot recover a former owner's reply. A staff cancellation of a request tied to an earlier account remains verifiable by the staff member who cancelled it.
+
+The private POST endpoints `/portal/api/profile-update-requests/receipts/` and `/sis/ui/people/{id}/update-requests/receipts/` use the existing protected working record. They return no private messages, actor identifiers or intent hashes. An unavailable receipt does not prove that a write failed.
 
 ### Identity correction follow-up
 
@@ -262,7 +294,9 @@ The existing encrypted working-request model now allows the `identity` area, ret
 
 ### Recover an interrupted identity correction
 
-The inline **Edit person names** form retains the exact original names, directory-privacy choice, profile revision and correction reason through both saving and reading the current identity. If either response is unavailable, its fields, reason and **Back to identity review** stay locked and **Retry original request** resubmits that original instruction. The form remains available after an accepted save with a failed identity read. Successful recovery displays the verified current details before a separate request resolution; request/reply/resolution drafts stay separate.
+Both **Edit person names** and **Edit person profile** retain the original names, directory setting, profile revision and correction reason while saving and reading the current identity. If either response is lost, keep the **Revision to check** and use **Check saved change**. A match reloads current details without sending the correction again. An inconclusive check keeps the draft locked and leaves **Retry original request** available. Review the current identity before resolving any separate follow-up request.
+
+After leaving the page, reopen the same person's editor. Expand **Find my saved change** and enter the saved **Person profile revision**. Verification requires the original editor's sign-in and current authority over both the person and linked account. It returns the time and revision without displaying historical names, reasons or directory choices. A later correction leaves the earlier receipt intact. Other profile activity can advance the revision without creating a staff correction receipt.
 
 A definite validation or stale-revision refusal keeps the name/reason draft available. **Back to identity review** explicitly discards that name draft and reloads current identity; **Edit person names** then opens a fresh profile revision. No automatic rebase occurs. A denied profile write or subsequent identity read clears the whole private follow-up and its drafts. Late profile reads and saves cannot refill a closed drawer or begin another identity read there. Drafts and retry instructions stay in page memory.
 

@@ -5,6 +5,18 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'receipt_check' => trans_html('Check saved education action'),
+    'receipt_find' => trans_html('Find my education receipt'),
+    'receipt_version' => trans_html('Education revision'),
+    'receipt_pending' => trans_html('Revision to check'),
+    'receipt_reading' => trans_html('Checking your education receipt…'),
+    'receipt_missing' => trans_html('No matching education receipt could be verified.'),
+    'receipt_original' => trans_html('This is your original action. The editor shows the last loaded background.'),
+    'receipt_actions' => [
+        'details_updated' => trans_html('Institutions updated'),
+        'changes_requested' => trans_html('Changes requested'),
+        'reviewed' => trans_html('Entry reviewed'),
+    ],
     'loading' => trans_html('Loading educational background…'),
     'load_failed' => trans_html('Educational background could not be loaded.'),
     'retry' => trans_html('Retry educational background read'),

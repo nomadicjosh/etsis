@@ -4,7 +4,7 @@ async function fixture(page) {
     const state = { calls: [], errors: [], stale: false, denied: false, review: null, status: 'pending', faults: {}, gates: {}, version: 5, proofs: new Map(), accepted: new Map() };
     const policy = { id: id(3), version: 1, definition: { name: 'Fictional refund policy',
         periods: [{ through_day: 30, basis_points: 5000 }], sources: ['term_tuition', 'section_fee'] } };
-    const proposal = () => ({ id: id(1), bill_id: id(2), version: state.version, status: state.status,
+    const proposal = () => ({ student_id: id(71), term_id: id(72), id: id(1), bill_id: id(2), version: state.version, status: state.status,
         student_label: 'Fictional Student', section_label: 'Fictional course <script>', term_label: 'Fictional August',
         effective_on: '2026-08-20', anchor_on: '2026-08-01', policy_name: policy.definition.name, currency: 'USD',
         basis_points: 5000, decision_minor: state.status === 'approved' ? 12500 : null,
@@ -23,9 +23,9 @@ async function fixture(page) {
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/tuition/refunds/') {
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
-            result.items = [proposal()];
+            Object.assign(result, { bill_id: url.searchParams.get('bill_id'), after: url.searchParams.get('after'), items: [proposal()] });
         } else if (path === `/sis/tuition/refunds/${id(1)}/`) result = proposal();
-        else if (path === `/sis/tuition/invoices/${id(5)}/`) result = { id: id(5), bill_id: id(2), reference: 'INV-FICTIONAL',
+        else if (path === `/sis/tuition/invoices/${id(5)}/`) result = { id: id(5), bill_id: id(2), student_id: id(71), term_id: id(72), reference: 'INV-FICTIONAL',
             recipient: { name: 'Fictional Student' }, term_label: 'Fictional August', currency: 'USD',
             issued_at: '2026-08-10T12:00:00Z', due_on: '2026-08-31', total_minor: 30000,
             lines: [{ name: 'Fictional tuition', minor: 30000 }] };
@@ -87,7 +87,10 @@ async function ownerFixture(page, state = {}) {
         else if (path === '/portal/api/accounts/context/') result = { students: [], accounts: [], payment_id: id(20) };
         else if (path === '/portal/api/tuition/bills/') result.items = [bill];
         else if (path === `/portal/api/tuition/bills/${id(2)}/`) result = bill;
-        else if (path === '/portal/api/tuition/refunds/') result.items = [proposal];
+        else if (path === '/portal/api/tuition/refunds/') {
+            const params = new URL(route.request().url()).searchParams;
+            Object.assign(result, { bill_id: params.get('bill_id'), after: params.get('after'), items: [proposal] });
+        }
         else if (path === `/portal/api/tuition/refunds/${id(1)}/`) result = proposal;
         if (state.alter?.[stage]) result = state.alter[stage](result);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });

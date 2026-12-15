@@ -559,7 +559,12 @@ final class PersonAccountFoundationTest extends TestCase
             $next['revision'],
             'Fictional verified profile correction.',
         );
-        $f->sis->admissionsService()->updateInstitutionalId($p->id, 'RETAIN-2', 0);
+        $f->sis->admissionsService()->updateInstitutionalId(
+            $p->id,
+            'RETAIN-2',
+            0,
+            'Fictional ID correction.',
+        );
         $events = $f->sis->sql->rows('sis_history_events');
         $f->profiles->save(
             $p->id,

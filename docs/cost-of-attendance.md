@@ -33,6 +33,18 @@ These adjustments are planning decisions. Recording a reference here does not ex
 
 Accounts and their charges are not created by this workflow. A cost decision does not alter the account balance, invoices, accepted aid, financial journals or accounting periods.
 
+## Recover a budget confirmation
+
+If the result is uncertain, leave the editor open and choose **Retry original request**. The editor keeps the exact reviewed command locked in memory. If the server already recorded it, the retry returns the original decision. If confirmation succeeded but the history could not be loaded, choose **Reload recorded budget**. This only reads the budget and verifies the recorded revision against the decision and event references.
+
+Check the current estimate and **Budget revisions** before making another change. Closing the tab discards the local review. A rejected review requires another review before confirmation. The [directory notice](student-directory-privacy.md#institutional-grants-and-cost-estimates) follows the student through the estimate and its supporting records.
+
+## Find a recorded budget decision
+
+At review, keep the **Budget decision reference** in the protected case record. After closing the drawer or tab, open the same account, choose **Cost of attendance** and select **View budget** for the original year. For a standard publication, reopen the record under **Standard term budgets**. Choose **Find recorded budget decision** and enter the reference.
+
+The original reviewer needs current access to that decision, including ISIR access when the revision included or removed a need review. The lookup checks the recorded operation and the source publication. Compare the original estimate, reason and date with the current budget above it. An earlier adjustment can still be verified after withdrawal. If verification fails, check the selected budget and reference before taking any further action. A lookup cannot confirm an unfinished review or change a bill.
+
 ## Student portal
 
 The signed-in account owner opens **Student accounts → Cost of attendance** to see the current estimate, its retained term dates and component totals. **View budget → Budget revisions** shows the retained estimates, including withdrawn ones. Each revision lists the changed amounts against the previous revision and identifies withdrawal or restoration separately. The first estimate has no comparison.

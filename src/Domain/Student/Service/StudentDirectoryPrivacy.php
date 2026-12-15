@@ -6,6 +6,8 @@ namespace Domain\Student\Service;
 
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\Service\StudentAccountService;
+use Domain\Finance\ValueObject\AccountId;
 use Domain\Person\Repository\PersonProfileRepository;
 use Domain\Person\Service\ProfileLedger;
 use Domain\Person\Service\DirectoryPrivacyLedger;
@@ -33,16 +35,113 @@ final readonly class StudentDirectoryPrivacy
         private UnitOfWork $transactions,
         private AuditTrail $audit,
         private Clock $clock,
+        private StudentAccountService $finance,
     ) {
     }
 
-    public function read(EntityId $studentId): array
+    /** @return array<string, mixed> */
+    public function applicant(EntityId $person): array
+    {
+        $actor = $this->admissionActor(true);
+        $this->admissions->person($person);
+        $result = $this->linkedNotice($person);
+        if ($this->admissionActor(true)->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $result;
+    }
+
+    /** @return array<string, mixed> */
+    public function application(EntityId $application): array
+    {
+        $actor = $this->admissionActor(false);
+        $person = $this->admissions->application($application)->personId;
+        $result = $this->linkedNotice($person);
+        if (
+            $this->admissionActor(false)->value !== $actor->value
+            || $this->admissions->application($application)->personId->value !== $person->value
+        ) {
+            throw new AccessDeniedException();
+        }
+        return ['application_id' => $application->value] + $result;
+    }
+
+    /** @return array<string, mixed> */
+    public function account(AccountId $account, ?EntityId $expectedStudent = null): array
+    {
+        $actor = $this->financeActor();
+        return $this->transactions->run(function () use ($account, $expectedStudent, $actor): array {
+            $budget = new HistoryReadBudget(maximumBytes: 4 * 1024 * 1024, maximumMilliseconds: 5000);
+            $source = $this->finance->accountProfile($account, $budget);
+            $student = $source->account->studentId();
+            $person = $source->person->id;
+            if ($expectedStudent !== null && $expectedStudent->value !== $student->value) {
+                throw new AccessDeniedException();
+            }
+            $result = $this->read($student, $person);
+            $current = $this->finance->accountProfile($account, $budget);
+            $budget->checkTime();
+            if (
+                $current->account->studentId()->value !== $student->value
+                || $current->person->id->value !== $person->value
+                || $this->financeActor()->value !== $actor->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            return ['account_id' => (string) $account] + $result;
+        });
+    }
+
+    private function financeActor(): EntityId
+    {
+        $actor = $this->access->requirePermission('sis:finance:read');
+        if (
+            $this->access->requirePermission('sis:student:read')->value !== $actor->value
+            || $this->access->authenticatedUserId()->value !== $actor->value
+        ) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
+    }
+
+    /** @return array<string, mixed> */
+    private function linkedNotice(EntityId $person): array
+    {
+        $student = $this->admissions->studentForPerson($person);
+        if ($student === null) {
+            $result = ['person_id' => $person->value, 'student_id' => null];
+        } else {
+            $result = $this->read($student, $person);
+        }
+        if ($this->admissions->studentForPerson($person)?->value !== $student?->value) {
+            throw new AccessDeniedException();
+        }
+        return $result;
+    }
+
+    private function admissionActor(bool $personLookup): EntityId
+    {
+        $actor = $this->access->requirePermission('sis:admissions:manage');
+        if (
+            ($personLookup && $this->access->requirePermission('sis:person:manage')->value !== $actor->value)
+            || $this->access->requirePermission('sis:student:read')->value !== $actor->value
+            || $this->access->authenticatedUserId()->value !== $actor->value
+        ) {
+            throw new AccessDeniedException();
+        }
+        return $actor;
+    }
+
+    public function read(EntityId $studentId, ?EntityId $expectedPerson = null): array
     {
         $actor = $this->access->requirePermission('sis:student:read');
-        return $this->transactions->run(function () use ($studentId, $actor): array {
+        return $this->transactions->run(function () use ($studentId, $actor, $expectedPerson): array {
             $budget = new HistoryReadBudget(maximumBytes: 4 * 1024 * 1024, maximumMilliseconds: 5000);
             $this->students->lock($studentId);
             $student = $this->admissions->student($studentId);
+            if ($expectedPerson !== null && $student->personId->value !== $expectedPerson->value) {
+                throw new AccessDeniedException();
+            }
             $this->people->lock($student->personId);
             $person = $this->admissions->person($student->personId);
             if (
@@ -88,6 +187,7 @@ final readonly class StudentDirectoryPrivacy
             }
             return [
                 'student_id' => $studentId->value,
+                ...($expectedPerson === null ? [] : ['person_id' => $person->id->value]),
                 'name' => $person->givenName . ' ' . $person->familyName,
                 'institutional_id' => $person->institutionalId->value,
                 'status' => $choice->restricted()

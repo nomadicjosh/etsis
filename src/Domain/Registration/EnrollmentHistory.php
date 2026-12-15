@@ -246,7 +246,7 @@ final class EnrollmentHistory extends EventSourcedAggregate
                 ] +
             array_intersect_key(
                 $p["eligibility"],
-                array_flip(["opens_at", "closes_at", "course_limit"]),
+                array_flip(["opens_at", "closes_at", "course_limit", "courses_before"]),
             );
         }
     }
@@ -419,10 +419,25 @@ final class EnrollmentHistory extends EventSourcedAggregate
     }
 
     /** @return array{
-     * status:string,required_course_count:?int,supporting_record_count:?int,requirement_group_count?:int
+     * status:string,required_course_count:?int,supporting_record_count:?int,requirement_group_count?:int,
+     * completion_requirements?:list<array<string,mixed>>
      * } */
     public function prerequisiteSummary(): array
     {
+        $completionRequirements = [];
+        if ($this->prerequisites?->groups?->completionWindows !== null) {
+            foreach ($this->prerequisites->groupStatuses() as $index => $group) {
+                if ($group['completion_window'] !== null) {
+                    $completionRequirements[] = [
+                        'requirement' => $index + 1,
+                        'met' => $group['met'],
+                        'window' => $group['completion_window'],
+                        'anchor' => $group['completion_anchor'] ?? null,
+                    ];
+                }
+            }
+        }
+
         return [
             "status" =>
                 $this->prerequisites === null
@@ -437,6 +452,7 @@ final class EnrollmentHistory extends EventSourcedAggregate
             "supporting_record_count" =>
                 $this->prerequisites === null ? null : count($this->prerequisites->support),
         ] +
+        ($completionRequirements === [] ? [] : ['completion_requirements' => $completionRequirements]) +
         ($this->prerequisites?->groups === null
         ? []
         : [

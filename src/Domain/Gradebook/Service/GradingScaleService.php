@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Domain\Gradebook\Service;
 
+use Closure;
 use DateTimeImmutable;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
@@ -17,9 +18,11 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -129,15 +132,54 @@ final readonly class GradingScaleService
     /** @return array<string,mixed> */
     public function view(?EntityId $program = null): array
     {
-        $this->access->requirePermission("sis:catalog:manage");
-        $current = $this->resolve($program);
-        return ["scale" => $current, "global_scale" => $this->resolve(), "program_id" => $program?->value];
+        $actor = $this->access->requirePermission('sis:catalog:manage');
+        return $this->transactions->run(function () use ($actor, $program): array {
+            $this->lockEditor($program, $actor);
+            $budget = new HistoryReadBudget();
+            $current = $this->resolve($program, $budget);
+            $global = $current['source'] === 'program' ? $this->resolve(null, $budget) : $current;
+            $source = $program === null ? $current['version_id']
+                : ($this->repository->current($program)['version_id'] ?? null);
+            $this->requireActor($actor);
+
+            return [
+                'scale' => $current,
+                'global_scale' => $global,
+                'program_id' => $program?->value,
+                'revision' => $this->revision($program, $source, $global['version_id']),
+            ];
+        });
     }
+
+    private function lockEditor(?EntityId $program, EntityId $actor): void
+    {
+        $this->repository->lockScope(null);
+        if ($program !== null) {
+            $this->repository->lockScope($program);
+        }
+        $this->requireActor($actor);
+    }
+
+    private function revision(?EntityId $program, ?string $source, ?string $global): string
+    {
+        return hash('sha256', json_encode([$program?->value, $source, $global], JSON_THROW_ON_ERROR));
+    }
+
+    private function checkRevision(?EntityId $program, GradingScale $state, string $revision): void
+    {
+        $version = $state->versionId();
+        $global = $program === null ? $version : $this->state(null)->versionId();
+        if (!hash_equals($this->revision($program, $version, $global), $revision)) {
+            throw new ConcurrentModificationException('The grading scale changed. Open it again before reviewing.');
+        }
+    }
+
     /** @return array<string,mixed> */
     public function review(
         ?EntityId $program,
         ?GradingScaleDefinition $definition,
         #[\SensitiveParameter] string $reason,
+        string $revision,
     ): array {
         $actor = $this->access->requirePermission("sis:catalog:manage");
         if (
@@ -167,12 +209,14 @@ final readonly class GradingScaleService
                 ],
             ]);
         }
-        return $this->transactions->run(function () use ($program, $definition, $reason, $actor): array {
-            $this->repository->lockScope($program);
+        return $this->transactions->run(function () use ($program, $definition, $reason, $actor, $revision): array {
+            $this->lockEditor($program, $actor);
             $state = $this->state($program);
+            $this->checkRevision($program, $state, $revision);
             $op = EntityId::generate();
             $data = [
                 "kind" => "grading-scale-review.v1",
+                "revision" => $revision,
                 "program_id" => $program?->value,
                 "actor_id" => $actor->value,
                 "operation_id" => $op->value,
@@ -208,8 +252,15 @@ final readonly class GradingScaleService
             throw new AccessDeniedException("This review belongs to another staff member.");
         }
         return $this->transactions->run(function () use ($program, $data, $actor): array {
-            $this->repository->lockScope($program);
-            $this->state($program);
+            $this->lockEditor($program, $actor);
+            $state = $this->state($program);
+            // A previously accepted operation still resolves through the store's exact retry receipt.
+            if ($state->playhead() <= $data['expected_version']) {
+                if (!is_string($data['revision'] ?? null)) {
+                    throw new InvalidArgumentException('Review this grading scale again.');
+                }
+                $this->checkRevision($program, $state, $data['revision']);
+            }
             $op = new EntityId($data["operation_id"]);
             $event = GradingScaleWasChanged::occur(
                 new GradingScaleId($program === null ? self::GLOBAL_ID : $program->value),
@@ -240,9 +291,60 @@ final readonly class GradingScaleService
                     $program ?? new EntityId(self::GLOBAL_ID),
                 );
             }
+            $this->requireActor($actor);
             return $receipt;
         });
     }
+
+    /** @return array<string,mixed> */
+    public function receipt(?EntityId $program, EntityId $operation): array
+    {
+        $actor = $this->access->requirePermission('sis:catalog:manage');
+        return $this->transactions->run(function () use ($program, $operation, $actor): array {
+            $this->repository->lockScope($program);
+            $this->requireActor($actor);
+            $match = null;
+            $this->state($program, observe: static function (StoredEvent $entry) use (&$match, $operation): void {
+                if ($entry->event->payload()['version_id'] !== $operation->value) {
+                    return;
+                }
+                if (
+                    $match !== null || $entry->operation?->value !== $operation->value
+                    || $entry->context->correlation?->value !== $operation->value
+                    || $entry->context->origin !== 'command'
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $match = $entry;
+            });
+            if ($match === null || $match->context->actor?->value !== $actor->value) {
+                throw new RecordNotFoundException();
+            }
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $definition = $match->event->payload()['definition'];
+            $this->audit->record($actor, 'grading_scale.receipt_read', $operation);
+            $this->requireActor($actor);
+
+            return [
+                'operation_id' => $operation->value,
+                'program_id' => $program?->value,
+                'version' => $match->event->playhead(),
+                'recorded_at' => $match->recordedAt->format(DATE_ATOM),
+                'inherits_global' => $definition === null,
+                'grade_count' => count($definition['grades'] ?? []),
+            ];
+        });
+    }
+
+    private function requireActor(EntityId $actor): void
+    {
+        if ($this->access->requirePermission('sis:catalog:manage')->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+    }
+
     private function stream(?EntityId $program): StreamReference
     {
         return new StreamReference(
@@ -250,18 +352,21 @@ final readonly class GradingScaleService
             "grading_scale",
         );
     }
-    private function state(?EntityId $program, ?HistoryReadBudget $budget = null): GradingScale
-    {
+    private function state(
+        ?EntityId $program,
+        ?HistoryReadBudget $budget = null,
+        ?Closure $observe = null,
+    ): GradingScale {
+        $budget ??= new HistoryReadBudget();
         $state = GradingScale::root(
             new GradingScaleId($program === null ? self::GLOBAL_ID : $program->value),
         );
         $cursor = null;
         do {
-            $page = $budget === null
-            ? $this->history->page($this->stream($program), $cursor, 20)
-            : $budget->page($this->history, $this->stream($program), $cursor);
+            $page = $budget->page($this->history, $this->stream($program), $cursor);
             foreach ($page->events as $e) {
                 $state->acceptHistorical($e->event);
+                $observe?->__invoke($e);
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);

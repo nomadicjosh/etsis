@@ -186,7 +186,8 @@ final readonly class StandingProposalService
             $proof->data['quality_points_milli'],
             $proof->data['gpa_credits_milli']
         );
-        return ['policy_version' => $proof->data['policy_version'], 'gpa_milli' => $gpa->milli(),
+        return ['period_id' => $proof->data['period_id'],
+            'policy_version' => $proof->data['policy_version'], 'gpa_milli' => $gpa->milli(),
             'gpa_credits_milli' => $gpa->creditsMilli, 'as_of' => $proof->data['as_of'],
             'assessment' => $proof->assessmentSummary(), ...$this->loadSummary($proof),
             ...$proof->scopeSummary() === null ? [] : ['scope' => $proof->scopeSummary()]];

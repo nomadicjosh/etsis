@@ -159,7 +159,7 @@ $fundingReport = \Domain\Shared\ValueObject\EntityId::generate()->value;
 $fundingSaved = $teachingPost('/sis/report-studio/save/', ['report_id' => $fundingReport,
     'operation_id' => $fundingReport, 'version' => -1, 'name' => 'Fictional funding methods',
     'definition' => $fundingDefinition]);
-$fundingCsv = $teachingPost('/sis/report-studio/' . $fundingReport . '/export/', ['offset' => 0]);
+$fundingCsv = $exportStudioPage($fundingReport);
 if (
     $fundingSaved->getStatusCode() !== 201 || $fundingCsv->getStatusCode() !== 200 ||
     !str_contains((string) $fundingCsv->getBody(), 'loan') ||

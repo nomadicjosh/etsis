@@ -49,7 +49,7 @@ test('section and curated-history pagination retry exact cursors without losing 
 });
 
 test('fresh source preserves an expired approval and editable draft while a non-primary pursuit becomes read-only',async({page})=>{
-    const f=await fixture(page);f.change(approval('2026-08-20T17:00:00Z'));f.inactive();await select(page);await expect(body(page)).toContainText('No longer applicable');await draft(page);f.readonly();await button(page,'Refresh exception source').click();await expect(body(page)).toContainText('current primary active program pursuit');await expect(button(page,'Review renewal')).toHaveCount(0);await button(page,'History').click();await expect(body(page)).toContainText('Fictional later exception decision');expect(commits(f)).toHaveLength(0);
+    const f=await fixture(page);f.change(approval('2026-08-20T17:00:00Z'));f.inactive();await select(page);await expect(body(page)).toContainText('The recorded approval no longer applies to registration');await draft(page);f.readonly();await button(page,'Refresh exception source').click();await expect(body(page)).toContainText('current primary active program pursuit');await expect(button(page,'Review renewal')).toHaveCount(0);await button(page,'History').click();await expect(body(page)).toContainText('Fictional later exception decision');expect(commits(f)).toHaveLength(0);
 });
 
 test('pending exception confirmation locks exits and phone review stays accessible and private',async({page})=>{

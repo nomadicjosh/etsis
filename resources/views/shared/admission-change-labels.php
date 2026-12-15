@@ -5,9 +5,16 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'reference' => trans('Follow-up reference'),
+    'find_receipts' => trans('Find follow-up receipts'),
+    'check_receipt' => trans('Check saved follow-up'),
+    'checking' => trans('Checking the recorded follow-up…'),
+    'no_receipt' => trans('No matching receipt was confirmed. Check the reference or try again later.'),
+    'sent' => trans('Request sent'),
+    'receipt_help' => trans('Save the reference to check your original action after leaving this page.'),
     "title" => trans("Application correction requests"),
     "help" => trans(
-        "Ask admissions to review your planned program, entry term or submitted answers. Sending a request does not "
+        "Choose a topic and describe what needs attention. Sending a request does not "
         . "change your application or guarantee approval.",
     ),
     "staff_help" => trans(
@@ -27,6 +34,28 @@ return [
     "area" => trans("What needs attention?"),
     "program" => trans("Planned program"),
     "entry_term" => trans("Entry term"),
+    'checklist' => trans('Application checklist'),
+    'documents' => trans('Application documents'),
+    'offer' => trans('Admission offer'),
+    'open_answers' => trans('Check my submitted answers'),
+    'open_checklist' => trans('Check my application checklist'),
+    'open_documents' => trans('Check my application documents'),
+    'open_offer' => trans('Check my admission offer'),
+    'review_checklist' => trans('Review application checklist'),
+    'review_documents' => trans('Review application documents'),
+    'review_offer' => trans('Review admission offer'),
+    'offer_help' => trans(
+        'Ask about the offer or its response instructions. '
+        . 'Sending a question leaves the offer and its deadline in place.'
+    ),
+    'checklist_help' => trans(
+        'Describe the item that needs attention. This request leaves checklist progress unchanged.',
+    ),
+    'documents_help' => trans(
+        'Describe the document issue without including its contents. Use the separate document area for uploads. '
+        . 'This message cannot replace or remove a file.',
+    ),
+    'review_help' => trans('Your reply draft stays here while you review the application.'),
     "answers" => trans("Submitted answers"),
     "message" => trans("Describe the correction you would like"),
     "privacy" => trans(
@@ -35,8 +64,7 @@ return [
     ),
     "send" => trans("Send request"),
     "closed_application" => trans(
-        "New correction requests are available while your application awaits an admissions decision. "
-        . "Contact admissions for other changes.",
+        "This application stage is closed to new follow-ups. Contact admissions for other changes.",
     ),
     "requested" => trans("Awaiting admissions review"),
     "closed" => trans("Closed by admissions"),
@@ -62,6 +90,10 @@ return [
     ),
     "correct_program" => trans("Review program correction"),
     "correct_entry" => trans("Review entry-term correction"),
+    'defer_entry' => trans('Review intake deferment'),
+    'defer_help' => trans(
+        'Ask admissions to review a later intake. Keep checking your current offer and entry term while you wait.'
+    ),
     "review_answers" => trans("Review application answers"),
     "answers_help" => trans(
         "An answer follow-up does not reopen the form or pause admissions decisions. Admissions "
@@ -102,6 +134,7 @@ return [
         "The original follow-up is no longer open or the application no longer accepts this request. "
         . "Your unsent message is retained. Review current requests before choosing another action.",
     ),
+    "topic_unavailable" => trans("A new follow-up is currently unavailable for this topic."),
     "unsent" => trans("Unsent follow-up message"),
     "leave" => trans(
         "Leave unfinished correction follow-ups? Unsent messages will be discarded.",

@@ -37,7 +37,7 @@ if ($invalidResponse->getStatusCode() !== 422) {
 $report = \Domain\Shared\ValueObject\EntityId::generate()->value;
 $saved = $teachingPost('/sis/report-studio/save/', ['report_id' => $report, 'operation_id' => $report,
     'version' => -1, 'name' => 'Fictional decimal calculation', 'definition' => $definition]);
-$csv = $teachingPost('/sis/report-studio/' . $report . '/export/', ['offset' => 0]);
+$csv = $exportStudioPage($report);
 if (
     $saved->getStatusCode() !== 201 || $csv->getStatusCode() !== 200 ||
     !str_contains((string) $csv->getBody(), '12.5') ||
@@ -57,7 +57,7 @@ if ($groupPreview->getStatusCode() !== 200 || ($groupRows['items'][0]['c1'] ?? n
 $groupReport = \Domain\Shared\ValueObject\EntityId::generate()->value;
 $groupSaved = $teachingPost('/sis/report-studio/save/', ['report_id' => $groupReport, 'operation_id' => $groupReport,
     'version' => -1, 'name' => 'Fictional grouped calculation', 'definition' => $grouped]);
-$groupCsv = $teachingPost('/sis/report-studio/' . $groupReport . '/export/', ['offset' => 0]);
+$groupCsv = $exportStudioPage($groupReport);
 if (
     $groupSaved->getStatusCode() !== 201 || $groupCsv->getStatusCode() !== 200
     || !str_contains((string) $groupCsv->getBody(), '5.25')
@@ -85,7 +85,7 @@ if (
 $nullReport = \Domain\Shared\ValueObject\EntityId::generate()->value;
 $nullSaved = $teachingPost('/sis/report-studio/save/', ['report_id' => $nullReport, 'operation_id' => $nullReport,
     'version' => -1, 'name' => 'Fictional missing-value calculation', 'definition' => $nulls]);
-$nullCsv = $teachingPost('/sis/report-studio/' . $nullReport . '/export/', ['offset' => 0]);
+$nullCsv = $exportStudioPage($nullReport);
 if (
     $nullSaved->getStatusCode() !== 201 || $nullCsv->getStatusCode() !== 200
     || !str_contains((string) $nullCsv->getBody(), '7.25')

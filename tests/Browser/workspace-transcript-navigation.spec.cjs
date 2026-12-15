@@ -42,9 +42,13 @@ async function fixture(page, { status = 'ready', limited = false, check = 'verif
             review_token: 'fictional-preparation-token', delivery: 'pickup',
         };
         else if (path === '/sis/transcript-policy/') result = policy;
-        else if (path.endsWith('/delivery-review/')) result = {
-            delivery: { ...data, request_id: id(1), document_id: id(3) }, release_policy: policy, operation_id: id(21), review_token: 'fictional-delivery-token',
-        };
+        else if (path.endsWith('/delivery-review/')) {
+            if (delayed === 'delivery') await pending;
+            result = {
+                delivery: { ...data, request_id: id(1), document_id: id(3) }, release_policy: policy,
+                operation_id: id(21), review_token: 'fictional-delivery-token',
+            };
+        }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     };
     page.on('pageerror', error => errors.push(error.message));
@@ -127,6 +131,28 @@ test('document and delivery returns reread the right record without recording de
     expect(f.calls.filter(call => call.path.endsWith('/documents/' + id(3) + '/'))).toHaveLength(2);
     expect(f.calls.some(call => call.path.endsWith('/deliver/'))).toBe(false);
     expect(f.errors).toEqual([]);
+});
+
+test('editing delivery evidence during review requires a fresh comparison', async ({ page }) => {
+    const f = await fixture(page, { delayed: 'delivery' });
+    await page.getByRole('button', { name: 'Review transcript', exact: true }).click();
+    await page.getByRole('button', { name: 'Record delivery', exact: true }).click();
+    await page.getByLabel('Actual delivery time', { exact: false }).fill('2026-11-20T10:45');
+    const evidence = page.getByLabel('Delivery evidence / institutional reference', { exact: false });
+    await evidence.fill('Fictional first delivery evidence.');
+    await page.getByLabel('Verify recipient', { exact: true }).check();
+    const requested = page.waitForRequest('**/delivery-review/');
+    const review = page.getByRole('button', { name: 'Review delivery', exact: true });
+    await review.click();
+    await requested;
+    await evidence.fill('Fictional corrected delivery evidence.');
+    f.release();
+    await expect(page.getByText('Delivery details changed during review. Review the current entries again.')).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Confirm delivery', exact: true })).toHaveCount(0);
+    await review.click();
+    await expect(page.getByRole('region', { name: 'Reviewed delivery evidence', exact: true }))
+        .toContainText('Fictional corrected delivery evidence.');
+    expect(f.calls.some(call => call.path.endsWith('/deliver/'))).toBe(false);
 });
 
 test('request cards and prepared identity reflow with escaped labels and visible progress', async ({ page }) => {

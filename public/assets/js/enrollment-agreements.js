@@ -10,6 +10,10 @@ window.createEnrollmentAgreements = function (ui) {
     let serial = 0, subject = null;
     const page = r => Array.isArray(r?.items) && r.items.length <= 20
         && (r.next_after === null || key(r.next_after));
+    const recordPage = (result, after) => page(result) && result.after === after
+        && result.items.every((row, index) => key(row?.id)
+            && (index > 0 ? row.id > result.items[index - 1].id : after === null || row.id > after))
+        && (result.next_after === null || result.items.length === 20 && result.next_after === result.items.at(-1).id);
     const statusValid = status => ['pending','signed','declined','withdrawn'].includes(status);
     const actionValid = (action,status,deadline) => status === 'pending'
         ? action === 'decide' || action === 'deadline_passed' && typeof deadline === 'string'
@@ -109,6 +113,69 @@ window.createEnrollmentAgreements = function (ui) {
         const id = 'agreement-check-' + ++serial, input = node('input',{id,name,type:'checkbox',class:'form-check-input',checked,required:true});
         form.append(node('div',{class:'form-check mb-3'},input,node('label',{for:id,class:'form-check-label'},label))); return input;
     }
+    async function receipt(body, operation, publication, review = null) {
+        const student = subject, command = review?.command;
+        const path = publication ? endpoint + 'templates/receipt/' : base + '/students/' + student + '/agreements/receipt/';
+        const data = { operation_id: operation };
+        if (review) {
+            if (!/^[a-f0-9]{64}$/.test(review.request_hash)) throw new Error(L.receipt_missing);
+            data.request_hash = review.request_hash;
+        }
+        const result = await call(body, path, 'POST', data, response => {
+            const saved = response?.receipt;
+            if (saved === null) return true;
+            if (!key(saved?.id) || saved.operation_id !== operation || typeof saved.title !== 'string' || !saved.title
+                || !Number.isSafeInteger(saved.version) || saved.version < 1 || !Number.isFinite(Date.parse(saved.recorded_at))
+                || (command && (saved.id !== command.id || saved.action !== command.action || saved.version !== command.version + 1))) return false;
+            if (publication) return staff && saved.action === 'publish' && typeof saved.active === 'boolean'
+                && (!command || saved.active === command.input.active && saved.title === command.input.title);
+            return student === subject && saved.student_id === student && key(saved.term_id)
+                && typeof saved.term_label === 'string' && Number.isSafeInteger(saved.template_version) && saved.template_version > 0
+                && (staff ? ['assign', 'withdraw'] : ['sign', 'decline']).includes(saved.action)
+                && (!command || saved.term_id === (command.action === 'assign' ? command.input.term_id : review.comparison.term_id));
+        });
+        if (!result?.receipt) throw new Error(L.receipt_missing);
+        return result.receipt;
+    }
+    async function showReceipt(saved, back) {
+        const body = ui.open(L.receipt_title, saved.action === 'publish');
+        const heading = node('h3', { class: 'h5', tabindex: '-1' }, {
+            publish: L.receipt_published, assign: L.assigned, withdraw: L.withdrawn, sign: L.signed, decline: L.declined,
+        }[saved.action]);
+        body.append(heading, text(saved.title), text(L.receipt_reference + ' · ' + saved.operation_id),
+            text(new Date(saved.recorded_at).toLocaleString()));
+        if (saved.action === 'publish') body.append(text(publicationVersion(saved)), text(availability(saved.active)));
+        else body.append(text(saved.term_label), text(publicationVersion({ version: saved.template_version })),
+            text(L.receipt_history), button(body, L.receipt_current, () => show(saved.id, back)));
+        body.append(button(body, L.back, back));
+        await ready(body);
+        if (active(body)) heading.focus();
+    }
+    const finder = (body, publication, back) => window.privateReceiptFinder({
+        node, task, body, labels: L, read: operation => receipt(body, operation, publication),
+        show: saved => showReceipt(saved, back),
+    });
+    function reviewInstruction(body, intent, record = null) {
+        const student = subject;
+        return call(body, endpoint + 'review/', 'POST', intent, result => {
+            const command = result?.command, comparison = result?.comparison;
+            if (!key(command?.id) || !key(command.operation) || command.action !== intent.action
+                || command.version !== intent.version || (intent.id !== null && command.id !== intent.id)
+                || typeof command.proof !== 'string' || !command.proof || !/^[a-f0-9]{64}$/.test(command.source)
+                || !/^[a-f0-9]{64}$/.test(result.request_hash) || !comparison || !command.input
+                || (command.reason ?? '').trim() !== (intent.reason ?? '').trim()
+                || Object.keys(command.input).length !== Object.keys(intent.input).length
+                || !Object.entries(intent.input).every(([name, value]) => command.input[name] === value)) return false;
+            if (intent.action === 'publish') return staff && Object.entries(intent.input).every(([name, value]) => comparison[name] === value);
+            if (subject !== student) return false;
+            if (intent.action === 'assign') return staff && command.input.student_id === student;
+            const original = record?.definition;
+            return comparison.student_id === student && comparison.term_id === original?.term_id
+                && comparison.template?.id === original?.template.id && comparison.template.version === original.template.version
+                && comparison.status === original.status && comparison.recipient === original.recipient
+                && Object.entries(original.template.definition).every(([name, value]) => comparison.template.definition?.[name] === value);
+        });
+    }
     function reviewed(body,form,send,refresh,done,readCurrent,refreshOnReviewConflict = false) {
         window.mountPrivateReviewForm({node,task,button:(label,run) => button(body,label,run),root:body,form,
             controls:controls(body),labels:L,capture:() => null,refresh,refreshOnReviewConflict,
@@ -119,7 +186,13 @@ window.createEnrollmentAgreements = function (ui) {
             comparison:r => [node('h3',{class:'h6'},L.review_title),terms(r.comparison),
                 r.command.action === 'publish' ? text(availability(r.command.input.active)) : null,
                 text(({publish:L.new,assign:L.assign,sign:L.sign,decline:L.decline,withdraw:L.withdraw})[r.command.action]),r.command.input.name ? text(r.command.input.name) : null,
-                r.command.reason ? text(r.command.reason) : null].filter(Boolean),
+                r.command.reason ? text(r.command.reason) : null,
+                node('p', { class: 'text-break' }, L.receipt_reference + ' · ', node('code', { class: 'text-body' }, r.command.operation)),
+                text(r.command.action === 'publish' ? L.receipt_template_help : L.receipt_help)].filter(Boolean),
+            checkSaved: {
+                label: L.receipt_check, failed: L.receipt_missing,
+                read: review => receipt(body, review.command.operation, review.command.action === 'publish', review),
+            },
             commit:command => call(body,endpoint + 'confirm/','POST',{command},r => r?.id === command.id
                 && r.operation_id === command.operation && r.action === command.action
                 && r.version === command.version + 1,503),
@@ -134,15 +207,14 @@ window.createEnrollmentAgreements = function (ui) {
         body.append(refresh);
         const expected = after === null ? null : subject;
         await reader(body,() => call(body,endpoint + (after ? '?after=' + encodeURIComponent(after) : ''),'GET',
-            undefined,r => page(r) && r.after === after && (expected === null || r.student_id === expected)
+            undefined,r => recordPage(r, after) && (expected === null || r.student_id === expected)
                 && (key(r.student_id) || r.student_id === null && r.items.length === 0 && r.next_after === null)
-                && r.items.every(row => key(row?.id) && typeof row.title === 'string' && typeof row.term_label === 'string'
+                && r.items.every(row => typeof row.title === 'string' && typeof row.term_label === 'string'
                     && statusValid(row.status) && deadlineValid(row.deadline)
-                    && actionValid(row.next_action,row.status,row.deadline))
-                && new Set(r.items.map(row => row.id)).size === r.items.length
-                && (r.next_after === null || r.next_after === r.items.at(-1)?.id && r.next_after !== after)),
+                    && actionValid(row.next_action,row.status,row.deadline))),
             (r,host) => {
                 subject = r.student_id;
+                if (subject) host.append(finder(body, false, ui.close));
                 if (!r.items.length) host.append(text(subject === null ? L.no_student : L.empty));
                 let selected = null;
                 for (const row of r.items) {
@@ -174,12 +246,11 @@ window.createEnrollmentAgreements = function (ui) {
         if (staff && ui.can('sis:agreements:manage')) body.append(button(body,L.assign,() => assign(student,() => list(student,back,after,trail))));
         if (staff && ui.can('sis:agreements:publish')) body.append(button(body,L.templates,() => templates(() => list(student,back,after,trail))));
         await reader(body,() => call(body,`${base}/students/${student}/agreements/${after ? '?after=' + after : ''}`,
-            'GET',undefined,r => page(r) && r.student_id === student && r.after === after
-                && r.items.every(row => key(row.id) && typeof row.title === 'string' && typeof row.term_label === 'string'
-                    && ['pending','signed','declined','withdrawn'].includes(row.status))
-                && new Set(r.items.map(row => row.id)).size === r.items.length
-                && (r.next_after === null || r.next_after === r.items.at(-1)?.id && r.next_after !== after)),
+            'GET',undefined,r => recordPage(r, after) && r.student_id === student
+                && r.items.every(row => typeof row.title === 'string' && typeof row.term_label === 'string'
+                    && statusValid(row.status))),
         async (r,host) => {
+            if (staff && ui.can('sis:agreements:manage')) host.append(finder(body, false, () => list(student, back, after, trail)));
             if (!r.items.length) host.append(text(L.empty));
             for (const row of r.items) host.append(card(node('h3',{class:'h6'},row.title),text(row.term_label),text(L[row.status]),
                 button(body,L.view,() => show(row.id,() => list(student,back,after,trail)))));
@@ -189,11 +260,12 @@ window.createEnrollmentAgreements = function (ui) {
         });
     }
     async function templates(back,after = null,trail = []) {
-        const body = ui.open(L.templates),again = () => templates(back,after,trail);
+        const body = ui.open(L.templates, true),again = () => templates(back,after,trail);
         body.append(button(body,L.back,back),button(body,L.new,() => publish(null,again)));
         await reader(body,() => call(body,endpoint + 'templates/' + (after ? '?after=' + after : ''),'GET',undefined,
-            r => page(r) && r.items.every(published) && (r.next_after === null || r.next_after !== after)),
+            r => recordPage(r, after) && r.items.every(published)),
         async (r,host) => {
+            host.append(finder(body, true, again));
             if (!r.items.length) host.append(text(L.empty_templates));
             for (const row of r.items) host.append(card(node('h3',{class:'h6'},row.definition.title),
                 text(publicationVersion(row)),
@@ -205,7 +277,7 @@ window.createEnrollmentAgreements = function (ui) {
         });
     }
     async function publish(saved,back) {
-        const body = ui.open(L.templates), form = node('form');body.append(button(body,L.back,back),text(L.publication_help));
+        const body = ui.open(L.templates, true), form = node('form');body.append(button(body,L.back,back),text(L.publication_help));
         const values = {};
         for (const [name,maximum] of [['title',191],['body',30000],['consent',4000],['paper_instructions',4000]]) {
             values[name] = field(form,name,L[{title:'publication_title',paper_instructions:'paper'}[name] || name],
@@ -213,7 +285,7 @@ window.createEnrollmentAgreements = function (ui) {
         }
         const available = check(form,'active',L.active,saved?.definition.active ?? true);available.required = false;
         const reason = field(form,'reason',L.reason,'textarea');
-        reviewed(body,form,() => call(body,endpoint + 'review/','POST',{action:'publish',id:saved?.id || null,version:saved?.version || 0,
+        reviewed(body,form,() => reviewInstruction(body, {action:'publish',id:saved?.id || null,version:saved?.version || 0,
             input:{...Object.fromEntries(Object.entries(values).map(([k,input]) => [k,input.value])),active:available.checked},reason:reason.value}),
             async () => {if (saved) saved = await template(body,saved.id);else await call(body,endpoint + 'templates/');},back,
             result => template(body,result.id,result.version));
@@ -291,7 +363,7 @@ window.createEnrollmentAgreements = function (ui) {
         const deadline = field(form,'deadline',L.deadline,'date','',false);const reason = field(form,'reason',L.reason,'textarea');
         const input = () => ({student_id:student,term_id:replacement?.definition.term_id ?? selects.term_id.value,template_id:selects.template_id.value,
             deadline:deadline.value || null,replaces_id:replacement?.id || null});
-        reviewed(body,form,() => call(body,endpoint + 'review/','POST',{action:'assign',id:null,version:0,input:input(),reason:reason.value}),
+        reviewed(body,form,() => reviewInstruction(body, {action:'assign',id:null,version:0,input:input(),reason:reason.value}),
             async () => {
                 if (replacement) {
                     const original = await current(body,replacement.id,replacement.version,replacement.definition.term_id);
@@ -354,7 +426,7 @@ window.createEnrollmentAgreements = function (ui) {
         else {body.append(text(L.withdraw_help));fields.reason = field(form,'reason',L.reason,'textarea');}
         const input = () => Object.fromEntries(Object.entries(fields).filter(([key]) => key !== 'reason')
             .map(([key,input]) => [key,input.type === 'checkbox' ? input.checked : input.value]));
-        reviewed(body,form,() => call(body,endpoint + 'review/','POST',{action,id:record.id,version:record.version,input:input(),reason:fields.reason?.value || null}),
+        reviewed(body,form,() => reviewInstruction(body, {action,id:record.id,version:record.version,input:input(),reason:fields.reason?.value || null}, record),
             async () => {record = await current(body,record.id);},back,r => current(body,r.id,r.version));
     }
     return {home,list,templates};

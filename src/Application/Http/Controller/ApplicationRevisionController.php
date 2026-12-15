@@ -38,6 +38,7 @@ final readonly class ApplicationRevisionController
                 $mine,
                 new FormInput($q)->optionalId("revision_id"),
                 ($q["original"] ?? null) === "1",
+                $mine ? FormInput::profileOwner($request) : null,
             ),
         );
     }
@@ -73,6 +74,26 @@ final readonly class ApplicationRevisionController
             ),
         );
     }
+    public function receipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->lookup($request, $id, false);
+    }
+
+    public function receiptMine(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->lookup($request, $id, true);
+    }
+
+    private function lookup(ServerRequest $request, string $id, bool $mine): ResponseInterface
+    {
+        $receipt = $this->service->findReceipt(
+            new EntityId($id),
+            FormInput::from($request)->text('reference', 53),
+            $mine,
+        );
+        return new JsonResponse(['receipt' => $receipt], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function commit(
         #[\SensitiveParameter] ServerRequest $request,
         string $id,

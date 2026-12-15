@@ -47,7 +47,8 @@ final class StudentDirectoryPrivacyTest extends TestCase
             $access ?? $s->access,
             $s->transactions,
             $audit ?? $s->audit,
-            $s->clock
+            $s->clock,
+            $s->finance(),
         );
     }
 
@@ -60,6 +61,98 @@ final class StudentDirectoryPrivacyTest extends TestCase
             0,
             new DateRange(new DateTimeImmutable($start), $end === null ? null : new DateTimeImmutable($end))
         );
+    }
+
+    public function testAdmissionQueueResolvesTheApplicationWithoutDirectorySearchPermission(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $other = $s->legacyPerson($s->user(), 'Fictional', 'Applicant');
+        $linked = $s->legacyApplication($student->personId, $s->program, $s->term);
+        $unlinked = $s->legacyApplication($other->id, $s->program, $s->term);
+        $service = $this->service($s);
+        $s->access->actor = $s->user();
+        $s->access->staff = false;
+        $duties = ['sis:admissions:manage', 'sis:student:read'];
+        foreach ($duties as $missing) {
+            $s->access->grants = array_diff($duties, [$missing]);
+            try {
+                $service->application($linked->id);
+                self::fail('Application privacy was available without a required duty.');
+            } catch (AccessDeniedException) {
+                self::assertTrue(true);
+            }
+        }
+        $s->access->grants = $duties;
+        $notice = $service->application($linked->id);
+        self::assertSame($linked->id->value, $notice['application_id']);
+        self::assertSame($student->id->value, $notice['student_id']);
+        self::assertSame($student->personId->value, $notice['person_id']);
+        self::assertSame(
+            ['application_id' => $unlinked->id->value, 'person_id' => $other->id->value, 'student_id' => null],
+            $service->application($unlinked->id),
+        );
+        self::assertCount(1, $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
+    }
+
+    public function testAccountNoticeVerifiesFinanceAndStudentAuthorityAndTheExactAccountBinding(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $account = $s->finance()->open($student->id, $s->term, 'USD')->aggregateId();
+        $service = $this->service($s);
+        $s->access->actor = $s->user();
+        $s->access->staff = false;
+        $duties = ['sis:finance:read', 'sis:student:read'];
+        foreach ($duties as $missing) {
+            $s->access->grants = array_diff($duties, [$missing]);
+            try {
+                $service->account($account);
+                self::fail('Account privacy was available without a required duty.');
+            } catch (AccessDeniedException) {
+                self::assertSame([], $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
+            }
+        }
+        $s->access->grants = $duties;
+        try {
+            $service->account($account, EntityId::generate());
+            self::fail('A different student reference returned account privacy.');
+        } catch (AccessDeniedException) {
+            self::assertSame([], $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
+        }
+        $notice = $service->account($account, $student->id);
+        self::assertSame((string) $account, $notice['account_id']);
+        self::assertSame($student->id->value, $notice['student_id']);
+        self::assertArrayNotHasKey('balance_minor', $notice);
+        self::assertCount(1, $s->sql->rows('sis_audit', ['action' => 'student.directory_privacy_read']));
+    }
+
+    public function testAssistedIntakeRequiresAllDutiesAndResolvesOnlyTheSelectedPerson(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $other = $s->legacyPerson($s->user(), 'Fictional', 'Applicant');
+        $service = $this->service($s);
+        $s->access->actor = $s->user();
+        $s->access->staff = false;
+        $duties = ['sis:person:manage', 'sis:admissions:manage', 'sis:student:read'];
+        foreach ($duties as $missing) {
+            $s->access->grants = array_diff($duties, [$missing]);
+            try {
+                $service->applicant($student->personId);
+                self::fail('Intake privacy was available without a required duty.');
+            } catch (AccessDeniedException) {
+                self::assertTrue(true);
+            }
+        }
+        $s->access->grants = $duties;
+        self::assertSame(
+            ['person_id' => $other->id->value, 'student_id' => null],
+            $service->applicant($other->id),
+        );
+        $notice = $service->applicant($student->personId);
+        self::assertSame($student->id->value, $notice['student_id']);
+        self::assertSame($student->personId->value, $notice['person_id']);
     }
 
     public function testDefaultDirectoryPrivacyDoesNotFabricateAStudentFerpaRequest(): void
@@ -105,6 +198,18 @@ final class StudentDirectoryPrivacyTest extends TestCase
         self::assertStringNotContainsString($hold->id->value, json_encode($result, JSON_THROW_ON_ERROR));
     }
 
+    public function testPersonWorkspaceNoticeRequiresTheSelectedStudentToBelongToThatPerson(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $privacy = $this->service($s);
+        $notice = $privacy->read($student->id, $student->personId);
+        self::assertSame($student->personId->value, $notice['person_id']);
+        self::assertSame($student->id->value, $notice['student_id']);
+        $this->expectException(AccessDeniedException::class);
+        $privacy->read($student->id, EntityId::generate());
+    }
+
     public function testARestrictionSurvivesInactiveStudentStatusWithoutChangingRegistrationRules(): void
     {
         $s = new SisFixture();
@@ -133,6 +238,28 @@ final class StudentDirectoryPrivacyTest extends TestCase
         $before = $s->sql->rows('sis_history_events');
         self::assertSame('needs_review', $this->service($s)->read($student->id)['status']);
         self::assertSame($before, $s->sql->rows('sis_history_events'));
+    }
+
+    #[DataProvider('unprotectedDates')]
+    public function testAnUnrelatedPlacementCannotVerifyEarlierDirectoryRows(?string $end): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $old = $this->hold($student->personId, end: $end);
+        new SqlRestrictionRepository($s->sql)->add($old);
+        $other = new Restriction(EntityId::generate(), $student->personId, 'NOTICE', 0, $old->dates);
+        $s->restrictions()->create($other, 'Fictional independent decision.');
+        $before = $s->sql->rows('sis_history_events');
+        self::assertSame('needs_review', $this->service($s)->read($student->id)['status']);
+        self::assertSame($before, $s->sql->rows('sis_history_events'));
+        $s->restrictions()->create($this->hold($student->personId), 'Fictional separate recorded restriction.');
+        $mixed = $s->restrictionLedger()->directorySnapshot(
+            $student->personId,
+            $s->clock->now(),
+            new HistoryReadBudget()
+        );
+        self::assertTrue($mixed['review_required']);
+        self::assertSame('restricted', $this->service($s)->read($student->id)['status']);
     }
 
     public function testAlteredProtectedRestrictionRoutingCannotReturnASuccessfulStatus(): void

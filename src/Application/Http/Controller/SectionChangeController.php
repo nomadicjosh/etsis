@@ -66,6 +66,7 @@ final readonly class SectionChangeController
             $this->service->choices(
                 $f->id("student_id"),
                 $f->id("from_section_id"),
+                $f->id("from_enrollment_id"),
                 $byStaff,
                 $f->search("search", 80),
                 $f->optionalId("after"),
@@ -80,6 +81,7 @@ final readonly class SectionChangeController
             $f->id("student_id"),
             $f->id("from_section_id"),
             $f->id("to_section_id"),
+            $f->id("from_enrollment_id"),
             $f->optionalInteger("credits_milli"),
         );
     }

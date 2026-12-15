@@ -70,6 +70,7 @@ async function fixture(page, options = {}) {
     else if (path === `/sis/applications/${application}/documents/`) {
       if (confirmCount && options.currentReadStatus) return route.fulfill({status: options.currentReadStatus, json: {}});
       result = {
+        application_id: application, channel: 'staff',
         enabled: false,
         can_retain: true,
         upload_id: id(8),
@@ -533,3 +534,42 @@ test("a denied current document read after acceptance clears the draft and relea
   expect(f.writes.filter(item => item.path.endsWith("/confirm/"))).toHaveLength(1);
   expect(f.errors).toEqual([]);
 });
+
+for (const mismatch of ["application_id", "operation_id", "hold_id", "denied"]) {
+  test("hold receipt lookup clears document details on " + mismatch, async ({ page }) => {
+    const f = await fixture(page);
+    const panel = page.getByRole("region", { name: "Document preservation", exact: true });
+    const input = panel.getByLabel("Hold decision reference", { exact: true });
+    const data = { application_id: id(1), operation_id: id(12),
+      receipt: { hold_id: id(7), action: "release", scope: "person", recorded_at: "2026-12-14T01:02:03Z" } };
+    let calls = 0;
+    await page.route("**/document-holds/receipt/", route => {
+      expect(JSON.parse(new URLSearchParams(route.request().postData()).get("_workspace_json")))
+        .toEqual({ operation_id: id(12) });
+      if (++calls === 1) return route.fulfill({ status: 503, json: {} });
+      if (calls === 2) return route.fulfill({ json: { ...data, receipt: null } });
+      if (calls === 3) return route.fulfill({ json: data });
+      if (mismatch === "denied") return route.fulfill({ status: 403, json: {} });
+      if (mismatch === "hold_id") data.receipt.hold_id = data.operation_id;
+      else data[mismatch] = id(20);
+      return route.fulfill({ json: data });
+    });
+    await input.fill("invalid");
+    await input.press("Enter");
+    await expect(input).toBeFocused();
+    expect(calls).toBe(0);
+    await input.fill(id(12));
+    await input.press("Enter");
+    await expect(panel).toContainText("The receipt could not be checked");
+    await input.press("Enter");
+    await expect(panel).toContainText("No matching hold decision");
+    await input.press("Enter");
+    await expect(panel.getByRole("heading", { name: "Hold release recorded" })).toBeFocused();
+    await expect(panel).toContainText("Original hold reference · " + id(7));
+    await input.press("Enter");
+    await expect(page.getByText("Application documents are no longer available with your current access.", { exact: true })).toBeFocused();
+    await expect(panel).toHaveCount(0);
+    expect(f.writes.filter(request => request.path.endsWith("/confirm/"))).toHaveLength(0);
+    expect(f.errors).toEqual([]);
+  });
+}

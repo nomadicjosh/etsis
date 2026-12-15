@@ -21,7 +21,7 @@ async function fixture(page, interrupted = false) {
         else if (path === '/sis/ui/operation-id/') result = { id: id(String(operation++).padStart(2, '0')) };
         else if (path.startsWith('/sis/ui/data/')) result = { items: path.includes('/registrationstudents/') ? [{ id: student, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: 1 }] : [], next_after: null };
         else if (path.endsWith('/finance-review/')) { if (data) financial = { id: id('96'), status: 'open', office: 'Finance', assigned: false }; result = data ? financial : { review: financial }; }
-        else if (path.endsWith('/return/review/')) result = { operation_id: id('95'), revision: 'e'.repeat(64), review_token: 'fictional-return-review',
+        else if (path.endsWith('/return/review/')) result = { hiatus_id: hiatus, operation_id: id('95'), revision: 'e'.repeat(64), review_token: 'fictional-return-review',
             student: { id: student, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: false },
             primary_program: { code: 'BSCS', title: 'Computer Science' }, entry_term: { code: '26/FA' },
             hiatus_label: labels[code], hiatus_starts_on: '2026-11-01', hiatus_ends_on: '2026-11-06', return_on: data.return_on,

@@ -7,6 +7,8 @@ const dialog = page => page.getByRole('dialog', { name: 'Recent notifications', 
 async function fixture(page) {
     const errors = [], writes = [];
     let denied = false;
+    const person = '01K00000000000000000000003';
+    let contact = { preferred_name: 'Alex', phone: '', address: '', version: 0, mailing_managed: false };
     page.on('pageerror', error => errors.push(error.message));
     await installAudio(page);
     await page.route('**/portal/api/**', async route => {
@@ -16,12 +18,16 @@ async function fixture(page) {
             expect(request.headers()['x-csrf-token']).toBe('fictional-test-token');
             writes.push(JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')));
             if (denied) return route.fulfill({ status: 403, json: { error: 'Fictional denied service' } });
+            contact = { ...contact, ...writes.at(-1), version: contact.version + 1 };
             result = { status: 'saved' };
         }
-        if (path === '/portal/api/me/') result = { person: { id: 'fictional-person',
+        if (path === '/portal/api/contact/' + person + '/') {
+            expect(request.headers()['x-profile-person']).toBe(person);
+            result = { person_id: person, contact };
+        }
+        if (path === '/portal/api/profile-context/') result = { person: { id: person,
             given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' },
-            contact: { preferred_name: 'Alex', phone: '', address: '', version: 0 },
-            students: [], applications: [], accounts: [], restrictions: [], news: [], transcript_requests: [] };
+            contact, students: [] };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/portal/student/profile/');
@@ -62,10 +68,12 @@ test('portal notifications clear after access denial and page leave without chan
 });
 test('portal feedback respects modal focus, narrow reflow and accessible preference controls', async ({ page }) => {
     const f = await fixture(page);
-    await page.evaluate(() => {
+    await page.evaluate(() => new Promise(resolve => {
+        const modal = document.getElementById('campus-dialog');
         document.getElementById('campus-dialog-title').textContent = 'Fictional details';
-        window.bootstrap.Modal.getOrCreateInstance(document.getElementById('campus-dialog')).show();
-    });
+        modal.addEventListener('shown.bs.modal', () => resolve(), { once: true });
+        window.bootstrap.Modal.getOrCreateInstance(modal).show();
+    }));
     await expect(page.locator('#campus-dialog')).toHaveClass(/show/);
     await page.evaluate(() => window.testNotifications.notify('Fictional request completed.'));
     expect(await page.locator('#campus-notice').evaluate(node => node.parentElement.id)).toBe('campus-dialog');

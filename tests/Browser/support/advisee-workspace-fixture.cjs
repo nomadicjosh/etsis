@@ -46,11 +46,16 @@ async function fixture(page, options = {}) {
             else if (stage === 'appointmentList') data = { items: [{ id: id(200), version: s.appointmentVersion || 0, status: 'scheduled', time: { start: '2026-08-11T13:00', end: '2026-08-11T13:30', timezone: 'UTC' },
                 host_name: 'Fictional Advisor', message: 'Fictional original appointment.', can_act: true, can_reschedule: true, can_correct: false, cancel_only: false, new_operation: id(201), changes: [] }],
                 hosts: [{ advisor_person_id: id(20), name: 'Fictional Advisor', starts_on: '2026-08-01', ends_on: null }], timezone: 'UTC', new_id: id(s.sequence++), next_after: null, can_schedule: false, can_book: false };
+            if (['appointmentList', 'checkinList', 'progress', 'standing'].includes(stage)) {
+                const [, student, pursuit] = url.match(/students\/([0-9]+)\/programs\/([0-9]+)\//);
+                Object.assign(data, { student_id: student, pursuit_id: pursuit });
+                if (s.damage === stage + '_scope') data.pursuit_id = id(999);
+            }
             if (gate) await gate;
             if (fault) throw Object.assign(new Error('Fictional PRIVATE upstream evidence.'), { status: fault });
             if (stage === 'appointmentWrite') {
                 const intent = JSON.stringify(body);
-                if (!s.receipts[intent]) { s.appointmentVersion = 1; s.receipts[intent] = { id: body.appointment_id, version: 1 }; }
+                if (!s.receipts[intent]) { s.appointmentVersion = 1; s.receipts[intent] = { id: body.appointment_id, version: body.version + 1, status: body.action === 'reschedule' ? 'scheduled' : 'cancelled' }; }
                 if (s.lost) { s.lost = false; throw Object.assign(new Error('Fictional lost accepted response.'), { status: 503 }); }
                 data = s.receipts[intent];
             }
@@ -79,8 +84,8 @@ async function fixture(page, options = {}) {
                         const open = node('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => {
                             open.remove();
                             const endpoint = `/portal/api/advising/students/${item.student_id}/programs/${item.pursuit_id}/${kind}/`;
-                            if (kind === 'checkins') host.checkInEditor = window.createAdvisingCheckIns({ node, request }).mount(target, endpoint, { portal: true, onDenied: guard.denied });
-                            else host.appointmentEditor = window.createAdvisingAppointments({ node, request, labels: JSON.parse(document.getElementById('advising-appointment-labels').textContent) }).mount(target, endpoint, { portal: true, onDenied: guard.denied });
+                            if (kind === 'checkins') host.checkInEditor = window.createAdvisingCheckIns({ node, request }).mount(target, endpoint, { student: item.student_id, pursuit: item.pursuit_id, portal: true, onDenied: guard.denied });
+                            else host.appointmentEditor = window.createAdvisingAppointments({ node, request, labels: JSON.parse(document.getElementById('advising-appointment-labels').textContent) }).mount(target, endpoint, { student: item.student_id, pursuit: item.pursuit_id, portal: true, onDenied: guard.denied });
                         } }, label); host.append(open, target);
                     }
                 },

@@ -13,12 +13,15 @@ Element.prototype.querySelector = function (selector) {
 };
 async function fixture(excused = false, bonusOnly = false) {
     const window = {};
+    require("./support/admission-recovery.cjs")(window);
     vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
+    vm.runInNewContext(fs.readFileSync("public/assets/js/student-directory-privacy.js", "utf8"), { window });
     vm.runInNewContext(fs.readFileSync("public/assets/js/teaching-worksheet.js", "utf8"), { window });
     vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window });
     let body, pending, lastFlow, delayed, release;
     const score = {
         assignment_id: "task",
+        assignment_revision: "current",
         title: "Fictional bonus task",
         possible_hundredths: bonusOnly ? 0 : 10000,
         bonus_hundredths: bonusOnly ? 1000 : 2000,
@@ -45,6 +48,7 @@ async function fixture(excused = false, bonusOnly = false) {
     };
     const ui = {
         can: () => false,
+        gradeDecisionLabels: { roster_private: "Keep this roster private." },
         node,
         actionMenu: (label, entries) => node("div", {}, entries.filter(entry => entry.tag)),
         openDrawer,
@@ -105,6 +109,7 @@ async function fixture(excused = false, bonusOnly = false) {
                     items: [
                         {
                             student_id: "student",
+                            id: "enrollment",
                             status: "A",
                             given_name: "Fictional",
                             family_name: "Student",
@@ -228,6 +233,8 @@ test("the score editor retains an excused mark and submits inclusion as an expli
     const included = flow.args[3]({ earned_hundredths: 11500, excused: false });
     assert.equal(included.excused, false);
     assert.equal(included.earned_hundredths, 11500);
+    assert.equal(included.assignment_revision, "current");
+    assert.equal(included.enrollment_id, "enrollment");
     assert.equal(included.version, 1);
 });
 

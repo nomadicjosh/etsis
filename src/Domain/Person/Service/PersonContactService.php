@@ -58,9 +58,14 @@ final readonly class PersonContactService
         return $view;
     }
 
-    public function save(string $preferredName, string $phone, string $address, int $expectedVersion): void
-    {
-        $this->saveAs($preferredName, $phone, $address, $expectedVersion);
+    public function save(
+        string $preferredName,
+        string $phone,
+        string $address,
+        int $expectedVersion,
+        ?EntityId $expectedPerson = null,
+    ): void {
+        $this->saveAs($preferredName, $phone, $address, $expectedVersion, $expectedPerson, false);
     }
 
     public function staffSave(
@@ -70,19 +75,16 @@ final readonly class PersonContactService
         string $address,
         int $expectedVersion
     ): void {
-        $this->saveAs($preferredName, $phone, $address, $expectedVersion, $person);
+        $this->saveAs($preferredName, $phone, $address, $expectedVersion, $person, true);
     }
 
-    private function saveAs(
-        string $preferredName,
-        string $phone,
-        string $address,
+    /** @return array{next:ContactDetails,address:string,intent:string} */
+    public static function instruction(
+        #[\SensitiveParameter] string $preferredName,
+        #[\SensitiveParameter] string $phone,
+        #[\SensitiveParameter] string $address,
         int $expectedVersion,
-        ?EntityId $staffPerson = null
-    ): void {
-        $actor = $this->authorization->actor();
-        $staff = $staffPerson !== null;
-        $person = $this->personFor($actor, $staffPerson, $staff);
+    ): array {
         if ($expectedVersion < 0 || $expectedVersion === PHP_INT_MAX) {
             throw new ValidationException([['field' => 'version', 'message' => 'Reload your contact information.']]);
         }
@@ -97,6 +99,23 @@ final readonly class PersonContactService
         $requestedFacts = $next->facts();
         $requestedFacts['address'] = $addressInput;
         $intent = ProfileLedger::intent([$expectedVersion, $requestedFacts]);
+        return ['next' => $next, 'address' => $addressInput, 'intent' => $intent];
+    }
+
+    private function saveAs(
+        string $preferredName,
+        string $phone,
+        string $address,
+        int $expectedVersion,
+        ?EntityId $expectedPerson,
+        bool $staff,
+    ): void {
+        $actor = $this->authorization->actor();
+        $person = $this->personFor($actor, $expectedPerson, $staff);
+        $instruction = self::instruction($preferredName, $phone, $address, $expectedVersion);
+        $next = $instruction['next'];
+        $addressInput = $instruction['address'];
+        $intent = $instruction['intent'];
         $operation = DerivedIdentity::from($person->id, 'person.contact:' . $actor->value . ':' . $intent);
         $this->transactions->run(function () use (
             $actor,

@@ -111,6 +111,12 @@ final class FeeSchema
                 self::text($d["labels"]["title"], 300);
                 self::text($d["labels"]["term"], 100, true);
                 break;
+            case 'reassess':
+                self::keys($d, ['previous_policy', 'policy', 'accounting']);
+                FeePolicy::from($d['previous_policy']);
+                FeePolicy::from($d['policy']);
+                FeeAccounting::snapshot($d['accounting']);
+                break;
             case "payment":
                 self::keys($d, [
                     "payment_id",
@@ -147,6 +153,11 @@ final class FeeSchema
                 ) {
                     throw new CorruptHistoryException();
                 }
+                break;
+            case 'void_waiver':
+                self::keys($d, ['waiver_id', 'minor']);
+                new EntityId($d['waiver_id']);
+                self::amount($d['minor']);
                 break;
             case "waive":
                 self::keys($d, []);

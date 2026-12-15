@@ -4,11 +4,13 @@ const AxeBuilder = require('@axe-core/playwright').default;
 const id = suffix => `01K${String(suffix).padStart(23, '0')}`;
 const program = id(1), term = id(2), person = id(3), student = id(4), section = id(5), account = id(6), requestId = id(7), formId = id(8);
 const course = { id: section, term_id: term, course_code: 'MATH.101', course_number: '001A', title: 'Algebra', section_code: 'MATH.101.01', term_code: '26/FA', credits_milli: 3000, capacity: 25, enrolled: 8, fee_minor: 15000, currency: 'USD', web_registration: 1 };
-const transcript = [{ course_code: 'MATH.101', course_title: 'Algebra', completed_milli: 3000, attempted_milli: 3000, grade_points_milli: 12000, grade_code: 'A', counts_gpa: true }];
+const transcript = [{ student_id: student, id: id(65), grade_id: id(11), status: 'A', term_code: '26/FA',
+    term_label_retained: 1, credit_type: 'institutional', course_code: 'MATH.101', course_title: 'Algebra', completed_milli: 3000, attempted_milli: 3000, grade_points_milli: 12000, grade_code: 'A', counts_gpa: true }];
 
 test('student coursework explains protected assignments and the category cap', async ({ page }) => {
     await mockServices(page);
     await page.route('**/portal/api/students/*/sections/*/scores/', route => route.fulfill({ json: {
+        student_id: student, section_id: section, enrollment_id: id(85),
         summary: { mode: 'category', percent_hundredths: 10000, coverage_hundredths: 10000,
             pending: 0, excused: 0, excluded: 0, dropped: 0, bonus_enabled: true,
             categories: [{ title: 'Fictional coursework', percent_hundredths: 10000, raw_percent_hundredths: 17000,
@@ -41,6 +43,7 @@ for (const kind of ['bonus_only', 'regular_bonus']) {
 for (const awaiting of [false, true]) test(`student coursework explains an explicit zero ${kind} limit${awaiting ? ' before regular grading' : ''}`, async ({ page }) => {
     await mockServices(page);
     await page.route('**/portal/api/students/*/sections/*/scores/', route => route.fulfill({ json: {
+        student_id: student, section_id: section, enrollment_id: id(85),
         summary: { mode: 'category', percent_hundredths: awaiting ? null : 9000, coverage_hundredths: awaiting ? 0 : 10000,
             pending: awaiting ? 1 : 0, excused: 0, excluded: 0, dropped: 0, bonus_enabled: true,
             categories: [{ title: 'Fictional coursework', percent_hundredths: awaiting ? null : 9000, weight_hundredths: 10000,
@@ -140,7 +143,7 @@ async function mockServices(page, options = {}) {
     let registrationReviews = 0;
     const me = { person: { id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-EXAMPLE' },
         contact: { preferred_name: 'Alex', phone: '', address: '', version: 0 },
-        students: [{ id: student, primary_program_id: program, entry_term_id: term, active: 1, enrollments: [{ section_id: section, term_id: term, section_code: course.section_code, course_code: course.course_code, title: 'Algebra', status: 'N', credits_milli: 3000 }] }],
+        students: [{ id: student, primary_program_id: program, entry_term_id: term, active: 1, enrollments: [{ id: id(85), section_id: section, term_id: term, section_code: course.section_code, course_code: course.course_code, title: 'Algebra', status: 'N', credits_milli: 3000 }] }],
         applications: [], restrictions: [], accounts: [{ id: account, student_id: student, term_id: term, currency: 'USD', balance_minor: options.balanceMinor ?? 15000 }],
         news: options.news || [{ title: 'A fictional campus update', content: 'A welcoming place to connect.' }],
         transcript_requests: [], request_id: requestId, payment_id: id(14) };
@@ -149,7 +152,19 @@ async function mockServices(page, options = {}) {
         const data = req.method() === 'POST' ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : null;
         if (data) { expect(req.headers()['x-csrf-token']).toBe('fictional-test-token'); mutations.push({ path, data }); }
         let result = {};
-        if (path === '/portal/api/me/') result = options.me ? options.me(me) : me;
+        if (path.startsWith('/portal/api/campus-news/')) {
+            const articles = me.news.map((post, index) => ({
+                ...post, id: id(100 - index), code: 'news-' + index, person_id: person,
+                excerpt: post.excerpt || post.content, content_format: post.content_format || 'plain',
+            }));
+            result = path === '/portal/api/campus-news/' ? { person_id: person, next_after: null,
+                items: articles.map(({ id, code, title, excerpt }) => ({ id, code, title, excerpt })) }
+                : articles.find(post => path.endsWith('/' + post.code + '/'));
+        } else if (path === '/portal/api/student-links/') result = { students: me.students.map(({ id }) => ({ id })) };
+        else if (path === '/portal/api/grade-context/') {
+            const context = options.me ? options.me(me) : me;
+            result = { person_id: context.person.id, students: context.students, restrictions: context.restrictions };
+        } else if (['/portal/api/me/', '/portal/api/profile-context/', '/portal/api/transcript-context/', '/portal/api/registration-context/'].includes(path)) result = options.me ? options.me(me) : me;
         else if (path === '/portal/api/accounts/context/') result = options.me ? options.me(me) : me;
         else if (path.endsWith('/degree-programs/')) {
             if (options.pursuitsDenied) return route.fulfill({ status: 403, json: { error: 'Fictional unavailable pursuits.' } });
@@ -182,6 +197,7 @@ async function mockServices(page, options = {}) {
             existing: 0, registrations: [{ student_id: student, enrollment_id: id(19), created: true, status: 'N' }] };
         else if (path.includes('/transcript/')) result = { items: transcript };
         else if (path.includes('/scores/')) result = {
+            student_id: student, section_id: section, enrollment_id: id(85),
             summary: { mode: 'points', percent_hundredths: 9500, coverage_hundredths: 10000,
                 pending: 0, excused: 0, excluded: 0, dropped: 0 },
             items: [{ title: 'Fictional problem set', earned_hundredths: 9500, possible_hundredths: 10000 }],
@@ -194,18 +210,23 @@ async function mockServices(page, options = {}) {
             if (data) emergency = { contacts: data.contacts, version: emergency.version + 1 };
             result = data ? { status: 'saved' } : emergency;
         }
+        else if (path === '/portal/api/contact/' + person + '/') result = { person_id: person,
+            contact: { mailing_managed: false, ...me.contact } };
         else if (path === '/portal/api/contact/') { me.contact = { ...data, version: 1 }; result = { status: 'saved' }; }
-        else if (path === '/portal/api/service-fees/prepare/') result = { required: false, fee_id: null };
+        else if (path === '/portal/api/service-fees/page/') result = {
+            person_id: person, purpose: data.purpose, after: null, next_after: null, items: [],
+        };
+        else if (path === '/portal/api/service-fees/prepare/') result = { required: false, fee_id: null, cleared: true };
         else if (path === '/portal/api/transcripts/') { me.transcript_requests = [{ id: requestId, student_id: student, delivery: data.delivery, status: 'pending', requested_at: '2026-11-06T12:00:00Z', version: 0 }]; result = { id: requestId }; }
         else if (path.endsWith('/status/') && path.includes('/transcripts/')) { me.transcript_requests[0].status = data.status; result = { status: 'changed' }; }
         else if (path === '/portal/api/payments/status/') result = { enabled: false };
         else if (path === `/portal/api/accounts/${account}/`) result = { id: account, currency: 'USD', balance_minor: 15000, entries: [{ type: 'charge', minor: 15000, currency: 'USD', reversed: false }] };
         else if (path === '/portal/api/tuition/bills/') result = { items: [], next_after: null };
-        else if (path === `/sis/forms/programs/${program}/active/`) result = { id: formId, name: 'Fictional computing application', submission_id: id(15), fields: [
+        else if (path === `/sis/forms/programs/${program}/active/`) result = { id: formId, name: 'Fictional computing application', application_program_id: program, submission_id: id(15), fields: [
             { key: 'transfer', label: 'Transfer applicant?', type: 'checkbox', required: false },
             { key: 'college', label: 'Previous college', type: 'text', required: true, show_when: { condition: 'AND', rules: [{ id: 'transfer', operator: 'equal', value: true }] } },
         ] };
-        else if (path === `/sis/forms/${formId}/submissions/`) result = { status: 'submitted' };
+        else if (path === `/sis/forms/${formId}/submissions/`) result = { id: id(16), submission_id: id(15), status: 'submitted' };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     return mutations;
@@ -249,14 +270,16 @@ test('denied initial pursuit choices clear the private registration workspace be
 
 test('a Grades return selects the exact attempt without substituting another attempt for the same course', async ({ page }) => {
     await mockServices(page);
-    const items = [{ ...transcript[0], id: id(65), grade_code: 'B' }, { ...transcript[0], id: id(66), grade_code: 'A' }];
+    const items = [{ ...transcript[0], id: id(65), grade_code: 'B' }, { ...transcript[0], id: id(66), grade_code: 'A', term_code: '27/SP', term_label_retained: '0' }];
     let detailReads = 0;
     await page.route('**/academic-records/**', route => { detailReads++; return route.abort(); });
     await page.route('**/transcript/', route => route.fulfill({ json: { items } }));
     await page.goto(`/portal/student/grades/#credit-${id(65)}`);
     const table = page.getByRole('table', { name: 'Your unofficial academic record', exact: true });
     const target = table.getByRole('row').filter({ has: page.getByRole('cell', { name: 'B', exact: true }) });
-    await expect(target.getByRole('cell').first().locator('[tabindex="-1"]')).toBeFocused();
+    await expect(target.getByRole('link', { name: /26\/FA · B · Record row 1/ })).toBeFocused();
+    await expect(table.getByRole('link', { name: /27\/SP · Current label · A · Record row 2/ }))
+        .toHaveAttribute('href', '/portal/student/grades/records/' + id(66) + '/');
     await expect(page).toHaveURL(/\/portal\/student\/grades\/$/);
     await page.goto(`/portal/student/grades/#credit-${id(67)}`);
     await page.reload();
@@ -265,6 +288,19 @@ test('a Grades return selects the exact attempt without substituting another att
     await expect(table.getByRole('row')).toHaveCount(3);
     expect(detailReads).toBe(0);
 });
+
+for (const problem of ['different student', 'duplicate credit']) {
+    test('grade reader clears the list on a ' + problem, async ({ page }) => {
+        await mockServices(page);
+        const extra = { ...transcript[0], course_title: 'Fictional private attempt' };
+        if (problem === 'different student') Object.assign(extra, { student_id: id(67), id: id(66) });
+        await page.route('**/transcript/', route => route.fulfill({ json: { items: [...transcript, extra] } }));
+        await page.goto('/portal/student/grades/');
+        await expect(page.getByRole('alert').filter({ hasText: 'Private grade and coursework details' })).toBeVisible();
+        await expect(page.locator('#campus-main')).not.toContainText('Fictional private attempt');
+        await expect(page.getByRole('link', { name: /View current grade details/ })).toHaveCount(0);
+    });
+}
 
 test('an unrecognized enrollment return hint never starts a status read', async ({ page }) => {
     await mockServices(page, { me: data => {
@@ -285,7 +321,7 @@ test('an enrollment return waits for an authorized registration overview after a
         data.students[0].enrollments[0].id = id(19);
         return data;
     } });
-    await page.route('**/portal/api/me/', route => route.fulfill({ status: 409, json: { error: 'Fictional overview issue.' } }), { times: 1 });
+    await page.route('**/portal/api/registration-context/', route => route.fulfill({ status: 409, json: { error: 'Fictional overview issue.' } }), { times: 1 });
     await page.goto(`/portal/student/registration/#enrollment-${id(19)}`);
     const retry = page.getByRole('button', { name: 'Retry registration overview', exact: true });
     await expect(retry).toBeVisible();
@@ -434,6 +470,7 @@ test('student applications, records, registration and accounts stay in one acces
     await page.getByRole('button', { name: 'Request official transcript' }).click();
     await expect(page.locator('#campus-service-content')).toContainText('pending');
     await page.getByRole('button', { name: 'Cancel request', exact: true }).click();
+    await page.getByRole('button', { name: 'Confirm cancellation', exact: true }).click();
     await expect(page.locator('#campus-service-content')).toContainText('cancelled');
     await page.goto('/portal/student/accounts/');
     await page.getByRole('button', { name: 'View statement' }).click();
@@ -558,7 +595,7 @@ test('owners order and clear emergency contacts using the shared accessible edit
     await page.getByRole('button', { name: 'Remove contact 1', exact: true }).click();
     await page.getByRole('button', { name: 'Save emergency contacts', exact: true }).click();
     await expect.poll(() => mutations.filter(item => item.path === '/portal/api/emergency-contacts/').length).toBe(3);
-    expect(mutations.filter(item => item.path === '/portal/api/emergency-contacts/')[2].data).toEqual({ contacts: [], version: 1 });
+    expect(mutations.filter(item => item.path === '/portal/api/emergency-contacts/')[2].data).toEqual({ contacts: [], version: 1, person_id: person });
     await page.setViewportSize({ width: 375, height: 812 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await accessible(page);
@@ -728,7 +765,7 @@ test('campus updates render rich text while removing unsafe elements and keeping
 });
 
 const gradeButton = page => page.getByRole('button', { name: 'MATH.101 · MATH.101.01: assignment scores', exact: true });
-const scoreReply = title => ({ summary: { mode: 'points', percent_hundredths: 0, coverage_hundredths: 10000, pending: 1 },
+const scoreReply = title => ({ student_id: student, section_id: section, enrollment_id: id(85), summary: { mode: 'points', percent_hundredths: 0, coverage_hundredths: 10000, pending: 1 },
     items: [{ title, earned_hundredths: 0, possible_hundredths: 1000 },
         { title: 'Fictional pending work', earned_hundredths: null, possible_hundredths: 1000 },
         { title: 'Fictional optional work', earned_hundredths: 100, possible_hundredths: 0, bonus_only: true }] });
@@ -905,7 +942,7 @@ test('grade reader refresh gets fresh owned enrollment choices and ignores older
 test('grade reader retries failed overview context before displaying fresh no-record guidance', async ({ page }) => {
     let contexts = 0; await mockServices(page, { me: me => ++contexts > 1 ? { ...me, students: [] } : me });
     await page.goto('/portal/student/grades/'); await expect(gradeButton(page)).toBeVisible(); let fail = true;
-    await page.route('**/portal/api/me/', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private context trace.' } }); } return route.fallback(); });
+    await page.route('**/portal/api/grade-context/', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private context trace.' } }); } return route.fallback(); });
     await page.getByRole('button', { name: 'Refresh grades and coursework', exact: true }).click();
     const retry = page.getByRole('button', { name: 'Retry grade overview', exact: true }); await expect(retry).toBeVisible();
     await expect(gradeButton(page)).toHaveCount(0); await retry.click();
@@ -1313,7 +1350,7 @@ test('registration discovery accepts lossless driver integer strings and preserv
 
 test('registration discovery retries the initial owned overview before loading any dependent private view', async ({ page }) => {
     await mockServices(page); let fail = true;
-    await page.route('**/portal/api/me/', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private overview trace.' } }); } return route.fallback(); });
+    await page.route('**/portal/api/registration-context/', route => { if (fail) { fail = false; return route.fulfill({ status: 503, json: { error: 'Fictional private overview trace.' } }); } return route.fallback(); });
     await page.goto('/portal/student/registration/'); const retry = page.getByRole('button', { name: 'Retry registration overview', exact: true });
     await expect(retry).toBeVisible(); await expect(planRegion(page)).toHaveCount(0); await retry.focus(); await page.keyboard.press('Enter');
     await expect(planPursuit(page)).toBeEnabled(); await expect(page.getByRole('button', { name: 'Add to schedule', exact: true })).toBeVisible();
@@ -1438,7 +1475,7 @@ test('a section coursework refresh clears private results if a response names an
     await mockServices(page);
     let mismatch = false;
     await page.route(`**/portal/api/coursework/${section}/`, route => route.fulfill({ json: {
-        section_id: mismatch ? id(91) : section, section_code: '01', course_code: 'MATH.101',
+        section_id: mismatch ? id(91) : section, enrollment_id: id(85), section_code: '01', course_code: 'MATH.101',
         items: [{ title: 'Fictional private exercise', earned_hundredths: 800, possible_hundredths: 1000 }],
         summary: { mode: 'points', pending: 0, percent_hundredths: 8000, coverage_hundredths: 10000 },
     } }));
@@ -1450,4 +1487,190 @@ test('a section coursework refresh clears private results if a response names an
     await expect(content.getByRole('alert')).toHaveText('Assignment scores are unavailable for this enrollment.');
     await expect(content).not.toContainText('Fictional private exercise');
     await expect(content.getByRole('button', { name: 'Refresh assignment scores', exact: true })).toHaveCount(0);
+});
+
+test('a delayed applicant contact read cannot restore a panel after access changes', async ({ page }) => {
+    await mockServices(page);
+    let reads = 0, release;
+    const pending = new Promise(resolve => { release = resolve; });
+    await page.route('**/portal/api/profile-update-requests/**', route => {
+        expect(route.request().headers()['x-profile-person']).toBe(person);
+        if (++reads > 1) return route.fulfill({ status: 403, json: {} });
+        return route.fulfill({ json: { items: [{ id: id(30), area: 'contact', status: 'requested',
+            instructions: 'Fictional contact request', version: 0, created_at: '2026-12-01T12:00:00Z' }] } });
+    });
+    const endpoint = '/portal/api/contact/' + person + '/';
+    await page.route('**' + endpoint, async route => {
+        await pending;
+        await route.fulfill({ json: { person_id: person, contact: {
+            preferred_name: 'Fictional', phone: '5550101000', address: '', mailing_managed: false, version: 0,
+        } } });
+    });
+    await page.goto('/portal/apply/');
+    const panel = page.getByRole('region', { name: 'Contact information requests', exact: true });
+    await panel.getByRole('button', { name: 'Contact information requests', exact: true }).click();
+    const started = page.waitForRequest('**' + endpoint);
+    await panel.getByRole('button', { name: 'Open contact information', exact: true }).click();
+    await started;
+    await panel.getByRole('button', { name: 'Refresh requests', exact: true }).click();
+    const denied = page.getByText('Your contact details have been cleared because access could not be verified.');
+    await expect(denied).toBeFocused();
+    const finished = page.waitForEvent('requestfinished', req => req.url().endsWith(endpoint));
+    release();
+    await finished;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    await expect(denied).toBeFocused();
+    await expect(page.getByLabel('Phone number', { exact: true })).toHaveCount(0);
+    await expect(page.getByText('Fictional contact request')).toHaveCount(0);
+});
+
+test('grade reader recovers startup independently and refuses another person on refresh', async ({ page }) => {
+    let requests = 0, records = 0;
+    const paths = [];
+    page.on('request', request => paths.push(new URL(request.url()).pathname));
+    await mockServices(page);
+    await page.route('**/transcript/', route => { records++; return route.fulfill({ json: { items: transcript } }); });
+    await page.route('**/portal/api/grade-context/', route => {
+        requests++;
+        if (requests === 1) return route.fulfill({ status: 503, json: { error: 'Private startup details' } });
+        if (requests === 2) return route.fallback();
+        expect(route.request().headers()['x-profile-person']).toBe(person);
+        return route.fulfill({ json: { person_id: id(99), students: [], restrictions: [] } });
+    });
+    await page.goto('/portal/student/grades/');
+    await page.getByRole('button', { name: 'Retry grade overview', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your unofficial academic record' })).toContainText('Algebra');
+    await page.getByRole('button', { name: 'Refresh grades and coursework', exact: true }).click();
+    await expect(page.locator('#campus-main')).toContainText('have been cleared');
+    await expect(page.locator('#campus-main')).not.toContainText('Algebra');
+    await expect(gradeButton(page)).toHaveCount(0);
+    expect(paths).not.toContain('/portal/api/me/');
+    expect(records).toBe(1);
+    expect(requests).toBe(3);
+});
+
+for (const sectionName of ['progress', 'advising']) {
+    test(sectionName + ' retries only student references and rejects duplicate links', async ({ page }) => {
+        await mockServices(page);
+        let reads = 0;
+        const paths = [];
+        page.on('request', request => paths.push(new URL(request.url()).pathname));
+        await page.route('**/portal/api/student-links/', route => {
+            if (++reads === 1) return route.fulfill({ status: 503, json: { error: 'Fictional private diagnostic' } });
+            return route.fulfill({ json: { students: [{ id: student }, { id: student }] } });
+        });
+        await page.goto('/portal/student/' + sectionName + '/');
+        const retry = page.getByRole('button', { name: 'Retry student records', exact: true });
+        await retry.press('Enter');
+        const status = page.locator('#campus-service-content [role="alert"]');
+        await expect(status).toContainText('Private workflow details have been cleared');
+        await expect(status).toBeFocused();
+        await expect(retry).toBeHidden();
+        expect(reads).toBe(2);
+        expect(paths).not.toContain('/portal/api/me/');
+        expect(paths).not.toContain('/portal/api/advising/');
+        expect(paths.some(path => path.endsWith('/degree-programs/'))).toBe(false);
+    });
+}
+
+test('campus updates retry the same older page, then clear an unavailable article and a changed owner', async ({ page }) => {
+    await mockServices(page);
+    const cursors = [];
+    const post = n => ({ id: id(n), code: 'post-' + n, title: 'Fictional bulletin ' + n, excerpt: 'Fictional preview' });
+    await page.route('**/portal/api/campus-news/**', route => {
+        const url = new URL(route.request().url());
+        const after = url.searchParams.get('after');
+        if (after || !url.pathname.endsWith('campus-news/')) expect(route.request().headers()['x-profile-person']).toBe(person);
+        if (url.pathname.endsWith('/post-1/')) return route.fulfill({ status: 404, json: { error: 'Private details' } });
+        if (url.pathname.endsWith('/post-25/')) return route.fulfill({ json: { ...post(25), person_id: id(91),
+            content_format: 'plain', content: 'Foreign body' } });
+        cursors.push(after);
+        if (cursors.length === 2) return route.fulfill({ status: 503, json: { error: 'Private details' } });
+        return route.fulfill({ json: { person_id: person, next_after: after ? null : id(2),
+            items: after ? [post(1)] : Array.from({ length: 24 }, (_, i) => post(25 - i)) } });
+    });
+    await page.goto('/portal/student/updates/');
+    const scope = page.locator('#campus-service-content');
+    await scope.getByRole('button', { name: 'Older campus updates' }).press('Enter');
+    await expect(scope.getByRole('alert')).toBeFocused();
+    await expect(scope.getByRole('button', { name: 'Read update' })).toHaveCount(24);
+    await scope.getByRole('button', { name: 'Retry campus updates' }).press('Enter');
+    expect(cursors[0]).toBeNull();
+    await expect(scope.getByRole('heading', { name: post(1).title, exact: true })).toBeFocused();
+    expect(cursors).toEqual([null, id(2), id(2)]);
+    await scope.getByRole('button', { name: 'Read update' }).last().click();
+    await expect(scope.getByRole('alert')).toContainText('no longer available');
+    await expect(scope.getByRole('button', { name: 'Read update' })).toHaveCount(24);
+    await scope.getByRole('button', { name: 'Read update' }).first().click();
+    await expect(scope.getByRole('alert')).toContainText('have been cleared');
+    await expect(scope).not.toContainText(/Fictional bulletin|Private details|Foreign body/);
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+function courseworkPage(first, count = 100) {
+    const enrollments = Array.from({ length: count }, (_, index) => ({
+        id: id(first - index), section_id: id(first + 1000 - index), status: 'N',
+        course_code: 'SEM.' + (first - index), section_code: 'CLASS.' + (first - index),
+    }));
+    return { enrollments, next_after: count === 100 ? enrollments.at(-1).id : null };
+}
+
+for (const problem of ['retry', 'stale', 'owner', 'withdrawn', 'student', 'boundary']) {
+    test('older coursework verifies a protected page — ' + problem, async ({ page }) => {
+        await mockServices(page, { me: me => ({ ...me, students: [{ ...me.students[0], ...courseworkPage(500) }] }) });
+        let attempt = 0;
+        await page.route('**/portal/api/coursework-choices/', route => {
+            const { after } = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+            if (++attempt === 1 && problem === 'retry') return route.abort();
+            if (problem === 'stale') return route.fulfill({ status: 409, json: {} });
+            const data = after === id(401) ? courseworkPage(400) : after ? courseworkPage(300, 1) : courseworkPage(500);
+            if (problem === 'withdrawn') data.enrollments[0].status = 'W';
+            return route.fulfill({ json: { ...data, person_id: problem === 'owner' ? id(88) : person,
+                student_id: problem === 'student' ? id(90) : student, after: problem === 'boundary' ? null : after } });
+        });
+        await page.goto('/portal/student/grades/');
+        const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+        await press('Older coursework');
+        const alert = page.getByRole('alert');
+        if (problem === 'retry') {
+            await expect(alert.filter({ hasText: 'Could not load coursework' })).toBeFocused();
+            for (const [label, first] of [['Older', 400], ['Older', 300], ['Newer', 400], ['Return to latest', 500]]) {
+                await press(label + ' coursework');
+                await expect(page.getByRole('button', { name: new RegExp('SEM.' + first + ' ') })).toBeVisible();
+            }
+        } else if (problem === 'stale') {
+            await expect(alert.filter({ hasText: 'Your registrations changed' })).toBeFocused();
+            await press('Refresh grades and coursework');
+            await expect(page.getByRole('button', { name: 'Older coursework' })).toBeVisible();
+        } else {
+            await expect(alert.filter({ hasText: 'Private grade and coursework' })).toBeFocused();
+            await expect(page.locator('body')).not.toContainText('SEM.');
+        }
+    });
+}
+
+for (const field of ['student_id', 'section_id', 'enrollment_id']) {
+    test('the Grades dialog clears a score returned for a different ' + field, async ({ page }) => {
+        await mockServices(page);
+        await page.route('**/scores/', route => route.fulfill({ json: {
+            ...scoreReply('Fictional unrelated assignment'), [field]: id(95),
+        } }));
+        await page.goto('/portal/student/grades/');
+        await gradeButton(page).press('Enter');
+        await expect(page.getByRole('dialog')).toContainText('Private grade and coursework details have been cleared');
+        await expect(page.locator('body')).not.toContainText('Fictional unrelated assignment');
+        await expect(gradeButton(page)).toHaveCount(0);
+    });
+}
+
+test('registration refuses a score from a different attempt in the selected section', async ({ page }) => {
+    await mockServices(page);
+    await page.route('**/portal/api/coursework/*/', route => route.fulfill({ json: {
+        ...scoreReply('Fictional unrelated assignment'), course_code: course.course_code,
+        section_code: course.section_code, enrollment_id: id(96),
+    } }));
+    await page.goto('/portal/student/registration/');
+    await gradeButton(page).press('Enter');
+    await expect(page.getByRole('dialog')).toContainText('Assignment scores are unavailable for this enrollment.');
+    await expect(page.locator('body')).not.toContainText('Fictional unrelated assignment');
 });

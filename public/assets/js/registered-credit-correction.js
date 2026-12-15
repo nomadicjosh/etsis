@@ -20,7 +20,9 @@ window.createRegisteredCreditCorrection = function (ui) {
     const trim = value => value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '');
     let session = null;
     return function open(container, student, item, back, { archived = false, archiveCorrection = false } = {}) {
-        if (!id(student) || !id(item.section_id) || !id(item.enrollment_id)) return;
+        const direct = archiveCorrection && item === null;
+        const receiptOnly = archived || direct;
+        if (!id(student) || !direct && (!id(item?.section_id) || !id(item.enrollment_id))) return;
         if (session && !session.beforeLeave()) return;
         session?.dispose();
         let draft = null, evidence = null, historyView = { cursor: null, previous: [] };
@@ -29,11 +31,13 @@ window.createRegisteredCreditCorrection = function (ui) {
                 const panel = node('section', { 'aria-label': t('credit_region'), class: 'registered-credit-correction text-break' });
                 container.replaceChildren(panel); return panel;
             },
+            onDenied: ui.onDenied,
             clear: () => { draft = evidence = null; historyView = null; },
             labels: { ...common, loading: t('credit_loading'), refresh: t('credit_retry_review'),
                 read_failed: t('credit_review_failed'), saved: t('credit_saved') },
         }, t('credit_region'));
-        const s = session, base = `/sis/students/${student}/sections/${item.section_id}/enrollments/${item.enrollment_id}/${archiveCorrection ? 'archived-registered-credits' : 'registered-credits'}/`;
+        const s = session;
+        const base = direct ? `/sis/students/${student}/archived-registered-credits/` : `/sis/students/${student}/sections/${item.section_id}/enrollments/${item.enrollment_id}/${archiveCorrection ? 'archived-registered-credits' : 'registered-credits'}/`;
         const action = (turn, key, run, primary = false) => s.button(t(key), () => { if (s.current(turn)) return run(); }, primary);
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back(); } };
         const paragraph = value => node('p', { class: 'text-break' }, value);
@@ -59,17 +63,24 @@ window.createRegisteredCreditCorrection = function (ui) {
         const receiptPath = reference => base + `receipts/${reference}/`;
         const matchesAttempt = data => data?.student_id === student && data.section_id === item.section_id
             && data.enrollment_id === item.enrollment_id;
+        const validArchiveChange = entry => entry.previous_registered_milli !== entry.registered_milli
+            && entry.registered_milli <= 999999 && (entry.version === 1 || entry.previous_registered_milli <= 999999)
+            && (!evidence || entry.effective_at === evidence.removed_at
+                && (entry.version !== 1 || entry.previous_registered_milli === evidence.registered_milli_at_removal));
         const archiveReceipt = (receipt, reference) => receipt && receipt.operation_id === reference
-            && matchesAttempt(receipt)
+            && (direct ? receipt.student_id === student && id(receipt.section_id) && id(receipt.enrollment_id)
+                : matchesAttempt(receipt))
             && integer(receipt.version) && receipt.version > 0 && integer(receipt.previous_registered_milli)
-            && integer(receipt.registered_milli) && date(receipt.effective_at) && date(receipt.recorded_at);
+            && integer(receipt.registered_milli) && date(receipt.effective_at) && date(receipt.recorded_at)
+            && validArchiveChange(receipt);
         const validReceipt = archiveCorrection ? archiveReceipt : savedReceipt;
         const historyLabel = archiveCorrection ? 'credit_archive_history' : 'credit_history';
-        const goBack = (archived || archiveCorrection) ? 'credit_back_archived' : 'credit_back';
+        const goBack = direct ? 'credit_back_registration' : (archived || archiveCorrection) ? 'credit_back_archived' : 'credit_back';
         function showSaved(receipt, checked = false) {
             const turn = s.next(); if (turn === null || !s.live()) return;
             if (!checked) { draft = evidence = null; historyView = { cursor: null, previous: [] }; }
-            s.root.replaceChildren(s.status, paragraph(t(archiveCorrection ? 'credit_archive_effect' : archived ? 'credit_archived_receipt_help' : 'credit_receipt_help')), attemptReference(),
+            s.root.replaceChildren(s.status, paragraph(t(archiveCorrection ? 'credit_archive_effect' : archived ? 'credit_archived_receipt_help' : 'credit_receipt_help')),
+                paragraph(t('credit_enrollment_reference', { reference: direct ? receipt.enrollment_id : item.enrollment_id })),
                 paragraph(t('credit_reference_value', { reference: receipt.operation_id })),
                 paragraph(t('credit_position', { position: archiveCorrection ? receipt.version : receipt.first_version })),
                 ...(archiveCorrection ? [
@@ -78,8 +89,8 @@ window.createRegisteredCreditCorrection = function (ui) {
                     paragraph(t('credit_recorded', { date: receipt.recorded_at })),
                 ] : []),
                 node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, action(turn, (archived || archiveCorrection) ? goBack : 'credit_refresh', leave),
-                    ...(archived ? [] : [action(turn, 'credit_current', () => load(checked))]),
-                    ...(archived ? [] : [action(turn, historyLabel, () => history())]),
+                    ...(receiptOnly ? [] : [action(turn, 'credit_current', () => load(checked))]),
+                    ...(receiptOnly ? [] : [action(turn, historyLabel, () => history())]),
                     ...(checked ? [action(turn, 'credit_find_receipt', () => lookup(receipt.operation_id))] : [])));
             s.announce(t(checked ? 'credit_receipt_found' : 'credit_saved'));
             s.status.focus({ preventScroll: true });
@@ -92,8 +103,8 @@ window.createRegisteredCreditCorrection = function (ui) {
             const submit = node('button', { type: 'submit', class: 'btn btn-primary' }, t('credit_check_receipt'));
             const form = node('form', { class: 'record-section' },
                 field(t('credit_reference'), input), submit);
-            s.root.replaceChildren(s.status, attemptReference(), form, node('div', { class: 'my-3' },
-                ...(archived ? [] : [action(turn, 'credit_current', () => load(true))]), action(turn, goBack, leave)));
+            s.root.replaceChildren(s.status, direct ? paragraph(t('credit_archive_lookup')) : attemptReference(), form, node('div', { class: 'my-3' },
+                ...(receiptOnly ? [] : [action(turn, 'credit_current', () => load(true))]), action(turn, goBack, leave)));
             s.announce('');
             input.focus({ preventScroll: true });
             form.addEventListener('submit', event => {
@@ -106,14 +117,19 @@ window.createRegisteredCreditCorrection = function (ui) {
                 s.announce(t('credit_loading'));
                 void task(async () => {
                     try {
-                        const receipt = await request(receiptPath(operation));
+                        const receipt = direct
+                            ? await request(base + 'receipt/', 'POST', { operation_id: operation })
+                            : await request(receiptPath(operation));
                         if (!s.current(turn)) return;
                         if (!validReceipt(receipt, operation)) { s.deny(); return; }
                         showSaved(receipt, true);
                     } catch (error) {
                         if (!s.current(turn)) return;
                         if ([401, 403].includes(error.status)) s.deny();
-                        else s.announce(t(error.status === 404 ? 'credit_receipt_missing' : 'credit_receipt_failed'), true);
+                        else {
+                            const missing = direct ? 'credit_archive_missing' : 'credit_receipt_missing';
+                            s.announce(t(error.status === 404 ? missing : 'credit_receipt_failed'), true);
+                        }
                     } finally { input.disabled = false; }
                 }, submit);
             });
@@ -187,7 +203,90 @@ window.createRegisteredCreditCorrection = function (ui) {
                     registered_milli: Number(whole) * 1000 + Number(fraction.padEnd(3, '0')), reason: draft.reason, acknowledged: draft.acknowledged };
                 task(() => archiveCorrection ? reviewArchive(data, input) : review(data, input), submit);
             });
-            s.root.append(form); (focusLookup ? find : amount).focus({ preventScroll: true });
+            s.root.append(form);
+            if (archiveCorrection) s.root.append(compareLater(turn, data));
+            (focusLookup ? find : amount).focus({ preventScroll: true });
+        }
+        function compareLater(turn, data) {
+            const referenceInput = node('input', { id: 'later-enrollment-reference', class: 'form-control', required: true, maxlength: 26, autocomplete: 'off' });
+            const type = node('select', { id: 'later-enrollment-record', class: 'form-select' },
+                node('option', { value: 'retained' }, t('credit_compare_retained')),
+                node('option', { value: 'removed' }, t('credit_compare_removed')));
+            const submit = node('button', { type: 'submit', class: 'btn btn-outline-primary' }, t('credit_compare_later'));
+            const result = node('div', { 'aria-live': 'polite', class: 'mt-2' });
+            const form = node('form', { class: 'mt-3 pt-3 border-top' }, paragraph(t('credit_compare_help')),
+                field(t('credit_compare_type'), type),
+                field(t('credit_compare_reference'), referenceInput), submit, result);
+            let revision = 0;
+            const clear = () => { revision++; result.replaceChildren(); };
+            referenceInput.addEventListener('input', clear);
+            type.addEventListener('change', clear);
+            const report = key => result.replaceChildren(node('p', { role: 'alert' }, t(key)));
+            const publication = value => t(value === null ? 'credit_compare_unknown'
+                : value ? 'credit_compare_same' : 'credit_compare_different');
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled) return;
+                clear();
+                const later = referenceInput.value.trim().toUpperCase(), current = revision;
+                const removed = type.value === 'removed';
+                if (!id(later) || later === item.enrollment_id) { report('credit_compare_invalid'); return; }
+                result.append(paragraph(t('credit_compare_loading')));
+                task(async () => {
+                    let value;
+                    try {
+                        value = await request(base + 'compare/', 'POST', {
+                            later_enrollment_id: later, ...(removed ? { later_removed: true } : {}),
+                        });
+                    } catch (error) {
+                        if (!s.current(turn)) return;
+                        if ([401, 403].includes(error.status)) { s.deny(); return; }
+                        if (revision === current) report(error.status === 404 ? 'credit_compare_missing' : 'credit_compare_failed');
+                        return;
+                    }
+                    if (!s.current(turn) || current !== revision) return;
+                    const archive = value?.later_archive;
+                    const verified = removed
+                        ? archive?.student_id === student && archive.section_id === item.section_id && archive.enrollment_id === later
+                            && integer(archive.archived_registered_milli) && integer(archive.registered_milli_at_removal)
+                            && integer(archive.expected_version) && date(archive.removed_at)
+                            && ['later_registered_milli', 'later_attempted_milli', 'later_completed_milli'].every(key => !(key in value))
+                        : archive === undefined && (value?.later_registered_milli === null || integer(value?.later_registered_milli))
+                            && integer(value?.later_attempted_milli) && integer(value?.later_completed_milli);
+                    if (!verified || !matchesAttempt(value) || value.later_enrollment_id !== later
+                        || !(value.later_original_milli === null || integer(value.later_original_milli))
+                        || ![value.same_course_publication, value.same_section_publication].every(v => v === null || typeof v === 'boolean')) {
+                        s.deny(); return;
+                    }
+                    if (['expected_version', 'registered_milli_at_removal', 'archived_registered_milli', 'removed_at']
+                        .some(key => data[key] !== value[key])) {
+                        draft.acknowledged = false;
+                        return load();
+                    }
+                    const heading = node('h4', { class: 'h6', tabindex: '-1' },
+                        t(removed ? 'credit_compare_removed_heading' : 'credit_compare_heading'));
+                    const original = quantity(value.later_original_milli);
+                    const facts = removed ? [
+                        paragraph(t('credit_compare_original', { original })),
+                        paragraph(t('credit_archive_removed', { date: archive.removed_at })),
+                        paragraph(t('credit_archive_quantities', {
+                            original: quantity(archive.registered_milli_at_removal), current: quantity(archive.archived_registered_milli),
+                        })),
+                        paragraph(t('credit_compare_version', { version: archive.expected_version })),
+                    ] : [
+                        paragraph(t('credit_compare_registered', { original, current: quantity(value.later_registered_milli) })),
+                        paragraph(t('credit_compare_awards', {
+                            attempted: quantity(value.later_attempted_milli), completed: quantity(value.later_completed_milli),
+                        })),
+                    ];
+                    result.replaceChildren(heading, paragraph(t('credit_enrollment_reference', { reference: later })), ...facts,
+                        paragraph(t('credit_compare_course', { result: publication(value.same_course_publication) })),
+                        paragraph(t('credit_compare_section', { result: publication(value.same_section_publication) })),
+                        action(turn, 'credit_compare_clear', () => { clear(); referenceInput.value = ''; referenceInput.focus(); }));
+                    heading.focus();
+                }, submit);
+            });
+            return form;
         }
         function review(data, input) {
             return s.review({
@@ -251,9 +350,17 @@ window.createRegisteredCreditCorrection = function (ui) {
                 && page.items.every(entry => entry && integer(entry.previous_registered_milli) && integer(entry.registered_milli)
                     && integer(entry.version) && entry.version > 0 && text(entry.recorded_at) && Number.isFinite(Date.parse(entry.recorded_at))
                     && text(entry.effective_at) && Number.isFinite(Date.parse(entry.effective_at)))
+                && (!archiveCorrection || page.items.every((entry, index, items) => {
+                    const prior = index ? items[index - 1] : snapshot.previous.at(-1)?.last;
+                    if (!validArchiveChange(entry)) return false;
+                    if (!prior) return entry.version === 1;
+                    return entry.version === prior.version + 1 && entry.effective_at === prior.effective_at
+                        && entry.previous_registered_milli === prior.registered_milli;
+                }))
                 && new Set(page.items.map(entry => entry.version)).size === page.items.length
                 && (page.next_cursor === null || typeof page.next_cursor === 'string' && page.next_cursor.length > 0
-                    && page.next_cursor.length <= 8192 && page.next_cursor !== snapshot.cursor && !snapshot.previous.includes(page.next_cursor));
+                    && page.next_cursor.length <= 8192 && page.next_cursor !== snapshot.cursor && !snapshot.previous.some(previous => previous.cursor === page.next_cursor)
+                    && (!archiveCorrection || page.items.length > 0));
             return read('history/', { cursor: snapshot.cursor }, valid, (page, turn) => {
                 const heading = node('h3', { class: 'h5', tabindex: '-1' }, t(historyLabel));
                 s.root.replaceChildren(s.status, heading, node('p', { class: 'form-text' }, t(archiveCorrection ? 'credit_archive_effect' : 'credit_history_help'))); s.announce('');
@@ -262,11 +369,11 @@ window.createRegisteredCreditCorrection = function (ui) {
                     paragraph(t('credit_effective', { date: entry.effective_at })), paragraph(t('credit_recorded', { date: entry.recorded_at }))));
                 if (!page.items.length) s.root.append(paragraph(t('credit_empty')));
                 const actions = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });
-                if (snapshot.previous.length) actions.append(action(turn, 'credit_previous', () => history({ cursor: snapshot.previous.at(-1), previous: snapshot.previous.slice(0, -1) })));
-                if (page.next_cursor) actions.append(action(turn, 'credit_more', () => history({ cursor: page.next_cursor, previous: [...snapshot.previous, snapshot.cursor] })));
+                if (snapshot.previous.length) actions.append(action(turn, 'credit_previous', () => history({ cursor: snapshot.previous.at(-1).cursor, previous: snapshot.previous.slice(0, -1) })));
+                if (page.next_cursor) actions.append(action(turn, 'credit_more', () => history({ cursor: page.next_cursor, previous: [...snapshot.previous, { cursor: snapshot.cursor, last: archiveCorrection ? page.items.at(-1) : null }] })));
                 actions.append(action(turn, 'credit_back_correction', edit), action(turn, goBack, leave)); s.root.append(actions); heading.focus({ preventScroll: true });
             }, () => history(snapshot), [['credit_back_correction', edit], [goBack, leave]], 'credit_history_loading');
         }
-        s.begin(archived ? () => lookup() : load);
+        s.begin(receiptOnly ? () => lookup() : load);
     };
 };

@@ -129,11 +129,12 @@ final readonly class GraduationUpdatesService
             $graduation = $this->graduation->current($pursuit->studentId, $pursuit->id, 'owner', $budget);
             $root = $this->reader->load($pursuit->studentId, $pursuit->id, $budget);
             $state = $root->state();
+            $receipt = $root->receipt($row['operation_id']);
             if (
                 $state['version'] !== (int) $row['revision']
                 || $graduation['version'] !== (int) $row['revision']
                 || $state['decision_id'] !== $row['operation_id']
-                || $root->receipt($row['operation_id'])['action'] !== $row['status']
+                || ($receipt['action'] ?? null) !== $row['status']
             ) {
                 throw new ConcurrentModificationException(trans_html('Reload the current graduation notification.'));
             }
@@ -146,7 +147,8 @@ final readonly class GraduationUpdatesService
             return ['notice_id' => $row['id'], 'student_id' => $pursuit->studentId->value,
                 'pursuit_id' => $pursuit->id->value, 'program_code' => $program['code'],
                 'program_title' => $program['title'],
-                'recorded_at' => $row['recorded_at'], 'status' => $row['status']] + array_intersect_key(
+                'recorded_at' => $row['recorded_at'], 'status' => $row['status']]
+                + array_intersect_key($receipt, ['evaluation_version' => true]) + array_intersect_key(
                     $graduation,
                     array_flip(['version', 'credential', 'eligibility', 'ever_awarded']),
                 );

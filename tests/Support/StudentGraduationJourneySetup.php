@@ -12,8 +12,12 @@ use SisFixture;
 /** Published curriculum and genuine completed work; graduation decisions are left to the browser. */
 final class StudentGraduationJourneySetup
 {
-    public static function create(SisFixture $sis, EntityId $student, array $academic): array
-    {
+    public static function create(
+        SisFixture $sis,
+        EntityId $student,
+        array $academic,
+        bool $receiving = false,
+    ): array {
         $pursuit = new EntityId($sis->sql->rows('sis_student_programs', ['student_id' => $student->value], 1)[0]['id']);
         $requirements = $sis->requirementsReader();
         $review = $requirements->review(
@@ -35,7 +39,21 @@ final class StudentGraduationJourneySetup
         $dates = $sis->academicDates();
         $review = $dates->review($student, $section, $enrollment, '2027-12-15', 1, 'Fictional verified completion.');
         $dates->commit($student, $section, $review['review_token']);
+        if ($receiving) {
+            $target = EntityId::generate();
+            $program = EntityId::generate();
+            $sis->sql->insert('sis_programs', [
+                'id' => $program->value,
+                'code' => 'NEXT.UG',
+                'title' => 'Fictional receiving degree',
+            ]);
+            new \Infrastructure\Persistence\Repository\SqlStudentRecordRepository($sis->sql)->addAssignment(
+                new \Domain\Student\StudentProgram($target, $student, $program, $sis->term),
+            );
+            $academic['target_pursuit'] = $target->value;
+        }
         StudentJourneyStaffSetup::grant($sis, [
+            ...($receiving ? ['sis:transfer:manage'] : []),
             'admin:dashboard', 'sis:student:read', 'sis:graduation:review', 'sis:graduation:confer',
             'sis:degree-audit:record',
         ]);

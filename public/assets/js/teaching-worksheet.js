@@ -1,8 +1,30 @@
 /* Shared private class worksheets: bounded reads, guarded edits and explicit partial-save results. */
+window.matchesTeachingRoster = function (page, section, filter) {
+    const scope = page?.roster_scope;
+    return scope?.section_id === section && scope.after === (filter.after || null)
+        && scope.search === filter.search && scope.grade_status === filter.grade_status
+        && typeof page.can_grade === "boolean" && Array.isArray(page.items) && page.items.length <= 50;
+};
+
 window.createTeachingWorksheet = function (ui) {
     "use strict";
     const { node, request, task, openDrawer, table } = ui;
     let current = null;
+    const active = session => current === session && window.privateWorkflowActive(session.body);
+    function retire(session, error, saved = 0, total = 0) {
+        if (!active(session)) return true;
+        if (![401, 403, 404].includes(error.status)) return false;
+        current = null;
+        session.rows = [];
+        session.blocked = true;
+        ui.onAccessLost?.();
+        const labels = ui.gradeDecisionLabels;
+        const message = node("p", { role: "alert", tabindex: "-1" }, labels.worksheet_denied);
+        if (total) message.append(" ", labels.worksheet_stopped.replace("{saved}", saved).replace("{total}", total));
+        session.body.replaceChildren(message);
+        message.focus();
+        return true;
+    }
     function canLeave() {
         if (!current?.body.isConnected) {
             current = null;
@@ -412,8 +434,6 @@ window.createTeachingWorksheet = function (ui) {
                         422: attendance
                             ? "Mark not saved. Check the date, attendance choice and active registration."
                             : "Mark not saved. Check the score limit and whether the student is still enrolled.",
-                        401: "Your session expired. Sign in again before continuing.",
-                        403: "Your teaching access changed. Refresh before continuing.",
                     };
                     result.textContent =
                         messages[error.status] ||
@@ -451,6 +471,8 @@ window.createTeachingWorksheet = function (ui) {
             appliedState = activeState,
             appliedDate = activeDate,
         ) {
+            if (!active(session)) return false;
+            content.firstElementChild?.clearPrivacy?.();
             const token = ++generation;
             session.busy = true;
             update();
@@ -468,7 +490,7 @@ window.createTeachingWorksheet = function (ui) {
                         after,
                     },
                 );
-                if (!body.isConnected || token !== generation) return false;
+                if (!active(session) || token !== generation) return false;
                 assignment = page.assignment;
                 cursor = after;
                 nextCursor = page.next_after;
@@ -494,21 +516,13 @@ window.createTeachingWorksheet = function (ui) {
                     : `${assignment.possible_hundredths === 0 ? "Bonus only · Optional work" : `Base: ${assignment.possible_hundredths / 100} points`} · Bonus limit: ${assignment.bonus_hundredths / 100} · Maximum earned: ${assignment.score_limit_hundredths / 100} points · Due ${assignment.due_on}`;
                 content.replaceChildren(
                     session.rows.length
-                        ? node(
-                              "div",
-                              {
-                                  class: "table-responsive",
-                                  role: "region",
-                                  tabindex: "0",
-                                  "aria-label": title,
-                              },
-                              table(
-                                  attendance
-                                      ? ["Student", "Attendance"]
-                                      : ["Student", "Points earned", "Inclusion"],
-                                  session.rows.map((row) => row.cells),
-                                  title,
-                              ),
+                        ? window.studentPrivacyRoster(
+                              ui,
+                              title,
+                              attendance ? ["Student", "Attendance"] : ["Student", "Points earned", "Inclusion"],
+                              session.rows.map(row => row.cells),
+                              page.items,
+                              panel => active(session) && content.firstElementChild === panel,
                           )
                         : node("p", {}, "No active students match these filters."),
                 );
@@ -518,6 +532,9 @@ window.createTeachingWorksheet = function (ui) {
                         ? "Choose a class date and load the register."
                         : "Worksheet ready. Only changed rows will be saved.";
                 return true;
+            } catch (error) {
+                if (token !== generation || retire(session, error)) return false;
+                throw error;
             } finally {
                 if (token === generation) {
                     session.busy = false;
@@ -551,7 +568,7 @@ window.createTeachingWorksheet = function (ui) {
                 let saved = 0;
                 try {
                     for (const [row, payload] of entries) {
-                        if (!body.isConnected) break;
+                        if (!active(session)) return;
                         announcement.textContent = `Saving ${saved + 1} of ${entries.length} changed rows…`;
                         try {
                             const response = await request(
@@ -561,9 +578,11 @@ window.createTeachingWorksheet = function (ui) {
                                 "POST",
                                 payload,
                             );
+                            if (!active(session)) return;
                             row.accepted(response);
                             progress.value = ++saved;
                         } catch (error) {
+                            if (retire(session, error, saved, entries.length)) return;
                             row.failed(error);
                             announcement.textContent = `${saved} of ${entries.length} changes saved. Saving stopped; remaining rows were not sent. Check the highlighted row.`;
                             return;
@@ -594,8 +613,10 @@ window.createTeachingWorksheet = function (ui) {
             searchValue = initialSearch,
             phase = "editing",
             batch = [],
-            generation = 0;
-        const alive = () => body.isConnected && current === session;
+            generation = 0,
+            failedRead = null,
+            rosterLoaded = false;
+        const alive = () => active(session);
         const action = (label, run, style = "btn-outline-secondary") =>
             node(
                 "button",
@@ -634,6 +655,7 @@ window.createTeachingWorksheet = function (ui) {
         );
         const content = node("div"),
             confirmation = node("section", { hidden: true, "aria-label": "Reviewed final grades" });
+        let reviewedRoster = null;
         const paging = node("p", { class: "form-text" });
         const prepare = action("Load grade choices", () => loadChoices(), "btn-outline-primary");
         const review = action("Review selected", () => reviewRows(), "btn-primary");
@@ -653,22 +675,32 @@ window.createTeachingWorksheet = function (ui) {
         const refresh = action("Refresh", () => {
             if (canLeave()) return load();
         });
-        const previous = action("Previous page", async () => {
-            if (!canLeave()) return;
-            const target = previousCursors.at(-1) || "";
-            if (await load(target)) previousCursors.pop();
-            update();
+        const previous = action("Previous page", () => {
+            if (canLeave()) return load(previousCursors.at(-1), searchValue, previousCursors.slice(0, -1));
         });
-        const next = action("Next page", async () => {
-            if (!canLeave() || !nextCursor) return;
-            const old = cursor;
-            if (await load(nextCursor)) previousCursors.push(old);
+        const next = action("Next page", () => {
+            if (canLeave() && nextCursor) return load(nextCursor, searchValue, [...previousCursors, cursor]);
+        });
+        const retry = action(ui.gradeDecisionLabels.page_retry, async () => {
+            if (!failedRead) return;
+            const focus = document.activeElement === retry;
+            const restored = await load(failedRead.after, failedRead.search, failedRead.previous);
+            if (restored && focus && (document.activeElement === retry || document.activeElement === document.body)) {
+                announcement.focus();
+            }
+        });
+        const keep = action(ui.gradeDecisionLabels.page_keep, () => {
+            failedRead = null;
+            announcement.setAttribute("role", "status");
+            announcement.textContent = "";
             update();
+            announcement.focus();
         });
         const backButton = action("Back to roster", () => {
             if (canLeave()) return back();
         });
         const revise = action("Revise grades", () => {
+            reviewedRoster?.clearPrivacy?.();
             for (const row of batch)
                 if (!row.saved) {
                     row.proof = null;
@@ -694,22 +726,23 @@ window.createTeachingWorksheet = function (ui) {
             content,
             confirmation,
             paging,
-            node("div", { class: "inline-actions" }, previous, next),
+            node("div", { class: "inline-actions" }, previous, next, retry, keep),
         );
         function update() {
             const dirty = session.rows.some((row) => row.dirty());
             const uncertain = session.rows.some((row) => row.uncertain);
-            const locked = session.busy || phase !== "editing";
+            const locked = session.busy || failedRead !== null || phase !== "editing";
             prepare.disabled =
-                session.busy ||
-                phase !== "editing" ||
+                locked ||
                 !session.rows.some((row) => !row.context && !row.unavailable);
             review.disabled = locked || !dirty;
-            discard.disabled = session.busy || uncertain || !dirty;
-            refresh.disabled = session.busy || dirty;
+            discard.disabled = session.busy || failedRead !== null || uncertain || !dirty;
+            refresh.disabled = session.busy || failedRead !== null || dirty;
             search.disabled = find.disabled = locked;
-            previous.disabled = session.busy || !previousCursors.length;
-            next.disabled = session.busy || !nextCursor;
+            previous.disabled = session.busy || failedRead !== null || !previousCursors.length;
+            next.disabled = session.busy || failedRead !== null || !nextCursor;
+            retry.hidden = failedRead === null;
+            keep.hidden = failedRead === null || !rosterLoaded;
             backButton.disabled = session.busy;
             revise.disabled = session.busy || uncertain || !batch.some((row) => !row.saved);
             post.disabled =
@@ -836,7 +869,7 @@ window.createTeachingWorksheet = function (ui) {
             const choices = await request(
                 `/sis/sections/${section.id}/students/${row.item.student_id}/grade-choices/`,
                 "POST",
-                row.pursuit.value ? { assignment_id: row.pursuit.value } : {},
+                { enrollment_id: row.item.id, ...(row.pursuit.value ? { assignment_id: row.pursuit.value } : {}) },
             );
             if (!alive()) return;
             row.select.value = "";
@@ -888,15 +921,11 @@ window.createTeachingWorksheet = function (ui) {
             if (status === 422) row.select.setAttribute("aria-invalid", "true");
             row.feedback.textContent = row.uncertain
                 ? "The outcome is unknown. Retry this same confirmation to check its original result."
-                : status === 401
-                  ? "Your session expired. Sign in again before continuing."
-                  : status === 403
-                    ? "Grading access changed. Remaining grades were not sent."
-                    : status === 409
-                      ? "The record or review changed or expired. Discard unposted selections and refresh."
-                      : status === 422
-                        ? "This grade needs individual review. Check the selected grade and program."
-                        : "Grading choices could not be loaded. Try again or use individual review.";
+                : status === 409
+                  ? "The record or review changed or expired. Discard unposted selections and refresh."
+                  : status === 422
+                    ? "This grade needs individual review. Check the selected grade and program."
+                    : "Grading choices could not be loaded. Try again or use individual review.";
             row.feedback.tabIndex = -1;
             row.feedback.focus();
         }
@@ -918,8 +947,8 @@ window.createTeachingWorksheet = function (ui) {
                     try {
                         await context(row);
                     } catch (error) {
+                        if (retire(session, error)) return;
                         failure(row, error);
-                        if ([401, 403].includes(error.status)) return;
                     }
                     progress.value++;
                 }
@@ -931,21 +960,30 @@ window.createTeachingWorksheet = function (ui) {
                 if (alive()) update();
             }
         }
-        async function load(after = cursor, searchText = searchValue) {
+        async function load(after = cursor, searchText = searchValue, previous = previousCursors) {
+            if (!active(session) || session.busy) return false;
+            content.firstElementChild?.clearPrivacy?.();
             const token = ++generation;
             session.busy = true;
+            failedRead = null;
             update();
             try {
-                const page = await request(`/sis/ui/context/roster/${section.id}/`, "POST", {
+                const filter = {
                     search: searchText,
                     grade_status: "needs_grade",
                     after,
-                });
+                };
+                const page = await request(`/sis/ui/context/roster/${section.id}/`, "POST", filter);
                 if (!alive() || token !== generation) return false;
-                if (!page.can_grade) throw new Error("Grading access is required for this worksheet.");
+                if (!window.matchesTeachingRoster(page, section.id, filter) || !page.can_grade) {
+                    retire(session, { status: 403 });
+                    return false;
+                }
                 const items = page.items.slice(0, 20);
                 nextCursor = page.items.length > 20 ? items.at(-1).id : page.next_after;
                 cursor = after;
+                previousCursors = previous;
+                rosterLoaded = true;
                 searchValue = searchText;
                 search.value = searchText;
                 phase = "editing";
@@ -953,25 +991,28 @@ window.createTeachingWorksheet = function (ui) {
                 session.rows = items.map(makeRow);
                 content.replaceChildren(
                     items.length
-                        ? node(
-                              "div",
-                              {
-                                  class: "table-responsive",
-                                  role: "region",
-                                  tabindex: "0",
-                                  "aria-label": "Initial final grades",
-                              },
-                              table(
-                                  ["Student", "Final grade", "Status"],
-                                  session.rows.map((row) => row.cells),
-                                  "Initial final grades",
-                              ),
+                        ? window.studentPrivacyRoster(
+                              ui,
+                              "Initial final grades",
+                              ["Student", "Final grade", "Status"],
+                              session.rows.map(row => row.cells),
+                              items,
+                              panel => active(session) && !session.busy && failedRead === null
+                                  && content.firstElementChild === panel,
                           )
                         : node("p", {}, "No active ungraded students match this page."),
                 );
                 paging.textContent = `${items.length} students on this page.${nextCursor ? " More are available." : ""} Only selected grades will be reviewed. Refresh after posting to find remaining work.`;
+                announcement.setAttribute("role", "status");
                 announcement.textContent = "Load grading choices on demand. Reviewing does not post grades.";
                 return true;
+            } catch (error) {
+                if (token !== generation || retire(session, error)) return false;
+                failedRead = { after, search: searchText, previous };
+                announcement.setAttribute("role", "alert");
+                announcement.textContent = ui.gradeDecisionLabels.page_read_failed;
+                announcement.focus();
+                return false;
             } finally {
                 if (token === generation) {
                     session.busy = false;
@@ -980,7 +1021,30 @@ window.createTeachingWorksheet = function (ui) {
             }
         }
         function showReview() {
+            content.firstElementChild?.clearPrivacy?.();
             const heading = node("h3", { class: "h5", tabindex: "-1" }, "Review final grades");
+            reviewedRoster = window.studentPrivacyRoster(
+                ui,
+                "Final-grade confirmations",
+                ["Student", "Grade", "Grade points", "Effective", "Status"],
+                batch.map((row) => [
+                    node(
+                        "div",
+                        {},
+                        `${row.item.given_name} ${row.item.family_name}`,
+                        node("div", { class: "small" }, row.item.institutional_id),
+                        row.proof.earlier_history_unknown
+                            ? node("div", { class: "form-text" }, "Earlier history incomplete")
+                            : null,
+                    ),
+                    row.proof.grade.code,
+                    Number(row.proof.grade.points_milli) / 1000,
+                    row.proof.effective_at,
+                    row.feedback,
+                ]),
+                batch.map(row => row.item),
+                panel => alive() && !session.busy && phase === "reviewed" && confirmation.contains(panel),
+            );
             confirmation.replaceChildren(
                 heading,
                 batch.some((row) => row.proof.earlier_history_unknown)
@@ -995,34 +1059,7 @@ window.createTeachingWorksheet = function (ui) {
                     { class: "form-text" },
                     "Check every student and grade. Posting confirms one student at a time and stops at the first failure. Keep this worksheet open until posting finishes.",
                 ),
-                node(
-                    "div",
-                    {
-                        class: "table-responsive",
-                        role: "region",
-                        tabindex: "0",
-                        "aria-label": "Final-grade confirmations",
-                    },
-                    table(
-                        ["Student", "Grade", "Grade points", "Effective", "Status"],
-                        batch.map((row) => [
-                            node(
-                                "div",
-                                {},
-                                `${row.item.given_name} ${row.item.family_name}`,
-                                node("div", { class: "small" }, row.item.institutional_id),
-                                row.proof.earlier_history_unknown
-                                    ? node("div", { class: "form-text" }, "Earlier history incomplete")
-                                    : null,
-                            ),
-                            row.proof.grade.code,
-                            Number(row.proof.grade.points_milli) / 1000,
-                            row.proof.effective_at,
-                            row.feedback,
-                        ]),
-                        "Final-grade confirmations",
-                    ),
-                ),
+                reviewedRoster,
                 node("div", { class: "inline-actions" }, post, revise),
             );
             phase = "reviewed";
@@ -1071,6 +1108,7 @@ window.createTeachingWorksheet = function (ui) {
                         progress.value++;
                     } catch (error) {
                         for (const item of rows) item.proof = null;
+                        if (retire(session, error)) return;
                         failure(row, error);
                         announcement.textContent =
                             "Review stopped. No grades were posted. Correct or clear the highlighted selection, then review again.";
@@ -1088,6 +1126,7 @@ window.createTeachingWorksheet = function (ui) {
         async function commitRows() {
             if (session.busy || phase !== "reviewed") return;
             if (batch.some((row) => !row.saved && !row.proof)) return;
+            reviewedRoster?.clearPrivacy?.();
             session.busy = true;
             progress.hidden = false;
             progress.max = batch.length;
@@ -1107,6 +1146,7 @@ window.createTeachingWorksheet = function (ui) {
                                 review_token: row.proof.review_token,
                             },
                         );
+                        if (!alive()) return;
                         if (!receipt || receipt.operation_id !== row.proof.operation_id)
                             throw Object.assign(new Error("Unconfirmed result"), { status: 0 });
                         row.saved = true;
@@ -1114,6 +1154,11 @@ window.createTeachingWorksheet = function (ui) {
                         row.feedback.textContent = "Posted";
                         progress.value++;
                     } catch (error) {
+                        if (retire(session, error, batch.filter(item => item.saved).length, batch.length)) {
+                            for (const item of batch) item.proof = null;
+                            batch = [];
+                            return;
+                        }
                         failure(row, error, true);
                         if (!row.uncertain) row.proof = null;
                         announcement.textContent = `${batch.filter((row) => row.saved).length} of ${batch.length} grades confirmed posted. Posting stopped; later rows were not sent. Check the highlighted row.`;
@@ -1128,11 +1173,8 @@ window.createTeachingWorksheet = function (ui) {
         }
         filters.addEventListener("submit", (event) => {
             event.preventDefault();
-            if (!canLeave()) return;
-            task(async () => {
-                if (await load("", search.value.trim())) previousCursors = [];
-                update();
-            });
+            if (failedRead || !canLeave()) return;
+            task(() => load("", search.value.trim(), []));
         });
         await load();
     }

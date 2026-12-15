@@ -51,9 +51,19 @@ final readonly class SisGradingScaleController
                 $program === null ? null : new EntityId($program),
                 $body["definition"] === null ? null : new GradingScaleDefinition($body["definition"]),
                 $reason,
+                FormInput::from($request)->text('revision', 64),
             ),
         );
     }
+
+    public function receipt(ServerRequest $request, ?string $program = null): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(
+            $program === null ? null : new EntityId($program),
+            FormInput::from($request)->id('operation_id'),
+        ));
+    }
+
     public function commit(ServerRequest $request, ?string $program = null): ResponseInterface
     {
         return new JsonResponse(

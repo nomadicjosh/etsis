@@ -12,6 +12,8 @@ use Domain\Shared\ValueObject\EntityId;
 final readonly class DegreeProgressSnapshot implements \JsonSerializable
 {
     public const int MAX_BYTES = 262144;
+    public const string SHORTAGE_SEARCH = 'bounded_subsets';
+    public const string SAVED_RULE_EVIDENCE = 'candidate_relevance';
 
     public function __construct(#[\SensitiveParameter] public array $data)
     {
@@ -27,6 +29,18 @@ final readonly class DegreeProgressSnapshot implements \JsonSerializable
             "source_references",
             "result",
         ];
+        if (array_key_exists('shortage_search', $data)) {
+            if ($data['shortage_search'] !== self::SHORTAGE_SEARCH) {
+                throw new CorruptHistoryException();
+            }
+            $keys[] = 'shortage_search';
+        }
+        if (array_key_exists('saved_rule_evidence', $data)) {
+            if ($data['saved_rule_evidence'] !== self::SAVED_RULE_EVIDENCE) {
+                throw new CorruptHistoryException();
+            }
+            $keys[] = 'saved_rule_evidence';
+        }
         if (
             count($data) !== count($keys) ||
             array_diff(array_keys($data), $keys) !== [] ||
@@ -108,13 +122,27 @@ final readonly class DegreeProgressSnapshot implements \JsonSerializable
     /** No individual historical coursework, reasons, source IDs or raw grammar in ordinary readers. */
     public function summary(): array
     {
-        $view = new StudentDegreeProgress($this->data["result"])->describe();
+        $review = GroupMinimumReductions::combined($this->data['result'], $this->data['components']);
+        $view = new StudentDegreeProgress($review)->describe();
         $components = [];
         foreach ($view["components"] as $component) {
             $p = $component["progress"];
             $groups = [];
             foreach ($p["allocation"]["groups"] as $group) {
-                $groups[] = array_intersect_key(
+                $waivers = count(array_filter(
+                    $group['course_review'] ?? [],
+                    static fn (array $row): bool => $row['waived'],
+                ));
+                $substitutions = count(array_filter(
+                    $group['placements'],
+                    static fn (array $row): bool => $row['via_substitution']
+                        && !$row['via_course_publication_acceptance'],
+                ));
+                $publicationAcceptances = count(array_filter(
+                    $group['placements'],
+                    static fn (array $row): bool => $row['via_course_publication_acceptance'],
+                ));
+                $summary = array_intersect_key(
                     $group,
                     array_flip([
                         "name",
@@ -124,12 +152,26 @@ final readonly class DegreeProgressSnapshot implements \JsonSerializable
                         "required_credits_milli",
                         "required_courses",
                         "minimum_grade_points_milli",
+                        "minimum_reductions",
                         "work_eligibility",
                         "work_evaluation_context",
                         'work_eligibility_context',
                         "coverage",
                     ]),
                 );
+                if ($view['outcome'] === 'infeasible' && $group['gaps'] !== null) {
+                    $summary['gaps'] = $group['gaps'];
+                }
+                if ($waivers > 0) {
+                    $summary['waived_course_count'] = $waivers;
+                }
+                if ($substitutions > 0) {
+                    $summary['substitution_placement_count'] = $substitutions;
+                }
+                if ($publicationAcceptances > 0) {
+                    $summary['course_publication_acceptance_count'] = $publicationAcceptances;
+                }
+                $groups[] = $summary;
             }
             $components[] = [
                 "label" => $component["label"],
@@ -152,6 +194,19 @@ final readonly class DegreeProgressSnapshot implements \JsonSerializable
     public function matchesResult(#[\SensitiveParameter] array $result): bool
     {
         return self::canonical($this->data["result"]) === self::canonical($result);
+    }
+
+    /** Reproduce the evidence and shortage methods used when the review was accepted. */
+    public function reproductionComponents(): array
+    {
+        $components = $this->data['components'];
+        $originalEvidence = !isset($this->data['saved_rule_evidence']);
+        foreach ($components as &$component) {
+            $component['effective']['reproduce_four_group_limit'] = !isset($this->data['shortage_search']);
+            $component['effective']['reproduce_original_saved_rule_evidence'] = $originalEvidence;
+        }
+        unset($component);
+        return $components;
     }
 
     public function jsonSerialize(): array

@@ -20,6 +20,7 @@ final class ProfileUpdateRequest
         "emergency_contacts" => "Emergency contacts",
         "education" => "Educational background",
         "identity" => "Recorded identity",
+        "photo" => "Profile photo",
     ];
 
     private function __construct(#[\SensitiveParameter] private array $data)
@@ -55,7 +56,7 @@ final class ProfileUpdateRequest
             throw new ValidationException([
                 [
                     "field" => "area",
-                    "message" => "Choose recorded identity, contact, addresses, emergency contacts "
+                    "message" => "Choose recorded identity, profile photo, contact, addresses, emergency contacts "
                         . "or educational background.",
                 ],
             ]);

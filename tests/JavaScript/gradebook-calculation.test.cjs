@@ -43,6 +43,7 @@ test("feedback distinguishes zero from ungraded and explains official grade boun
 });
 async function editor(bonus = false) {
     const window = {};
+    require("./support/admission-recovery.cjs")(window);
     vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
     vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window });
     let body, pending, release;
@@ -62,6 +63,7 @@ async function editor(bonus = false) {
     };
     const teaching = window.createWorkspaceTeaching({
         can: () => false,
+        gradeDecisionLabels: { roster_private: "Keep this roster private." },
         categoryRuleLabels: categoryLabels,
         node,
         table: () => node("table"),

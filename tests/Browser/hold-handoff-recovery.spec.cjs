@@ -39,3 +39,40 @@ test('closed handoff retires a held source read',async({page})=>{const f=await f
 test('a revised draft retires a held review and its proof',async({page})=>{const f=await fixture(page);await draft(page);const gate=f.gate('review');await b(page,'Review office handoff').click();await gate.requested;await b(page,'Change handoff').click();await reason(page).fill('Fictional replacement reason.');gate.release();await expect(reason(page)).toHaveValue('Fictional replacement reason.');await expect(consent(page)).toHaveCount(0);expect(writes(f)).toHaveLength(0);});
 
 test('handoff comparison reflows with literal private text, keyboard consent and accessible status',async({page})=>{const f=await fixture(page);await draft(page);await review(page);await page.setViewportSize({width:320,height:900});await expect(page.locator('#drawer-body img,#drawer-body b')).toHaveCount(0);await consent(page).focus();await page.keyboard.press('Space');await expect(b(page,'Confirm office handoff')).toBeEnabled();expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);const scan=await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(scan.violations.map(v=>v.id)).toEqual([]);await consent(page).scrollIntoViewIfNeeded();const [box,copy]=await consent(page).evaluate(el=>[el.getBoundingClientRect().right,el.nextElementSibling.getBoundingClientRect().left]);expect(box).toBeLessThanOrEqual(copy);await page.screenshot({path:'/tmp/etsis-hold-handoff-recovery-phone.png'});await page.setViewportSize({width:640,height:900});await page.evaluate(()=>{document.body.style.zoom='2';});expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);expect(f.calls.filter(c=>c.data!==null).every(c=>c.csrf==='fictional-test-token')).toBe(true);expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);expect(f.errors).toEqual([]);});
+
+test('a recorded handoff check preserves later work and retries only the receipt read', async ({ page }) => {
+    const f = await fixture(page);
+    await draft(page);
+    await review(page);
+    f.fault('confirm', 503);
+    await confirm(page);
+    const check = b(page, 'Check recorded handoff');
+    await expect(check).toBeEnabled();
+    f.change({ office: id(9), work: { assigned_user_id: id(6), assignee_name: 'Fictional colleague', follow_up_on: '2026-08-15' } });
+    const later = f.current();
+    f.fault('receipt', 404);
+    await check.press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('Could not verify this handoff.');
+    await expect(consent(page)).toBeDisabled();
+    await check.press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('Routing has changed since this handoff was accepted');
+    expect(writes(f)).toHaveLength(1);
+    const proof = { review_token: writes(f)[0].data.review_token };
+    expect(f.calls.filter(call => call.path.endsWith('/handoff/receipt/')).map(call => call.data)).toEqual([proof, proof]);
+    expect(f.current()).toEqual(later);
+});
+
+for (const issue of ['denied', 'wrong destination']) {
+    test(`a handoff receipt with ${issue} clears the private review`, async ({ page }) => {
+        const f = await fixture(page);
+        await draft(page);
+        await review(page);
+        f.fault('confirm', 503);
+        await confirm(page);
+        if (issue === 'denied') f.fault('receipt', 403);
+        else f.damage('receipt', r => ({ ...r, to_office_id: id(99) }));
+        await b(page, 'Check recorded handoff').click();
+        await denied(page);
+        expect(writes(f)).toHaveLength(1);
+    });
+}

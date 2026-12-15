@@ -18,6 +18,7 @@ use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
@@ -134,6 +135,10 @@ final class BillingBatchReviewTest extends TestCase
         $before = $this->facts($s);
         self::assertSame($result, $service->confirm($review['review_token']));
         self::assertSame($before, $this->facts($s));
+        self::assertSame($result, $service->receipt(new EntityId($review['operation_id'])));
+        $after = $this->facts($s);
+        self::assertSame(array_slice($before, 0, -1), array_slice($after, 0, -1));
+        self::assertCount(count(end($before)) + 1, end($after));
         $next = $service->review($s->term, [$student->id], 'Fictional next batch.');
         self::assertSame(1, $next['students'][0]['previously_reversed']);
         self::assertSame(1, $next['new_charges']);
@@ -369,6 +374,55 @@ final class BillingBatchReviewTest extends TestCase
         $s->access->actor = $s->user();
         $this->expectException(AccessDeniedException::class);
         $service->confirm($review['review_token']);
+    }
+
+    public function testBillingReceiptRequiresAcceptedReferenceSubmittingActorAndCurrentDuties(): void
+    {
+        $s = new SisFixture();
+        $this->fee($s);
+        $service = $s->billingBatches();
+        $review = $service->review($s->term, [$s->student()->id, $s->student()->id], 'Fictional fees.');
+        $operation = new EntityId($review['operation_id']);
+        $other = $s->user();
+        try {
+            $service->receipt($operation);
+            self::fail('An unconfirmed review returned a receipt.');
+        } catch (RecordNotFoundException) {
+            self::assertSame([], $s->sql->rows('sis_billing_batches'));
+        }
+        $saved = $service->confirm($review['review_token']);
+        self::assertSame($operation->value, $saved['batch_id']);
+        self::assertSame($saved, $service->receipt($operation));
+        $before = $this->facts($s);
+        $actor = $s->access->actor;
+        $s->access->staff = false;
+        $permissions = ['sis:finance:post', 'sis:finance:read', 'sis:student:read'];
+        foreach ($permissions as $missing) {
+            $s->access->grants = array_values(array_diff($permissions, [$missing]));
+            try {
+                $service->receipt($operation);
+                self::fail('An incomplete billing role received a receipt.');
+            } catch (AccessDeniedException) {
+                self::assertSame($before, $this->facts($s));
+            }
+        }
+        $s->access->grants = $permissions;
+        $s->access->actor = $other;
+        try {
+            $service->receipt($operation);
+            self::fail('A different billing officer received the private batch.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $this->facts($s));
+        }
+        $s->access->actor = $actor;
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($s, $other): void {
+                $s->access->actor = $other;
+            }
+        );
+        $this->expectException(AccessDeniedException::class);
+        $s->billingBatches(audit: $audit)->receipt($operation);
     }
 
     public function testInvalidSelectionsReasonsAndProofsNeverWrite(): void

@@ -131,8 +131,7 @@ final readonly class PaymentReceiptService
         }
         return $items;
     }
-    /** Internal server worker. No body or address is persisted in its queue or logs. */
-    public function message(array $job): array
+    private function delivery(array $job): array
     {
         if (
             !in_array($job["recipient_kind"], ["student", "payer"], true) ||
@@ -150,6 +149,13 @@ final readonly class PaymentReceiptService
         ) {
             throw new \DomainException();
         }
+        return [$r, $v];
+    }
+
+    /** Internal server worker. No body or address is persisted in its queue or logs. */
+    public function message(array $job): array
+    {
+        [$r, $v] = $this->delivery($job);
         $money = new Money($v["minor"], $v["currency"]);
         $amount =
         $money->decimal() ??
@@ -226,11 +232,25 @@ final readonly class PaymentReceiptService
             "review_token" => $this->cipher->seal(
                 json_encode($p, JSON_THROW_ON_ERROR),
             ),
+            'receipt_id' => $id->value,
+            'payment_id' => $row['payment_id'],
+            'attempt_id' => $p['attempt'],
+            'version' => $version,
             "role" => $row["recipient_kind"],
             "reason" => $reason,
         ];
     }
     public function confirmResend(string $token): array
+    {
+        return $this->resend($token, false);
+    }
+
+    public function resendStatus(string $token): array
+    {
+        return $this->resend($token, true);
+    }
+
+    private function resend(#[\SensitiveParameter] string $token, bool $readOnly): array
     {
         $actor = $this->staff();
         try {
@@ -249,16 +269,33 @@ final readonly class PaymentReceiptService
         } catch (\Throwable) {
             throw new AccessDeniedException();
         }
-        return $this->transactions->run(function () use ($p, $actor): array {
+        return $this->transactions->run(function () use ($p, $actor, $readOnly): array {
             $id = new EntityId($p["id"]);
             $row =
                 $this->sharing->records->receipt($id) ??
                 throw new AccessDeniedException();
-            if ($row["attempt_id"] === $p["attempt"]) {
+            if ($row['attempt_id'] === $p['attempt']) {
+                $this->delivery($row);
+                if ($readOnly) {
+                    $this->audit->record($actor, 'payment.receipt_resend_checked', $id);
+                    if ($this->sharing->records->receipt($id) !== $row) {
+                        throw new ConcurrentModificationException();
+                    }
+                }
                 if ($this->staff()->value !== $actor->value) {
                     throw new AccessDeniedException();
                 }
-                return ["status" => $row["status"]];
+                return $readOnly ? [
+                    'receipt_id' => $id->value,
+                    'payment_id' => $row['payment_id'],
+                    'attempt_id' => $row['attempt_id'],
+                    'version' => (int) $row['version'],
+                    'role' => $row['recipient_kind'],
+                    'status' => $row['status'],
+                ] : ['status' => $row['status']];
+            }
+            if ($readOnly) {
+                throw new ConcurrentModificationException();
             }
             $age = $this->clock->now()->getTimestamp() - $p["issued"];
             if (

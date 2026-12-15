@@ -24,6 +24,8 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Tuition\Event\AccountPaymentPlanWasRecorded;
+use Domain\Tuition\Event\PaymentPlanRequestWasRecorded;
 use Domain\Tuition\ValueObject\InvoiceCharge;
 use Domain\Tuition\ValueObject\PaymentPlanSchema;
 
@@ -130,6 +132,7 @@ final readonly class PaymentPlanService
             "issued" => $this->clock->now()->getTimestamp(),
         ];
         return [
+            'operation_id' => $p['operation'],
             "definition" => $definition,
             "reason" => $reason,
             "review_token" => $this->cipher->seal(
@@ -890,7 +893,12 @@ final readonly class PaymentPlanService
                 throw new CorruptHistoryException();
             }
             $items[] = [
+                "account_id" => $row["id"],
+                "request_id" => $scope["request"]["definition"]["request_id"],
                 "bill_id" => $bill->value,
+                'student_id' => $scope['student']->id->value,
+                'term_id' => $scope['row']['term_id'],
+                'currency' => $scope['row']['currency'],
                 "student_label" =>
                     $scope["person"]->givenName .
                     " " .
@@ -906,6 +914,7 @@ final readonly class PaymentPlanService
         }
         $this->same($actor);
         return [
+            "after" => $after?->value,
             "items" => $items,
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
         ];
@@ -1050,6 +1059,101 @@ final readonly class PaymentPlanService
         });
     }
 
+    public function receipt(
+        EntityId $bill,
+        EntityId $operation,
+        string $mode,
+        ?array $expected = null,
+    ): ?array {
+        $owner = $mode === 'owner';
+        $actor = $owner ? $this->access->authenticatedUserId() : $this->staff(true);
+        return $this->transactions->run(function () use ($bill, $operation, $mode, $owner, $actor, $expected): ?array {
+            $scope = $this->scope($bill, $mode);
+            if ($scope['actor']->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            if ($scope['account'] === null) {
+                return null;
+            }
+            $account = (string) $scope['account']->aggregateId();
+            $events = $this->evidence->operationEvents($operation);
+            $stored = $events[0] ?? null;
+            if (
+                $stored === null || count($events) !== 1 || $stored->context->actor?->value !== $actor->value
+                || (string) $stored->event->aggregateId() !== $account
+                || (!$stored->event instanceof PaymentPlanRequestWasRecorded
+                    && !$stored->event instanceof AccountPaymentPlanWasRecorded)
+            ) {
+                return null;
+            }
+            $payload = $stored->event->payload();
+            $d = $payload['definition'];
+            if ($d['bill_id'] !== $bill->value) {
+                return null;
+            }
+            if (
+                $stored->operation?->value !== $operation->value || $payload['operation_id'] !== $operation->value
+                || $stored->context->correlation?->value !== $operation->value || $stored->context->origin !== 'command'
+                || $stored->context->reason === null || $d['account_id'] !== $account
+                || $payload['intent'] !== LedgerSchema::hash([$d, $stored->context->reason])
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if ($stored->event instanceof PaymentPlanRequestWasRecorded) {
+                if ($d['status'] !== ($owner ? 'pending' : 'declined')) {
+                    return null;
+                }
+                if ($owner && $d['request_id'] !== $operation->value) {
+                    throw new CorruptHistoryException();
+                }
+                if (
+                    $expected !== null && (
+                        $expected['installment_count'] !== $d['installment_count']
+                        || $expected['first_due_on'] !== $d['first_due_on'] || trim($expected['note']) !== $d['note']
+                        || $expected['version'] + 1 !== $stored->event->playhead()
+                    )
+                ) {
+                    return null;
+                }
+                $detail = [
+                    'action' => $owner ? 'submitted' : 'declined',
+                    'request_id' => $d['request_id'],
+                    'installment_count' => $d['installment_count'],
+                    'first_due_on' => $d['first_due_on'],
+                ];
+            } else {
+                if ($owner || $d['currency'] !== $scope['row']['currency']) {
+                    return null;
+                }
+                $detail = [
+                    'action' => $d['status'],
+                    'name' => $d['template']['definition']['name'],
+                    'scheduled_minor' => $d['remaining_minor'],
+                    'installments' => $d['installments'],
+                ];
+            }
+            if ($owner) {
+                $student = $this->admissions->student($scope['student']->id);
+                if (
+                    $this->access->authenticatedUserId()->value !== $actor->value
+                    || $this->admissions->person($student->personId)->ownerUserId?->value !== $actor->value
+                ) {
+                    throw new AccessDeniedException();
+                }
+            } else {
+                $this->same($actor, true);
+                $detail['student_id'] = $scope['student']->id->value;
+                $detail['term_id'] = $scope['row']['term_id'];
+            }
+            return [
+                'bill_id' => $bill->value,
+                'operation_id' => $operation->value,
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+                'currency' => $scope['row']['currency'],
+            ] + $detail;
+        });
+    }
+
     public function show(EntityId $bill, string $mode = "staff"): array
     {
         $s = $this->scope($bill, $mode);
@@ -1151,6 +1255,8 @@ final readonly class PaymentPlanService
             $result["request_operation_id"] = EntityId::generate()->value;
         }
         if ($mode === "staff") {
+            $result['student_id'] = $s['student']->id->value;
+            $result['term_id'] = $s['row']['term_id'];
             $result["account_id"] =
             $s["account"] === null
             ? null

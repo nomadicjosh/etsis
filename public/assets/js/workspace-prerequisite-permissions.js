@@ -13,7 +13,9 @@ window.createWorkspacePrerequisitePermissions = function (ui) {
     const approvalValid = value => value === null || value && Object.keys(value).length === 3 && id(value.term_id) && id(value.course_version_id) && stamp(value.expires_at);
     const equalApproval = (a, b) => a === null || b === null ? a === b : a.term_id === b.term_id && a.course_version_id === b.course_version_id && Date.parse(a.expires_at) === Date.parse(b.expires_at);
     const sectionValid = value => value && id(value.id) && ['code', 'course_title', 'term_code'].every(key => text(value[key]) && value[key].trim() !== '');
-    const summary = value => value ? L.approved.replace('{expiry}', new Date(value.expires_at).toLocaleString(undefined, { timeZoneName: 'short' })) : L.none;
+    const summary = (value, label = L.approved) => value
+        ? label.replace('{expiry}', new Date(value.expires_at).toLocaleString(undefined, { timeZoneName: 'short' }))
+        : L.none;
     const localTime = stamp => {
         if (!stamp) return '';
         const date = new Date(stamp), pad = n => String(n).padStart(2, '0');
@@ -27,7 +29,8 @@ window.createWorkspacePrerequisitePermissions = function (ui) {
         session?.dispose();
         let section = null, source = null, expiry = '', reason = '', needsSource = false, accepted = null;
         let view = { search: '', after: null, stack: [] };
-        session = window.createRegistrationChangeSession({ node, request, task, open: () => openDrawer(L.title, L.eyebrow),
+        session = window.createRegistrationChangeSession({ node, request, task, onDenied: ui.onDenied,
+            open: () => openDrawer(L.title, L.eyebrow, { studentId: student }),
             labels: common, clear: () => { section = source = accepted = null; expiry = reason = ''; view = null; },
         }, L.title);
         const s = session, base = `/sis/students/${student}/programs/${pursuit}/prerequisite-exceptions/`;
@@ -164,8 +167,9 @@ window.createWorkspacePrerequisitePermissions = function (ui) {
             if (source.editable) form.append(actions(submit, ...(source.state?.approval ? [action(turn, L.revoke, () => review(true))] : [])));
             if (needsSource) for (const control of form.querySelectorAll('button')) control.disabled = true;
             s.root.replaceChildren(s.status, ...acknowledgement(), heading(`${source.section.code} · ${source.section.course_title} · ${source.section.term_code}`),
-                node('section', { 'aria-label': L.current, class: 'record-section text-break' }, heading(L.current), node('p', {}, summary(source.state?.approval ?? null)),
-                    ...(source.state?.approval && !source.active ? [node('p', {}, L.inactive)] : [])), node('p', { class: 'form-text' }, L.scope),
+                node('section', { 'aria-label': L.current, class: 'record-section text-break' }, heading(L.current),
+                    node('p', {}, summary(source.state?.approval ?? null, source.active ? L.approved : L.inactive_approval))),
+                node('p', { class: 'form-text' }, L.scope),
                 ...(source.editable ? [form] : [node('p', {}, L.readonly)]), actions(action(turn, L.refresh, () => readSource('refresh')),
                     action(turn, L.history, () => history()), action(turn, L.receipt_find, findReceipt), action(turn, L.change, () => choices())));
             s.announce(message || (needsSource ? L.fresh : ''));

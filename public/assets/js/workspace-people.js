@@ -31,7 +31,7 @@ window.createWorkspacePeople = function (ui) {
         );
     const personId = (person) => person.id.value;
 
-    async function editIdentityNames(person, host, callbacks) {
+    async function editIdentityNames(person, host, callbacks, directory = false) {
         if (host.identityEditor) {
             host.querySelector('input')?.focus();
             return host.identityEditor;
@@ -40,44 +40,51 @@ window.createWorkspacePeople = function (ui) {
         const id = personId(person);
         const record = await request(`/sis/ui/people/${id}/profile/`);
         if (!window.privateWorkflowActive(host)) return null;
+        if (record.person.id?.value !== id) throw Object.assign(new Error(), { status: 403 });
         const fields = [['given_name', labels.given_name], ['family_name', labels.family_name],
             ['reason', labels.reason, 'textarea']];
         const preset = { given_name: record.person.givenName, family_name: record.person.familyName, reason: '' };
+        if (directory) {
+            fields.push(['directory_restricted', labels.directory, 'checkbox']);
+            preset.directory_restricted = record.person.directoryRestricted;
+        }
         const form = await buildForm(fields, preset, { layout: 'people' });
         if (!window.privateWorkflowActive(host)) return null;
         form.elements.reason.maxLength = 1000;
         const status = node('p', { role: 'status', class: 'form-text' });
         let closed = false;
-        const dirty = () => fields.some(([key]) => form.elements[key].value !== preset[key]);
+        const dirty = () => fields.some(([key, , type]) =>
+            (type === 'checkbox' ? form.elements[key].checked : form.elements[key].value) !== preset[key]);
         const editor = { beforeLeave: () => {
             if (closed || (!writer.pending && !dirty())) return true;
             status.textContent = labels.names_draft;
             form.querySelector('input')?.focus(); return false;
         } };
         host.identityEditor = editor;
-        const cancel = button(labels.cancel_names, () => {
+        const cancel = button(directory ? labels.back_person : labels.cancel_names, () => {
             if (writer.pending) return;
             closed = true; host.identityEditor = null; host.replaceChildren();
             return callbacks.saved();
         }, 'btn-outline-secondary');
-        const save = node('button', { type: 'submit', class: 'btn btn-primary' }, labels.save_names);
+        const save = node('button', { type: 'submit', class: 'btn btn-primary' }, directory ? labels.save_profile : labels.save_names);
         form.append(node('div', { class: 'd-flex flex-wrap gap-2 mt-3' }, save, cancel), status);
         const writer = window.createPrivateProfileAction({ root: form, request, task, status,
             onDenied: error => { closed = true; host.identityEditor = null; callbacks.denied(error); },
         });
+        writer.attachReceipts({ node, person: id, staff: true }, 'profile', () => record.version);
         form.addEventListener('submit', event => {
             event.preventDefault();
             if (!form.reportValidity()) return;
-            const data = { ...formData(form, fields), revision: record.revision,
-                directory_restricted: record.person.directoryRestricted };
-            writer.submit(data, save, async original => {
-                await request(`/sis/ui/people/${id}/profile/`, 'POST', original);
+            const data = { directory_restricted: record.person.directoryRestricted,
+                ...formData(form, fields), revision: record.revision };
+            writer.submit(data, save, async (original, checking) => {
+                if (!checking) await request(`/sis/ui/people/${id}/profile/`, 'POST', original);
                 if (!window.privateWorkflowActive(host)) return null;
                 return callbacks.current();
             }, async observed => {
                 if (!window.privateWorkflowActive(host)) return;
                 closed = true; host.identityEditor = null; host.replaceChildren();
-                notify(labels.names_saved);
+                notify(directory ? labels.profile_saved : labels.names_saved);
                 await callbacks.saved(observed);
             });
         });
@@ -105,40 +112,22 @@ window.createWorkspacePeople = function (ui) {
 
     async function editProfile(person) {
         const id = personId(person);
-        const record = await request(`/sis/ui/people/${id}/profile/`);
-        const current = record.person;
-        const fields = [
-            ["given_name", "Given name"],
-            ["family_name", "Family name"],
-            ['reason', window.profileRequestLabels.reason, 'textarea'],
-            [
-                "directory_restricted",
-                "Restrict public directory disclosure",
-                "checkbox",
-            ],
-        ];
-        await flow(
-            "Save person profile",
-            fields,
-            `/sis/ui/people/${id}/profile/`,
-            (data) => ({ ...data, revision: record.revision }),
-            () => openPerson(id),
-            {
-                given_name: current.givenName,
-                family_name: current.familyName,
-                directory_restricted: current.directoryRestricted,
-            },
-            "Names stay connected across person, student, employment and sign-in records. Directory restriction does not prevent authorized staff from doing their work.",
-            { layout: "people" },
-        );
+        const labels = window.profileRequestLabels;
+        const body = openDrawer(labels.save_profile, person.givenName + ' ' + person.familyName, { personId: id });
+        body.append(node('p', { class: 'form-text' }, labels.profile_help));
+        return editIdentityNames(person, body, {
+            current: () => request(`/sis/ui/people/${id}/profile/`),
+            saved: () => openPerson(id),
+            denied: () => {},
+        }, true);
     }
     async function account(person) {
-        const pendingView = openDrawer("Sign-in account", "CONNECTED WORKSPACE");
+        const pendingView = openDrawer("Sign-in account", "CONNECTED WORKSPACE", { skipPrivacy: true });
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
         const id = personId(person);
         const record = await request(`/sis/ui/people/${id}/account/`);
-        if (!pendingView.isConnected) return;
-        const body = openDrawer("Sign-in account", "CONNECTED TO THIS PERSON");
+        if (!window.privateWorkflowActive(pendingView)) return;
+        const body = openDrawer("Sign-in account", "CONNECTED TO THIS PERSON", { personId: id });
         body.append(button("Back to person", () => openPerson(id), "btn-link"));
         body.append(
             node(
@@ -193,13 +182,13 @@ window.createWorkspacePeople = function (ui) {
             );
     }
     async function signIn(person, record) {
-        const pendingView = openDrawer("Review sign-in access", "CONNECTED WORKSPACE");
+        const pendingView = openDrawer("Review sign-in access", "CONNECTED WORKSPACE", { skipPrivacy: true });
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
         const id = personId(person);
         const enabled = !record.sign_in_enabled;
         const operation = (await request("/sis/ui/operation-id/")).id;
-        if (!pendingView.isConnected) return;
-        const body = openDrawer(enabled ? "Enable sign-in" : "Disable sign-in", "ACCOUNT ACCESS");
+        if (!window.privateWorkflowActive(pendingView)) return;
+        const body = openDrawer(enabled ? "Enable sign-in" : "Disable sign-in", "ACCOUNT ACCESS", { personId: id });
         body.append(button("Back to account", () => account(person), "btn-link"));
         body.append(node("p", {}, enabled
             ? "This person will be able to sign in again with their current password. Earlier sessions and setup links stay invalid."
@@ -228,7 +217,7 @@ window.createWorkspacePeople = function (ui) {
     }
     async function history(person) {
         const id = personId(person);
-        const body = openDrawer("Profile history", `${person.givenName} ${person.familyName}`);
+        const body = openDrawer("Profile history", `${person.givenName} ${person.familyName}`, { personId: id });
         body.append(button("Back to person", () => openPerson(id), "btn-link"));
         await historyPanel({
             body, endpoint: `/sis/ui/people/${id}/history/`, label: "Recorded profile changes",
@@ -241,7 +230,7 @@ window.createWorkspacePeople = function (ui) {
         });
     }
     async function contact(person) {
-        const pendingView = openDrawer("Contact information", "CONNECTED WORKSPACE");
+        const pendingView = openDrawer("Contact information", "CONNECTED WORKSPACE", { skipPrivacy: true });
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
         const id = personId(person);
         let record = await request(`/sis/ui/people/${id}/contact/`);
@@ -249,6 +238,7 @@ window.createWorkspacePeople = function (ui) {
         const body = openDrawer(
             "Contact information",
             `${person.givenName} ${person.familyName}`,
+            { personId: id },
         );
         body.append(button("Back to person", () => openPerson(id), "btn-link"));
         const fields = [
@@ -282,14 +272,25 @@ window.createWorkspacePeople = function (ui) {
             "Save contact information",
         );
         form.append(save);
+        const receipts = { node, person: id, staff: true };
         const contactWriter = window.createPrivateProfileAction({ root: form, request, task });
+        contactWriter.attachReceipts(receipts, 'contact', () => record.version);
         form.addEventListener("submit", event => {
             event.preventDefault();
             if (!form.reportValidity()) return;
             contactWriter.submit({ preferred_name: "", phone: "", address: "", ...formData(form, fields), version: record.version },
-                save, async original => {
-                    await request(`/sis/ui/people/${id}/contact/`, "POST", original);
-                    return { submitted: original, saved: await request(`/sis/ui/people/${id}/contact/`) };
+                save, async (original, checking) => {
+                    if (!checking) await request(`/sis/ui/people/${id}/contact/`, "POST", original);
+                    try {
+                        const saved = await request(`/sis/ui/people/${id}/contact/`);
+                        if (!Number.isSafeInteger(saved?.version) || saved.version < original.version + (checking ? 1 : 0)) {
+                            throw Object.assign(new Error(), { status: 403 });
+                        }
+                        return { submitted: original, saved };
+                    } catch (error) {
+                        if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
+                        throw error;
+                    }
                 }, ({ submitted, saved }) => {
                     if (!window.privateWorkflowActive(form)) return;
                     record = saved;
@@ -313,11 +314,12 @@ window.createWorkspacePeople = function (ui) {
         );
         body.append(contactPanel("Contact details", "Maintain the current contact details for this person.", "person-lines-fill", form));
         const addresses = node("div");
-        addresses.append(button("Manage addresses", () => window.createPersonAddresses({ node, request, task, notify, labels: ui.addressRecoveryLabels })
+        addresses.append(button("Manage addresses", () => window.createPersonAddresses({ node, request, task, notify, receipts, labels: ui.addressRecoveryLabels })
             .open(addresses, `/sis/ui/people/${id}/addresses/`, saved => {
                 const revision = saved.contact_revision;
                 if (revision && revision.preferred_name === record.preferred_name && revision.phone === record.phone) {
                     record.version = revision.version;
+                    contactWriter.refreshRevision();
                 }
                 if (saved.mailing_managed) {
                     record.address = saved.mailing_address;
@@ -330,31 +332,46 @@ window.createWorkspacePeople = function (ui) {
         body.append(contactPanel("Addresses", "Maintain dated mailing, home and other addresses without changing the contact draft above.", "geo-alt", addresses));
         const emergency = node("div");
         emergency.append(button("Emergency contacts", () =>
-            window.createPersonEmergencyContacts({ node, request, task, notify, labels: ui.emergencyContactRecoveryLabels })
+            window.createPersonEmergencyContacts({ node, request, task, notify, receipts, labels: ui.emergencyContactRecoveryLabels })
                 .open(emergency, `/sis/ui/people/${id}/emergency-contacts/`)));
         body.append(contactPanel("Emergency contacts", "Maintain the people to contact in an emergency.", "telephone", emergency));
+        const photo = node('div');
+        let photoEditor = null;
         let contactBody = body;
         const requests = node("div");
+        body.append(photo);
         body.append(contactPanel("Profile update requests", "Request missing information and review the person's replies. Profile edits are saved separately.", "chat-left-text", requests));
         window.createPersonProfileRequests({ node, request, task, notify }).mount(
-            requests, `/sis/ui/people/${id}/update-requests/`, { staff: true, showHeading: false, openEditor: (area, host, callbacks) => {
-                if (area === 'identity') return editIdentityNames(person, host, callbacks);
-                if (area === 'education') {
-                    const content = [...contactBody.childNodes];
-                    return education(person, () => {
-                        contactBody = openDrawer('Contact information', `${person.givenName} ${person.familyName}`);
-                        contactBody.append(button('Back to person', () => openPerson(id), 'btn-link'), ...content);
-                    });
-                }
-                if (area === 'contact') form.elements.preferred_name.focus();
-                else {
-                    const host = area === 'addresses' ? addresses : emergency;
-                    const editor = host.querySelector('form');
-                    if (editor) (editor.querySelector('input:enabled, textarea:enabled, select:enabled, button:enabled')
-                        || editor.querySelector('[role="status"]'))?.focus();
-                    else host.querySelector('button')?.click();
-                }
-            } },
+            requests, `/sis/ui/people/${id}/update-requests/`, {
+                staff: true, showHeading: false,
+                onDenied: () => { photoEditor?.dispose(); photoEditor = null; photo.replaceChildren(); },
+                openEditor: (area, host, callbacks) => {
+                    if (area === 'photo') {
+                        if (!photoEditor?.live()) {
+                            photo.replaceChildren();
+                            photoEditor = window.createPersonPhotos({ node, request, labels: ui.photoLabels })
+                                .mount(photo, `/sis/people/${id}/photo/`, { staff: true });
+                        }
+                        return photoEditor.focus();
+                    }
+                    if (area === 'identity') return editIdentityNames(person, host, callbacks);
+                    if (area === 'education') {
+                        const content = [...contactBody.childNodes];
+                        return education(person, () => {
+                            contactBody = openDrawer('Contact information', `${person.givenName} ${person.familyName}`, { personId: id });
+                            contactBody.append(button('Back to person', () => openPerson(id), 'btn-link'), ...content);
+                        });
+                    }
+                    if (area === 'contact') form.elements.preferred_name.focus();
+                    else {
+                        const host = area === 'addresses' ? addresses : emergency;
+                        const editor = host.querySelector('form');
+                        if (editor) (editor.querySelector('input:enabled, textarea:enabled, select:enabled, button:enabled')
+                            || editor.querySelector('[role="status"]'))?.focus();
+                        else host.querySelector('button')?.click();
+                    }
+                },
+            },
         );
 
 
@@ -379,14 +396,14 @@ window.createWorkspacePeople = function (ui) {
         requests.append(button('Education update requests', openRequests));
         editor = window.createPersonEducation({ node, request, task, notify, labels: ui.educationRecoveryLabels }).mount(
             area, `/sis/ui/people/${id}/education/`, {
-                canReview: can('sis:admissions:manage'), open,
+                personId: id, canReview: can('sis:admissions:manage'), open,
                 requestUpdate: () => openRequests().compose('education'),
             },
         );
         return { beforeLeave: () => editor.beforeLeave() && (followUp?.beforeLeave() ?? true) };
     }
     function education(person, back = null) {
-        const body = openDrawer('Educational background', 'PERSON');
+        const body = openDrawer('Educational background', 'PERSON', { personId: personId(person) });
         let workflow;
         body.append(button(back ? 'Back to contact information' : 'Back to person', () => {
             if (workflow.beforeLeave()) return back ? back() : openPerson(personId(person));
@@ -398,6 +415,7 @@ window.createWorkspacePeople = function (ui) {
         const body = openDrawer(
             record.is_self ? "Change my password" : "Reset sign-in password",
             "ACCOUNT SECURITY",
+            { personId: id },
         );
         body.append(
             button("Back to account", () => account(person), "btn-link"),
@@ -464,7 +482,7 @@ window.createWorkspacePeople = function (ui) {
     }
     async function application(row, observed = null) {
         const fromQueue = typeof row.followUpBack === 'function' || typeof row.withdrawalBack === 'function';
-        const pendingView = openDrawer(queueLabels.review_title, queueLabels.review_eyebrow, fromQueue ? { record: null } : {});
+        const pendingView = openDrawer(queueLabels.review_title, queueLabels.review_eyebrow, fromQueue ? { record: null, skipPrivacy: true } : { skipPrivacy: true });
         pendingView.append(node("p", { role: "status", class: "form-text" }, queueLabels.review_loading));
         let review;
         try {
@@ -472,6 +490,10 @@ window.createWorkspacePeople = function (ui) {
             if (!window.privateWorkflowActive(pendingView)) return;
             if (review?.application?.id?.value !== row.id
                 || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(review.person?.id?.value)
+                || (row.receiptPerson && (row.receiptPerson !== review.person.id.value
+                    || row.receiptSubmission !== review.submission?.id))
+                || (review.application.personId && review.application.personId.value !== review.person.id.value)
+                || (review.linked_student_id !== undefined && !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(review.linked_student_id))
                 || typeof review.person.givenName !== 'string' || typeof review.person.familyName !== 'string'
                 || typeof review.person.institutionalId?.value !== 'string') {
                 throw { status: 403 };
@@ -482,6 +504,10 @@ window.createWorkspacePeople = function (ui) {
             const notice = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' },
                 denied ? JSON.parse(document.getElementById('workflow-recovery-labels').textContent).denied : queueLabels.review_failed);
             pendingView.replaceChildren(notice);
+            if (denied) ui.invalidate(pendingView, { retiredTitle: queueLabels.review_title });
+            if (typeof row.reportBack === "function") {
+                throw Object.assign(new Error(notice.textContent), { status: error.status });
+            }
             if (!denied) {
                 const local = (label, run) => button(label, () => window.privateWorkflowActive(pendingView) && run());
                 pendingView.append(local(queueLabels.review_retry, () => application(row)));
@@ -500,7 +526,10 @@ window.createWorkspacePeople = function (ui) {
         const body = openDrawer(
             `${person.givenName} ${person.familyName}`,
             "APPLICATION REVIEW",
-            {record:{key:`application:${row.id}`,label:`${person.givenName} ${person.familyName}`,run:()=>application(row)}},
+            { record: {
+                key: `application:${row.id}`, label: `${person.givenName} ${person.familyName}`, run: () => application(row),
+                applicant: person.id.value, linkedStudent: can('sis:student:read') ? review.linked_student_id : undefined,
+            } },
         );
         body.append(
             recordSummary([
@@ -577,7 +606,9 @@ window.createWorkspacePeople = function (ui) {
             && (keepCorrectionDraft || (correctionEditor?.beforeLeave() ?? true));
         const offerEditor = window.createAdmissionOffers({ node, request, task, notify }).mount(offerArea, row.id,
             { staff: true, canIssue: can('sis:admissions:offers'), canPolicy: can('sis:admissions:policy'),
-                beforeChange: () => otherForms() && (withdrawalEditor?.beforeLeave() ?? true) });
+                beforeChange: () => otherForms(true) && (withdrawalEditor?.beforeLeave() ?? true)
+                    && (correctionEditor?.beforeLeave(true) ?? true),
+                onOutcome: () => { void correctionEditor?.refresh(); } });
         withdrawalEditor = window.createAdmissionWithdrawals({ node, request, task, notify }).mount(withdrawalArea, row.id,
             { staff: true, canResolve: can('sis:admissions:withdraw'), initiallyOpen: row.openWithdrawal === true,
                 beforeChange: () => otherForms() && offerEditor.beforeLeave(),
@@ -598,6 +629,11 @@ window.createWorkspacePeople = function (ui) {
                     ? () => { correctionReturn(); return programCorrection(row); } : null,
                 correctEntry: app.status === 'submitted' && can('sis:admissions:correct')
                     ? () => { correctionReturn(); return entryTerm(row); } : null,
+                deferEntry: app.status === 'accepted' && can('sis:admissions:defer')
+                    ? () => { correctionReturn(); return entryTerm(row); } : null,
+                reviewChecklist: () => workbench.open(),
+                reviewDocuments: () => documentEditor.open(),
+                reviewOffer: () => offerEditor.open(),
                 reviewAnswers: submission ? () => answerEditor?.focus() : null });
         if (typeof row.followUpBack === "function") body.prepend(
             button(queueLabels.follow_back, () => mayLeave() && row.followUpBack()),
@@ -626,7 +662,15 @@ window.createWorkspacePeople = function (ui) {
             const section = node('section', { class: 'record-section' });
             body.append(section);
             answerEditor = window.createApplicationRevisions({ node, request, task, notify }).mount(section, row.id,
-                { staff: true, canAmend: can('sis:admissions:amend'), initiallyOpen: true,
+                { staff: true, canAmend: can('sis:admissions:amend'), initiallyOpen: true, submissionId: submission.id,
+                    onReadDenied: () => {
+                        if (!window.privateWorkflowActive(body)) return;
+                        const labels = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
+                        const warning = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' }, labels.denied);
+                        ui.invalidate(body, { retiredTitle: queueLabels.review_title });
+                        body.replaceChildren(warning);
+                        warning.focus();
+                    },
                     beforeChange: () => otherForms(true) && offerEditor.beforeLeave() && (withdrawalEditor?.beforeLeave() ?? true) });
         } else
             body.append(
@@ -745,13 +789,13 @@ window.createWorkspacePeople = function (ui) {
         const body = openDrawer(queueLabels.withdrawal_title, queueLabels.queue_eyebrow, { skipPrivacy: true, record: null });
         body.append(button(queueLabels.admissions_back, ui.closeDrawer, 'btn-link'));
         window.createAdmissionWithdrawals({ node, request, task, notify }).queue(body,
-            (row, accepted) => application({ ...row, withdrawalBack: () => withdrawalQueue(accepted) }), state);
+            (row, accepted) => application({ ...row, withdrawalBack: () => withdrawalQueue(accepted) }), state, { can, privacyLabels: ui.privacyLabels });
     }
     function caseQueue(state = null) {
         const body = openDrawer(queueLabels.follow_title, queueLabels.queue_eyebrow, { skipPrivacy: true, record: null });
         body.append(button(queueLabels.admissions_back, ui.closeDrawer, 'btn-link'));
         window.createAdmissionCasework({ node, request, task, notify }).queue(body,
-            (row, accepted) => application({ ...row, followUpBack: () => caseQueue(accepted) }), state);
+            (row, accepted) => application({ ...row, followUpBack: () => caseQueue(accepted) }), state, { can, privacyLabels: ui.privacyLabels });
     }
     return { editProfile, account, contact, education, history, application, caseQueue, admissionPolicy, documentRetention, withdrawalQueue };
 };

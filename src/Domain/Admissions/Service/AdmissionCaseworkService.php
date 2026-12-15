@@ -5,18 +5,26 @@ declare(strict_types=1);
 namespace Domain\Admissions\Service;
 
 use DateTimeZone;
+use Domain\Admissions\AdmissionApplication;
 use Domain\Admissions\AdmissionCasework;
 use Domain\Admissions\Enum\ApplicationStatus;
 use Domain\Admissions\AdmissionChecklistPreset;
 use Domain\Admissions\Repository\AdmissionCaseworkRepository;
+use Domain\Admissions\Repository\AdmissionChangeRequestRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
+use Domain\Admissions\Repository\ApplicationRevisionRepository;
 use Domain\Admissions\Repository\AdmissionUpdatesRepository;
+use Domain\Admissions\Repository\AdmissionWithdrawalRepository;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\ValueObject\CaseworkChecklist;
 use Domain\Admissions\ValueObject\AdmissionChecklistProof;
 use Domain\Audit\Repository\ActorDirectory;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Repository\PersonAccountRepository;
+use Domain\ServiceFee\Service\FeeClearance;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -39,6 +47,11 @@ final readonly class AdmissionCaseworkService
         private AccessRepository $permissions,
         private AdmissionUpdatesRepository $updates,
         private \Domain\Admissions\Repository\AdmissionPolicyRepository $policy,
+        private AdmissionDecisionLedger $decisions,
+        private FeeClearance $fees,
+        private AdmissionWithdrawalRepository $withdrawals,
+        private ApplicationRevisionRepository $answerRevisions,
+        private AdmissionChangeRequestRepository $changes,
     ) {
     }
 
@@ -98,24 +111,93 @@ final readonly class AdmissionCaseworkService
     public function applicant(EntityId $application): array
     {
         $actor = $this->access->authenticatedUserId();
-        $this->owner($actor, $application);
-        $stored = $this->cases->find($application)['case'] ?? null;
-        $case = $stored ?? AdmissionCasework::fromInput($application, [], null, 0);
-        $view = $case->applicantView();
-        $app = $this->admissions->application($application);
-        $readiness = AdmissionChecklistProof::capture($stored, $this->policy->checklist());
-        $view['readiness'] = $app->status === ApplicationStatus::Submitted
-        ? AdmissionChecklistProof::applicant($readiness) : null;
-        $this->owner($actor, $application);
-        return $view;
+        $route = $this->admissions->application($application);
+        $this->owner($actor, $route);
+        return $this->transactions->run(function () use ($actor, $application, $route): array {
+            $this->admissions->lockPerson($route->personId);
+            $this->admissions->lockApplication($application);
+            $app = $this->admissions->application($application);
+            if ($app->personId->value !== $route->personId->value) {
+                throw new AccessDeniedException();
+            }
+            $this->owner($actor, $app);
+            $stored = $this->cases->find($application)['case'] ?? null;
+            $case = $stored ?? AdmissionCasework::fromInput($application, [], null, 0);
+            $readiness = null;
+            $progress = $this->applicantProgress($app, $actor);
+            if ($progress['application_status'] === ApplicationStatus::Submitted->value) {
+                $proof = AdmissionChecklistProof::capture($stored, $this->policy->checklist());
+                $readiness = AdmissionChecklistProof::applicant($proof);
+                $pending = $this->answerRevisions->pending($application);
+                if (($pending['owner_user_id'] ?? null) === $actor->value) {
+                    $progress['answer_revision_pending'] = true;
+                }
+            }
+            if (
+                in_array($progress['application_status'], ['submitted', 'accepted'], true) &&
+                $this->withdrawals->pending($app->id) !== null
+            ) {
+                $progress['withdrawal_pending'] = true;
+            }
+            foreach ($this->changes->page($application, $actor, false, null) as $request) {
+                $facts = $request->facts();
+                if (
+                    $facts['application_id'] !== $application->value ||
+                    $facts['person_id'] !== $app->personId->value ||
+                    $facts['owner_user_id'] !== $actor->value ||
+                    $facts['status'] !== 'requested'
+                ) {
+                    throw new AccessDeniedException();
+                }
+                $progress['correction_pending'] = true;
+            }
+            $this->owner($actor, $app);
+            return [
+                'application_id' => $application->value,
+                'readiness' => $readiness,
+            ] + $progress + $case->applicantView();
+        });
     }
-    private function owner(EntityId $actor, EntityId $application): void
+
+    private function applicantProgress(AdmissionApplication $application, EntityId $actor): array
+    {
+        try {
+            $progress = $this->decisions->ownerProgress($application, $actor, new HistoryReadBudget());
+        } catch (CorruptHistoryException | HistoryReadLimitException | RecordNotFoundException) {
+            return ['application_status' => 'unverified'];
+        }
+        $result = ['application_status' => $progress['verified'] ? $application->status->value : 'unverified'];
+        if ($progress['offer_status'] !== null) {
+            $result['offer_status'] = $progress['offer_status'];
+        }
+        if ($progress['fee'] === null) {
+            return $result;
+        }
+        try {
+            $verified = $this->fees->verifiesApplication(
+                $progress['fee'],
+                $application->personId,
+                $actor,
+                $application->id,
+                [
+                    'program_id' => $progress['submission']['program_id'],
+                    'term_id' => $progress['submission']['entry_term_id'],
+                ],
+            );
+        } catch (
+            CorruptHistoryException | HistoryReadLimitException | RecordNotFoundException | \InvalidArgumentException
+        ) {
+            $verified = false;
+        }
+        return $verified ? $result + ['fee_id' => $progress['fee']['fee_id']] : $result;
+    }
+    private function owner(EntityId $actor, AdmissionApplication $application): void
     {
         $person = $this->people->findByUser($actor);
         if (
             $this->access->authenticatedUserId()->value !== $actor->value || $person === null
             || $person->ownerUserId?->value !== $actor->value
-            || $this->admissions->application($application)->personId->value !== $person->id->value
+            || $application->personId->value !== $person->id->value
         ) {
             throw new AccessDeniedException('This account does not own the application.');
         }

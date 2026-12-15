@@ -11,7 +11,14 @@ function gradingWindow() {
     const window = {};
     require("./support/admission-recovery.cjs")(window);
     vm.runInNewContext(fs.readFileSync("public/assets/js/gradebook-calculation.js", "utf8"), { window });
-    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window });
+    const document = {
+        getElementById(key) {
+            assert.equal(key, "academic-read-labels");
+            return { textContent: JSON.stringify({ course_receipt_find: "Find saved course publication decision" }) };
+        },
+    };
+    vm.runInNewContext(fs.readFileSync("public/assets/js/final-grade-receipts.js", "utf8"), { window });
+    vm.runInNewContext(fs.readFileSync("public/assets/js/workspace-teaching.js", "utf8"), { window, document });
     return window;
 }
 function fixture(overrides = {}) {
@@ -192,6 +199,7 @@ test("missing withdrawn-grade editor requires evidence and explains limits witho
                 review_token: "private-proof",
             };
         return {
+            enrollment_id: "fictional-enrollment",
             withdrawal_grade_correction: true,
             missing_withdrawal_grade: true,
             posted: true,
@@ -204,7 +212,7 @@ test("missing withdrawn-grade editor requires evidence and explains limits witho
     };
     const window = gradingWindow();
     const component = window.createWorkspaceTeaching(f.ui);
-    await component.recordFinalGrade({ id: "section" }, { student_id: "student" }, () => {});
+    await component.recordFinalGrade({ id: "section" }, { id: "fictional-enrollment", student_id: "student" }, () => {});
     assert.match(f.body().textContent, /earned credit stays zero and charges stay unchanged/);
     assert.match(f.body().textContent, /Unknown definition/);
     assert.match(f.body().textContent, /Verify the grade against institutional records/);
@@ -284,7 +292,7 @@ async function courseworkFixture(overrides = {}) {
     };
     const window = gradingWindow();
     const component = window.createWorkspaceTeaching(f.ui);
-    await component.recordFinalGrade({ id: "section" }, { student_id: "student" }, () => {});
+    await component.recordFinalGrade({ id: "section" }, { id: "fictional-enrollment", student_id: "student" }, () => {});
     return { ...f, choices, component };
 }
 test("a coursework suggestion requires explicit selection, review and confirmation", async () => {

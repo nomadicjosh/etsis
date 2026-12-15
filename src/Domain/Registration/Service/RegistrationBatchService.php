@@ -23,6 +23,8 @@ use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 use JsonException;
 
+use function Codefy\Framework\Helpers\trans;
+
 /** One reviewed selection for an owned student or an authorized staff group. */
 final readonly class RegistrationBatchService
 {
@@ -372,6 +374,14 @@ final readonly class RegistrationBatchService
                     $budget,
                 );
             }
+            foreach ($context['term_course_limits'] as $limit) {
+                $term = new EntityId($limit['term_id']);
+                if ($this->repository->enrolledCount($selection->student, $term) !== $limit['projected_courses']) {
+                    throw new ConcurrentModificationException(trans(
+                        'The term registration count changed before completion. Review the schedule again.'
+                    ));
+                }
+            }
             if ($this->schedules->between($selection->sections) !== $context["planned_schedule"]) {
                 throw new ConcurrentModificationException(
                     "Selected meeting publications or policy changed. Review again.",
@@ -514,13 +524,21 @@ final readonly class RegistrationBatchService
             }
             $rows[] = ["section" => $child["section"], "student" => $row];
         }
+        $courseLimits = [];
         foreach ($terms as $id => $count) {
             $term = new EntityId($id);
-            if (
-                $this->repository->enrolledCount($selection->student, $term) + $count >
-                $this->repository->window($term)->courseLimit
-            ) {
-                $issues[] = "The selected schedule exceeds the course limit for an academic term.";
+            $registered = $this->repository->enrolledCount($selection->student, $term);
+            $limit = $this->repository->window($term)->courseLimit;
+            $projected = $registered + $count;
+            $courseLimits[] = [
+                'term_id' => $id,
+                'registered_courses' => $registered,
+                'selected_courses' => $count,
+                'projected_courses' => $projected,
+                'course_limit' => $limit,
+            ];
+            if ($projected > $limit) {
+                $issues[] = trans("The selected schedule exceeds the course limit for an academic term.");
             }
         }
         $schedule = $this->schedules->between($selection->sections, $read);
@@ -532,6 +550,7 @@ final readonly class RegistrationBatchService
             "by_staff" => $byStaff,
             "sections" => $rows,
             "planned_schedule" => $schedule,
+            'term_course_limits' => $courseLimits,
             "totals" => $totals,
             "issues" => array_values(array_unique($issues)),
             "can_confirm" => $issues === [],
@@ -819,10 +838,15 @@ final readonly class RegistrationBatchService
     public function receipt(EntityId $id): array
     {
         $actor = $this->access->requirePermission("sis:registration:manage");
-        $receipt =
-        $this->batches->receipt($id) ?? throw new RecordNotFoundException("Batch receipt not found.");
+        $receipt = $this->batches->receipt($id) ?? throw new RecordNotFoundException("Batch receipt not found.");
         $this->owner($receipt["actor_id"], $actor);
-        return $receipt["result"];
+        $result = $receipt["result"];
+        $references = array_intersect_key($result, ["batch_id" => true, "plan_id" => true, "drop_plan_id" => true]);
+        if (array_values($references) !== [$id->value]) {
+            throw new RecordNotFoundException("Batch receipt not found.");
+        }
+        $this->verifyReceiptReader($actor);
+        return $result;
     }
 
     /** @return array<string,mixed> */
@@ -876,9 +900,7 @@ final readonly class RegistrationBatchService
         ) {
             throw new RecordNotFoundException("Registration receipt not found.");
         }
-        if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
-            throw new AccessDeniedException("The registration actor changed.");
-        }
+        $this->verifyReceiptReader($actor);
         return $result;
     }
 
@@ -895,10 +917,15 @@ final readonly class RegistrationBatchService
         ) {
             throw new RecordNotFoundException("Schedule receipt not found.");
         }
+        $this->verifyReceiptReader($actor);
+        return $result;
+    }
+
+    private function verifyReceiptReader(EntityId $actor): void
+    {
         if ($this->access->requirePermission("sis:registration:manage")->value !== $actor->value) {
             throw new AccessDeniedException("The registration actor changed.");
         }
-        return $result;
     }
 
     private function requireReceiptOwner(EntityId $student, EntityId $actor): void

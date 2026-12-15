@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use Infrastructure\Persistence\Migration\GradebookTables;
 use Qubus\Expressive\Migration\Migration;
 use Qubus\Expressive\Schema\CreateTable;
 
@@ -118,26 +119,8 @@ final class CreateSisWorkflowTables extends Migration
             $table->string('due_on', 10)->notNull();
             $table->foreign('section_id', 'sis_w9_f0')->references('sis_sections', 'id');
         });
-        $this->schema()->create('sis_scores', static function (CreateTable $table): void {
-            $table->string('id', 26)->primary()->notNull();
-            $table->string('assignment_id', 26)->notNull();
-            $table->string('student_id', 26)->notNull();
-            $table->integer('earned_hundredths');
-            $table->integer('version')->notNull();
-            $table->unique(['assignment_id', 'student_id'], 'sis_w10_u0');
-            $table->foreign('assignment_id', 'sis_w10_f0')->references('sis_assignments', 'id');
-            $table->foreign('student_id', 'sis_w10_f1')->references('sis_students', 'id');
-        });
-        $this->schema()->create('sis_attendance', static function (CreateTable $table): void {
-            $table->string('id', 26)->primary()->notNull();
-            $table->string('section_id', 26)->notNull();
-            $table->string('student_id', 26)->notNull();
-            $table->string('held_on', 10)->notNull();
-            $table->string('status', 12)->notNull();
-            $table->unique(['section_id', 'student_id', 'held_on'], 'sis_w11_u0');
-            $table->foreign('section_id', 'sis_w11_f0')->references('sis_sections', 'id');
-            $table->foreign('student_id', 'sis_w11_f1')->references('sis_students', 'id');
-        });
+        $this->schema()->create('sis_scores', GradebookTables::scores(...));
+        $this->schema()->create('sis_attendance', GradebookTables::attendance(...));
         $this->schema()->create('sis_rooms', static function (CreateTable $table): void {
             $table->string('id', 26)->primary()->notNull();
             $table->string('code', 80)->notNull();

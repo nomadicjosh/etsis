@@ -126,7 +126,11 @@ $graduationReport = \Domain\Shared\ValueObject\EntityId::generate()->value;
 $saveReport = $teachingPost('/sis/report-studio/save/', ['report_id' => $graduationReport,
     'operation_id' => $graduationReport, 'version' => -1, 'name' => 'Fictional graduation report',
     'definition' => $graduationDefinition]);
-$reportCsv = $teachingPost('/sis/report-studio/' . $graduationReport . '/export/', ['offset' => 0]);
+$reportPath = '/sis/report-studio/' . $graduationReport . '/';
+$reportRun = $teachingPost($reportPath . 'run/', ['offset' => 0]);
+$reportPage = json_decode((string) $reportRun->getBody(), true, flags: JSON_THROW_ON_ERROR);
+$exportPage = ['offset' => 0, 'export_revision' => $reportPage['export_revision']];
+$reportCsv = $teachingPost($reportPath . 'export/', $exportPage);
 if (
     $saveReport->getStatusCode() !== 201 || $reportCsv->getStatusCode() !== 200
     || !str_contains((string) $reportCsv->getBody(), $f->proposal['title'])
@@ -137,7 +141,7 @@ if (
 $sis->sql->execute('DELETE FROM sis_graduation_report_index WHERE id = ?', [$graduationPursuit]);
 if (
     $graduationPreview()->getStatusCode() !== 422
-    || $teachingPost('/sis/report-studio/' . $graduationReport . '/export/', ['offset' => 0])->getStatusCode() !== 422
+    || $teachingPost($reportPath . 'export/', $exportPage)->getStatusCode() !== 422
 ) {
     throw new RuntimeException('Missing graduation reporting coverage returned partial preview or CSV.');
 }

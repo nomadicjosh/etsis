@@ -9,14 +9,18 @@ use Domain\Advising\Service\AdvisorService;
 use Domain\DegreeAudit\Service\DegreeProgressReader;
 use Domain\Portal\ValueObject\StudentDegreeProgress;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Service\StudentDirectoryPrivacy;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
 
 final readonly class SisAdvisingController
 {
-    public function __construct(private AdvisorService $service, private DegreeProgressReader $progress)
-    {
+    public function __construct(
+        private AdvisorService $service,
+        private DegreeProgressReader $progress,
+        private StudentDirectoryPrivacy $privacy,
+    ) {
     }
     public function view(string $student, string $pursuit): ResponseInterface
     {
@@ -103,7 +107,18 @@ final readonly class SisAdvisingController
             throw new \Domain\Shared\Exception\AccessDeniedException("The advising reader changed.");
         }
         $this->service->recordProgressRead($s, $p, $actor);
-        return new JsonResponse($result);
+        return new JsonResponse(['student_id' => $s->value, 'pursuit_id' => $p->value] + $result);
+    }
+    public function directoryPrivacy(string $student, string $pursuit): ResponseInterface
+    {
+        $s = new EntityId($student);
+        $p = new EntityId($pursuit);
+        $actor = $this->service->requireAdvisor($s, $p);
+        $notice = $this->privacy->read($s);
+        if ($this->service->requireAdvisor($s, $p)->value !== $actor->value) {
+            throw new \Domain\Shared\Exception\AccessDeniedException();
+        }
+        return new JsonResponse(['pursuit_id' => $p->value] + $notice);
     }
     private function requireRows(#[\SensitiveParameter] ServerRequest $request): void
     {

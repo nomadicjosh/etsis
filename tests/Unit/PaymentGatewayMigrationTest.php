@@ -55,7 +55,7 @@ final class PaymentGatewayMigrationTest extends TestCase
         $f = $c->sis;
         $student = $f->student();
         $f->service->register($student->id, $f->section(fee: 1000)->id);
-        $account = new \Domain\Shared\ValueObject\EntityId($c->service->me()['accounts'][0]['id']);
+        $account = new \Domain\Shared\ValueObject\EntityId($c->service->accountOverview()['accounts'][0]['id']);
         $c->checkout->checkout(\Domain\Shared\ValueObject\EntityId::generate(), $account);
         $f->connection->pdo->exec('ALTER TABLE sis_portal_payments DROP COLUMN sealed_gateway');
         $before = $f->sql->rows('sis_portal_payments');

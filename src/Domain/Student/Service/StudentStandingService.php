@@ -438,6 +438,17 @@ final readonly class StudentStandingService
                 throw new CorruptHistoryException();
             }
             $this->audit->record($actor, 'standing.decision_receipt_read', $pursuit);
+            $proposal = $root->selectedProposal($reference, $actor);
+            if ($proposal !== null) {
+                $receipt['proposal'] = $this->proposals->summary($proposal, $budget);
+                if (isset($receipt['proposal']['load'])) {
+                    try {
+                        $this->authorize(LoadDeterminationService::PERMISSION, $actor);
+                    } catch (AccessDeniedException) {
+                        $receipt['proposal']['load'] = ['restricted' => true];
+                    }
+                }
+            }
             $this->staff($actor);
             $this->scope($student, $pursuit);
             if ($receipt['historical_correction']) {
@@ -471,7 +482,8 @@ final readonly class StudentStandingService
                 $evidence['gpa_credits_milli']
             );
             $this->staff($actor);
-            return ['standing' => $proof->band(), 'scope' => $proof->scopeSummary(),
+            return ['student_id' => $student->value, 'pursuit_id' => $pursuit->value,
+                'standing' => $proof->band(), 'scope' => $proof->scopeSummary(),
                 'assessment' => $proof->assessmentSummary(), ...$this->proposals->loadSummary($proof),
                 'gpa_milli' => $gpa->milli(),
                 'gpa_credits_milli' => $gpa->creditsMilli, 'as_of' => $evidence['as_of'],
@@ -624,6 +636,37 @@ final readonly class StudentStandingService
             throw new AccessDeniedException();
         }
         return $result;
+    }
+
+    public function ownerDecision(EntityId $student, EntityId $pursuit, EntityId $reference): array
+    {
+        $actor = $this->reader($student, $pursuit, false);
+        return $this->transactions->run(function () use ($student, $pursuit, $reference, $actor): array {
+            $this->students->lock($student);
+            if ($this->reader($student, $pursuit, false)->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            [, $assignment] = $this->scope($student, $pursuit);
+            $this->programs->verify($assignment);
+            $budget = new HistoryReadBudget(maximumBytes: 4_194_304, maximumMilliseconds: 5000);
+            $root = $this->ledger->load($student, $pursuit, $budget, $reference);
+            $decision = $root->selectedDecision($reference)
+                ?? throw new RecordNotFoundException(trans('Saved standing decision not found.'));
+            if ($this->history->verifyOperation($reference) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'standing.owner_decision_read', $pursuit);
+            if ($this->reader($student, $pursuit, false)->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            $budget->checkTime();
+            return [
+                'student_id' => $student->value,
+                'pursuit_id' => $pursuit->value,
+                'operation_id' => $reference->value,
+                ...$decision,
+            ];
+        });
     }
 
     public function timeline(EntityId $student, EntityId $pursuit, ?string $cursor = null): array

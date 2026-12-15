@@ -158,6 +158,8 @@ final class SisServiceProvider extends CodefyServiceProvider
                 \Infrastructure\EventSourcing\SqlHistoricalIntegrityVerifier::class,
             \Domain\Shared\EventSourcing\HistoryInventory::class =>
                 \Infrastructure\EventSourcing\SqlHistoryInventory::class,
+            \Domain\Gradebook\Repository\GradebookCheckpoint::class =>
+                \Infrastructure\Operations\LocalGradebookCheckpoint::class,
             \Domain\Shared\EventSourcing\HistoryAnchorStorage::class =>
                 \Infrastructure\Operations\LocalHistoryAnchorStorage::class,
             \Domain\AcademicRecord\Repository\AcademicProjectionVerifier::class =>
@@ -654,6 +656,13 @@ final class SisServiceProvider extends CodefyServiceProvider
                 $this->codefy->make(\Domain\Communications\Service\MessageCipher::class),
                 \Codefy\Framework\Helpers\storage_path('app/projection-rebuilds'),
                 $this->codefy->publicPath(),
+            );
+        });
+        $this->codefy->delegate(\Infrastructure\Operations\LocalGradebookCheckpoint::class, function () {
+            return new \Infrastructure\Operations\LocalGradebookCheckpoint(
+                $this->codefy->configContainer,
+                $this->codefy->publicPath(),
+                fn() => $this->codefy->make(\Infrastructure\Persistence\SqlRecords::class),
             );
         });
         $this->codefy->delegate(\Infrastructure\Operations\LocalHistoryAnchorStorage::class, function () {

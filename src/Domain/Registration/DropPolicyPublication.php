@@ -30,6 +30,12 @@ final class DropPolicyPublication extends EventSourcedAggregate
     /** @param array<string,mixed> $p */
     public static function validate(array $p): void
     {
+        if (array_key_exists('requires_finance', $p)) {
+            if (!is_bool($p['requires_finance'])) {
+                throw new CorruptHistoryException();
+            }
+            unset($p['requires_finance']);
+        }
         if (
             count($p) !== count(self::FIELDS) ||
             array_diff(array_keys($p), self::FIELDS) !== [] ||

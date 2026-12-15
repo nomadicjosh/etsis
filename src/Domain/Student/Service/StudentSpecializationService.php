@@ -16,6 +16,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -107,6 +108,7 @@ final readonly class StudentSpecializationService
             $previous = $old === null ? null : $this->selection($old, $program, $scope, $budget);
             $subject = $this->subject($student, $assignment);
             $this->authorize($actor);
+            $reviewer = $this->canManage($actor);
             return $subject + [
                 'version' => $root->playhead(),
                 'scope' => $scope,
@@ -115,7 +117,8 @@ final readonly class StudentSpecializationService
                 'selection' => $previous,
                 'requirements' => array_values($root->requirements()),
                 'cohort_changed' => $old !== null && !$this->sameCohort($scope, $old),
-                'can_manage' => $this->canManage($actor) && $scope['status'] === 'active' && $program !== null,
+                'can_check_receipts' => $reviewer,
+                'can_manage' => $reviewer && $scope['status'] === 'active' && $program !== null,
             ];
         });
     }
@@ -329,6 +332,66 @@ final readonly class StudentSpecializationService
             $this->authorize($actor);
             return $subject + ['version' => $root->playhead(), 'items' => $items,
                 'next_cursor' => $page->nextCursor];
+        });
+    }
+
+    /** One retained selection or requirements decision, including for a subsequently removed choice. */
+    public function receipt(EntityId $student, EntityId $assignment, EntityId $operation): ?array
+    {
+        $actor = $this->authorize(write: true);
+        return $this->transactions->run(function () use ($student, $assignment, $actor, $operation): ?array {
+            $this->records->lock($student);
+            $budget = new HistoryReadBudget();
+            $scope = $this->scope($student, $assignment, $actor, $budget);
+            $found = null;
+            $observe = static function (StoredEvent $stored, array $payload) use ($operation, $actor, &$found): void {
+                if ($stored->operation?->value !== $operation->value) {
+                    return;
+                }
+                if (
+                    $found !== null || $payload['decision_id'] !== $operation->value ||
+                    $stored->context->correlation?->value !== $operation->value
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                if ($stored->context->actor?->value === $actor->value) {
+                    $found = [$stored, $payload];
+                }
+            };
+            $this->load($assignment, $scope, $budget, observe: $observe);
+            $this->authorize($actor, true);
+            if ($found === null) {
+                return null;
+            }
+            [$stored, $payload] = $found;
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $program = $this->publication($payload, $budget) ?? throw new CorruptHistoryException();
+            if ($stored->event instanceof StudentSpecializationRequirementsWereAssigned) {
+                $this->bindingPublication($payload, $budget);
+                $choices = array_column($program['specializations']['offered'], null, 'id');
+                $facts = [
+                    'kind' => 'requirements',
+                    'specialization' => $choices[$payload['specialization_id']] ?? throw new CorruptHistoryException(),
+                ] + array_intersect_key($payload, array_flip([
+                    'specialization_id', 'requirements_version', 'requirements_version_id',
+                    'template_id', 'requirements_name', 'program_version_id',
+                ]));
+            } else {
+                $facts = ['kind' => 'choices', 'selection' => $this->summary($payload, $program)];
+            }
+            $subject = $this->subject($student, $assignment);
+            $this->audit->record($actor, 'student.specialization_receipt', $assignment);
+            $this->authorize($actor, true);
+            return $subject + $facts + [
+                'operation_id' => $operation->value,
+                'first_version' => $stored->event->playhead(),
+                'last_version' => $stored->event->playhead(),
+                'event_ids' => [(string) $stored->event->eventId()],
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+                'effective_at' => $stored->context->effectiveAt->format(DATE_ATOM),
+            ];
         });
     }
 
@@ -901,8 +964,13 @@ final readonly class StudentSpecializationService
      * @return array{root:StudentSpecializations,receipt:?array<string,mixed>}
      * @throws TypeException
      */
-    private function load(EntityId $assignment, array $scope, HistoryReadBudget $budget, ?array $review = null): array
-    {
+    private function load(
+        EntityId $assignment,
+        array $scope,
+        HistoryReadBudget $budget,
+        ?array $review = null,
+        ?\Closure $observe = null,
+    ): array {
         $root = StudentSpecializations::root(new StudentSpecializationsId($assignment->value));
         $cursor = $receipt = null;
         do {
@@ -915,6 +983,7 @@ final readonly class StudentSpecializationService
                 if ($p['student_id'] !== $scope['student_id'] || $p['program_id'] !== $scope['program_id']) {
                     throw new CorruptHistoryException();
                 }
+                $observe?->__invoke($stored, $p);
                 if ($review !== null && $p['decision_id'] === $review['payload']['decision_id']) {
                     if (
                         $p !== ($stored->event instanceof StudentSpecializationRequirementsWereAssigned

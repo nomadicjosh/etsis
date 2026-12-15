@@ -35,7 +35,7 @@ async function fixture(page, withdrawal = false, options = {}) {
                 person: { id: { value: id(3000) }, givenName: row?.given_name || 'Fictional', familyName: row?.family_name || 'Changed applicant',
                     institutionalId: { value: 'APPLICANT' } }, labels: { program_code: 'FICT', program_title: 'Fictional program', term_code: '26/FA' } } });
         }
-        if (url.pathname.endsWith('/withdrawal/')) return route.fulfill({ json: { items: [], next: null,
+        if (url.pathname.endsWith('/withdrawal/')) return route.fulfill({ json: { application_id: url.pathname.split('/').at(-3), items: [], next: null,
             policy: { mode: 'request', revision: 0 }, application_status: 'submitted', has_pending: false, pending_id: null } });
         return route.fallback();
     });

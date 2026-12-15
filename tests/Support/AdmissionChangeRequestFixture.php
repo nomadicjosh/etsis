@@ -120,7 +120,12 @@ final class AdmissionChangeRequestFixture
             $s->clock,
             new \Infrastructure\Persistence\Repository\SqlAccessRepository($s->sql),
             new \Infrastructure\Persistence\Repository\SqlAdmissionUpdatesRepository($s->sql),
-            $s->admissionPolicy()
+            $s->admissionPolicy(),
+            $s->decisionLedger(),
+            $s->feeClearance(),
+            $s->withdrawalRepository(),
+            $s->applicationRevisions(),
+            new SqlAdmissionChangeRequestRepository($s->sql, $s->dropCipher),
         );
     }
 

@@ -106,6 +106,11 @@ final class AdmissionCaseworkFixture
             $permissions ?? new \Infrastructure\Persistence\Repository\SqlAccessRepository($f->sql),
             $updates,
             $f->admissionPolicy(),
+            $f->decisionLedger(),
+            $f->feeClearance(),
+            $f->withdrawalRepository(),
+            $f->applicationRevisions(),
+            new \Infrastructure\Persistence\Repository\SqlAdmissionChangeRequestRepository($f->sql, $f->dropCipher),
         );
         $this->updates = new \Domain\Admissions\Service\AdmissionUpdatesService(
             $updates,

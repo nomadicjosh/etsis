@@ -20,6 +20,8 @@ interface PaymentRepository
 
     public function activeFee(EntityId $fee, int $now): ?array;
 
+    public function hasFeeAttempt(EntityId $fee): bool;
+
     /** @param array<string, scalar|null> $record */
     public function add(EntityId $id, array $record): void;
 

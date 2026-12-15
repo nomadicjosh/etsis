@@ -42,6 +42,10 @@ final class StudentAcademicReadJourneySetup
             degree: true,
             completionWindow: $placement === 'completion',
             cardGrade: $placement === 'card-grade' ? 3500 : null,
+            transferOnly: $placement === 'card-origin',
+            savedCourseRules: $placement === 'saved-rule-checks',
+            reviewAgeMonths: $placement === 'review-age' ? 12 : null,
+            completionSincePursuitStart: $placement === 'since-pursuit-start',
         );
         $bindings = new SectionCourseBindingService(
             new SqlCatalogRevisionRepository($sis->sql),
@@ -94,14 +98,30 @@ final class StudentAcademicReadJourneySetup
         }
         $access = new SqlAccessRepository($sis->sql);
         $permissions = ['sis:gradebook:manage'];
-        if (in_array($placement, ['unbound', 'completion', 'card-grade'], true)) {
+        if (
+            in_array(
+                $placement,
+                ['unbound', 'different', 'completion', 'card-grade', 'review-age', 'since-pursuit-start'],
+                true
+            )
+        ) {
             $permissions[] = 'sis:gradebook:amend';
         }
-        if ($placement === 'different') {
+        if (in_array($placement, ['different', 'card-origin'], true)) {
             $permissions[] = 'sis:degree-audit:adjust';
         }
-        if (in_array($placement, ['completion', 'card-grade'], true)) {
+        if (
+            in_array(
+                $placement,
+                ['completion', 'card-grade', 'card-origin', 'review-age', 'since-pursuit-start'],
+                true
+            )
+        ) {
             $permissions[] = 'sis:degree-audit:record';
+        }
+        if ($placement === 'different') {
+            $permissions[] = 'sis:degree-audit:record';
+            $permissions[] = 'sis:graduation:review';
         }
         foreach ($permissions as $name) {
             $permission = $sis->sql->rows('sis_access_permissions', ['name' => $name], 1)[0];

@@ -824,9 +824,9 @@ final readonly class RegistrationService
     }
 
     /** @return array<string, mixed> */
-    public function reviewDrop(EntityId $student, EntityId $section): array
+    public function reviewDrop(EntityId $student, EntityId $section, EntityId $enrollment): array
     {
-        return $this->drops->review($student, $section);
+        return $this->drops->review($student, $section, expectedEnrollment: $enrollment);
     }
 
     /**
@@ -862,9 +862,19 @@ final readonly class RegistrationService
         return $this->drops->receipt($operation, $staffStudent);
     }
 
+    public function ownerClosureCharge(EntityId $student, EntityId $enrollment): array
+    {
+        return $this->drops->ownerClosureCharge($student, $enrollment);
+    }
+
     public function removedCourseCharge(EntityId $student, EntityId $enrollment): array
     {
         return $this->drops->removedCourseCharge($student, $enrollment);
+    }
+
+    public function compareRemovedCharges(EntityId $student, EntityId $enrollment, EntityId $later): array
+    {
+        return $this->drops->compareRemovedCharges($student, $enrollment, $later);
     }
 
     public function withdrawalCourseCharge(EntityId $student, EntityId $enrollment, int $sequence): array

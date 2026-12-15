@@ -26,6 +26,14 @@ final readonly class AdmissionDocumentHoldController
         ));
     }
 
+    public function receipt(ServerRequest $request, string $application): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(
+            new EntityId($application),
+            FormInput::from($request)->id('operation_id'),
+        ));
+    }
+
     public function review(#[\SensitiveParameter] ServerRequest $request, string $application): ResponseInterface
     {
         $f = FormInput::from($request);

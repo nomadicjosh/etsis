@@ -50,11 +50,33 @@ Denied, malformed, replaced, hidden or closed work clears its private state. Gen
 
 The [connected recovery qualification](student-browser-qualification.md#registered-credit-correction-and-history-recovery-completion-bundle) verifies that a registered-credit correction changes current load while original determinations, awarded credits, GPA, academic attempt identity and charge lineage retain their separate meanings. Earlier accepted correction receipts remain harmless after later load/standing work. This recovery adds no backdating, historical inference or financial correction.
 
+## Find a correction made to the archive
+
+Open the student's **Registration history** and choose **Find an archived registered-credit correction by reference**. Enter the correction reference and choose **Check saved registered-credit correction**. You can do this after closing the original tab, even when the student has enrolled again in the same section. **Back to registration history** returns to the page you were reading.
+
+Only the submitting registrar with current student-read, registration, registered-credit amendment and closed-record duties can retrieve the receipt. The read verifies the original removal and archived correction history, records the access and returns the original enrollment reference, before and after quantities, recorded position and dates. A later decision leaves that receipt unchanged. The lookup cannot change enrollment, academic awards or billing.
+
+If the quantity was corrected while the enrollment was still active and removed later, use the attempt-specific lookup below.
+
 ## Find a saved correction after early removal
 
 Open the same student's **Registration history**, select the original removed attempt by its enrollment reference, and choose **Find a saved correction for removed registered credits**. Enter the correction reference shown in the original review. The lookup returns only the accepted correction reference and recorded position for that exact attempt. It requires the submitting registrar and all current registered-credit correction duties. It does not open the correction editor or the restricted credit-history reader.
 
 **Back to removed attempt history** restores the selected registration history and focuses the lookup. A later registration for the same section has a different enrollment reference and cannot be used to find the old correction. The lookup does not create or restore an enrollment, academic projection, award, or charge. See the [connected qualification](student-browser-qualification.md#removed-registered-credit-receipt-recovery).
+
+## Compare a later enrollment
+
+In **Registration history**, find the early removal by enrollment reference. Open **Correct archived registered credits**. Enter the separate **Later enrollment reference** and choose **Compare with a later enrollment**. Staff need the same current permissions as for a protected archive correction.
+
+Read the credits at removal and the corrected archive quantity alongside the later registration’s original and current credits and the attempted and completed credits on its award. The comparison identifies whether each retained course and section publication matches. A missing publication leaves that comparison unresolved. Today’s catalog supplies no replacement evidence.
+
+Both enrollments must belong to the same student and section. The section seat history must place the later registration after the first removal. The default selection checks a retained academic record.
+
+If the later registration also ended in an early drop, select **Another early removal** under **Later enrollment record**. Check each removal date, the credits at removal and the separately reviewed quantity. The later archive shows its own revision and original registered quantity. This check never transfers a correction, restores an award or changes any subsequent enrollment or charge.
+
+Editing the reference or changing the record type clears the result. A retry preserves unsaved correction fields. If the archive changes, review the reloaded evidence before acknowledging it again.
+
+The comparison records a private audit read. It supplies no authority to transfer grades, change credits, restore enrollment or modify account entries. Keep independent institutional evidence with the correction decision.
 
 ## History and privacy
 

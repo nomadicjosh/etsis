@@ -39,6 +39,17 @@ final readonly class SisStudentProgramStatusController
             ),
         );
     }
+
+    public function receipt(ServerRequest $request, string $id, string $assignment): ResponseInterface
+    {
+        $operation = FormInput::from($request)->id('operation_id');
+        return new JsonResponse(
+            ['receipt' => $this->service->receipt(new EntityId($id), new EntityId($assignment), $operation)],
+            200,
+            ['Cache-Control' => 'private, no-store'],
+        );
+    }
+
     public function history(ServerRequest $request, string $id, string $assignment): ResponseInterface
     {
         return new JsonResponse(

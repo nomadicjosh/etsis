@@ -104,7 +104,14 @@ test('credential correction and revocation show the selected award and preserve 
     await expect(page.locator('#drawer-body')).toContainText('No current credential');
     expect(state.calls.filter(c => c.path.endsWith('/graduation/confirm/')).map(c => c.data.action)).toEqual(['correct', 'revoke']);
     await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    const evaluationRead = page.waitForResponse(response => response.url().endsWith('/graduation/evaluation/'));
     await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    const originalEvaluation = await evaluationRead;
+    expect(originalEvaluation.status()).toBe(200);
+    expect(await originalEvaluation.json()).toMatchObject({
+        student_id: student, pursuit_id: pursuit, channel: 'staff', version: 1, eligible: true,
+        summary: { as_of_date: '2026-08-10', outcome: 'feasible', current_record_count: 1 },
+    });
     await expect(page.getByRole('heading', { name: 'Recorded graduation evaluation', exact: true })).toBeVisible();
     await expect(page.locator('#drawer-body')).toContainText(`Credential title: ${proposal.title}`);
     expect(state.errors).toEqual([]);

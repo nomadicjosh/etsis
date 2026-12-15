@@ -12,6 +12,12 @@ interface WaitlistRepository
     public function entry(EntityId $entry): ?array;
     /** Select the owner scope before decoding the indexed request. */
     public function ownedEntry(EntityId $entry, EntityId $student, EntityId $person): ?array;
+    public function completedForEnrollment(
+        EntityId $enrollment,
+        EntityId $section,
+        EntityId $student,
+        EntityId $person,
+    ): ?array;
     /** Caller holds the section lock before consequential reads/writes. */
     public function current(EntityId $section): ?array;
     public function active(EntityId $section): array;

@@ -96,7 +96,7 @@ test('owner chooses a default unofficial design and private HTML or PDF links ke
     await page.route('**/portal/api/**', async route => {
         const path = new URL(route.request().url()).pathname;
         let json = { items: [] };
-        if (path === '/portal/api/me/') json = { person: { id: id(83), given_name: 'Alex', family_name: 'Example', institutional_id: 'EXAMPLE' },
+        if (['/portal/api/me/', '/portal/api/transcript-context/'].includes(path)) json = { person: { id: id(83), given_name: 'Alex', family_name: 'Example', institutional_id: 'EXAMPLE' },
             students: [{ id: student, primary_program_id: program, entry_term_id: id(84), enrollments: [] }],
             contact: { preferred_name: 'Alex', phone: '', address: '', version: 0 }, news: [], applications: [], restrictions: [], accounts: [], transcript_requests: [], request_id: id(85) };
         else if (path === '/portal/api/programs/') json = { items: [{ id: program, code: 'ARTS-UG', title: 'Arts' }] };

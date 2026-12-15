@@ -4,6 +4,15 @@ class Element {
         this.tag = tag; this.attributes = attributes; this.children = []; this.events = {};
         this.value = attributes.value ?? ''; this.checked = !!attributes.checked;
         this.hidden = !!attributes.hidden; this.id = attributes.id ?? ''; this.disabled = !!attributes.disabled;
+        if (!this.classList) this.classList = {
+            add: (...classes) => {
+                this.attributes.class = [...new Set([...(this.attributes.class || '').split(/\s+/), ...classes])].join(' ').trim();
+            },
+            remove: name => {
+                this.attributes.class = (this.attributes.class || '').split(/\s+/).filter(token => token !== name).join(' ');
+            },
+            contains: name => (this.attributes.class || '').split(/\s+/).includes(name),
+        };
         this.parent = null; this.files = []; this.name = attributes.name ?? ''; this.dataset = {}; this.text = ''; this.isConnected = true;
     }
     append(...children) {
@@ -22,6 +31,13 @@ class Element {
         this.parent.children.splice(index + 1, 0, ...holder.children);
     }
     replaceChildren(...children) { this.children = []; this.text = ''; this.append(...children); }
+    get parentNode() { return this.parent; }
+    toggleAttribute(name, force = !Object.hasOwn(this.attributes, name)) {
+        if (force) this.setAttribute(name, '');
+        else this.removeAttribute(name);
+        return force;
+    }
+    get lastChild() { return this.children.at(-1) ?? null; }
     get textContent() { return this.text + this.children.map(child => child.textContent).join(''); }
     set textContent(text) { this.children = []; this.text = String(text); }
     getAttribute(name) { return this.attributes[name] ?? null; }
@@ -46,8 +62,10 @@ class Element {
     remove() { if (this.parent) this.parent.children = this.parent.children.filter(child => child !== this); }
     focus() { this.focused = true; }
     setCustomValidity() {}
-    querySelectorAll(selector) { return walk(this).filter(element => element.tag === selector); }
+    querySelectorAll(selector) { return walk(this).filter(element => selector.split(',').some(tag => tag.trim() === element.tag)); }
     querySelector(selector) {
+        const attribute = selector.match(/^\[([a-z-]+)="([^"]*)"\]$/);
+        if (attribute) return walk(this).find(element => element.attributes[attribute[1]] === attribute[2]) || null;
         const match = selector.match(/^\[data-entry="([^"]+)"\] \[data-field="([^"]+)"\]$/);
         if (!match) return /^[a-z][a-z0-9-]*$/i.test(selector) ? walk(this).find(element => element !== this && element.tag === selector) || null : null;
         const card = walk(this).find(element => element.attributes['data-entry'] === match[1]);

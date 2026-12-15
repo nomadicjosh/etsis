@@ -15,6 +15,7 @@ use Domain\Shared\ValueObject\EntityId;
 final class SectionWaitlist extends EventSourcedAggregate
 {
     public const int MAX_EVENTS = 2000;
+    public const int MAX_REQUEST_EVENT_POSITION = 1800;
     public const array POLICY_FIELDS = ["operation_id", "policy", "intent"];
     public const array PLACE_FIELDS = [
         "operation_id",
@@ -196,7 +197,7 @@ final class SectionWaitlist extends EventSourcedAggregate
         if ($p["action"] === "requested") {
             if (
                 !$this->policy["enabled"] ||
-                $event->playhead() > 1800 ||
+                $event->playhead() > self::MAX_REQUEST_EVENT_POSITION ||
                 $p["policy_position"] !== $this->policyPosition ||
                 isset($this->entries[$p["entry_id"]]) ||
                 $this->forStudent($p["student_id"]) !== null ||

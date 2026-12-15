@@ -120,7 +120,12 @@ final readonly class SisRelationalReportController
      */
     public function export(ServerRequest $request, string $id): ResponseInterface
     {
-        $page = $this->service->run(new EntityId($id), FormInput::from($request)->integer("offset"));
+        $input = FormInput::from($request);
+        $page = $this->service->exportPage(
+            new EntityId($id),
+            $input->integer("offset"),
+            $input->optionalText("export_revision", 64) ?? '',
+        );
         $csv = Writer::fromString();
         $csv->setEscape("");
         $formatter = new EscapeFormula("'", [" ", "\n"]);

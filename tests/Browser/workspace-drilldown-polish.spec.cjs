@@ -69,6 +69,7 @@ async function fixture(page, { student = true } = {}) {
         else if (path.endsWith("/hiatuses/"))
             data = {
                 student: {
+                    id: id(1),
                     given_name: "Alex",
                     family_name: "Example",
                     institutional_id: "S-FICTIONAL",
@@ -78,7 +79,9 @@ async function fixture(page, { student = true } = {}) {
                 items: [],
                 next_after: null,
             };
-        else if (path.endsWith("/registration-history/")) data = { items: [], next_after: null };
+        else if (path.endsWith("/registration-history/")) data = {
+            student_id: id(1), after: null, enrollment_id: null, items: [], next_after: null,
+        };
         await route.fulfill({ json: data, headers: { "Cache-Control": "private, no-store" } });
     });
     await page.goto("/admin/");

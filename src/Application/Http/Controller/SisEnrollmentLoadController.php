@@ -268,6 +268,36 @@ final readonly class SisEnrollmentLoadController
         ));
     }
 
+    public function ownerDetermination(
+        string $student,
+        string $pursuit,
+        string $term,
+        string $reference,
+    ): ResponseInterface {
+        return new JsonResponse($this->determinations->viewRecorded(
+            new EntityId($student),
+            new EntityId($pursuit),
+            new EntityId($term),
+            new EntityId($reference),
+            'owner',
+        ));
+    }
+
+    public function advisorDetermination(
+        string $student,
+        string $pursuit,
+        string $term,
+        string $reference,
+    ): ResponseInterface {
+        return new JsonResponse($this->determinations->viewRecorded(
+            new EntityId($student),
+            new EntityId($pursuit),
+            new EntityId($term),
+            new EntityId($reference),
+            'advisor',
+        ));
+    }
+
     public function ownerRecords(ServerRequest $request, string $student, string $pursuit): ResponseInterface
     {
         $f = FormInput::from($request);

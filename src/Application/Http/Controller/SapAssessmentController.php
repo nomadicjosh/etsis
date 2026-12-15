@@ -53,16 +53,29 @@ final readonly class SapAssessmentController
         ), $f->optionalId('student_id'), $f->optionalId('after')));
     }
 
+    private function assessmentScope(FormInput $input): array
+    {
+        return [
+            'student_id' => $input->id('student_id')->value,
+            'pursuit_id' => $input->id('pursuit_id')->value,
+            'term_id' => $input->id('term_id')->value,
+        ];
+    }
+
     public function coursework(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->courseworkPreview($f->id('student_id'), [
+        $result = $this->service->courseworkPreview($f->id('student_id'), [
             ...$this->selection($f), ...$this->academicYearReview($f),
             'pursuit_id' => $f->id('pursuit_id')->value,
             'term_id' => $f->id('term_id')->value,
             'policy_id' => $f->id('policy_id')->value,
             'policy_version' => $f->integer('policy_version'),
-        ]));
+        ]);
+        return $this->json(['scope' => $this->assessmentScope($f) + [
+            'policy_id' => $f->id('policy_id')->value,
+            'policy_version' => $f->integer('policy_version'),
+        ]] + $result);
     }
 
     public function schedule(ServerRequest $request): ResponseInterface
@@ -74,23 +87,27 @@ final readonly class SapAssessmentController
     public function policyMatch(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return $this->json($this->service->policyMatch(
+        $result = $this->service->policyMatch(
             $f->id('student_id'),
             $f->id('pursuit_id'),
             $f->id('term_id'),
             $f->optionalId('load_id')
-        ));
+        );
+        $scope = $this->assessmentScope($f) + ['load_id' => $f->optionalId('load_id')?->value];
+        return $this->json(['scope' => $scope] + $result);
     }
 
     public function loadChoices(ServerRequest $request): ResponseInterface
     {
         $f = new FormInput($request->getQueryParams());
-        return $this->json($this->service->loadChoices(
+        $result = $this->service->loadChoices(
             $f->id('student_id'),
             $f->id('pursuit_id'),
             $f->id('term_id'),
             $f->optionalId('after')
-        ));
+        );
+        $scope = $this->assessmentScope($f);
+        return $this->json(['scope' => $scope] + $result);
     }
 
     private function values(FormInput $f): array

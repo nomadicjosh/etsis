@@ -11,6 +11,9 @@ use Domain\Finance\Enum\EntryType;
 use Domain\Finance\StudentAccount;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
+use Domain\Person\Service\DirectoryPrivacyLedger;
+use Domain\Person\Service\DirectoryPrivacyService;
+use Domain\Person\ValueObject\DirectoryPrivacyChoice;
 use Domain\Reporting\Repository\ReportExportCapture;
 use Domain\Reporting\Service\RelationalReportService;
 use Domain\Reporting\Service\ReportExportRetention;
@@ -23,10 +26,15 @@ use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
+use EventStoreFixture;
+use Infrastructure\Identity\RandomInstitutionalIdGenerator;
+use Infrastructure\Persistence\Repository\SqlPersonAccountRepository;
+use Infrastructure\Persistence\Repository\SqlPersonProfileRepository;
 use Infrastructure\Persistence\Repository\SqlRelationalReportRepository;
 use Infrastructure\Persistence\Repository\SqlReportExportRepository;
 use Infrastructure\Persistence\Repository\SqlReportLifecycleRepository;
 use Infrastructure\Persistence\Repository\SqlReportRepository;
+use Infrastructure\Persistence\Repository\SqlStudentRecordRepository;
 use Infrastructure\Reporting\SqlRelationalReportSource;
 use Infrastructure\Reporting\SqlReportExportCapture;
 use Infrastructure\Reporting\SqlReportResultReader;
@@ -590,6 +598,57 @@ final class ReportExportTest extends TestCase
         self::assertStringNotContainsString('Alex Example', json_encode($s->sql->rows('sis_report_export_chunks')));
         self::assertStringNotContainsString('Fictional export', json_encode($s->sql->rows('sis_report_exports')));
         self::assertStringNotContainsString('Alex Example', json_encode($download));
+        self::assertSame($history, $this->history($s));
+    }
+
+    public function testCompleteStudentExportCarriesOnlySelectedColumnsAcrossAnOwnerPrivacyChoice(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $staff = $s->access->actor;
+        $report = $this->report($s);
+        $service = $this->service($s);
+        $job = EntityId::generate();
+        $service->request($report, $job, 0);
+
+        $s->access->actor = $s->admissions->person($student->personId)->ownerUserId;
+        $privacy = new DirectoryPrivacyService(
+            new SqlPersonAccountRepository($s->sql, $s->admissions, new RandomInstitutionalIdGenerator()),
+            $s->admissions,
+            new SqlPersonProfileRepository($s->sql),
+            new SqlStudentRecordRepository($s->sql),
+            $s->profileLedger(),
+            $s->restrictionLedger(),
+            new DirectoryPrivacyLedger(EventStoreFixture::history($s->connection->queryBuilder())),
+            $s->access,
+            $s->transactions,
+            $s->audit,
+            $s->clock,
+        );
+        $view = $privacy->view();
+        $choice = new DirectoryPrivacyChoice(
+            $student->personId,
+            $student->id,
+            new EntityId($view['operation_id']),
+            $view['identity_version'],
+            $view['version'],
+            $view['legacy_revision'],
+            'requested',
+            true,
+        );
+        self::assertSame('requested', $privacy->choose($choice)['action']);
+        $s->access->actor = $staff;
+        $history = $this->history($s);
+
+        self::assertSame(1, $service->work(true)['ready']);
+        $csv = implode('', $service->download($report, $job)->chunks);
+        $rows = explode("\n", trim($csv));
+        self::assertCount(2, $rows);
+        self::assertSame(['Student ID', "'=Name"], str_getcsv($rows[0], escape: ''));
+        self::assertSame([
+            $s->sql->rows('sis_person_identifiers')[0]['institutional_id'],
+            'Alex Example',
+        ], str_getcsv($rows[1], escape: ''));
         self::assertSame($history, $this->history($s));
     }
 

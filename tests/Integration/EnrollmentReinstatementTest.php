@@ -139,6 +139,27 @@ final class EnrollmentReinstatementTest extends TestCase
         self::assertSame(4, $next["version"]);
         self::assertSame(1, $s->registration->sectionCount($f->section->id));
     }
+    public function testCuratedTimelineIncludesReinstatementsBeyondTheFirstReplayPage(): void
+    {
+        $f = new EnrollmentReinstatementFixture(selfRegistered: true);
+        $s = $f->sis;
+        $actions = ['registered', 'late_drop'];
+        for ($i = 0; $i < 10; ++$i) {
+            $f->confirm($f->review());
+            $actions[] = 'reinstated';
+            if ($i < 9) {
+                $s->drops->drop($f->student->id, $f->section->id);
+                $actions[] = 'late_drop';
+            }
+        }
+        $before = $this->facts($f);
+        $summary = $s->enrollmentLedger()->summary($f->enrollment->id);
+        self::assertSame('N', $summary['status']);
+        self::assertSame($actions, array_column($summary['items'], 'action'));
+        self::assertCount(21, array_unique(array_column($summary['items'], 'section_sequence')));
+        self::assertSame($before, $this->facts($f));
+    }
+
     public function testASeatTakenAfterReviewCannotProducePartialReinstatement(): void
     {
         $f = new EnrollmentReinstatementFixture();

@@ -257,6 +257,47 @@ final class GroupAllocationEvaluatorTest extends TestCase
         );
     }
 
+    public function testSavedRuleGradeComparisonDependsOnTheRetainedPredicateResult(): void
+    {
+        $group = $this->ruleGroup(1);
+        $group['definition']['rules'][0]['min_course_grade_points_milli'] = 3000;
+        $requirements = $this->requirements([self::id(1) => $group]);
+        $work = [$this->work(10), $this->work(11, course: 2)];
+        $work[1]['grade']['scale_version_id'] = self::id(999);
+        $effective = $this->effective($requirements);
+
+        $evaluate = fn(string $outcome): array => $this->evaluator()->evaluate(
+            $work,
+            $requirements,
+            $effective,
+            $this->decisions($work, $requirements, ['matches', $outcome]),
+        );
+        $excluded = $evaluate('does_not_match');
+        self::assertSame('feasible', $excluded['outcome']);
+        self::assertSame([], $excluded['issues']);
+        self::assertSame([[self::id(10)]], $excluded['groups'][0]['placements'][0]['work_options']);
+
+        $unknown = $evaluate('unknown');
+        self::assertSame('needs_review', $unknown['outcome']);
+        self::assertSame(['rule_facts_unknown', 'scale_differs'], $unknown['issues']);
+        self::assertNull($unknown['groups'][0]['gaps']);
+
+        $matched = $evaluate('matches');
+        self::assertSame('needs_review', $matched['outcome']);
+        self::assertSame(['scale_differs'], $matched['issues']);
+        self::assertSame([], $matched['groups'][0]['placements']);
+
+        $effective['reproduce_original_saved_rule_evidence'] = true;
+        $earlier = $this->evaluator()->evaluate(
+            $work,
+            $requirements,
+            $effective,
+            $this->decisions($work, $requirements, ['matches', 'does_not_match']),
+        );
+        self::assertSame('needs_review', $earlier['outcome']);
+        self::assertSame(['scale_differs'], $earlier['issues']);
+    }
+
     public function testOriginExclusionDoesNotInventAnUncertainGradeComparisonForThatCard(): void
     {
         $g = $this->mixedGradeGroup(3000);
@@ -666,6 +707,43 @@ final class GroupAllocationEvaluatorTest extends TestCase
             $this->decisions($work, $r, $matrix),
         );
         self::assertSame("feasible", $result["outcome"]);
+    }
+
+    public function testUnknownSavedRuleKeepsMissingPursuitAndTransferEvidenceInReview(): void
+    {
+        $group = $this->ruleGroup(1);
+        $group['definition']['work_eligibility'] = array_replace(
+            \Domain\DegreeAudit\ValueObject\GroupWorkEligibility::DEFAULT,
+            [
+                'completed_since_pursuit_start' => true,
+                'transfer_institutions' => [['id' => self::id(990), 'code' => 'EXT', 'name' => 'Fictional college']],
+            ],
+        );
+        $requirements = $this->requirements([self::id(1) => $group]);
+        $effective = $this->effective($requirements);
+        $work = [$this->work(10, origin: 'transfer')];
+        $work[0]['completed_on'] = '2026-01-31';
+        $work[0]['transfer_institution_id'] = self::id(990);
+        $decisions = $this->decisions($work, $requirements, ['unknown']);
+
+        $result = $this->evaluator()->evaluate($work, $requirements, $effective, $decisions);
+        self::assertSame('needs_review', $result['outcome']);
+        self::assertContains('pursuit_start_unknown', $result['issues']);
+        self::assertContains('rule_facts_unknown', $result['issues']);
+        self::assertNull($result['groups'][0]['gaps']);
+
+        $effective['pursuit_started_on'] = '2026-01-01';
+        $work[0]['transfer_institution_id'] = null;
+        $result = $this->evaluator()->evaluate($work, $requirements, $effective, $decisions);
+        self::assertSame('needs_review', $result['outcome']);
+        self::assertContains('transfer_institution_unknown', $result['issues']);
+        self::assertContains('rule_facts_unknown', $result['issues']);
+        self::assertSame([], $result['groups'][0]['placements']);
+
+        $work[0]['transfer_institution_id'] = self::id(991);
+        $result = $this->evaluator()->evaluate($work, $requirements, $effective, $decisions);
+        self::assertSame('infeasible', $result['outcome']);
+        self::assertSame([], $result['issues']);
     }
 
     public function testNamedPublicationAndSavedRuleCannotUseOneCourseUnderConflictingDefinitions(): void
@@ -1254,6 +1332,7 @@ final class GroupAllocationEvaluatorTest extends TestCase
         $result = $this->evaluator()->evaluate([$this->work(1001)], $r, $this->effective($r));
         self::assertSame("unsupported", $result["outcome"]);
         self::assertContains("group_average_gpa_unsupported", $result["issues"]);
+        self::assertSame(2000, $result["groups"][0]["minimum_average_gpa_milli"]);
         self::assertNull($result["groups"][0]["gaps"]);
         unset($r["group_details"][self::id(10)]["definition"]["min_gpa_milli"]);
         $result = $this->evaluator(1)->evaluate([$this->work(1001)], $r, $this->effective($r));

@@ -214,6 +214,9 @@ final readonly class DegreeProgressRecordService
                 }
             }
             return [
+                "student_id" => $student->value,
+                "pursuit_id" => $pursuit->value,
+                "after" => $after?->value,
                 "items" => $items,
                 "next_after" => count($rows) > 5 ? $rows[4]["id"] : null,
                 "can_record" => $canRecord,
@@ -237,6 +240,8 @@ final readonly class DegreeProgressRecordService
             $this->authorize($student, $pursuit, $channel, $actor);
             return [
                 "id" => $id->value,
+                "student_id" => $student->value,
+                "pursuit_id" => $pursuit->value,
                 "recorded_at" => $stored->context->effectiveAt->format(DATE_ATOM),
                 "summary" => $result,
             ];

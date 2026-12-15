@@ -12,6 +12,7 @@ use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\DateRange;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlRegistrationWindowRepository;
@@ -103,6 +104,11 @@ final class RegistrationPolicyPublicationTest extends TestCase
         $original = $f
             ->windowPolicies()
             ->publish($f->term, $review["review_token"]);
+        $id = new EntityId($review['publication_id']);
+        self::assertSame($id->value, $original['publication_id']);
+        $read = fn(): array => $f->windowPolicies()->receipt($f->term, $id);
+        $receipt = $read();
+        self::assertEquals($original + ['definition' => $review['definition']], $receipt);
         $later = $this->publish($f, 1, 3);
         $f->clock->time = $f->clock->time->modify("+1 day");
         $events = $f->sql->rows("sis_history_events");
@@ -110,6 +116,15 @@ final class RegistrationPolicyPublicationTest extends TestCase
             $original,
             $f->windowPolicies()->publish($f->term, $review["review_token"]),
         );
+        self::assertSame($receipt, $read());
+        $actor = $f->access->actor;
+        $f->access->actor = $f->user();
+        try {
+            $read();
+            self::fail('Another catalog maintainer could read a private receipt.');
+        } catch (RecordNotFoundException) {
+            $f->access->actor = $actor;
+        }
         self::assertSame($events, $f->sql->rows("sis_history_events"));
         self::assertSame(
             $later["publication_id"],

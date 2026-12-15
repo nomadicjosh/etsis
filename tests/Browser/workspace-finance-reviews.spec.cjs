@@ -13,14 +13,14 @@ test('finance queue supports claiming and completing a task with private reasons
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/operation-id/') result = { id: id(operation++) };
-        else if (path === '/sis/finance-reviews/') result = { items: [{ id: id(1), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', status, created_at: '2026-11-07T12:00:00Z' }], next_after: null };
+        else if (path === '/sis/finance-reviews/') result = { items: [{ id: id(1), student_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', status, created_at: '2026-11-07T12:00:00Z' }], next_after: null };
         else if (path === `/sis/finance-reviews/${id(1)}/`) result = { id: id(1), status, version, assigned, assigned_to_me: assigned,
             student: { id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }, source: { id: id(3), starts_on: '2026-11-01', ends_on: null, voided: false } };
         else if (path.endsWith('/change/')) {
             const previous = status; status = data.action === 'claim' ? 'in_review' : 'completed'; assigned = true; version++;
             actions.unshift({ id: data.operation_id, note: data.note, action: data.action, previous_status: previous, status, actor_name: 'Taylor Example', created_at: '2026-11-07T13:00:00Z' });
-            result = { id: id(1), status };
-        } else if (path.endsWith('/history/')) result = { items: actions, next_after: null };
+            result = { id: id(1), operation_id: data.operation_id, status };
+        } else if (path.endsWith('/history/')) result = { review_id: id(1), student_id: id(2), items: actions, next_after: null };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/');
@@ -59,7 +59,7 @@ async function linkedFixture(page, canRead = true) {
         let result = {};
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/operation-id/') result = { id: id(10) };
-        else if (path === '/sis/finance-reviews/') result = { items: [{ id: id(1), given_name: 'Alex',
+        else if (path === '/sis/finance-reviews/') result = { items: [{ id: id(1), student_id: id(2), given_name: 'Alex',
             family_name: 'Example', institutional_id: 'S-FICTIONAL', status: state.status,
             created_at: '2026-11-16T12:00:00Z' }], next_after: null };
         else if (path === `/sis/finance-reviews/${id(1)}/`) result = { id: id(1), status: state.status,
@@ -67,13 +67,13 @@ async function linkedFixture(page, canRead = true) {
             student: { id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' },
             source: { id: id(3), starts_on: '2026-11-01', ends_on: null, voided: false } };
         else if (path === `/sis/finance-reviews/${id(1)}/accounts/`) result = {
-            items: [{ id: id(4), term_code: '26/FA', currency: 'USD' }], next_after: null,
+            review_id: id(1), student_id: id(2), items: [{ id: id(4), term_id: id(5), term_code: '26/FA', currency: 'USD' }], next_after: null,
         };
         else if (path === `/sis/accounts/${id(4)}/`) result = { id: id(4), student_id: id(2), term_id: id(5),
             institutional_id: 'S-FICTIONAL', balance_minor: -500, currency: 'USD', position: state.position,
             entries: Array.from({ length: 27 }, (_, i) => ({ operation_id: id(30 + i), type: i ? 'payment' : 'charge',
                 minor: 100 + i, currency: 'USD', reversed: i === 0 && state.reversed })) };
-        else if (path === `/sis/finance-reviews/${id(1)}/history/`) result = { items: state.history, next_after: null };
+        else if (path === `/sis/finance-reviews/${id(1)}/history/`) result = { review_id: id(1), student_id: id(2), items: state.history, next_after: null };
         else if (path === `/sis/finance-reviews/${id(1)}/change/`) {
             if ((data.postings || []).some(p => p.position !== state.position)) {
                 return route.fulfill({ status: 409, json: { error: 'This record changed. Refresh linked entries.' } });
@@ -83,7 +83,7 @@ async function linkedFixture(page, canRead = true) {
                 actor_name: 'Fictional reviewer', created_at: '2026-11-16T12:30:00Z',
                 postings: (data.postings || []).map(p => ({ ...p, type: 'charge', minor: 100,
                     currency: 'USD', term_id: id(5), reversed: state.reversed })) });
-            result = { id: id(1), status: state.status };
+            result = { id: id(1), operation_id: data.operation_id, status: state.status };
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -154,4 +154,53 @@ test('linked-entry choices remain bounded and task-only authority offers no acco
     await expect(page.getByRole('region', { name: 'Linked account entries' })).toHaveCount(0);
     expect(limited.calls.some(c => c.path.endsWith('/accounts/') || /^\/sis\/accounts\//.test(c.path))).toBe(false);
     expect(limited.errors).toEqual([]);
+});
+
+test('a mismatched history page clears finance notes and student context', async ({ page }) => {
+    await linkedFixture(page);
+    const drawer = page.locator('#record-drawer');
+    await expect(drawer).toContainText('No finance decisions have been recorded yet.');
+    await page.route('**/finance-reviews/*/history/', route => route.fulfill({ json: {
+        review_id: id(1), student_id: id(22), items: [{ note: 'Unrelated note' }], next_after: null,
+    } }));
+    await drawer.getByRole('button', { name: 'Refresh finance history page' }).click();
+    await expect(drawer).toContainText('no longer available with your current access');
+    await expect(drawer).not.toContainText('Alex Example');
+    await expect(drawer).not.toContainText('Unrelated note');
+    await expect(drawer.getByRole('button', { name: 'Back to finance queue' })).toHaveCount(0);
+});
+
+test('interrupted finance decisions retain the submitted evidence across missing and mismatched receipts', async ({ page }) => {
+    await linkedFixture(page);
+    const drawer = page.locator('#record-drawer');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await button('Complete finance review').click();
+    const note = drawer.getByLabel('Private finance reason / outcome');
+    await note.fill('Fictional verified outcome.');
+    await button('Show 26/FA · USD entries').click();
+    await drawer.getByRole('checkbox').first().check();
+    const requests = [];
+    await page.route('**/finance-reviews/*/change/**', route => {
+        requests.push(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        if (!route.request().url().endsWith('/receipt/')) return route.abort();
+        if (requests.length === 2) return route.fulfill({ status: 404, json: {} });
+        if (requests.length === 3) return route.fulfill({ json: { id: id(1), operation_id: id(99), status: 'completed' } });
+        return route.fulfill({ status: 403, json: {} });
+    });
+    await button('Save finance review change').click();
+    const check = button('Check saved finance decision');
+    for (let i = 0; i < 2; i++) {
+        await check.press('Enter');
+        await expect(drawer.getByText(/decision could not be verified/)).toBeFocused();
+        await expect(note).toBeDisabled();
+        await expect(drawer.getByRole('checkbox').first()).toBeDisabled();
+    }
+    await button('Retry original finance decision').click();
+    await expect(drawer.getByText(/outcome is uncertain/)).toBeFocused();
+    await check.click();
+    await expect(drawer).toContainText('no longer available with your current access');
+    await expect(note).toHaveCount(0);
+    expect(requests).toHaveLength(5);
+    expect(new Set(requests).size).toBe(1);
+    expect(JSON.parse(requests[0]).postings).toEqual([{ account_id: id(4), operation_id: id(30), position: 2 }]);
 });

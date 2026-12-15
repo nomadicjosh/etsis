@@ -136,6 +136,44 @@ return [
     "guidance_help" => trans(
         "Checklist progress does not itself mean that admission or registration has been approved.",
     ),
+    'guidance_stage_title' => trans('Current application status'),
+    'guidance_stage_submitted' => trans('Submitted for review'),
+    'guidance_stage_accepted' => trans('Admission accepted'),
+    'guidance_stage_rejected' => trans('Application not accepted'),
+    'guidance_stage_withdrawn' => trans('Application withdrawn'),
+    'guidance_stage_matriculated' => trans('Matriculation complete'),
+    'guidance_stage_unverified' => trans('Application status could not be verified'),
+    'guidance_accepted' => trans(
+        'Check your admission offer to see whether a response is needed. The admissions office records matriculation.'
+    ),
+    'guidance_offer_accepted' => trans(
+        'Your offer response is recorded. The admissions office must complete matriculation before registration.'
+    ),
+    'guidance_offer_pending' => trans('Open your current offer to check its response deadline and available actions.'),
+    'guidance_offer_expired' => trans('The response deadline has passed. Contact admissions to discuss your options.'),
+    'guidance_offer_declined' => trans('You declined the current offer. Contact admissions to discuss your options.'),
+    'guidance_offer_cancelled' => trans(
+        'Admissions cancelled the current offer. Contact the office about a replacement.'
+    ),
+    'guidance_matriculated' => trans(
+        'You can check your registration options. Each course still requires a registration review.'
+    ),
+    'guidance_answer_revision_pending' => trans(
+        'Admissions requested changes to your submitted answers. Open the request to see which answers need changing.'
+    ),
+    'guidance_correction_pending' => trans(
+        'You have an open correction request. Sending a request does not change your application.'
+    ),
+    'guidance_open_corrections' => trans('Review open correction requests'),
+    'guidance_open_requested_answers' => trans('Open requested answer changes'),
+    'guidance_withdrawal_pending' => trans(
+        'A withdrawal request is awaiting admissions review. Check Application withdrawal for the current request.'
+    ),
+    'guidance_open_withdrawal' => trans('Open withdrawal request'),
+    'guidance_fee' => trans('View application fee assessment in a new tab'),
+    'guidance_registration' => trans('Check registration options'),
+    'guidance_closed' => trans('Contact the admissions office if you have questions about this application.'),
+    'guidance_office_instructions' => trans('Instructions from the admissions office'),
     "queue_denied" => trans(
         "The follow-up queue is no longer available with your current access.",
     ),

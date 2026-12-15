@@ -5,6 +5,23 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'review_earlier' => trans('Review earlier coursework'),
+    'assignment_reference' => trans('Program assignment or change reference'),
+    'assignment_find' => trans('Find assignment or change receipt'),
+    'assignment_check' => trans('Check saved assignment or change'),
+    'assignment_help' => trans('Save this reference to find your decision later under Student programs.'),
+    'assignment_recorded' => trans('Additional program assigned'),
+    'change_recorded' => trans('Program replacement recorded'),
+    'assignment_original' => trans('This is the original decision. Return to the student to check current programs.'),
+    'assignment_previous' => trans('The new program became primary and the former pursuit closed at that time.'),
+    'assignment_back' => trans('Back to student'),
+    'receipt_reference' => trans('Program decision reference'),
+    'receipt_find' => trans('Find program decision receipt'),
+    'receipt_check' => trans('Check saved program decision'),
+    'receipt_reading' => trans('Checking the recorded program decision…'),
+    'receipt_help' => trans('Save this reference for the corresponding status or primary-program history.'),
+    'change_recorded' => trans('This decision opened the new pursuit and closed the former pursuit.'),
+    'receipt_missing' => trans('The program decision could not be confirmed. Check the reference or try again.'),
     'Active' => trans('Active'),
     'Closed' => trans('Closed'),
     'Unknown' => trans('Unknown'),

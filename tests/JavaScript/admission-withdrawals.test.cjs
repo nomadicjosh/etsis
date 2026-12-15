@@ -6,15 +6,15 @@ const vm = require('node:vm');
 const { Element, node, walk } = require('./support/elements.cjs');
 const recovery = require('./support/admission-recovery.cjs');
 const source = fs.readFileSync('public/assets/js/admission-withdrawals.js', 'utf8');
-const packet = (mode = 'request') => ({ items: [], next: null, policy: { mode, revision: 0 }, application_status: 'submitted', has_pending: false, pending_id: null });
+const packet = (mode = 'request') => ({ application_id: 'application', items: [], next: null, policy: { mode, revision: 0 }, application_status: 'submitted', has_pending: false, pending_id: null });
 function fixture(callback = async () => packet(), options = {}) {
     const root = new Element('root'), calls = [], errors = [], tasks = [], window = { confirm: () => false };
     recovery(window);
-    vm.runInNewContext(source, { window }, { timeout: 500 });
+    vm.runInNewContext(source, require('./support/workflows.cjs').workflows(window, ['admission-office-queue']), { timeout: 500 });
     const guard = window.createAdmissionWithdrawals({ node, notify() {},
         request: async (...args) => { calls.push(args); return callback(...args); },
         task: run => { const p = Promise.resolve().then(run).catch(e => errors.push(e)); tasks.push(p); return p; } }).mount(root, 'application', options);
-    const flush = async () => { let n; do { n = tasks.length; await Promise.all(tasks); } while (n !== tasks.length); };
+    const flush = async () => { await new Promise(setImmediate); let n; do { n = tasks.length; await Promise.all(tasks); } while (n !== tasks.length); };
     const find = pred => walk(root).find(pred), button = label => find(e => e.tag === 'button' && e.textContent === label);
     const click = async label => { assert.ok(button(label), `Missing ${label}`); button(label).events.click(); await flush(); };
     const submit = async () => { find(e => e.tag === 'form').events.submit({ preventDefault() {} }); await flush(); };
@@ -29,6 +29,15 @@ test('portal policy controls the owner action and loading stays on demand', asyn
         assert.equal(f.button('Approve withdrawal'), undefined);
         assert.equal(f.calls[0][0], '/portal/api/applications/application/withdrawal/');
     }
+});
+test('opening from application guidance clears a response for another application', async () => {
+    const f = fixture(async () => ({ ...packet(), application_id: 'other-application',
+        items: [{ reason: 'Fictional private reason from another application.' }] }));
+    await f.guard.open();
+    await f.flush();
+    assert.match(f.root.textContent, /Private workflow details have been cleared/);
+    assert.doesNotMatch(f.root.textContent, /Fictional private reason/);
+    assert.equal(f.button('Request withdrawal'), undefined);
 });
 test('review preserves a private reason and retry uses its original confirmation token', async () => {
     let commits = 0, outcomes = 0;
@@ -65,21 +74,33 @@ test('another unfinished form blocks a new withdrawal action', async () => {
 
 test('staff queue pages metadata and opens the application at its withdrawal panel', async () => {
     const root = new Element('root'), calls = [], tasks = [], errors = [], window = {}, opened = [];
-    vm.runInNewContext(source, { window }, { timeout: 500 });
+    vm.runInNewContext(source, require('./support/workflows.cjs').workflows(window, ['admission-office-queue']), { timeout: 500 });
     window.createAdmissionWithdrawals({ node, notify() {},
         request: async url => {
             calls.push(url);
-            return { items: [{ id: 'request', application_id: 'application', given_name: '<img>', family_name: 'Fictional', application_status: 'submitted', reason: 'Not for this queue.' }], next: 'cursor' };
+            if (url.includes('after=')) return { items: [], next: null };
+            const items = Array.from({ length: 20 }, (_, index) => ({
+                id: String(index + 1).padStart(26, '0'), application_id: String(index + 21).padStart(26, '0'),
+                given_name: '<img>', family_name: 'Fictional', application_status: 'submitted', reason: 'Not for this queue.',
+            }));
+            return { items, next: items.at(-1).id };
         }, task: run => { const p = Promise.resolve().then(run).catch(e => errors.push(e)); tasks.push(p); return p; }
     }).queue(root, row => opened.push(row));
-    const flush = async () => { let n; do { n = tasks.length; await Promise.all(tasks); } while (n !== tasks.length); };
+    const flush = async () => { await new Promise(setImmediate); let n; do { n = tasks.length; await Promise.all(tasks); } while (n !== tasks.length); };
     await flush();
-    assert.equal(root.children[0].textContent, 'Refresh requests');
+    assert.ok(walk(root).some(e => e.tag === 'button' && e.textContent === 'Refresh requests'));
     assert.equal(root.textContent.includes('Not for this queue.'), false);
     assert.equal(walk(root).some(e => e.tag === 'img'), false);
-    walk(root).find(e => e.tag === 'button' && e.textContent === 'Review application').events.click(); await flush();
-    assert.deepEqual(JSON.parse(JSON.stringify(opened)), [{ id: 'application', openWithdrawal: true }]);
-    walk(root).find(e => e.tag === 'button' && e.textContent === 'Next requests').events.click(); await flush();
-    assert.equal(calls[1], '/sis/admissions/withdrawal-requests/?after=cursor');
+    const click = async label => {
+        walk(root).find(e => e.tag === 'button' && e.textContent === label).attributes.onclick();
+        await flush();
+    };
+    await click('Next requests');
+    assert.equal(calls[1], '/sis/admissions/withdrawal-requests/?after=' + '20'.padStart(26, '0'));
+    await click('First requests');
+    await click('Review application');
+    assert.deepEqual(JSON.parse(JSON.stringify(opened)), [
+        { id: '21'.padStart(26, '0'), openWithdrawal: true, openChangeRequests: false },
+    ]);
     assert.equal(errors.length, 0);
 });

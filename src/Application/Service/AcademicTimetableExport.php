@@ -27,11 +27,14 @@ final readonly class AcademicTimetableExport
     ) {
     }
 
-    public function prepare(EntityId $term, ?string $date = null, string $view = 'week'): string
+    public function prepare(EntityId $term, string $revision, ?string $date = null, string $view = 'week'): string
     {
         $owner = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($owner, $term, $date, $view): string {
+        return $this->transactions->run(function () use ($owner, $term, $revision, $date, $view): string {
             $snapshot = $this->timetable->calendar($term, $date, $view);
+            if (!hash_equals($snapshot['revision'], $revision)) {
+                throw new ConcurrentModificationException(trans_html('Your published timetable changed. Refresh it.'));
+            }
             $body = $this->calendar->render($owner, $snapshot);
             $this->audit->record($owner, 'timetable.calendar_prepared', $term);
             if ($owner->value !== $this->access->authenticatedUserId()->value) {

@@ -19,6 +19,8 @@ return [
         'Student account statements will appear when the institution opens an account for you.'
     ),
     'statement' => trans_html('View statement'),
+    'statement_payment_missing' => trans_html('That payment could not be matched in the current statement.'),
+    'back_payment_activity' => trans_html('Back to payment activity'),
     'statement_title' => trans_html('{term} — account statement'),
     'neutral' => trans_html('Student account'),
     'statement_loading' => trans_html('Loading the selected account’s statement…'),
@@ -47,6 +49,7 @@ return [
     'payment_refund_total' => trans_html('Total refund amount'),
     'payment_refund_status' => trans_html('Refund status'),
     'payment_refund_share' => trans_html('Part of the refund linked to this payment'),
+    'payment_linked_refunds' => trans_html('Current refunds linked to this receipt'),
     'payment_source_back' => trans_html('Back to account statement'),
     'payment_source_unavailable' => trans_html('The original payment cannot be matched in this statement.'),
     'payment_source_help' => trans_html(
@@ -56,6 +59,7 @@ return [
     'entry_charge_credit' => trans_html('charge credit'),
     'entry_payment' => trans_html('payment'),
     'entry_refund' => trans_html('refund'),
+    'refund_source_unknown' => trans_html('Original payment is unknown'),
     'reversed' => trans_html('Reversed'),
     'posted' => trans_html('Posted'),
     'balances_help' => trans_html(

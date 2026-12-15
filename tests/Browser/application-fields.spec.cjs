@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const program = '01K00000000000000000000001', term = '01K00000000000000000000002', person = '01K00000000000000000000003';
 const formId = '01K00000000000000000000008', receipt = '01K00000000000000000000009';
+const application = '01K00000000000000000000010';
 const fields = [
     { key: 'route', label: 'Application route', type: 'radio', required: true, options: ['New student', 'Transfer'] },
     { key: 'goals', label: 'Your goals', type: 'textarea', required: true, help: 'A short fictional statement.', settings: { min_length: 3, max_length: 5, placeholder: 'Your next step' } },
@@ -14,14 +15,15 @@ async function fixture(page, { reject = false, questions = fields, containers = 
     await page.route(/\/(?:portal\/api|sis\/forms)\//, async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
         let json = {};
-        if (path === '/portal/api/me/') json = { person: { id: person }, applications: [], students: [], contact: {}, accounts: [], news: [] };
+        if (path === '/portal/api/service-fees/prepare/') json = { required: false, fee_id: null, cleared: true };
+        else if (path === '/portal/api/me/') json = { person: { id: person }, applications: [], students: [], contact: {}, accounts: [], news: [] };
         else if (path === '/portal/api/applications/') json = { person_id: person, items: [] };
-        else if (path === `/sis/forms/programs/${program}/active/`) json = { id: formId, name: 'Diploma application', submission_id: receipt, fields: questions, layout: containers };
+        else if (path === `/sis/forms/programs/${program}/active/`) json = { id: formId, name: 'Diploma application', application_program_id: program, submission_id: receipt, fields: questions, layout: containers };
         else if (path === `/sis/forms/${formId}/submissions/`) {
             const input = JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json'));
             expect(req.headers()['x-csrf-token']).toBe('fictional-test-token'); posts.push(input);
             if (reject) { reject = false; return route.fulfill({ status: 422, json: { error: 'Please correct the highlighted fields.', errors: [{ field: 'goals', message: 'Review this answer before submitting.' }] } }); }
-            json = { status: 'submitted' };
+            json = { id: application, submission_id: receipt, status: 'submitted' };
         }
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -151,7 +153,7 @@ test('pending confirmation blocks duplicates and a failed request retains the sa
             await gate;
             return route.fulfill({ status: 503, json: { error: 'Fictional temporary outage. Please retry.' } });
         }
-        await route.fulfill({ json: { status: 'submitted' } });
+        await route.fulfill({ status: 201, json: { id: application, submission_id: receipt, status: 'submitted' } });
     });
     await page.getByRole('radio', { name: 'New student', exact: true }).check();
     await page.getByRole('textbox', { name: 'Your goals', exact: true }).fill('hello');
@@ -166,9 +168,10 @@ test('pending confirmation blocks duplicates and a failed request retains the sa
     await confirm.evaluate(button => button.dispatchEvent(new MouseEvent('click', { bubbles: true })));
     expect(posted).toHaveLength(1);
     release();
-    await expect(confirm).toBeEnabled();
+    const retry = page.getByRole('button', { name: 'Retry original submission', exact: true });
+    await expect(retry).toBeEnabled();
     await expect(page.locator('.application-answer-review')).toContainText('hello');
-    await confirm.click();
+    await retry.click();
     await expect(page.locator('#campus-service-content')).toContainText('has been submitted');
     expect(posted).toHaveLength(2);
     expect(posted[1]).toEqual(posted[0]);

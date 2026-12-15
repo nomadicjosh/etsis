@@ -6,6 +6,7 @@ namespace Application\Http\Controller;
 
 use Application\Http\FormInput;
 use Codefy\Framework\Http\BaseController;
+use Domain\Finance\Enum\AccountEntryAction;
 use Domain\Finance\Enum\EntryType;
 use Domain\Finance\Enum\PaymentMethod;
 use Domain\Finance\ValueObject\PaymentDetails;
@@ -21,6 +22,8 @@ use InvalidArgumentException;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
 use Qubus\Http\ServerRequest;
+
+use function Codefy\Framework\Helpers\trans;
 
 final class SisFinanceController extends BaseController
 {
@@ -133,14 +136,36 @@ final class SisFinanceController extends BaseController
         );
     }
 
-    public function commitPosting(ServerRequest $request, string $id): ResponseInterface
+    public function decisionReceipt(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
+    {
+        $input = FormInput::from($request);
+        $action = AccountEntryAction::tryFrom($input->text('purpose'));
+        if ($action === null) {
+            throw new ValidationException([[
+                'field' => 'purpose',
+                'message' => trans('Choose a reviewed account action.'),
+            ]]);
+        }
+        return new JsonResponse($this->reviews->decisionReceipt(
+            $action,
+            new AccountId($id),
+            $input->optionalId('source_operation_id'),
+            $input->bodyText('review_token'),
+        ));
+    }
+
+    public function commitPosting(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
     {
         return new JsonResponse(
             $this->reviews->commitPosting(new AccountId($id), FormInput::from($request)->bodyText("review_token")),
         );
     }
 
-    public function commitCorrection(ServerRequest $request, string $id, string $operation): ResponseInterface
+    public function commitCorrection(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $id,
+        string $operation,
+    ): ResponseInterface
     {
         return new JsonResponse(
             $this->reviews->commitCorrection(
@@ -183,7 +208,11 @@ final class SisFinanceController extends BaseController
         );
     }
 
-    public function commitPaymentDetails(ServerRequest $request, string $id, string $operation): ResponseInterface
+    public function commitPaymentDetails(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $id,
+        string $operation,
+    ): ResponseInterface
     {
         return new JsonResponse(
             $this->reviews->commitPaymentDetails(
@@ -207,7 +236,11 @@ final class SisFinanceController extends BaseController
         );
     }
 
-    public function commitReversal(ServerRequest $request, string $id, string $operation): ResponseInterface
+    public function commitReversal(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $id,
+        string $operation,
+    ): ResponseInterface
     {
         return new JsonResponse(
             $this->reviews->commitReversal(
@@ -232,7 +265,11 @@ final class SisFinanceController extends BaseController
         );
     }
 
-    public function commitChargeCredit(ServerRequest $request, string $id, string $operation): ResponseInterface
+    public function commitChargeCredit(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $id,
+        string $operation,
+    ): ResponseInterface
     {
         return new JsonResponse(
             $this->reviews->commitChargeCredit(
@@ -259,7 +296,11 @@ final class SisFinanceController extends BaseController
         );
     }
 
-    public function commitRefund(ServerRequest $request, string $id, string $operation): ResponseInterface
+    public function commitRefund(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $id,
+        string $operation,
+    ): ResponseInterface
     {
         return new JsonResponse(
             $this->reviews->commitRefund(

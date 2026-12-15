@@ -22,9 +22,40 @@ final class StudentRegistrationJourneySetup
         'sis:registration:policy', 'sis:registration:waitlist:bypass',
     ];
 
-    public static function create(SisFixture $sis, string $mode): array
-    {
-        StudentJourneyStaffSetup::grant($sis, self::DUTIES);
+    /** A real registration followed by fictional cancelled rows for the registration list boundary. */
+    public static function pagedRegistrations(
+        SisFixture $sis,
+        EntityId $student,
+        EntityId $section,
+        bool $active = false,
+    ): EntityId {
+        $first = $sis->service->register($student, $section, true)->id;
+        for ($index = 0; $index < 100; $index++) {
+            $sis->sql->insert('sis_enrollments', [
+                'id' => EntityId::generate()->value,
+                'student_id' => $student->value,
+                'section_id' => $sis->section(20, 0)->id->value,
+                'term_id' => $sis->term->value,
+                'status' => $active ? 'N' : 'C',
+                'registered_at' => '2026-08-10T12:00:00+00:00',
+                'status_at' => '2026-08-11T12:00:00+00:00',
+                'version' => 0,
+            ]);
+        }
+        return $first;
+    }
+
+    public static function create(
+        SisFixture $sis,
+        string $mode,
+        bool $withdrawal = false,
+        bool $planWaitlist = false,
+    ): array {
+        StudentJourneyStaffSetup::grant(
+            $sis,
+            in_array($mode, ['early-return', 'withdrawal-marks'], true)
+                ? [...self::DUTIES, 'sis:gradebook:manage'] : self::DUTIES,
+        );
         $sis->gradeScale([
             ['code' => 'W', 'min_score_milli' => 0, 'max_score_milli' => 49999,
                 'points_milli' => 0, 'passes' => false, 'counts_gpa' => false],
@@ -46,12 +77,20 @@ final class StudentRegistrationJourneySetup
         );
         $review = $bindings->review($section->id, $version, 'Fictional original course definition.');
         $bindings->commit($section->id, $review['review_token']);
-        if ($mode !== 'early-return') {
+        if ($mode !== 'early-return' || $withdrawal) {
             $sis->publishDropPolicy($sis->term, -1, new DropWindows([
                 ['through' => null, 'grade_code' => 'W'],
             ]));
         }
         $extra = [];
+        if ($planWaitlist) {
+            $other = $sis->section();
+            $version = $sis->publishCourse($other->courseId);
+            $review = $bindings->review($other->id, $version, 'Fictional second course definition.');
+            $bindings->commit($other->id, $review['review_token']);
+            $extra['planning_section'] = $other->id->value;
+            $extra['replacement_section_code'] = $other->code;
+        }
         if (in_array($mode, ['waitlist', 'batch'], true)) {
             $owner = $sis->user();
             $person = $sis->admissionsService()->createPerson($owner, 'Fictional', 'Seat Occupant');

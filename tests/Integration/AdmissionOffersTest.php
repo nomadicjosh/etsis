@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\ValidationException;
@@ -156,6 +157,11 @@ final class AdmissionOffersTest extends TestCase
             ['id' => $f->admissions->application($id)->personId->value]
         );
         self::assertNull($s->current($id, true)['offer']);
+        self::assertNull($f->decisionLedger()->ownerProgress(
+            $f->admissions->application($id),
+            $other,
+            new HistoryReadBudget(),
+        )['offer_status']);
         $f->access->actor = $original;
         $this->expectException(AccessDeniedException::class);
         $s->current($id, true);

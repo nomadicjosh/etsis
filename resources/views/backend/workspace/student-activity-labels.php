@@ -5,6 +5,12 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Activity decision reference'),
+    'receipt_find' => trans('Find activity receipt'),
+    'receipt_check' => trans('Check saved activity decision'),
+    'receipt_reading' => trans('Checking the recorded activity decision…'),
+    'receipt_help' => trans('Save this reference to check the decision later from Activity history.'),
+    'receipt_missing' => trans('The activity decision could not be confirmed. Check the reference or try again.'),
     'Unknown' => trans('Unknown'),
     'Active' => trans('Active'),
     'Inactive' => trans('Inactive'),

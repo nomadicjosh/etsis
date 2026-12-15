@@ -38,7 +38,7 @@ async function registration(page, delayed = false) {
         else if (path === '/sis/registration-batches/review/') {
             if (delayed) await pending;
             result = { operation_id: id(4), revision: 'fictional-review',
-                section: { code: 'MATH.101.A', course_code: 'MATH.101', course_title: 'College Algebra',
+                section: { id: id(1), code: 'MATH.101.A', course_code: 'MATH.101', course_title: 'College Algebra',
                     credits_milli: 3000, seats_remaining: 4, fee_minor: 1250, currency: 'USD', active: true,
                     prerequisite_courses: [], corequisite_courses: [] },
                 students: data.student_ids.map(selected => ({ ...students.find(student => student.id === selected),
@@ -191,5 +191,23 @@ test('denied hold reads offer no notes or mutation controls', async ({ page }) =
     await expect(page.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(page.getByRole('button', { name: 'Add staff note', exact: true, includeHidden: true })).toHaveCount(0);
     expect(state.calls.some(path => path.endsWith('/notes/'))).toBe(false);
+    expect(state.errors).toEqual([]);
+});
+
+test('a late batch review cannot restore a removed student or expose the earlier charges', async ({ page }) => {
+    const state = await registration(page, true);
+    const request = page.waitForRequest('**/registration-batches/review/');
+    const review = page.getByRole('button', { name: 'Review selected group', exact: true });
+    await review.click();
+    await request;
+    await page.getByRole('button', { name: /^Remove .*Alex Example/ }).press('Enter');
+    state.release();
+    await expect(page.locator('#drawer-error')).toContainText('did not match the selection');
+    await expect(page.locator('#drawer-body')).not.toContainText('Section fee');
+    await expect(page.getByRole('button', { name: /^Check directory privacy for / })).toHaveCount(0);
+    await review.click();
+    const roster = page.getByRole('region', { name: 'Reviewed registration group' });
+    await expect(roster).toContainText('Jamie Example');
+    await expect(roster).not.toContainText('Alex Example');
     expect(state.errors).toEqual([]);
 });

@@ -164,10 +164,12 @@ test('staff reviews receipt resending and editing the reason removes the confirm
         calls.push({ path, data }); let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/accounts/') result.items = [{ id: id(1), title: 'Fictional student', institutional_id: 'FICT.001', student_id: id(2), term_id: id(3), balance_minor: 1000, currency: 'USD' }];
-        else if (path === `/sis/accounts/${id(1)}/`) result = { id: id(1), balance_minor: 1000, currency: 'USD', entries: [] };
-        else if (path === `/sis/payment-activity/account/${id(1)}/`) result = { held_minor: 0, next_after: null, target: {kind:'account',id:id(1),channel:'staff',after:null}, items: [{ collection:'card', id: id(4), currency: 'USD', authorized_minor: 1000, capture_minor: 1000, received_minor: 1000,
+        else if (path === `/sis/accounts/${id(1)}/`) result = { id: id(1), student_id: id(2), term_id: id(3), balance_minor: 1000, currency: 'USD', entries: [] };
+        else if (path === `/sis/payment-activity/account/${id(1)}/`) result = { held_minor: 0, next_after: null, target: {kind:'account',id:id(1),student_id:id(2),channel:'staff',after:null}, items: [{ collection:'card', id: id(4), currency: 'USD', authorized_minor: 1000, capture_minor: 1000, received_minor: 1000,
             state: 'paid', origin: 'payer', can_retry: false, receipts: [{ id: id(5), role: 'payer', status: 'uncertain', version: 2 }] }] };
-        else if (path === `/sis/payment-receipts/${id(5)}/review/`) result = { role: 'payer', reason: data.reason, review_token: 'fictional-resend' };
+        else if (path === `/sis/payment-receipts/${id(5)}/review/`) result = { role: 'payer',
+            receipt_id: id(5), payment_id: id(4), attempt_id: id(6), version: data.version,
+            reason: data.reason, review_token: 'fictional-resend' };
         await route.fulfill({ json: result });
     });
     await page.goto('/admin/workspace/accounts/');

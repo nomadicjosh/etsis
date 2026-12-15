@@ -64,7 +64,13 @@ final readonly class EnrollmentHistoryService
             if ($this->access->requirePermission('sis:registration:manage')->value !== $actor->value) {
                 throw new AccessDeniedException(trans('The registration actor changed.'));
             }
-            return ["items" => $items, "next_after" => count($rows) > 20 ? $rows[19]["id"] : null];
+            return [
+                "student_id" => $student->value,
+                "after" => $after?->value,
+                "enrollment_id" => $enrollment?->value,
+                "items" => $items,
+                "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
+            ];
         });
     }
 }

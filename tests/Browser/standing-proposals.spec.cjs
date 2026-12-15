@@ -63,15 +63,30 @@ test('GPA proposal survives degree navigation, confirms a new period and exposes
     await page.getByRole('button', { name: 'Back to academic standing', exact: true }).click();
     await expect(page.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional reviewed GPA standing.');
     await expect(page.getByLabel('Effective from', { exact: true })).toHaveValue('2026-11-25');
+    await page.getByLabel('Effective from', { exact: true }).fill('2026-11-24');
+    await expect(page.getByText('This standing period starts before the GPA calculation.', { exact: false })).toBeVisible();
     await page.getByRole('button', { name: 'Review changes', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Standing effective from: 2026-11-24');
     await page.getByRole('button', { name: 'Confirm changes', exact: true }).click();
     expect(state.requests.find(r => r.path.endsWith('/standing/commit/')).data.proposal.token).toBe('fictional-proposal-proof');
     await page.getByRole('button', { name: 'Standing history', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Accepted GPA proposal evidence', exact: true })).toBeVisible();
+    await expect(page.locator('#drawer-body')).toContainText('Calculated using current records on: 2026-11-25');
+    await expect(page.locator('#drawer-body')).toContainText('Standing effective from: 2026-11-24');
     await expect(page.locator('#drawer-body')).toContainText('Policy scope was not recorded in this earlier decision.');
     await expect(page.locator('#drawer-body Good')).toHaveCount(0);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(state.errors).toEqual([]);
+});
+
+test('a GPA proposal for a different pursuit clears the draft before a standing period can be edited', async ({ page }) => {
+    const state = await fixture(page);
+    await standing(page);
+    state.damage = { stage: 'calculate', change: result => { result.pursuit_id = id(999); } };
+    await page.getByRole('button', { name: 'Propose from current GPA', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('Private');
+    await expect(page.getByLabel('Effective from', { exact: true })).toHaveCount(0);
+    expect(state.requests.some(r => r.path.endsWith('/standing/commit/'))).toBe(false);
 });
 
 test('a rejected standing review retains its proposal and can explicitly switch to manual review', async ({ page }) => {

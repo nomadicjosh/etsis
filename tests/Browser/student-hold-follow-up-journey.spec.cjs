@@ -13,9 +13,45 @@ async function blocked(state){const {page,ids}=state;await page.goto(`/portal/st
 
 test('unknown follow-up save recovers later office work without changing the hold, then separate clearance permits a new billed registration',async({page})=>{
     test.setTimeout(180000);const state=await setup(page),{office,ids,base,before,hold,registration}=state;expect(before).toMatchObject({persons:3,students:1,credits:1,balance_minor:10000});await open(state);await choice(state);const writes=[];let failRead=false;
-    await office.route(`**${base}`,async route=>{if(failRead){failRead=false;return route.fulfill({status:503,json:{error:'Fictional unavailable current work.'}});}await route.continue();});await office.route(`**${base}save/`,async route=>{writes.push(payload(route.request()));const response=await route.fetch();expect(response.status()).toBe(200);if(writes.length===1)return route.abort('failed');failRead=true;await route.fulfill({response});});await b(office,'Save follow-up').click();await expect(office.locator('#drawer-body')).toContainText('The follow-up save result is unknown');await save(state,ids.hold_staff,'2026-08-14');await b(office,'Compare current follow-up').click();await expect(office.getByRole('region',{name:'Current office follow-up',exact:true})).toContainText('2026-08-14');await b(office,'Use current source and keep my follow-up draft').click();await expect(input(office)).toHaveValue('2026-08-12');await b(office,'Save follow-up').click();await expect(office.getByRole('region',{name:'Acknowledged follow-up choice',exact:true})).toContainText('Fictional Follow-up Colleague');await expect(office.locator('#drawer-body')).toContainText('Office follow-up could not be read');expect(writes[1]).toMatchObject({office_id:ids.hold_office,work_revision:2,assigned_user_id:ids.hold_colleague,follow_up_on:'2026-08-12'});await b(office,'Retry follow-up read').click();await expect(input(office)).toHaveValue('2026-08-12');expect(writes).toHaveLength(2);await office.unroute(`**${base}save/`);await office.unroute(`**${base}`);expect(await facts(page)).toEqual(before);
+    await office.route(`**${base}`,async route=>{if(failRead){failRead=false;return route.fulfill({status:503,json:{error:'Fictional unavailable current work.'}});}await route.continue();});await office.route(`**${base}save/`,async route=>{writes.push(payload(route.request()));const response=await route.fetch();expect(response.status()).toBe(200);if(writes.length===1)return route.abort('failed');failRead=true;await route.fulfill({response});});await b(office,'Save follow-up').click();await expect(office.locator('#drawer-body')).toContainText('The follow-up save result is unknown');await save(state,ids.hold_staff,'2026-08-14');await b(office,'Compare current follow-up').click();await expect(office.getByRole('region',{name:'Current office follow-up',exact:true})).toContainText('2026-08-14');await b(office,'Use current source and keep my follow-up draft').click();await expect(input(office)).toHaveValue('2026-08-12');await b(office,'Save follow-up').click();await expect(office.getByRole('region',{name:'Acknowledged follow-up choice',exact:true})).toContainText('Fictional Follow-up Colleague');await expect(office.locator('#drawer-body')).toContainText('Office follow-up could not be read');expect(writes[1]).toMatchObject({office_id:ids.hold_office,work_revision:2,assigned_user_id:ids.hold_colleague,follow_up_on:'2026-08-12'});
+    const reloaded = office.waitForResponse(r => new URL(r.url()).pathname === base && r.request().method() === 'GET');
+    await b(office, 'Retry follow-up read').press('Enter');
+    const response = await reloaded;
+    expect(response.status()).toBe(200);
+    expect(await response.json()).toMatchObject({ assigned_user_id: ids.hold_colleague, follow_up_on: '2026-08-12' });
+    await expect(input(office)).toHaveValue('2026-08-12');
+    expect(writes).toHaveLength(2);await office.unroute(`**${base}save/`);await office.unroute(`**${base}`);expect(await facts(page)).toEqual(before);
     const record=await json(office,`/sis/restrictions/${hold}/`);for(const key of ['id','person_id','code','severity','starts_on','ends_on','blocks_staff','state','revision','office_id'])expect(record[key]).toEqual(state.record[key]);await blocked(state);expect(await json(office,`/sis/restrictions/${state.hold}/notes/`,{})).toEqual(state.notes);expect(await facts(page)).toEqual(before);await b(office,'Clear follow-up').click();await b(office,'Save follow-up').click();await expect(office.getByRole('heading',{name:'Office follow-up saved.',exact:true})).toBeVisible();expect(await json(office,base)).toMatchObject({assigned_user_id:null,follow_up_on:null});await blocked(state);expect(await json(office,`/sis/restrictions/${state.hold}/notes/`,{})).toEqual(state.notes);expect(await facts(page)).toEqual(before);
-    await b(office,'Back to restriction').click();await b(office,'Set or shorten end date').click();await office.getByLabel('Ends on',{exact:false}).fill('2026-08-09');await office.getByLabel('Reason for ending the hold',{exact:false}).fill('Fictional separately authorized hold clearance.');await b(office,'Save restriction end date').click();await expect(office.locator('#drawer-body')).toContainText('ended');await register(page,ids.next_section);const later=await facts(page);expect(later).toMatchObject({persons:3,students:1,credits:2,enrollment_id:before.enrollment_id,credit_id:before.credit_id,balance_minor:17500});expect(await json(page,'/portal/api/register/',registration.command,{})).toEqual(registration.receipt);expect(await facts(page)).toEqual(later);expect((await page.request.get(base)).status()).toBe(403);expect((await office.request.post(base+'save/',{form:{_workspace_json:'{}'}})).status()).toBe(403);expect(state.errors).toEqual([]);
+    await b(page, 'Review & register').click();
+    const dialog = page.getByRole('dialog');
+    const confirm = dialog.getByRole('button', { name: 'Confirm registration', exact: true });
+    const refresh = dialog.getByRole('button', { name: 'Refresh review', exact: true });
+    const checks = dialog.locator('details[data-checks-attention]');
+    await checks.getByText('Registration checks', { exact: true }).press('Enter');
+    await expect(checks).toContainText('An active restriction prevents registration.');
+    await expect(confirm).toBeDisabled();
+    await refresh.press('Enter');
+    await expect(dialog).toContainText('Review refreshed. Registration still needs attention.');
+    await expect(checks).toHaveAttribute('open', '');
+    await expect(dialog).not.toContainText('Fictional private follow-up hold evidence.');
+
+    await b(office, 'Back to restriction').click();
+    await b(office, 'Set or shorten end date').click();
+    await office.getByLabel('Ends on', { exact: false }).fill('2026-08-09');
+    await office.getByLabel('Reason for ending the hold', { exact: false }).fill('Fictional separately authorized hold clearance.');
+    await b(office, 'Save restriction end date').click();
+    await expect(office.locator('#drawer-body')).toContainText('ended');
+    await expect(confirm).toBeDisabled();
+    await refresh.press('Enter');
+    await expect(dialog).toContainText('Review refreshed. Check the updated details before confirming registration.');
+    await expect(checks).toHaveAttribute('open', '');
+    await expect(checks).toContainText('Registration restrictions: Passed');
+    expect((await facts(page)).balance_minor).toBe(before.balance_minor);
+    const accepted = page.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/register/');
+    await confirm.press('Enter');
+    expect((await accepted).status()).toBe(200);
+    await expect(dialog).toBeHidden();
+    const later=await facts(page);expect(later).toMatchObject({persons:3,students:1,credits:2,enrollment_id:before.enrollment_id,credit_id:before.credit_id,balance_minor:17500});expect(await json(page,'/portal/api/register/',registration.command,{})).toEqual(registration.receipt);expect(await facts(page)).toEqual(later);expect((await page.request.get(base)).status()).toBe(403);expect((await office.request.post(base+'save/',{form:{_workspace_json:'{}'}})).status()).toBe(403);expect(state.errors).toEqual([]);
 });
 
 test('stale office work preserves the draft, actual duty loss retires an accepted read, and an ineligible colleague requires explicit replacement',async({page})=>{

@@ -78,7 +78,7 @@ final class CampusGradeReadOwnershipTest extends TestCase
         $sis = $f->sis;
         $student = $sis->student();
         $section = $sis->section(faculty: $sis->access->actor);
-        $sis->service->register($student->id, $section->id);
+        $enrollment = $sis->service->register($student->id, $section->id)->id;
         $gradebook = $sis->gradebook();
         $assignment = new \Domain\Gradebook\Assignment(
             EntityId::generate(),
@@ -93,6 +93,16 @@ final class CampusGradeReadOwnershipTest extends TestCase
         $actual = $f->service->sectionCoursework($section->id);
         self::assertSame($section->id->value, $actual['section_id']);
         self::assertSame(800, $actual['items'][0]['earned_hundredths']);
+        self::assertSame($enrollment->value, $actual['enrollment_id']);
+        $registration = $f->service->sectionCoursework($section->id, $enrollment);
+        self::assertSame($enrollment->value, $registration['enrollment_id']);
+        $overview = $f->service->gradebookOverview($student->id, $section->id, $enrollment);
+        self::assertSame($enrollment->value, $overview['enrollment_id']);
+        self::assertSame($student->id->value, $overview['student_id']);
+        self::assertSame($section->id->value, $overview['section_id']);
+        self::assertSame($actual['items'], $overview['items']);
+        self::assertSame($actual['summary'], $overview['summary']);
+        self::assertArrayNotHasKey('grade_policy_context', $overview['summary']);
         self::assertSame(8000, $actual['summary']['percent_hundredths']);
         foreach (['institutional_id', 'assignment_id', 'student_id', 'version'] as $private) {
             self::assertArrayNotHasKey($private, $actual['items'][0]);
@@ -101,6 +111,40 @@ final class CampusGradeReadOwnershipTest extends TestCase
         $sis->drops->drop($student->id, $section->id);
         $this->expectException(AccessDeniedException::class);
         $f->service->sectionCoursework($section->id);
+    }
+
+    public function testWithdrawalClosesBothStudentScoreReadsForTheSameAttempt(): void
+    {
+        require_once dirname(__DIR__) . '/Support/CampusFixture.php';
+        $fixture = new CampusFixture();
+        $sis = $fixture->sis;
+        $student = $sis->student()->id;
+        $section = $sis->section()->id;
+        $enrollment = $sis->service->register($student, $section)->id;
+        $sis->gradeScale([[
+            'code' => 'W', 'min_score_milli' => 0, 'max_score_milli' => 100000,
+            'points_milli' => 0, 'passes' => false, 'counts_gpa' => false,
+        ]]);
+        $sis->publishDropPolicy($sis->term, -1, new \Domain\Registration\ValueObject\DropWindows([
+            ['through' => null, 'grade_code' => 'W'],
+        ]));
+        $sis->clock->time = new \DateTimeImmutable('2026-08-20T10:00:00-07:00');
+        $sis->drops->drop($student, $section);
+        self::assertSame('W', $sis->registration->enrollment($student, $section)->status->value);
+        $before = EventStoreFixture::historyDigest($sis->sql);
+        $courseworkReads = [
+            fn() => $fixture->service->gradebookOverview($student, $section, $enrollment),
+            fn() => $fixture->service->sectionCoursework($section, $enrollment),
+            fn() => $fixture->service->scores($student, $section),
+        ];
+        foreach ($courseworkReads as $read) {
+            try {
+                $read();
+                self::fail('A withdrawn enrollment exposed student coursework.');
+            } catch (AccessDeniedException) {
+                self::assertSame($before, EventStoreFixture::historyDigest($sis->sql));
+            }
+        }
     }
 
     public function testSectionCourseworkChecksTheSameEnrollmentBeforeReturningScores(): void

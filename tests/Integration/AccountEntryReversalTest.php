@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\Enum\AccountEntryAction;
 use Domain\Finance\Enum\EntryType;
 use Domain\Finance\Enum\PaymentMethod;
 use Domain\Finance\Service\AccountEntryReviewService;
@@ -94,6 +95,10 @@ final class AccountEntryReversalTest extends TestCase
             self::assertSame($type->value, $review["type"]);
             self::assertSame(1000, $review["amount_minor"]);
             $result = $service->commitReversal($id, $source, $review["review_token"]);
+            self::assertSame(
+                $result,
+                $service->decisionReceipt(AccountEntryAction::Reversal, $id, $source, $review["review_token"]),
+            );
             self::assertSame(
                 [
                     "status" => "reversed",

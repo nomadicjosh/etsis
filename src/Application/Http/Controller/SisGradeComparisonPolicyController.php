@@ -31,6 +31,12 @@ final readonly class SisGradeComparisonPolicyController
             ),
         );
     }
+
+    public function receipt(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(FormInput::from($request)->id('publication_id')));
+    }
+
     public function publish(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);

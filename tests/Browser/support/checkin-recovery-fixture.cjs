@@ -44,10 +44,11 @@ async function fixture(page, action = 'record', owner = false, selected = false)
                         else { const item = [...s.items, ...s.older].find(item => item.id === body.checkin_id); item.version++;
                             if (body.action === 'respond') { item.status = 'responded'; item.response = body.message; item.responded_at = '2026-12-05T10:00:00Z'; }
                             else { item.status = body.action === 'close' ? 'closed' : 'cancelled'; item.resolution = body.message; item.resolved_at = '2026-12-05T10:00:00Z'; } }
-                        s.receipts[intent] = { id: body.checkin_id };
+                        const {id, status, version} = [...s.items, ...s.older].find(item => item.id === body.checkin_id);
+                    s.receipts[intent] = { id, status, version };
                     }
                     if (s.lost) { s.lost = false; throw Object.assign(new Error('Fictional lost accepted reply.'), { status: 503 }); }
-                    return s.receipts[intent];
+                    return { ...s.receipts[intent], ...s.replyOverride };
                 }
                 const rows = body.checkin_id ? s.items.filter(item => item.id === body.checkin_id)
                     : (body.after ? s.older : s.items).filter(item => ['closed', 'cancelled'].includes(item.status) === body.finished);
@@ -55,8 +56,8 @@ async function fixture(page, action = 'record', owner = false, selected = false)
                     if (owner) { delete copy.private_note; delete copy.owner_changed; }
                     if (s.leakPrivate) copy.private_note = 'Fictional unverified private note.';
                     return s.mismatch ? { ...copy, id: 'another-checkin' } : copy; });
-                return { items, new_id: s.newId, can_record: s.canRecord, next_after: body.after ? null : 'older', today: '2026-12-05' };
-            } }).mount(document.getElementById('checkins'), '/fictional/checkins/', { owner, portal: owner, selectedCheckIn: selected ? 'original' : null });
+                return { student_id: s.foreignStudent ? 'other' : 'student', pursuit_id: s.foreignPursuit ? 'other' : 'pursuit', items, new_id: s.newId, can_record: s.canRecord, next_after: body.after ? null : 'older', today: '2026-12-05' };
+            } }).mount(document.getElementById('checkins'), '/fictional/checkins/', { student: 'student', pursuit: 'pursuit', owner, portal: owner, selectedCheckIn: selected ? 'original' : null });
         if (!owner) bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('record-drawer')).show();
         window.checkinEditor = mount();
     }, { action, owner, selected });

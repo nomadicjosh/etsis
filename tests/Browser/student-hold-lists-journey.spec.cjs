@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const { start, facts, post } = require('./student-workflows-helpers.cjs');
+const { recordAction } = require('./support/workspace-actions.cjs');
 const staff = { 'X-Fictional-Staff': '1' };
 const b = (page, name) => page.getByRole('button', { name, exact: true });
 const payload = (request) =>
@@ -388,5 +389,60 @@ test('genuine hold-duty loss clears a student parent and superseded office resul
         await json(page, '/portal/api/register/', registration.command, {}),
     ).toEqual(registration.receipt);
     expect(await facts(page)).toEqual(final);
+    expect(state.errors).toEqual([]);
+});
+
+test('office holds load just the selected directory notice and retain the worklist return through history', async ({ page }) => {
+    test.setTimeout(150000);
+    const state = await setup(page);
+    const { office, ids } = state;
+    await place(state, 'FICTIONAL.PRIVACY');
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    const before = await facts(page);
+    const reads = [];
+    office.on('request', r => {
+        const path = new URL(r.url()).pathname;
+        if (path.endsWith('/directory-privacy/')) reads.push(path);
+    });
+    await queue(state);
+    const row = officeTable(office).getByRole('row').filter({ hasText: 'FICTIONAL.PRIVACY' });
+    const check = row.getByRole('button', { name: /^Check directory privacy for / });
+    await expect(check).toBeVisible();
+    expect(reads).toEqual([]);
+    const notice = office.getByRole('region', { name: 'Student directory privacy', exact: true });
+    const restricted = () => expect(notice).toContainText('FERPA directory restriction recorded');
+    await check.press('Enter');
+    await restricted();
+    await b(office, 'Close privacy notice').press('Enter');
+    await expect(check).toBeFocused();
+    await check.press('Enter');
+    await restricted();
+    await b(office, 'Refresh hold page').click();
+    await expect(notice).toHaveCount(0);
+    const review = row.getByRole('button', { name: 'Review hold', exact: true });
+    await review.press('Enter');
+    await restricted();
+    await recordAction(office, 'Review hold history');
+    await restricted();
+    await b(office, 'Back to restriction').click();
+    await restricted();
+    for (const name of ['Add staff note', 'Follow-up & assignment', 'Set or shorten end date', 'Hand off to another office']) {
+        await recordAction(office, name);
+        await expect(b(office, 'Back to restriction')).toBeVisible();
+        await restricted();
+        await b(office, 'Back to restriction').click();
+        await expect(b(office, 'Back to holds')).toBeVisible();
+        await restricted();
+    }
+    await b(office, 'Back to holds').click();
+    await expect(review).toBeFocused();
+    await expect(notice).toHaveCount(0);
+    expect(reads).toEqual(Array(13).fill('/sis/students/' + ids.student + '/directory-privacy/'));
+    expect(await facts(page)).toEqual(before);
     expect(state.errors).toEqual([]);
 });

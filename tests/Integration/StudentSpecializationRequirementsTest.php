@@ -74,6 +74,12 @@ final class StudentSpecializationRequirementsTest extends TestCase
         $review = $f->review();
         $choice = new EntityId($f->choices['DATA']['id']);
         $first = $f->service->assignRequirements($f->student, $f->assignment, $choice, $review['review_token']);
+        $id = new EntityId($first['operation_id']);
+        $original = $f->service->receipt($f->student, $f->assignment, $id);
+        self::assertSame('requirements', $original['kind']);
+        self::assertSame($review['requirements']['version_id'], $original['requirements_version_id']);
+        self::assertSame($choice->value, $original['specialization_id']);
+        self::assertArrayNotHasKey('reason', $original);
         $f->assign('DATA', $f->publish());
         $f->select([]);
         $s = $f->r->sis;
@@ -85,6 +91,10 @@ final class StudentSpecializationRequirementsTest extends TestCase
         $s->clock->time = $s->clock->time->modify('+1 day');
         $before = $s->sql->rows('sis_history_events');
         self::assertSame($first, $f->service->assignRequirements($f->student, $f->assignment, $choice, $review['review_token']));
+        $closed = $f->service->view($f->student, $f->assignment);
+        self::assertFalse($closed['can_manage']);
+        self::assertTrue($closed['can_check_receipts']);
+        self::assertSame($original, $f->service->receipt($f->student, $f->assignment, $id));
         self::assertNull($this->read($f)['selection']);
         self::assertSame($before, $s->sql->rows('sis_history_events'));
     }

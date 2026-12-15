@@ -104,8 +104,29 @@ final class RemovedAttemptArchiveTest extends TestCase
         self::assertSame(4500, $saved['registered_milli']);
         self::assertSame($saved, $confirm());
         self::assertSame($saved, $corrections->receipt($student, $section, $enrollment, $operation));
+        self::assertSame($saved, $corrections->findReceipt($student, $operation));
+        $actor = $sis->access->actor;
+        $otherActor = $sis->user();
+        $unrelated = [
+            [$student, $dropOperation, $actor],
+            [EntityId::generate(), $operation, $actor],
+            [$student, $operation, $otherActor],
+        ];
+        foreach ($unrelated as [$target, $reference, $reader]) {
+            $sis->access->actor = $reader;
+            try {
+                $corrections->findReceipt($target, $reference);
+                self::fail('An unrelated reference or actor disclosed a private correction.');
+            } catch (RecordNotFoundException) {
+                self::assertCount(2, $sis->sql->rows('sis_audit', [
+                    'action' => 'registration.archived_credits_receipt_read',
+                ]));
+            } finally {
+                $sis->access->actor = $actor;
+            }
+        }
         $receiptReads = $sis->sql->rows('sis_audit', ['action' => 'registration.archived_credits_receipt_read']);
-        self::assertSame([$enrollment->value], array_column($receiptReads, 'subject_id'));
+        self::assertSame(array_fill(0, 2, $enrollment->value), array_column($receiptReads, 'subject_id'));
         $next = $corrections->review($student, $section, $enrollment, 1, 4200, $reason);
         $nextReceipt = $corrections->confirm(
             $student,
@@ -117,6 +138,24 @@ final class RemovedAttemptArchiveTest extends TestCase
             $reason,
             $next['review_token'],
         );
+        $comparison = $corrections->compare($student, $section, $enrollment, $replacement->id);
+        self::assertSame(3000, $comparison['registered_milli_at_removal']);
+        self::assertSame(4200, $comparison['archived_registered_milli']);
+        self::assertSame(3000, $comparison['later_original_milli']);
+        self::assertSame(3000, $comparison['later_registered_milli']);
+        self::assertSame(0, $comparison['later_completed_milli']);
+        self::assertSame($replacement->id->value, $comparison['later_enrollment_id']);
+        self::assertArrayNotHasKey('reason', $comparison);
+        foreach ([$enrollment, EntityId::generate()] as $unrelatedEnrollment) {
+            try {
+                $corrections->compare($student, $section, $enrollment, $unrelatedEnrollment);
+                self::fail('An unrelated reference was treated as a later registration.');
+            } catch (RecordNotFoundException) {
+                self::assertCount(1, $sis->sql->rows('sis_audit', [
+                    'action' => 'registration.archived_credits_compared',
+                ]));
+            }
+        }
         self::assertSame(4500, $nextReceipt['previous_registered_milli']);
         self::assertSame($saved, $confirm());
         self::assertSame($before, array_map($sis->sql->rows(...), $tables));
@@ -194,6 +233,82 @@ final class RemovedAttemptArchiveTest extends TestCase
         self::assertSame($saved, $corrections->receipt($student, $section, $enrollment, $operation));
     }
 
+    public function testComparisonsRequireMatchingStudentSectionAndRecordType(): void
+    {
+        $sis = $this->fixture();
+        $student = $sis->student()->id;
+        $section = $sis->section()->id;
+        $original = $sis->service->register($student, $section)->id;
+        $sis->service->drop($student, $section);
+        $removed = $sis->service->register($student, $section)->id;
+        $sis->service->drop($student, $section);
+        $person = $sis->student()->id;
+        $offering = $sis->section()->id;
+        $otherStudent = $sis->service->register($person, $section)->id;
+        $otherSection = $sis->service->register($student, $offering)->id;
+        $sis->service->drop($person, $section);
+        $sis->service->drop($student, $offering);
+        $service = $this->corrections($sis);
+        $pairs = [[$removed, false], [$otherStudent, false], [$otherSection, false]];
+        foreach ([...$pairs, [$otherStudent, true], [$otherSection, true]] as [$other, $removedRecord]) {
+            try {
+                $service->compare($student, $section, $original, $other, $removedRecord);
+                self::fail('An unrelated or incorrectly classified registration was returned.');
+            } catch (RecordNotFoundException) {
+                self::assertSame([], $sis->sql->rows('sis_audit', [
+                    'action' => 'registration.archived_credits_compared',
+                ]));
+            }
+        }
+    }
+
+    public function testTwoCorrectionsOnSeparateEarlyRemovalsStayInVerifiedSeatOrder(): void
+    {
+        $sis = $this->fixture();
+        $student = $sis->student()->id;
+        $section = $sis->section()->id;
+        $service = $this->corrections($sis);
+        $ids = [];
+        foreach ([4200, 2500] as $milli) {
+            $id = $sis->service->register($student, $section)->id;
+            $ids[] = $id;
+            $sis->service->drop($student, $section);
+            $reason = 'Fictional evidence specific to this removed registration.';
+            $review = $service->review($student, $section, $id, 0, $milli, $reason);
+            $service->confirm(
+                $student,
+                $section,
+                $id,
+                new EntityId($review['operation_id']),
+                0,
+                $milli,
+                $reason,
+                $review['review_token'],
+            );
+        }
+        [$first, $second] = $ids;
+        $current = $sis->service->register($student, $section)->id;
+        $before = $sis->sql->rows('sis_history_events');
+        $comparison = $service->compare($student, $section, $first, $second, true);
+        self::assertSame(4200, $comparison['archived_registered_milli']);
+        self::assertSame(2500, $comparison['later_archive']['archived_registered_milli']);
+        self::assertSame(3000, $comparison['later_archive']['registered_milli_at_removal']);
+        self::assertSame($second->value, $comparison['later_archive']['enrollment_id']);
+        self::assertArrayNotHasKey('later_completed_milli', $comparison);
+        self::assertStringNotContainsString($reason, json_encode($comparison, JSON_THROW_ON_ERROR));
+        foreach ([[$first, $current], [$second, $first], [$first, $first]] as [$source, $later]) {
+            try {
+                $service->compare($student, $section, $source, $later, true);
+                self::fail('An unverified pair of early removals was compared.');
+            } catch (RecordNotFoundException) {
+                self::assertCount(2, $sis->sql->rows('sis_audit', [
+                    'action' => 'registration.archived_credits_compared',
+                ]));
+            }
+        }
+        self::assertSame($before, $sis->sql->rows('sis_history_events'));
+    }
+
     public function testFailedAuditLeavesNoArchiveAndACompetingReviewBecomesStale(): void
     {
         $sis = $this->fixture();
@@ -251,6 +366,7 @@ final class RemovedAttemptArchiveTest extends TestCase
         $operation = new EntityId($review['operation_id']);
         $beforeFailedReads = array_map($sis->sql->rows(...), $tables);
         $reads = [
+            fn () => $broken->findReceipt($student, $operation),
             fn () => $broken->receipt($student, $section, $enrollment, $operation),
             fn () => $broken->history($student, $section, $enrollment),
         ];
@@ -273,7 +389,13 @@ final class RemovedAttemptArchiveTest extends TestCase
             },
         );
         $unavailable = $this->corrections($sis, $actorChange);
+        $later = $sis->service->register($student, $section)->id;
+        $sis->service->drop($student, $section);
+        $active = $sis->service->register($student, $section)->id;
         $readsAfterActorChange = [
+            fn () => $unavailable->compare($student, $section, $enrollment, $active),
+            fn () => $unavailable->compare($student, $section, $enrollment, $later, true),
+            fn () => $unavailable->findReceipt($student, $operation),
             fn () => $unavailable->receipt($student, $section, $enrollment, $operation),
             fn () => $unavailable->history($student, $section, $enrollment),
         ];
@@ -425,11 +547,13 @@ final class RemovedAttemptArchiveTest extends TestCase
 
     private function corrections(SisFixture $sis, ?AuditTrail $audit = null): RemovedAttemptCorrectionService
     {
+        $history = EventStoreFixture::history($sis->connection->queryBuilder());
         return new RemovedAttemptCorrectionService(
             $sis->academicCredits(),
             $sis->enrollmentLedger(),
             new SqlAcademicCreditRepository($sis->sql),
-            EventStoreFixture::history($sis->connection->queryBuilder()),
+            $history,
+            $history,
             $sis->access,
             $sis->transactions,
             $audit ?? $sis->audit,

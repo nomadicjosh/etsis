@@ -24,6 +24,7 @@ use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\HistoryReadLimitException;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -92,6 +93,114 @@ final readonly class ProfileLedger
     ): ?EmergencyContacts {
         return $this->load($person, $operation, $actor, $intent)['emergency_receipt'];
     }
+    public function profileCorrection(
+        Person $person,
+        EntityId $actor,
+        int $version,
+        ?string $intent = null,
+        bool $identification = false,
+    ): ?array {
+        $selected = null;
+        $prior = null;
+        $observe = static function (StoredEvent $stored) use ($version, $identification, &$selected, &$prior): void {
+            if (!$stored->event instanceof PersonProfileWasRecorded) {
+                return;
+            }
+            $identity = $stored->event->payload()['facts']['identity_version'];
+            $changed = $prior !== null && $prior !== $identity;
+            $prior = $identity;
+            if ($identification === $changed && ($changed ? $identity : $stored->event->playhead()) === $version) {
+                $selected = $stored;
+            }
+        };
+        $this->load($person->id, observe: $observe)['root']->verifyPerson($person);
+        if (
+            $selected?->context->actor?->value !== $actor->value
+            || (!$identification && $selected->context->reason === null)
+        ) {
+            return null;
+        }
+        $payload = $selected->event->payload();
+        $operation = self::operation($person->id, $actor, $payload['intent']);
+        if (
+            $payload['provenance'] !== 'changed' || $payload['operation_id'] !== $operation->value
+            || $payload['facts']['owner_user_id'] !== $person->ownerUserId?->value
+            || ($intent !== null && !hash_equals($payload['intent'], $intent))
+        ) {
+            return null;
+        }
+        if ($selected->operation?->value !== $operation->value || $this->history->verifyOperation($operation) !== 1) {
+            throw new CorruptHistoryException();
+        }
+        return [
+            'person_id' => $person->id->value,
+            'area' => $identification ? 'institutional_id' : 'profile',
+            'version' => $version,
+            'recorded_at' => $selected->recordedAt->format(DATE_ATOM),
+        ];
+    }
+
+    public function contactChange(
+        Person $person,
+        EntityId $actor,
+        string $area,
+        int $version,
+        ?ContactDetails $contact,
+        ?AddressBook $addresses,
+        ?EmergencyContacts $emergency,
+        ?string $intent = null,
+    ): ?array {
+        $type = match ($area) {
+            'contact' => PersonContactWasRecorded::class,
+            'addresses' => PersonAddressesWereRecorded::class,
+            'emergency' => PersonEmergencyContactsWereRecorded::class,
+        };
+        $selected = null;
+        $observe = static function (StoredEvent $stored) use ($type, $version, &$selected): void {
+            if ($stored->event instanceof $type && $stored->event->payload()['facts']['version'] === $version) {
+                if ($selected !== null) {
+                    throw new CorruptHistoryException();
+                }
+                $selected = $stored;
+            }
+        };
+        $root = $this->load($person->id, observe: $observe)['root'];
+        if ($area === 'emergency') {
+            $this->checkEmergency($root, $person, $emergency);
+        } else {
+            $this->checkContact($root, $person, $contact);
+            $this->checkAddresses($root, $addresses);
+        }
+        if ($selected?->context->actor?->value !== $actor->value) {
+            return null;
+        }
+        $payload = $selected->event->payload();
+        if ($intent !== null && !hash_equals($payload['intent'], $intent)) {
+            return null;
+        }
+        $operation = DerivedIdentity::from(
+            $person->id,
+            'person.' . $area . ':' . $actor->value . ':' . $payload['intent']
+        );
+        // Observations and mailing-source retirement belong to another operation.
+        if ($payload['operation_id'] !== $operation->value) {
+            return null;
+        }
+        if (
+            $selected->operation?->value !== $operation->value ||
+            $selected->context->correlation?->value !== $operation->value ||
+            $this->history->verifyOperation($operation) !== 1
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return [
+            'person_id' => $person->id->value,
+            'area' => $area,
+            'version' => $version,
+            'recorded_at' => $selected->recordedAt->format(DATE_ATOM),
+        ];
+    }
+
     public function verifyEmergency(Person $person, ?EmergencyContacts $current): void
     {
         $this->checkEmergency($this->load($person->id)['root'], $person, $current);
@@ -135,6 +244,66 @@ final readonly class ProfileLedger
     ): ?EducationBackground {
         return $this->load($person, $operation, $actor, $intent)['education_receipt'];
     }
+    public function educationDecision(
+        Person $person,
+        ?EducationBackground $current,
+        EntityId $actor,
+        int $version,
+        bool $staff,
+        ?string $expectedIntent = null,
+    ): ?array {
+        $selected = null;
+        $observe = static function (StoredEvent $stored) use ($version, &$selected): void {
+            if (!$stored->event instanceof PersonEducationWasRecorded) {
+                return;
+            }
+            if ($stored->event->payload()['facts']['version'] === $version) {
+                if ($selected !== null) {
+                    throw new CorruptHistoryException();
+                }
+                $selected = $stored;
+            }
+        };
+        $this->checkEducation($this->load($person->id, observe: $observe)['root'], $person, $current);
+        if ($selected?->context->actor?->value !== $actor->value) {
+            return null;
+        }
+        $payload = $selected->event->payload();
+        $input = null;
+        if ($payload['action'] === 'details_updated') {
+            // The original instruction excludes any retained feedback on unchanged institutions.
+            $entries = array_map(
+                static fn (array $entry): array => array_intersect_key($entry, array_flip(EducationBackground::FIELDS)),
+                $payload['facts']['entries']
+            );
+            $input = EducationBackground::fromInput($entries, $version);
+        } elseif (!$staff) {
+            return null;
+        }
+        $intent = self::intent([
+            $version - 1, $input?->facts(), $payload['action'], $payload['entry_key'], $payload['reason'], $staff,
+        ]);
+        if (
+            !hash_equals($payload['intent'], $intent) ||
+            ($expectedIntent !== null && !hash_equals($expectedIntent, $intent))
+        ) {
+            return null;
+        }
+        $operation = DerivedIdentity::from($person->id, 'person.education:' . $actor->value . ':' . $intent);
+        if (
+            $payload['operation_id'] !== $operation->value || $selected->operation?->value !== $operation->value ||
+            $selected->context->correlation?->value !== $operation->value ||
+            $this->history->verifyOperation($operation) !== 1
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return [
+            'version' => $version,
+            'action' => $payload['action'],
+            'recorded_at' => $selected->recordedAt->format(DATE_ATOM),
+        ];
+    }
+
     public function verifyEducation(Person $person, ?EducationBackground $current): void
     {
         $this->checkEducation($this->load($person->id)['root'], $person, $current);
@@ -413,7 +582,8 @@ final readonly class ProfileLedger
         ?EntityId $operation = null,
         ?EntityId $actor = null,
         ?string $intent = null,
-        ?HistoryReadBudget $budget = null
+        ?HistoryReadBudget $budget = null,
+        ?callable $observe = null,
     ): array {
         $budget ??= new HistoryReadBudget();
         $root = ProfileHistory::root(new PersonProfileId($id->value));
@@ -431,6 +601,9 @@ final readonly class ProfileLedger
                     throw new HistoryReadLimitException();
                 }
                 $root->acceptRecorded($stored);
+                if ($observe !== null) {
+                    $observe($stored);
+                }
                 $p = $stored->event->payload();
                 if ($p['operation_id'] === $operation?->value) {
                     if ($stored->context->actor?->value !== $actor?->value || $p['intent'] !== $intent) {

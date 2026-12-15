@@ -98,7 +98,10 @@ final readonly class CombinedAllocationEvaluator
         $this->coverage->review($problem, $result);
         $competition =
         $result->outcome === AllocationOutcome::Infeasible
-        ? $this->gaps->competition($problem)
+        ? $this->gaps->competition(
+            $problem,
+            reproduceFourGroupLimit: $components[0]['effective']['reproduce_four_group_limit'] ?? false,
+        )
         : ["conflicts" => [], "more_conflicts" => false];
         $byComponent = [];
         foreach ($result->placements as $placement) {

@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { Element, walk } = require('./support/elements.cjs');
 const source = fs.readFileSync('public/assets/js/workspace-people.js', 'utf8');
 const start = source.indexOf('    async function reviewState(');
-const end = source.indexOf('    async function decisionHistory(', start);
+const end = source.indexOf('    function decisionHistory(', start);
 assert.ok(start >= 0 && end > start);
 async function fixture(withdraw = true, callback = null) {
     let body; const tasks = [], calls = [], errors = [], reopened = [];
@@ -33,6 +33,7 @@ async function fixture(withdraw = true, callback = null) {
                 previous_status: withdraw ? 'submitted' : 'withdrawn', status: withdraw ? 'withdrawn' : 'submitted',
                 effective_on: '2026-11-17', review_token: 'fictional-sealed-review' };
         } };
+    require('./support/admission-recovery.cjs')(context.window);
     vm.runInNewContext(source.slice(start, end) + '\nwindow.start = reviewState;', context, { timeout: 500 });
     await context.window.start({ id: 'application' }, withdraw);
     return { calls, errors, reopened, body: () => body, flush: async () => { await Promise.all([...tasks]); },
@@ -51,8 +52,9 @@ for (const withdraw of [true, false]) test(`${withdraw ? 'withdrawal' : 'return 
     f.button('Revise change').attributes.onclick(); await f.flush();
     assert.equal(f.form().elements.reason.value, 'Fictional private reason.');
     f.form().events.submit({ preventDefault() {} }); await f.flush();
-    f.button(withdraw ? 'Confirm withdrawal' : 'Confirm return to review').attributes.onclick(); await f.flush();
-    const committed = f.calls.at(-1);
+    f.button(withdraw ? 'Confirm withdrawal' : 'Confirm return to review').events.click(); await f.flush();
+    assert.equal(f.calls.at(-1)[0], '/sis/applications/application/review/');
+    const committed = f.calls.at(-2);
     assert.equal(committed[0], '/sis/applications/application/review-state/commit/');
     assert.deepEqual(JSON.parse(JSON.stringify(committed[2])), { review_token: 'fictional-sealed-review' });
     assert.deepEqual(f.reopened, ['application']); assert.deepEqual(f.errors, []);

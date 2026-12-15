@@ -15,8 +15,8 @@ async function json(page, path, data, headers = staff, status = 200) {
     expect(response.status(), path).toBe(status); expect(response.headers()['cache-control']).toContain('no-store');
     expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
 }
-async function setup(page) {
-    const ids = await start(page, '?degree_exceptions=1&substitutions=1');
+async function setup(page, includeReplacement = true, gradeFloor = false) {
+    const ids = await start(page, '?degree_exceptions=1&substitutions=1' + (gradeFloor ? '&substitute_grade_floor=1' : ''));
     await page.goto('/portal/student/profile/');
     const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
     await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
@@ -29,25 +29,32 @@ async function setup(page) {
     const assignment = await json(office, base + 'degree-requirements/review/', { template_id: ids.degree,
         requirements_version_id: ids.requirements_version, pursuit_started_on: '2027-08-20', reason: 'Fictional assigned substitution curriculum.' });
     await json(office, base + 'degree-requirements/assign/', { review_token: assignment.review_token });
-    for (const [section, code] of [[ids.section, ids.course_code], [ids.substitute_section, ids.substitute_code]]) {
+    const courses = [[ids.section, ids.course_code]];
+    if (includeReplacement) courses.push([ids.substitute_section, ids.substitute_code]);
+    let substituteEnrollment;
+    for (const [section, code] of courses) {
         await page.goto('/portal/student/registration/');
         await page.locator('.campus-course-card').filter({ hasText: code }).getByRole('button', { name: 'Review & register', exact: true }).click();
         const accepted = page.waitForResponse(r => new URL(r.url()).pathname === '/portal/api/register/');
         await page.getByRole('dialog').getByRole('button', { name: 'Confirm registration', exact: true }).click();
-        const enrollment = (await (await accepted).json()).enrollment_id;
+        const enrollment = (await (await accepted).json()).registrations[0].enrollment_id;
+        if (section === ids.substitute_section) substituteEnrollment = enrollment;
         await expect(page.getByRole('dialog')).toBeHidden();
         const gradeBase = `/sis/sections/${section}/`;
-        const choices = await json(office, gradeBase + `students/${ids.student}/grade-choices/`, {});
+        const choices = await json(office, gradeBase + `students/${ids.student}/grade-choices/`, { enrollment_id: enrollment });
         const graded = await json(office, gradeBase + 'final-grades/review/', { student_id: ids.student,
-            enrollment_id: enrollment || choices.enrollment_id, grade_id: choices.items.find(row => row.code === 'A').id,
+            enrollment_id: enrollment, grade_id: choices.items.find(row => row.code === (
+                gradeFloor && section === ids.substitute_section ? 'B' : 'A'
+            )).id,
             version: 0, initial_only: true });
         await json(office, gradeBase + 'final-grades/commit/', { student_id: ids.student, review_token: graded.review_token });
         const completionBase = gradeBase + `students/${ids.student}/completion-date/`;
-        const completion = await json(office, completionBase + 'review/', { enrollment_id: enrollment || choices.enrollment_id,
+        const completion = await json(office, completionBase + 'review/', { enrollment_id: enrollment,
             completed_on: '2027-08-20', version: 1, reason: 'Fictional verified completed coursework.' });
         await json(office, completionBase + 'commit/', { review_token: completion.review_token });
     }
-    return { ids, office, pursuit, base, adjustments: base + 'degree-adjustments/', records: base + 'degree-requirements/records/' };
+    return { ids, office, pursuit, base, substituteEnrollment,
+        adjustments: base + 'degree-adjustments/', records: base + 'degree-requirements/records/' };
 }
 async function requirements(state) {
     const { office } = state; await office.goto('/admin/workspace/students/');
@@ -141,14 +148,62 @@ test('a reviewed substitute supports retained progress and eligibility while lat
     await page.getByRole('button', { name: /^Recorded reviews ·/ }).click();
     await page.getByRole('button', { name: /^Open review ·/ }).click();
     await expect(page.getByRole('region', { name: 'Recorded progress summary', exact: true })).toContainText('A complete course-group placement was found.');
+    await expect(page.getByRole('region', { name: 'Recorded progress summary', exact: true })).toContainText('Placements using approved substitutions in this group: 1.');
     const evaluation = await json(page, `/portal/api/students/${state.ids.student}/programs/${state.pursuit}/graduation/evaluation/`, { version: 1 }, {});
+    expect(evaluation.summary.components[0].groups).toContainEqual(expect.objectContaining({ substitution_placement_count: 1 }));
     expect(evaluation.eligible).toBe(true); expect(JSON.stringify(evaluation)).not.toContain('confidential');
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    const historical = page.getByRole('region', { name: 'Retained academic evaluation', exact: true });
+    await expect(historical).toContainText('Placements using approved substitutions in this group: 1.');
+    await expect(historical).not.toContainText('confidential');
     await json(office, base + 'graduation/review/', { action: 'confer', request: {}, reason }, staff, 422);
     await json(office, adjustments + 'commit/', approval); await json(office, records + 'confirm/', recorded);
     expect(await facts(page)).toEqual(final);
     expect((await json(page, academicPath, undefined, {})).items).toEqual(academic.items);
     expect((await post(page, adjustments + 'commit/', approval)).status()).toBe(403);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('an approved substitute must meet the retained card grade floor', async ({ page }) => {
+    const state = await setup(page, true, true);
+    const { ids, office, base, pursuit, substituteEnrollment } = state;
+    await substitute(state);
+    await recover(state, '**/degree-adjustments/commit/', 'Approve reviewed exception');
+    const progress = `/portal/api/students/${ids.student}/programs/${pursuit}/degree-progress/`;
+    const excluded = await json(page, progress, {}, {});
+    expect(excluded.allocation.outcome).toBe('infeasible');
+    expect(excluded.records.find(row => row.course_code === ids.substitute_code).recorded_earned_milli).toBe(3000);
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await page.locator('summary').filter({ hasText: 'Course-group details' }).click();
+    await page.locator('summary').filter({ hasText: 'Named-course review' }).click();
+    const named = page.getByRole('region', { name: 'Named-course review table' });
+    const required = (await json(office, state.adjustments)).courses.find(row => row.course_id === ids.required_course);
+    const target = named.getByRole('row').filter({ has: page.getByRole('rowheader').filter({ hasText: required.title }) });
+    await target.locator('summary').filter({ hasText: '1 matching attempt' }).click();
+    await expect(target).toContainText('This retained grade does not meet any applicable requirement card’s minimum.');
+    await expect(target).toContainText('A reviewed course or publication approval applies. This attempt must still meet the eligibility checks above.');
+    const review = await json(office, state.records + 'review/', { reason });
+    await json(office, state.records + 'confirm/', review);
+    const retainedPath = progress.replace('degree-progress/', `degree-progress-records/${review.operation_id}/`);
+    const original = await json(page, retainedPath, undefined, {});
+    const before = await facts(page);
+    const gradeBase = `/sis/sections/${ids.substitute_section}/`;
+    const choices = await json(office, gradeBase + `students/${ids.student}/grade-choices/`, { enrollment_id: substituteEnrollment });
+    const correction = await json(office, gradeBase + 'final-grades/review/', {
+        student_id: ids.student, enrollment_id: substituteEnrollment, version: choices.current_version,
+        grade_id: choices.items.find(row => row.code === 'A').id, reason: 'Fictional verified grade correction.',
+    });
+    await json(office, gradeBase + 'final-grades/commit/', { student_id: ids.student, review_token: correction.review_token });
+    expect((await json(office, base + 'degree-requirements/combined/', {})).outcome).toBe('feasible');
+    const corrected = await json(page, progress, {}, {});
+    expect(corrected.allocation.outcome).toBe('feasible');
+    expect(corrected.records.find(row => row.course_code === ids.substitute_code).recorded_earned_milli).toBe(3000);
+    expect(await json(page, retainedPath, undefined, {})).toEqual(original);
+    expect(identity(await facts(page))).toEqual(identity(before));
 });
 
 test('revoked substitution authority clears the named privacy context and a competing decision requires a fresh retained revocation', async ({ page }) => {
@@ -179,4 +234,58 @@ test('revoked substitution authority clears the named privacy context and a comp
     expect((await post(office, adjustments + 'commit/', revoked, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await json(office, adjustments)).items.some(row => row.definition.kind === 'substitution')).toBe(false);
     expect(current.items.some(row => row.definition.kind === 'substitution')).toBe(true);
+});
+
+test('a student can plan and register the approved alternative before taking it', async ({ page }) => {
+    test.setTimeout(120000);
+    const state = await setup(page, false);
+    const { ids, office, pursuit, adjustments } = state;
+    const before = await facts(page);
+    const progress = `/portal/api/students/${ids.student}/programs/${pursuit}/degree-progress/`;
+    const named = data => data.allocation.groups.flatMap(group => group.course_review || []);
+    expect(named(await json(page, progress, {}, {})).some(row => row.approved_alternative)).toBe(false);
+
+    await substitute(state);
+    const approved = await recover(state, '**/degree-adjustments/commit/', 'Approve reviewed exception');
+    const data = await json(page, progress, {}, {});
+    const alternative = named(data).find(row => row.approved_alternative)?.approved_alternative;
+    expect(alternative).toEqual({
+        course_code: ids.substitute_code,
+        course_title: expect.any(String),
+        catalog_url: '/portal/courses/?course=' + ids.substitute_course,
+    });
+    expect(JSON.stringify(data)).not.toContain(ids.substitute_version);
+    expect(JSON.stringify(data)).not.toContain(reason);
+    expect(identity(await facts(page))).toEqual(identity(before));
+
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await page.getByText('Course-group details', { exact: true }).press('Enter');
+    await page.getByText('Named-course review', { exact: true }).press('Enter');
+    const namedCourses = page.getByRole('region', { name: 'Named-course review table' });
+    const label = `Approved alternative: ${alternative.course_code} · ${alternative.course_title}`;
+    await expect(namedCourses.getByText(label, { exact: true })).toBeVisible();
+    const plan = namedCourses.getByRole('link', { name: 'Plan registration for ' + ids.substitute_code, exact: true });
+    await expect(plan).toHaveAttribute('href', '/portal/student/registration/?course=' + ids.substitute_course);
+    await plan.press('Enter');
+    const section = page.locator('.campus-course-card').filter({ hasText: ids.substitute_code });
+    await expect(section).toHaveCount(1);
+    await section.getByRole('button', { name: 'Review & register', exact: true }).click();
+    const accepted = page.waitForResponse(r => new URL(r.url()).pathname === '/portal/api/register/');
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirm registration', exact: true }).click();
+    const response = await accepted;
+    expect(response.status()).toBe(200);
+    expect((await response.json()).section_id).toBe(ids.substitute_section);
+    const registered = await facts(page);
+    expect(registered.balance_minor).toBe(before.balance_minor + 10000);
+    const registeredAlternative = named(await json(page, progress, {}, {})).find(row => row.approved_alternative);
+    expect(registeredAlternative.approved_alternative).not.toHaveProperty('catalog_url');
+
+    await revoke(state);
+    await recover(state, '**/degree-adjustments/commit/', 'Revoke reviewed exception');
+    expect(named(await json(page, progress, {}, {})).some(row => row.approved_alternative)).toBe(false);
+    const revoked = await facts(page);
+    expect(identity(revoked)).toEqual(identity(registered));
+    await json(office, adjustments + 'commit/', approved);
+    expect(await facts(page)).toEqual(revoked);
 });

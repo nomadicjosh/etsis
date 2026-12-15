@@ -7,7 +7,9 @@ namespace Application\Http\Controller;
 use Codefy\Framework\Http\BaseController;
 use Application\View\CampusRenderer;
 use Qubus\Config\ConfigContainer;
+use Domain\Person\Repository\PersonAccountRepository;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Security\StudentAccess;
 use Domain\User\Validator\UpdateUserPasswordValidator;
 use Domain\User\Validator\UpdateProfileValidator;
 use Domain\User\Service\UserService;
@@ -35,8 +37,12 @@ final class ProfileController extends BaseController
      * @throws \ReflectionException
      * @throws \Exception
      */
-    public function index(CampusRenderer $renderer, ConfigContainer $config): ResponseInterface
-    {
+    public function index(
+        CampusRenderer $renderer,
+        ConfigContainer $config,
+        StudentAccess $access,
+        PersonAccountRepository $people,
+    ): ResponseInterface {
         $current = user();
         if (!is_object($current)) {
             throw new AccessDeniedException('Sign in to manage your profile.');
@@ -51,6 +57,7 @@ final class ProfileController extends BaseController
             data: [
                 'title' => trans('User Profile'),
                 'profile' => $profile,
+                'photoOwner' => $people->findByUser($access->authenticatedUserId())?->id->value,
                 'passwordLength' => $config->integer('auth.password_min_length', 26),
                 'backUrl' => $renderer->canUseWorkspace() ? '/admin/' : '/portal/student/',
                 'url' => $this->router->url(name: 'admin.profile.update'),

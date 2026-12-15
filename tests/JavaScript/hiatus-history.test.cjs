@@ -12,12 +12,14 @@ async function fixture({
     const window = {},
         body = node("div"),
         sent = [];
+    require('./support/admission-recovery.cjs')(window);
     vm.runInNewContext(
         fs.readFileSync("public/assets/js/workspace-hiatus.js", "utf8"),
         { window },
         { timeout: 500 },
     );
     const person = {
+        id: "student",
         active: !returnFlow,
         given_name: "Fictional",
         family_name: "Student",
@@ -26,6 +28,8 @@ async function fixture({
     let pending,
         commits = 0;
     const ui = window.createWorkspaceHiatus({
+        recoveryLabels: require('./support/workflows.cjs').messages('hiatus-recovery-labels'),
+        academicWorkLabels: require('./support/workflows.cjs').messages('academic-work-labels'),
         node,
         table: (headers, rows) => node("table", {}, rows),
         badge: (text) => node("span", {}, text),
@@ -84,6 +88,7 @@ async function fixture({
                     ? {
                           student: person,
                           operation_id: "return-op",
+                          hiatus_id: "case",
                           revision: "revision",
                           review_token: "opaque-return-proof",
                           primary_program: {
@@ -127,6 +132,7 @@ async function fixture({
                 return returnFlow
                     ? {
                           operation_id: "return-op",
+                          hiatus_id: "case",
                           result: {
                               return_on: data.return_on,
                               student_active: data.reactivate,
@@ -142,6 +148,7 @@ async function fixture({
             }
             return {
                 id: "case",
+                student_id: "student",
                 label: "Leave",
                 code: "LOA",
                 starts_on: "2026-08-01",
@@ -157,7 +164,7 @@ async function fixture({
     const click = async (label) => {
         const button = find(label);
         assert.ok(button, label);
-        await button.attributes.onclick({ currentTarget: button });
+        await (button.events.click ?? button.attributes.onclick)({ currentTarget: button });
     };
     const submit = async () => {
         walk(body)
@@ -220,8 +227,8 @@ test("an interrupted return retries the same proof and keeps reactivation when d
         walk(f.body).find((e) => e.id === "return-reactivate").checked,
         true,
     );
-    await assert.rejects(f.click("Confirm return decision"), /interruption/);
     await f.click("Confirm return decision");
+    await f.click("Retry original academic decision");
     const commands = f.sent.filter((r) => r.path.endsWith("/commit/"));
     assert.deepEqual(commands[0].data, commands[1].data);
     assert.equal(commands[0].data.review_token, "opaque-return-proof");

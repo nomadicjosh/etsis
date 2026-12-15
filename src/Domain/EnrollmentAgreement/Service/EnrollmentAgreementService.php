@@ -238,18 +238,20 @@ final readonly class EnrollmentAgreementService
             $command = ['action' => $action, 'id' => $id->value, 'version' => $version, 'input' => $input,
                 'reason' => $reason, 'source' => LedgerSchema::hash([$context['current']['event_id'] ?? null,
                     $context['basis']]), 'operation' => EntityId::generate()->value];
+            $requestHash = LedgerSchema::hash($command);
             $command['proof'] = $this->proofs->issue(
                 'enrollment-agreement',
                 $mode . '.' . $action,
                 $id,
                 $actor,
                 new EntityId($command['operation']),
-                LedgerSchema::hash($command)
+                $requestHash
             );
             if ($this->actor($mode, $action)->value !== $actor->value) {
                 throw new AccessDeniedException();
             }
-            return ['command' => $command, 'comparison' => $action === 'publish' ? $input
+            return ['request_hash' => $requestHash, 'command' => $command,
+                'comparison' => $action === 'publish' ? $input
                 : ($action === 'assign' ? $context['basis']['template']['definition']
                     : $this->publicRecord($context['current'], $mode)['definition']),
                 'expires_at' => $this->clock->now()->modify('+20 minutes')->format(DATE_ATOM)];
@@ -405,6 +407,75 @@ final readonly class EnrollmentAgreementService
             throw new AccessDeniedException();
         }
         return ['items' => array_slice($rows, 0, 20), 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+    }
+
+    public function findReceipt(
+        EntityId $operation,
+        string $mode,
+        ?EntityId $student = null,
+        ?string $expected = null,
+    ): ?array {
+        $template = $student === null;
+        $permission = $template ? 'publish' : ($mode === 'owner' ? 'read' : 'assign');
+        $actor = $this->actor($mode, $permission);
+        return $this->transactions->run(function () use (
+            $operation,
+            $mode,
+            $student,
+            $expected,
+            $template,
+            $actor
+        ): ?array {
+            $budget = AgreementLedger::budget();
+            if ($student !== null) {
+                $this->student($student, $mode, $actor, $budget, true);
+            }
+            $saved = $this->ledger->recordedDecision($operation, $actor, $template, $expected);
+            if ($saved === null) {
+                return null;
+            }
+            $d = $saved['definition'];
+            unset($saved['definition']);
+            if (
+                (!$template && $d['student_id'] !== $student->value)
+                || ($mode === 'owner') !== in_array($saved['action'], ['sign', 'decline'], true)
+            ) {
+                return null;
+            }
+            $id = new EntityId($saved['id']);
+            $this->audit->record($actor, 'agreement.receipt_read', $id);
+            $context = $this->context($template ? 'publish' : 'read', $id, [], $mode, $budget);
+            if (
+                $context['actor']->value !== $actor->value
+                || $this->actor($mode, $saved['action'])->value !== $actor->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            $record = $context['current'];
+            if ($record === null || $record['version'] < $saved['version']) {
+                throw new CorruptHistoryException();
+            }
+            if ($template) {
+                return $saved + ['title' => $d['title'], 'active' => $d['active']];
+            }
+            $entry = $record['history'][$saved['version'] - 1] ?? null;
+            if (
+                $entry === null || $entry['action'] !== $saved['action']
+                || $entry['recorded_at'] !== $saved['recorded_at']
+                || $record['definition']['student_id'] !== $student->value
+                || $record['definition']['template'] !== $d['template']
+                || $record['definition']['term_id'] !== $d['term_id']
+            ) {
+                throw new CorruptHistoryException();
+            }
+            return $saved + [
+                'title' => $d['template']['definition']['title'],
+                'template_version' => $d['template']['version'],
+                'student_id' => $student->value,
+                'term_id' => $d['term_id'],
+                'term_label' => $d['term_label'],
+            ];
+        });
     }
 
     public function show(EntityId $id, string $mode = 'staff'): array

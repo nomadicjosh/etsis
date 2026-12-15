@@ -266,6 +266,54 @@ final readonly class StudentCatalogService
         });
     }
 
+    public function receipt(EntityId $student, EntityId $assignment, EntityId $operation): ?array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($student, $assignment, $operation, $actor): ?array {
+            $p = $this->lock($student, $assignment, $actor);
+            if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            $row = $this->catalogs->action($operation);
+            if (
+                $row === null || $row['assignment_id'] !== $assignment->value || $row['actor_id'] !== $actor->value
+                || $row['encrypted_note'] === null
+            ) {
+                return null;
+            }
+            $details = json_decode($this->cipher->open($row['encrypted_note']), true, 16, JSON_THROW_ON_ERROR);
+            if (!is_array($details) || !isset($details['review_revision'])) {
+                return null;
+            }
+            if (
+                !is_string($details['review_revision']) || !preg_match('/^[a-f0-9]{64}$/D', $details['review_revision'])
+                || !is_string($details['note'] ?? null) || !is_int($details['version'] ?? null)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $saved = $this->programs->cohortReceipt(
+                $p,
+                $operation,
+                $actor,
+                $details['note'],
+                $row['previous_catalog_id'],
+            );
+            if (
+                $saved['binding_version'] !== $details['version'] + 1
+                || $saved['catalog']['catalog_id'] !== $row['catalog_id']
+                || $saved['catalog']['program_id'] !== $p->programId->value
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'student.catalog_receipt_read', $assignment);
+            $this->authorize($actor);
+            if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            return $saved + ['student_id' => $student->value];
+        });
+    }
+
     /** @return array<string,mixed> */
     public function history(
         EntityId $student,

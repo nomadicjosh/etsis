@@ -148,6 +148,7 @@ final readonly class SisRegistrationController
             $this->service->reviewDrop(
                 new EntityId($student),
                 new EntityId($section),
+                FormInput::from($request)->id("enrollment_id"),
             ),
         );
     }
@@ -157,6 +158,11 @@ final readonly class SisRegistrationController
             $this->service->dropReceipt(new EntityId($operation)),
         );
     }
+    public function ownerClosureCharge(string $student, string $enrollment): ResponseInterface
+    {
+        return new JsonResponse($this->service->ownerClosureCharge(new EntityId($student), new EntityId($enrollment)));
+    }
+
     public function studentDropReceipt(string $student, string $operation): ResponseInterface
     {
         return new JsonResponse(
@@ -166,6 +172,18 @@ final readonly class SisRegistrationController
     public function removedCourseCharge(string $student, string $enrollment): ResponseInterface
     {
         return new JsonResponse($this->service->removedCourseCharge(new EntityId($student), new EntityId($enrollment)));
+    }
+
+    public function compareRemovedCharges(
+        ServerRequest $request,
+        string $student,
+        string $enrollment,
+    ): ResponseInterface {
+        return new JsonResponse($this->service->compareRemovedCharges(
+            new EntityId($student),
+            new EntityId($enrollment),
+            FormInput::from($request)->id('later_enrollment_id'),
+        ));
     }
 
     public function withdrawalCourseCharge(string $student, string $enrollment, string $sequence): ResponseInterface

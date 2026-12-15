@@ -25,6 +25,11 @@ Receiving credit is transfer credit and supplies no institutional residency cred
 
 A source attempt can have only one receiving evaluation per pursuit, including when that evaluation has been voided. Correct or reinstate the existing case rather than creating another award. For another later pursuit, evaluate the original institutional attempt separately; do not repackage a receiving transfer award as newly earned institutional work.
 
+When a receiving award satisfies a prerequisite, the accepted registration retains
+that specific receiving credit and award as transfer evidence. Voiding the award
+invalidates an unfinished registration review that relied on it. An earlier billed
+registration keeps its accepted evidence and charge.
+
 ## Correct an evaluation
 
 Open **View evaluation** to review the retained source evidence and current receiving credit. The staff transcript's **Review transfer award** action also opens this receiving case.

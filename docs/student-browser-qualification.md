@@ -2,6 +2,50 @@
 
 The December 3, 2026 student-first acceptance increment connects real portal screens to the actual HTTP routes, dependency providers, framework CSRF token/cookie and validation middleware, protected journal, academic projections and account writers. The separate browser fixture persists a fictional SQLite database between requests. It supplies no canned application API responses.
 
+## Earlier applications and retained answers
+
+A fictional applicant opens the second page after fifty newer records, reads retained answers once through the owner route and returns to the first page. The same fixture checks that an unrelated application cannot serve as a page boundary. Browser cases cover temporary read failures, mixed applicants, unfinished revisions, document selections and interrupted confirmations.
+
+## Applicant contact requests
+
+An applicant without a student record opens three separately filtered requests, recovers an interrupted phone save and replies to staff. The application draft stays in place and the page never loads the student dashboard. A second check substitutes a different person reference on reads, saves and refresh, then checks that the editor and request text disappear and recorded facts stay unchanged.
+
+## Photo follow-up and confirmation
+
+The connected owner opens only the photo follow-up on the application page, verifies an interrupted reply, and returns to the same request on the student profile. An officer checks the photo without changing the resolution draft. Closure produces no photo event. A separate connected run uses a fictional local image provider and a test scanner restricted to that image. It checks confirmation response loss, removal and lookup by reference after reopening. No real Gravatar request or institutional scanner is involved. Browser fixtures also cover failed receipt reads, exact retry, stale confirmation and read-only recovery after a known save.
+
+## Institutional ID correction recovery
+
+The connected identity journey checks that a blank field cannot allocate an ID. Staff explicitly generate a replacement, lose the response and verify the accepted assignment without another write. A later manual ID preserves leading zeros. The earlier receipt can be checked while a reason draft remains open. The student cannot retrieve it, a missing CSRF token fails and revoked staff access clears the form. Enrollment, credit and financial evidence stay on the same student.
+
+## Privacy in the person workspace
+
+The connected privacy journey uses a student’s online restriction in the person workspace and contact editor. It checks rejection of an unrelated person identifier, suppression of an inconsistent response and keyboard refresh after an actual rescission. The separate phone draft and account history remain intact. Browser fixtures cover an unrelated person, a wrong student link, multiple linked students and staff without student read access.
+
+## Staff profile correction receipts
+
+The connected identity journey checks a lost name correction response without a second save and verifies that earlier transcript files retain their original bytes. After another correction, staff reopen the earlier receipt by revision while keeping a new draft. The student and a staff member who lost account authority cannot retrieve that receipt. The linked account and the person remain separate authorization checks.
+
+## Contact change receipts
+
+The connected profile journey interrupts responses for contact information, dated addresses and emergency contacts. It checks the original submissions without another write, preserves a separate phone draft during a mailing change and verifies lookup after reopening. A staff session cannot retrieve the owner’s receipt. Browser fixtures also check that a failed lookup retains the locked draft and a receipt naming another person clears the editor.
+
+## Education revision receipts
+
+The connected applicant and admissions reviewer lose their original save and request-for-changes replies. Each verifies the exact submission with one write. A later correction changes the field of study. Both users then reopen their original revisions separately while the current editor retains the correction. The owner cannot recover the reviewer’s receipt. The journey verifies private responses, CSRF, the unfinished application draft and unchanged financial facts.
+
+## Profile request receipts
+
+The connected profile journey discards successful staff request, owner reply and staff closure responses. It checks each exact submission by keyboard, then reopens both workspaces to look up the shared reference. Staff see their instructions and closure, and the owner sees the original reply. Private messages stay out of the receipts. The journey checks exactly three writes, unchanged academic and financial facts, CSRF protection, access denial and private responses.
+
+## Directory restrictions during financial aid work
+
+The connected grant, budget and academic progress journeys start with a restriction requested in the student portal. Staff verify the notice while creating an offer, reviewing a package, changing an attendance budget, assessing progress, reviewing an appeal and recording delivery. The budget journey interrupts the adjustment reply and the withdrawal read separately. The student compares all three revisions at phone width. Browser fixtures also substitute an unrelated account, student, term or coursework source and verify that the editor clears before confirmation.
+
+## Program changes and cohort receipts
+
+The connected program transition checks cover interrupted assignment and replacement confirmations. Staff can return to Student programs to verify the original decision. The cohort journey reopens an earlier selection by reference after a later curriculum change and tab closure. A separate integration check removes the linked primary receipt in an isolated fixture and verifies that the replacement cannot be confirmed.
+
 ## First SAP outcome, replacement and void recovery
 
 A connected officer records a one-period warning, recovers the original receipt after loss of the accepted reply, then records a replacement and a reasoned void. An interrupted read after the void recovers without writing again. The student sees the earlier warning and current void without private staff evidence. The originals, enrollment and billing remain intact. Focused browser checks verify assessment reselection and private cleanup when staff decision authority is lost. See [SAP outcomes and notices](sap-outcomes-and-notices.md).
@@ -33,6 +77,10 @@ A connected officer publishes and revises a policy, recovers the original public
 ## Owner service fee read recovery
 
 A connected student opens the official transcript fee after an accepted request and a later refund. Exact list and timeline reads recover from interruption, show the recorded refund without staff reasons or receipt references, and return keyboard focus to the original fee. An unrelated owner is refused. The accepted request, original transcript artifacts, fee receipts and financial history remain unchanged. Focused browser coverage also verifies separate fee-list and timeline paging, including exact continuation retry and rejection of a mismatched response. See [application and transcript fees](service-fees.md).
+
+## Grant receipts after a return
+
+A student and a staff member lose the replies to acceptance and disbursement. The first receipt reads fail. A second read verifies each without sending the command again. After a full return, new tabs recover the original receipts while the current package remains returned. The journey checks the original balance, independent duties, owner isolation and CSRF protection.
 
 ## Owner institutional grant browsing
 
@@ -82,9 +130,61 @@ The connected browser follows the notice for a genuine FIFO registration to the 
 
 The shared notice reader rechecks the original notice before retrying its read acknowledgment. While the read is uncertain, it withholds the private decision details and the link to the selected record. If the revision changed, the student must return to the list for the current notice. The three connected journeys drop successful acknowledgments for an actual final grade, recorded standing and prepared transcript. Each retries the same revision and opens only the original authorized destination. Graduation uses the same reader and retains its separate labels and history destination.
 
+## Long enrollment histories
+
+The connected registration journey checks 22 decisions on one enrollment, reviews the final
+withdrawal charge, reinstates the attempt and opens the saved history again. Decision 23
+shows the reinstatement. The enrollment and credit references and financial facts stay intact.
+A separate 41-decision browser case checks the range, keyboard focus, narrow display and
+absence of charge controls without finance access.
+
+## Comparing earlier working marks
+
+The connected registration journey checks 67.50 unassigned points against 92.50 retained
+points and 80.00 current points for the same assignment. On the same class date, it verifies
+three separate attendance marks. Retry a failed read, check narrow-screen keyboard handling
+and verify that changing records or losing the closed-record duty clears the comparison.
+The original enrollment, grades and charges stay unchanged.
+
+## Student report pages and exports
+
+Run the student activity browser journeys with the fictional reporting duties. Record an owner
+restriction and check the selected row. Change activity in a separate decision. Verify the old
+page returns a conflict without a file, then review and download the new page. Verify the file
+omits the privacy notice and internal student reference. In Report Studio save an identical
+definition as a new version. Verify the prior page cannot download, reopen it, capture a static
+report and check the downloaded row. A separate integration test changes live program codes
+and verifies the captured page stays unchanged.
+
+Check the live row before refreshing the report. Only an explicit request for that row should
+read its notice. Verify that a stale download clears the notice and that captured rows have
+no current privacy action. In the Report Studio browser checks, give unrelated fields labels
+that resemble student, pursuit, application and account references. Verify that those labels
+cannot open a record or request a privacy check.
+
+The connected shortlist case checks a row, selects that student, rechecks from the shortlist
+and opens the separate group registration review. No registration is confirmed. Simulated
+substitutions block all three handoffs, including billing and messaging.
+
 ## Final-grade notice to exact owner record
 
 The connected grading journey opens the exact attempt from a real final-grade notice, retries a failed read without loading the broader student overview, and reopens the saved link after deleting the notice. Separate approved grade and quantity corrections appear on the same link without exposing the reason or disturbing the original grade receipt, academic-credit identity or charges. The owner view rejects other accounts, removed attempts and mismatched response identities. It distinguishes a withdrawn attempt from ordinary completed coursework. The compact view passes automated WCAG 2.2 A/AA and doubled-text reflow at 320 pixels. Returning to Grades focuses the original attempt after a temporary record-list error and after a genuine correction. A focused browser case checks two attempts for the same course and a missing target. See [private final-grade updates](workspace-notifications.md#private-final-grade-updates).
+
+### Recover a grade posting and request
+
+In the connected final grade test, lose the replies for a B and a request for A with 1.5 credits.
+Verify both submissions without retrying. Leave the workspace and let a second registrar approve.
+Check the student's A and 1.5 credits. Reopen both references from Grade history at 360 pixels.
+Check the original B and the proposed A, keyboard focus, accessibility, private response headers
+and unchanged student facts. Deny owner and second registrar access to the submitter's receipts.
+
+### Review the calculation after a score edit
+
+1. In the connected grade comparison journey, publish a rule that rounds ties up at two decimal places. Post the suggested grade for 179.99 out of 200. Publish a different rule and change the working score to 150.
+2. Open **Grade history** as the assigned instructor. Retry an interrupted saved-score read. Verify the saved 179.99, then close and check keyboard focus. A mismatched decision or credit clears the drawer.
+3. In the student’s **Grades and coursework**, open the linked course. Verify the saved average of 89.995%, comparison of 90% and original rounding rule. Check that the response excludes individual marks, policy references, staff notes and review proofs.
+4. Refresh with an invalid assignment count. The previous calculation must disappear. Reload and follow the verified return link. Check focus on the exact course even when the list includes repeated courses.
+5. Open a grade notice in the student portal and workspace at 320 pixels. Verify the saved calculation and term label. A changed revision or invalid calculation must stop before acknowledgment.
 
 ## Standing notice to exact owner pursuit
 
@@ -332,6 +432,12 @@ Thirty-nine new UI cases cover office/source/request-identity failures, raw prop
 
 Sixty-seven PHP tests / 383 assertions cover existing hold scope/work/history and the new minimal configuration read. Five focused tests verify exact current/absent relationships, office/account pins, disabled account status, independent administrative duty, final authority loss and unchanged configuration/history/audit/roles. Standards, syntax, gettext, local links and whitespace pass; the IDE build reports success with limited diagnostics. Overlapping reruns count once. The existing [office/delegate recovery roadmap item](development-roadmap.md#7-scheduling-employment-and-office-workflows) is complete for this selection. The read adds no schema, event type, durable receipt or historical backfill. Institutional data, production grants, protected hold/academic/financial writers and the sole journal remain unchanged. Institution-led policies/retention, broader native database histories/contention/replay and independent manual acceptance remain open. Pell and peripheral extensions remain separate.
 
+## Check recorded hold requests
+
+The December 14 connected browser checks cover original placement, staff notes, scheduled ends, initial routing and office handoff. Each case interrupts the reply after the real write. Staff can check the submitted request without sending a second write. Later notes, routing, follow-up and separate clearance remain intact. The handoff journey also reopens the workspace and finds the original decision by reference after another office takes over. Student registration remains blocked until independent clearance, then creates a separate billed enrollment. The office worklist journey checks on-demand privacy for the selected student and return to the same row.
+
+The checks in `student-hold-*-journey.spec.cjs` use fictional records. Separate browser fixtures exercise denied, delayed and mismatched responses. These checks leave institutional retention and independent accessibility review open.
+
 ## Office and student hold-list recovery completion bundle
 
 The December 7, 2026 selection connects six distinct actual-provider journeys: two new cases in `student-hold-lists-journey.spec.cjs`, two existing private detail/note/history cases and two existing placement/lookup cases. Fictional SQLite supplies canonical linked student/staff accounts, independent duties, dated office delegations and published references. Ordinary HTTP providers, framework CSRF, the sole protected journal and actual projections perform all holds, notes, work, end decisions, registration and billing. No hold outcome is seeded, and the configured institutional database is untouched.
@@ -559,6 +665,12 @@ The course continuation loses a genuine zero/fixed-credit save reply, then compa
 Selected evidence is **four connected journeys**, **121 distinct UI checks**, **62 PHP tests / 430 assertions** and **19 JavaScript controller checks**. Thirty-one new recovery cases join 90 adjacent credit/publication/registration checks. Raw/empty inputs, inactive range/default fields, zero/false choices, exact read recovery, explicit source replacement/adoption, save/context binding and retired replies/controls are qualified. Measured doubled-text/320-pixel reflow, keyboard completion, automated WCAG 2.2 A/AA scans and inspected phone recovery pass. All 49 translated credit labels are cataloged, including 18 new entries. The controller harness now loads the actual pursuit reader/private guard and supplies canonical fictional student/pursuit IDs; production guards are unchanged. Standards, syntax, gettext, local links and whitespace pass; the IDE build reports success with limited diagnostics. Overlapping reruns count once.
 
 Protected writers, server API/event/receipt contracts, configured institutional data, production grants, schema and the sole journal are unchanged. Working drafts remain audited CRUD; no permanent operation receipts or event history are added. Broader institutional credit/correction policy, long/native histories and contention, retention and independent institutional/manual acceptance remain open. Pell and peripheral workflows remain separate; earlier dated evidence retains its original scope.
+
+## Grading publication receipts and re-registration
+
+In `student-final-grade-journey.spec.cjs`, the connected global scale case loses a successful reply, publishes a second scale, retries an interrupted receipt check and finds the original reference after closing the editor. The program case publishes an override and changes the global scale during a return to inheritance. Confirmation must stop until the registrar reviews the replacement. Both journeys check that the original enrollment keeps its grade choices and an independent registration after early drop receives the new ones.
+
+The comparison policy case checks the saved rounding and cap after a lost reply and later publication. It reopens the drawer, checks an unknown reference, returns to an unfinished draft and verifies the original publication did not run twice. The private receipt excludes the decision reason and review proof.
 
 ## Institutional grade-comparison policy recovery completion bundle
 
@@ -836,7 +948,15 @@ Selected evidence is **four connected journeys**, **83 distinct portal UI checks
 
 Harbor, Quad and Horizon pass actual doubled text, 320-pixel reflow, local keyboard table access, retry/close focus and WCAG 2.2 A/AA checks; the enlarged Quad statement view was inspected. All 37 translated labels are cataloged, including 34 new entries. Standards/lint, JavaScript/PHP syntax, gettext, documentation links and whitespace pass. The IDE build reports success with limited diagnostics. A narrow private account-context GET verifies protected student/term/currency sources and final canonical ownership without loading unrelated person/profile workflows. Statement reads gain final transactional ownership checks and a minimized owner DTO; financial calculations, protected writers, original event/receipt contracts, production grants, configured institutional data and schema are unchanged. Live provider settlement, wider policy/reconciliation, larger institutional populations, retention and independent acceptance remain open. Pell and peripheral work remain separate.
 
+## Compare working marks after repeated early drops
+
+In `student-registration-journeys.spec.cjs`, register, record scores and attendance, and drop twice before registering again. Review the first removal in the staff drawer. Check the unassigned score against both verified removals and the active enrollment. Verify that the recorded zero appears separately from a missing score. Compare the same class date across all three attempts. Reject repeated references, recover an interrupted comparison and clear the drawer after loss of closed-gradebook access. Verify the student’s current registration and financial facts remain unchanged.
+
 ## Student Grades and coursework read recovery completion bundle
+
+Check the dedicated grade and registration reads with the two-tab replacement attempt in `student-final-grade-journey.spec.cjs`. Verify each response is private, carries only the workspace fields and refers to the same original enrollment. Reject another person’s header. Drop the registration and register again. Neither earlier tab may open the replacement scores.
+
+In `portal.spec.cjs`, interrupt the first grade read, retry from the keyboard and return a changed person on refresh. The prior table and score actions must disappear. For degree progress and advising, interrupt the student link read and reject duplicate references before requesting any pursuit or advisee. In `student-advising-journey.spec.cjs`, verify that the student link list includes only the owner’s student reference before booking, rescheduling and ending advisor access.
 
 The December 5, 2026 actual-provider selection in `student-final-grade-journey.spec.cjs` connects four genuine continuations: two new owner Grades/coursework journeys and the existing initial-posting/independent-correction and refused-approval/competing-cancellation journeys. The isolated fixture supplies canonical fictional accounts, explicit SQL duties and published references with an initially matriculated student through genuine application commands. Authentication is injected. It seeds no enrollment, assignment, score, posted grade or correction request for these cases; registration, coursework authoring/scoring, final posting, correction submission and independent resolution use actual HTTP commands and application providers with framework CSRF and protected history active.
 
@@ -1045,7 +1165,7 @@ Selected qualification passes **five connected journeys**, **66 distinct UI brow
 
 `student-service-fee-journey.spec.cjs` adds two actual-HTTP continuations with canonical fictional owner/officer accounts, published academic references and initial matriculation. The officer has explicit SQL-backed person, fee and transcript duties. Setup creates no fee assessment, payment, waiver, refund, transcript request, registration or academic credit. Authentication is injected; framework CSRF, production routes/providers, current duties, protected journal and encrypted transcript artifacts remain active. All receipt/refund evidence is fictional; no external provider or money transfer runs.
 
-The first journey connects an actual owner registration and $100 charge to a $25 official-transcript gate. An unofficial record remains available. A partial receipt leaves the request pending, its completed refund restores the unpaid amount, and a later full receipt permits exactly one request. Discarded accepted payment/refund replies and a failed current read recover the original proofs. Staff prepare actual HTML/PDF artifacts, then record a completed full refund. Net payments become zero while the original request and its retained acceptance remain intact; original preparation and payment/refund retries preserve the exact document bytes and later facts. Another distinct request requires its own fee quote. Excess refunds, owner staff commands, missing CSRF and another owner's private read are refused.
+The first journey connects an actual owner registration and $100 charge to a $25 official-transcript gate. An unofficial record remains available. A partial receipt leaves the request pending, its completed refund restores the unpaid amount, and a later full receipt permits exactly one request. Staff check lost replies against the recorded decision and reload a failed current read with one confirmation per operation. Staff prepare actual HTML/PDF artifacts, then record $10 and $15 refunds against the same $25 payment. The earlier exhausted receipt is unavailable. The second entry flags $15.01 as excessive. Net payments become zero while the original request and its retained acceptance remain intact; original preparation and payment/refund retries preserve the exact document bytes and later facts. Another distinct request requires its own fee quote. Excess refunds, owner staff commands, missing CSRF and another owner's private read are refused.
 
 The second journey makes a legitimate competing receipt beneath an unfinished waiver review. The obsolete confirmation is refused; explicit revision retains the reason. Separately removing person authority and fee authority after review clears private controls without adding facts. Restored authority requires fresh work. A waiver after partial payment clears the remainder, and a later refund preserves that waiver and accepted request. All original receipts retain their outcomes. Both journeys preserve canonical Person/Student, enrollment, academic-credit and student-account identities, course charges and financial fingerprints. Curated owner fee/history responses omit staff reasons and references, and browser storage stays empty.
 
@@ -1107,9 +1227,11 @@ Selected qualification passes **three connected journeys**, **96 distinct UI bro
 
 ## Owner transcript requests, fee clearance and cancellation recovery bundle
 
-`student-owner-transcript-journey.spec.cjs` adds two actual-HTTP continuations with canonical fictional student/officer accounts and independent SQL duties. Existing isolated reference setup supplies published course/offering definitions and initial matriculation; the browser creates the actual registration and course charge. The free-request continuation records P through the real grade command. The paid continuation records a separately received $25 fee through production review/confirmation. Setup creates no request, cancellation, fee payment or prepared artifact. Authentication is injected; production routes/providers, framework CSRF, current ownership/duties, protected journal and encrypted artifacts remain active. Only selected replies are discarded; no payment provider or mail transport runs.
+Verify that transcript startup and refresh use the private transcript context. Check the permitted identity, student and request fields and reject another person’s reference. After denial, replay a delayed event on the old form and verify that it cannot prepare another fee or submit a request.
 
-Both electronic-request journeys discard the accepted submission response and interrupt a subsequent required owner read. Keyboard retries keep the exact request/student/delivery/recipient payload, without another fee preparation, assessment application or request. The paid journey changes its recipient after the first quote, deliberately reopens the same pending assessment and retains the corrected address through recovery. Delivery inputs, other actions, navigation and unload stay guarded until verification. Current status replaces the workspace directly without an extra unguarded owner read.
+`student-owner-transcript-journey.spec.cjs` exercises four connected journeys with fictional owners and separate registrar duties. The free request tests exact retries through a lost reply and failed refresh. The paid request changes its recipient after the first quote, reopens the same assessment and verifies the accepted submission without another write. The fee remains applied once.
+
+A third journey loses the accepted reply and interrupts the first receipt read. Keyboard recovery verifies the original recipient without returning it. It checks a mismatched recipient, CSRF denial, private responses and storage. After leaving the status page, the owner reopens the same request by reference, loses a cancellation reply and its first follow-up read, and verifies cancellation with one write. The fourth journey creates 51 fictional requests and opens the oldest by keyboard without a reference, another submission or fee preparation. A separate integration test verifies an older decision beyond the 50 most recent requests.
 
 The free continuation loses an accepted cancellation reply, then loses its first status read. Recovery verifies cancellation with only one cancellation POST. Replaying the original create command preserves that later cancellation. A distinct fresh pickup request receives a real retained PDF/HTML through the registrar UI; original create retries preserve its current prepared state and exact bytes. The paid continuation interrupts cancellation before the server receives it, then independently prepares the document. Status recovery displays Prepared without another cancellation POST. The original request retry preserves that artifact, its single fee receipt/application and every recorded academic/financial identity. Owner-only mutation and missing-CSRF checks refuse unauthorized submissions.
 
@@ -1412,6 +1534,8 @@ The second journey ends the assignment with an inclusive date before today and v
 The shared [advising recovery controls](academic-advising.md#recover-an-interrupted-advising-action) lock uncertain requests and distinguish definite refusals. Separate UI cases cover individual availability creation/closure, office appointment creation, owner booking, private check-in recording, fresh assignment review after conflict, access-loss clearing, retained drafts, late navigation, keyboard access and narrow/enlarged text. Institution-specific retention, wider resource/calendar/provider policies, native contention/recovery and independent institutional acceptance remain separate gates.
 
 ## Program change, coursework reuse and registration bundle
+
+The connected journey also reopens a program change by reference and checks the receiving pursuit on the subsequent coursework request. It discards successful grouped approval and individual revocation replies, checks each by reference, then reloads the workspace and recovers both receipts again. It verifies that only one of the two original approvals still applies, with no repeat writes, financial change or credit change. It also checks CSRF rejection, permission denial and private responses.
 
 `student-program-transition-journey.spec.cjs` bundles three previously separate workflow boundaries: program replacement, explicit earlier-work reuse and owner prerequisite registration. Its isolated setup records two genuine passing institutional attempts through the ordinary registration/grade commands, publishes their course definitions and the next course's two prerequisites, and supplies a separate program reference. It creates no replacement pursuit, reuse approval or target registration. A canonical fictional registrar has only the independent dashboard, student-read, registration-management and academic-work-scope duties, with injected authentication and the production SQL access adapter.
 
@@ -1808,3 +1932,187 @@ staff authority. The CEU journey also refuses a completion date after the origin
 recovers a lost confirmation response, and clears the drawer when the response names a
 different enrollment. The PHP archive tests verify transactional rollback with a failed audit,
 stable paged history, and rejection of an unreadable saved operation receipt.
+
+## Registration and drop policy receipts
+
+In `student-registration-journeys.spec.cjs`, publish through the term and section editors, interrupt each response after the application accepts the decision and verify recovery without a second publish. Reopen an older registration window after a limit change. Check the term publication and earlier section override separately after restoring inheritance, then complete the student’s early drop and verify the charge reversal. The checks include owner denial, crossed references, private replies, narrow-screen accessibility and unchanged student facts during lookup.
+
+## Archived and later registered credits
+
+The protected archived registered-credit journey now compares a corrected 4.5-credit archive with a later 3-credit enrollment after re-registration. It checks an invalid reference, denied owner access, interrupted lookup, keyboard retry, preserved staff draft, private response, mobile accessibility and clearing the comparison. Enrollment, credit and financial facts are checked before and after the read.
+
+## Connected academic and financial journeys
+
+The same applicant in `student-workflows.spec.cjs` submits an application, accepts an offer, matriculates, registers, completes published requirements and graduates. Staff record degree progress before reviewing eligibility. The evaluation receipt retains that reference through conferral and a later grade correction. The student’s evaluation and issued transcript omit the private reference. After the correction, the original document and evaluation retain the earlier grade while a new transcript uses the corrected grade.
+
+The [paid invoice journey](tuition-refund-policies.md#trace-a-refund-after-a-paid-invoice) in `student-invoice-refund-journey.spec.cjs` uses one fictional student and one registration through invoicing, payment, withdrawal, approved credit and recorded refund. It checks lost replies, receipt retries, an over-refund by one cent, owner access and the unchanged issued invoice. These checks cover recording money already returned. External money movement, provider settlement and institutional acceptance remain separate.
+
+## Application fee and submission recovery
+
+In `student-service-fee-journey.spec.cjs`, collect a fictional application fee, review the answers, then refund part of the payment in a separate staff session. Check that a failed balance refresh can be retried, payment restores the same answers and the applicant must review again. Interrupt the accepted submission response and the first receipt check. Confirm the original from the open review, reject an unauthorized staff read and verify exactly one application exists. Refund again, reload, and find the same receipt by reference without sending the answers or storing them in the browser.
+
+The fee journeys also follow a refund back to its payment, reopen staff receipts and check separately revoked duties. The portal and workspace intake fixtures exercise a changed answer set, access loss, exact retry, and receipt lookup after closing the drawer. Bank return and negative balance scenarios use simulated bank events. These checks do not establish live processor settlement.
+
+## Staff intake and answer correction receipts
+
+In the admissions follow-up and withdrawal queues, check two rows while delaying the first notice. Verify the second notice survives the late reply. Return a different application reference on refresh and check that no identity or restriction remains visible. Close the notice by keyboard, check focus on the original row and change pages. In the connected follow-up queue check the no-student response and private cache headers before continuing through admission and registration.
+
+Open a staff submission receipt and choose **View this application**. Verify the current review and original answers. Change the applicant or submission reference in separate review responses and verify that no answer request is made.
+
+Leave a second tab open on an application fee. After submission in the original tab, resume from the older tab. Verify a single read of the original fee and no new assessment. For an official transcript, substitute a different fee, purpose, student, applied quote or free response at payment refresh. Check that the delivery draft clears and no request is sent. Move an original transcript beyond 50 recent entries before cancellation. Verify its exact status and one cancellation write.
+
+For a returning student, open a new application quote and record a directory restriction. Check the person and linked student on the staff fee list, detail, payment activity and waiver review. Check the applicant view excludes the staff link. Substitute the person, program, term or payment activity link and verify that the affected task closes without a decision.
+
+In staff-assisted intake, resolve the initial fee with a waiver and return to setup. Fill in the answers, correct the waiver in a second tab and submit. Interrupt the first clearance check. On retry verify that answers remain hidden while payment is due. Record payment, check the same fee, review again and verify one application and one assessment. Exercise revoked access, a foreign applicant and drawer closure before a delayed clearance response.
+
+Before preparing an applicant fee, omit the person reference and then send a different reference. Verify rejection and an empty fee list. Prepare the correct assessment and clear it. Enter an answer, search for a nonexistent program and continue the same intake. Verify the answer and single fee survive. Cancel and then accept a switch to another program in separate checks.
+
+In assisted intake, select an applicant with a delayed directory notice, complete an answer, return to setup and switch applicants. Check that the hidden answer controls disappear and the late notice stays out of the drawer. Switch back and check that the answer is blank. With admissions, person management and student read access, reopen intake after matriculation and check the student's current directory restriction. Staff without student read access can still assist without receiving that notice.
+
+After losing a submission reply, verify that setup controls cannot replace the review. Check a conflicting receipt, then an unavailable receipt. Retry must stay hidden. Revoke access and verify that private answers disappear. On a confirmed receipt, check that staff can start another application.
+
+The connected assisted intake case searches for the person, submits in the staff drawer and drops the reply after acceptance. Check the saved review and find the reference after reopening the drawer. A student can see their application without gaining access to the staff receipt. A reviewer without person directory access cannot start assisted intake.
+
+In `student-application-correction-journey.spec.cjs`, interrupt the accepted staff request, owner resubmission and a later request closure. Fail each first receipt read. Verify that the original review stays locked, each recovery uses one commit, the original answer remains readable, and only one revision exists. Reopen the receipts after reload and verify that the opposite channel cannot claim them.
+
+## Term billing and directory restrictions
+
+Connected staff journeys follow directory restrictions from a bill to the original invoice, a withdrawal credit and its decision screen, and a payment plan request and review. Browser fixtures also substitute another student or term and check that private content clears. Owner views keep staff routing identifiers private.
+
+The invoice journey interrupts repricing and issuing replies, interrupts the first receipt check, and recovers both decisions by reference from the bill. It checks the original schedule publication after invoicing and verifies that removing ledger authority blocks the repricing receipt while preserving authorized invoice access.
+
+Credit approval and decline each recover after an interrupted confirmation and a failed first lookup. The connected journeys reopen the completed case from the term bill after leaving the drawer, verify a missing reference and a lowercase reference, and assert one confirmation, unchanged balances after lookup, CSRF protection and denial after removal of posting authority.
+
+Payment plan recovery interrupts student submission and staff decline, arrangement and cancellation. Each first check is interrupted too. A later request and cancellation leave the original receipts available from a reopened bill. The connected journey checks five commands for five actions, unchanged financial history, owner boundaries, CSRF, private responses and empty browser storage.
+
+Graduate approvals and policy publication recover by reference on both sides of later decisions. After revocation, the assigned advisor and registrar each recover their original decision while the student remains blocked. A subsequent policy keeps its new threshold when the publisher opens an earlier receipt and returns to an unfinished draft.
+
+Enrollment agreement journeys confirm signing and declining after reply loss, then verify the student’s receipt after staff withdrawal. The original HTML and PDF remain accessible for signed agreements. Staff retrieve publication, assignment and withdrawal receipts without issuing a second command. Substituted student responses retire the review.
+
+Student activity and program journeys verify the original deactivation, closure and primary selection after separate later decisions. Connected checks include a lost confirmation, a failed first receipt check, reopening history after leaving the drawer, role removal and unchanged billed work.
+
+## Service fee waiver corrections and budget receipts
+
+The connected transcript journey starts with a $25 quote and $5 payment. Staff correct a mistaken waiver, recover a lost reply by reference and collect the remaining $20. The student completes the request. A later waiver correction cannot reopen an accepted request. The applicant journey preserves the reviewed answers when a waiver correction makes the fee payable again. After payment the applicant rechecks the same draft and submits it. Students can trace the correction to its original waiver across history pages. The 66 isolated fee checks include keyboard return, a 320-pixel accessibility check and refusal of inconsistent amounts.
+
+In the connected attendance budget journey, staff adjust books to $25.50, recover the original confirmation after a lost reply, withdraw the estimate and reload the recorded withdrawal after an interrupted read. After a browser reload, the adjustment reference recovers the original estimate while the withdrawal remains current. An unrelated reference clears the result. The student compares revisions without seeing private reasons or references.
+
+## Institutional grant publications and student directory privacy
+
+The five connected grant journeys include a lost award publication reply, a changed liability and recovery of the earlier publication from a new staff tab. The 79 isolated checks include mismatched review amounts, status, identity, liability, terms and receipt revision.
+
+In the four connected transcript routing journeys, a student records a directory restriction before staff claim and delegate the request. The selected row, preparation, prepared original and delivery review show the current restriction. The office retains the original files. The account history journey checks the notice in the directory, verified account and history check without changing the balance. An earlier FERPA-coded row without a placement remains in review through an unrelated hold, an online request and its rescission.
+
+## Exceptions in current and recorded degree progress
+
+Run the connected degree exception, substitution and academic read journeys. For the transfer-only
+card, verify that a passing institutional grade earns credit while the group excludes it. Lose
+the waiver response, retry the original decision and record the incomplete placement. Revoke
+the waiver and compare the original record with its earlier response.
+
+For a second pursuit, waive one named course and approve independent reductions of the overall
+and group credit minimums. Check the student's current group, reopen the registrar's recorded
+review by reference and use it for an eligibility decision. Revoke the waiver. Open the original
+review and eligibility evaluation from the student's account and check both reductions and the
+waiver count. Repeat with a placed substitute. The earlier evaluation retains the substitution
+count and excludes supporting reasons. A stale evaluation cannot authorize conferral.
+
+### Application and transcript fee references
+
+Use `service-fees.spec.cjs` and `service-fee-recovery.spec.cjs` to check keyboard lookup beyond the first ten fees, an unknown reference, exact read retry, focus on return and removal of mismatched results. In `student-service-fee-journey.spec.cjs`, reopen the portal in a fresh tab, check both services and verify unchanged financial records. Close the staff drawer tab after a refund, reopen the person on a narrow screen, find the original assessment and then retrieve a decision receipt. Check the staff endpoint with an owner session and a missing CSRF token.
+
+Repeat with only the decision reference on the person record. Confirm the original refund and payment reference, then open the assessment. A reply for a different person or decision must clear the drawer. Editing the reference while the read is pending must suppress the older reply. For both services, check that staff can request the linked student’s current directory notice on a saved waiver and that clearing the receipt dismisses it.
+
+### Checklist and document correction follow-up
+
+In `student-application-correction-journey.spec.cjs`, submit a fictional application and request clarification separately for each topic. Check the selected application from the applicant draft and again from the closed request. Draft a staff reply, open the corresponding checklist or document panel twice using the keyboard, then finish the reply and read it from **Closed requests**. Verify that the two follow-up posts are the only application writes and the recorded application facts stay unchanged.
+
+In `admission-follow-up-recovery.spec.cjs`, replace the application, channel, open or closed selection, or boundary in a reply. The old request and draft must disappear. In `portal-admission-documents.spec.cjs`, return a different application, a staff inventory or a file hidden from applicants. The panel must clear earlier names, upload inputs and links before reopening a verified inventory.
+
+### Admission upload receipt recovery
+
+Run `student-admission-evidence-journey.spec.cjs` for both applicant and staff uploads. Withhold the server response after acceptance, check the saved reference, close the tab and run the fictional scan. Verify the original upload time and current scan status on a fresh page. Check that exactly one multipart request was sent and that the receipt contains no filename, file contents or download link. Confirm the CSRF check and empty browser storage.
+
+Use `portal-admission-documents.spec.cjs` to check a failed read, an unknown upload, a verified result and a mismatched or denied response. Verify that access loss clears the displayed receipt and any unsent file selection.
+
+### Document hold receipts
+
+In `student-admission-evidence-journey.spec.cjs`, recover an interrupted person release and confirm a separate case hold. In a fresh tab, check placement and release independently. Verify the original hold reference, unchanged case hold and absence of private reasons in the receipt. Use `admission-document-holds.spec.cjs` for unknown references, interrupted checks, keyboard focus and clearing all document controls after access loss or a mismatched result.
+
+
+### Comparing two corrected early removals
+
+The connected registrar journey corrects two separate removed enrollments, then opens the first
+and checks the second by reference. It verifies the retained-record default, reversed order,
+denied student access and separate credit quantities. Changing the selection clears the comparison
+and keeps the draft. A mismatched later enrollment clears the private editor. The third active
+registration stays unchanged. The drawer also passes the automated accessibility scan.
+
+The Finance journey checks the earlier charge against a second billed early drop after a third
+registration. A lost read can be retried without a new posting. The test rejects the active
+enrollment, verifies both reversals and no cash refund, and checks focus, accessibility, private
+headers and loss of Finance authority. Browser fixtures also exercise stale results, inconsistent
+original decisions, mixed enrollment identities and unexpected withdrawal credits.
+
+### Find a submitted record from its fee
+
+Two connected application journeys reopen a used fee by assessment reference after a refund
+or waiver correction and a later payment. The applicant opens the exact application status,
+returns to the latest list and finds the retained receipt without resubmitting. The paid transcript
+journey opens the independently authorized request in a new tab with no referrer, opener or
+recipient address. The original assessment remains available after the new tab closes.
+
+### Review answers from a correction question
+
+The connected applicant journey opens the retained form from the question, closes it by keyboard
+and verifies the same draft and focus. It continues through staff review, answer correction, offer,
+matriculation and registration. Browser checks cover a second visit to the open answers, a failed
+read and a mismatched application or submission. Denied access clears the applicant page.
+
+### Retained working marks across three attempts
+
+The connected registrar checks the same assignment and class date across two early removals
+and a third enrollment. The selected score, zero on a second attempt and replacement score remain
+separate. An unassigned score and attendance mark stay out of the retained comparison. Browser
+fixtures reject altered original versions, incorrect dates, missing or mismatched enrollments
+and unexpected unassigned records.
+
+### Review a withdrawal and refresh registration after reinstatement
+
+The registrar checks a zero score and late attendance on an exact current withdrawal. The
+owner and unassigned mark reads are refused. A separate office tab reinstates the student.
+The owner refreshes registered sections and verifies the original receipt remains unchanged.
+After another withdrawal the earlier staff read clears the drawer. A fresh search finds the
+same working marks under a new withdrawal sequence. The drawer passes the automated accessibility
+scan. Additional browser checks cover an interrupted registration refresh, a retained schedule
+and pursuit, a detached action, mixed identities, duplicate enrollments and denied access.
+
+### Recover an older registered section
+
+Open a student with 100 newer rows. Interrupt the older page request, retry from the keyboard and
+return to the latest list. Open a link in the same tab and find the enrollment by its reference. Interrupt a lookup, start
+a second one, then complete the first and verify the second remains focused. Leave registration
+and reopen the enrollment link. Check focus, the exact
+status dialog, private response headers and unchanged academic and financial facts. With three
+pages, verify both directions preserve the selected pursuit and planned section. Reject a mismatched
+person, student, boundary or enrollment order and clear private rows.
+
+### Read scores for older active coursework
+
+From Grades, page to the 101st active enrollment, open assignment scores and verify the score
+request names that exact enrollment. Close the dialog, check keyboard focus and return to the
+latest choices. Exercise temporary failure, changed registration, invalid scope and inactive rows.
+
+### Compare a retained mark after a subsequent withdrawal
+
+Compare attendance for two removed enrollments and an active replacement. Withdraw the replacement.
+Verify a zero section order fails before a request. Supply the latest withdrawal order and confirm
+the same three separate attendance values. Verify mismatched and unexpected orders clear private
+content. Revoke closed-gradebook access and check that a new read cannot expose earlier results.
+
+### Recover one saved assignment
+
+After a new score replaces the working value, check that the exact assignment in the original
+grade decision still shows 179.99 points. Verify no current score or assignment title appears.
+Check an unrelated reference, an interrupted read, returning to page two, and access refusal
+for an unexpected decision, assignment, extra row or page.

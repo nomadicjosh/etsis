@@ -28,6 +28,10 @@ return [
     'search' => trans_html('Program code or title'),
     'find' => trans_html('Find programs'),
     'available' => trans_html('Available programs'),
+    'new_application' => trans_html(
+        'A new application is required. Ask the applicant to complete the target program’s current form.'
+    ),
+    'no_form' => trans_html('A published application form could not be verified for this program.'),
     'pages' => trans_html('Program search pages'),
     'choose' => trans_html('Choose a different program, then enter the correction reason.'),
     'reason' => trans_html('Reason for program correction'),

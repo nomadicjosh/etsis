@@ -24,7 +24,7 @@ async function fixture(page, late = false, courseCharge = late ? 'kept' : 'rever
         let result = {}, status = 200;
         if (path.includes('/drop-plans/') || path.includes('/drop-plan/')) {
             const second = id(6);
-            if (path.endsWith('/choices/')) result = { items: [{ id: data.after ? second : section,
+            if (path.endsWith('/choices/')) result = { items: [{ id: data.after ? second : section, enrollment_id: data.after ? id(11) : enrollment,
                 code: data.after ? 'CHEM.101L.A' : 'CHEM.101.A', course_code: data.after ? 'CHEM.101L' : 'CHEM.101',
                 course_title: 'Fictional <b>course</b>', term_code: '26/FA' }], next_after: data.after ? null : id(7) };
             else if (path.endsWith('/review/')) result = { student_id: student, operation_id: operation, revision: 'a'.repeat(64),
@@ -41,16 +41,16 @@ async function fixture(page, late = false, courseCharge = late ? 'kept' : 'rever
         else if (path === '/sis/registrations/drop/' || path === '/portal/api/drop/') {
             committed = true; status = 500; result = { error: 'Fictional interrupted connection. Check saved drop.' };
         } else if (path.includes('/course-drops/') || path.includes('/drop-receipts/')) result = receipt;
-        else if (path.endsWith('/drop-policy/review/')) result = { definition: { grace_ends_on: '2026-08-15', timezone: 'America/Los_Angeles', windows: data.windows }, review_token: 'fictional-review' };
+        else if (path.endsWith('/drop-policy/review/')) result = { publication_id: operation, version: 0, definition: { term_id: term, grace_ends_on: '2026-08-15', timezone: 'America/Los_Angeles', windows: data.windows }, review_token: 'fictional-review' };
         else if (path.endsWith('/drop-policy/commit/')) result = { publication_id: operation, version: 0 };
         else if (path.endsWith('/drop-policy/')) result = data ? { status: 'saved' } : { term: { code: '26/FA', add_drop_ends_on: '2026-08-15' }, can_manage_credits: true, version: -1, default_policy: true, windows: [{ through: null, grade_code: 'W' }] };
         else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: 1 }], next_after: null };
         else if (path === '/sis/ui/data/terms/') result = { items: [{ id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-20', add_drop_ends_on: '2026-08-15' }], next_after: null };
-        else if (path === `/sis/students/${student}/record/`) result = { id: student, given_name: 'Alex', family_name: 'Example', active: true, institutional_id: 'S-FICTIONAL', primary_program: { code: 'BS.CS', title: 'Computing' }, entry_term: { code: '26/FA' } };
+        else if (path === `/sis/students/${student}/record/`) result = { id: student, person_id: id(9), given_name: 'Alex', family_name: 'Example', active: true, institutional_id: 'S-FICTIONAL', primary_program: { code: 'BS.CS', title: 'Computing' }, entry_term: { code: '26/FA' } };
         else if (path === `/sis/ui/context/enrollments/${student}/`) result = { items: committed && !late ? [] : [{ id: enrollment, course_code: 'MATH.101', section_code: 'MATH.101.A', section_id: section, status: committed ? 'W' : 'N' }], next_after: null };
         else if (path.startsWith('/sis/')) result = { items: [], next_after: null };
-        else if (path === '/portal/api/me/') result = { person: { id: id(9), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }, students: [{ id: student, enrollments: committed && !late ? [] : [{ section_id: section, course_code: 'MATH.101', section_code: 'MATH.101.A', status: committed ? 'W' : 'N' }] }], applications: [], restrictions: [], accounts: [], news: [], transcript_requests: [] };
+        else if (['/portal/api/student-links/', '/portal/api/registration-context/'].includes(path)) result = { person: { id: id(9), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' }, students: [{ id: student, enrollments: committed && !late ? [] : [{ id: enrollment, section_id: section, course_code: 'MATH.101', section_code: 'MATH.101.A', status: committed ? 'W' : 'N' }] }], applications: [], restrictions: [], accounts: [], news: [], transcript_requests: [] };
         else if (path.endsWith('/degree-programs/')) result = { items: [], next_after: null };
         else if (path === '/portal/api/courses/') result = { items: [], next_after: null };
         await route.fulfill({ status, json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -260,7 +260,7 @@ for (const owner of [false, true]) test(`${owner ? 'owner' : 'staff'} deliberate
         await route.fulfill({ json: { student_id: student, operation_id: operation, revision: 'b'.repeat(64), review_token: 'fictional-linked-drop',
             student: { given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' },
             courses: data.section_ids.map(section_id => ({ ...f.plan, section_id, section_code: section_id === section ? 'CHEM.101.A' : 'CHEM.101L.A',
-                corequisites: { blocked, warning: blocked, required_sections: blocked ? [id(6)] : [] } })) } });
+                corequisites: { blocked, warning: blocked, required_sections: blocked ? [id(6)] : [], required_enrollments: { [id(6)]: id(11) } } })) } });
     });
     if (owner) await page.goto('/portal/student/registration/');
     else {
@@ -285,7 +285,7 @@ for (const owner of [false, true]) test(`${owner ? 'owner' : 'staff'} deliberate
 
 test('a blocked individual portal drop opens the linked selection in the same visible dialog', async ({ page }) => {
     const f = await fixture(page);
-    f.plan.corequisites = { blocked: true, warning: true, required_sections: [id(6)] };
+    f.plan.corequisites = { blocked: true, warning: true, required_sections: [id(6)], required_enrollments: { [id(6)]: id(11) } };
     await page.goto('/portal/student/registration/');
     await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true })).toHaveCount(0);
@@ -314,7 +314,7 @@ test('catalog staff review a section deadline override and can restore term inhe
         const windows = [{ through: null, grade_code: 'W' }];
         let result = { term: { code: '26/FA', add_drop_ends_on: '2026-08-15' }, section: { id: section, code: 'MATH.101.A' },
             version, windows, uses_term_policy: inherited, grace_ends_on: '2026-08-15', default_policy: false, published: null };
-        if (path.endsWith('review/')) result = { definition: { section_id: section, uses_term_policy: data.uses_term_policy,
+        if (path.endsWith('review/')) result = { publication_id: operation, version: version + 1, definition: { term_id: term, section_id: section, uses_term_policy: data.uses_term_policy,
             grace_ends_on: data.grace_ends_on || '2026-08-15', timezone: 'America/Los_Angeles', windows }, review_token: 'fictional-section-policy' };
         if (path.endsWith('commit/')) { inherited = !inherited; version++; result = { publication_id: operation, version }; }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
@@ -349,7 +349,7 @@ const waitGate = () => { let release; const pending = new Promise(resolve => { r
 async function recoveryFixture(page, owner, options = {}) {
     const f = await fixture(page), prefix = owner ? '/portal/api/drop-plan/' : '/sis/drop-plans/';
     const calls = [], saved = new Map(); let reads = 0, reviews = 0, commits = 0, receiptReads = 0;
-    const rows = after => [{ id: after ? id(6) : section, code: after ? 'CHEM.101L.A' : 'CHEM.101.A',
+    const rows = after => [{ id: after ? id(6) : section, enrollment_id: after ? id(11) : enrollment, code: after ? 'CHEM.101L.A' : 'CHEM.101.A',
         course_code: after ? 'CHEM.101L' : 'CHEM.101', course_title: 'Fictional private coursework', term_code: '26/FA' }];
     const result = data => ({ drop_plan_id: data.operation_id, student_id: student,
         removed: data.section_ids.includes(section) ? 1 : 0, withdrawn: data.section_ids.includes(id(6)) ? 1 : 0,
@@ -449,6 +449,10 @@ for (const owner of [false, true]) {
         const s = await recoveryFixture(page, owner, { refusal: 403 }); await selectDrop(page);
         await page.getByRole('button', { name: 'Confirm selected drops', exact: true }).click();
         await expect(page.getByRole('alert').filter({ hasText: /Private .*details.*cleared/ }).last()).toBeVisible();
+        if (!owner) {
+            await expect(page.locator('#drawer-title')).toHaveText('Registration record unavailable');
+            await expect(page.locator('#drawer-body .record-task-navigation')).toHaveCount(0);
+        }
         expect(await page.locator(owner ? '#campus-dialog-body' : '#drawer-body').innerText()).not.toMatch(/Alex Example|CHEM.101|S-FICTIONAL|fictional-reviewed-drop|private confirmation refusal/);
         await expect(page.getByRole('button', { name: 'Confirm selected drops', exact: true })).toHaveCount(0); expect(s.counts().commits).toBe(1);
     });
@@ -553,7 +557,7 @@ test('drop recovery bounds manual choice paging and preserves the draft when a n
     await page.route('**/portal/api/drop-plan/choices/', route => {
         const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         const offset = data.after ? Number(data.after) - 200 : 0; reads++;
-        return route.fulfill({ json: { items: [{ id: id(300 + offset), course_code: 'PAGE.' + offset,
+        return route.fulfill({ json: { items: [{ id: id(300 + offset), enrollment_id: id(500 + offset), course_code: 'PAGE.' + offset,
             course_title: 'Fictional bounded choices', code: 'PAGE.' + offset + '.A', term_code: '26/FA' }], next_after: id(201 + offset) } });
     });
     await page.goto('/portal/student/registration/'); await page.getByRole('button', { name: 'Drop selected courses', exact: true }).click();

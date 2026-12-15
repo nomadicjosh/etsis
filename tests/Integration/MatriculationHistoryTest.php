@@ -229,7 +229,12 @@ final class MatriculationHistoryTest extends TestCase
         $a = $this->application($f);
         $s = $f->matriculationService();
         $review = $s->review($a->id, "Fictional reason");
-        $f->admissionsService()->updateInstitutionalId($a->personId, "TEST-UPDATED", 0);
+        $f->admissionsService()->updateInstitutionalId(
+            $a->personId,
+            "TEST-UPDATED",
+            0,
+            'Fictional ID correction.',
+        );
         $this->expectException(ConcurrentModificationException::class);
         $s->commit($a->id, $review["review_token"]);
     }

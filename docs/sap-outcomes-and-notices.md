@@ -64,6 +64,8 @@ For staff delivery records and delivery corrections, **Retry original request** 
 
 This workflow supports documented external delivery and actual portal acknowledgment. Institutions must use their approved notification process and determine its suitability for required notices. It does not add a bulk sender, new bell category, silent email claim or automatic federal reporting.
 
+The owner’s notice history checks recorded dates and verifies that each void refers to an earlier delivery entry. If a date or delivery reference cannot be verified, the screen clears the notice and its acknowledgment action.
+
 ## Correct mistakes and preserve earlier facts
 
 An assessment correction does not rewrite the outcome. The case shows that its supporting assessment changed and requires review before staff rely on it. Use **Review the next or corrected outcome** to record the current source and a new notice. Previous outcomes, instructions and delivery/acknowledgment facts remain in history.

@@ -50,6 +50,11 @@ final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
         );
     }
 
+    public function lockPolicy(string $purpose): void
+    {
+        $this->sql->lock('sis_service_fee_policies', self::policyId($purpose)->value, 'id');
+    }
+
     public function savePolicy(string $purpose, FeePolicy $policy, int $expected): void
     {
         $id = self::policyId($purpose);
@@ -142,6 +147,7 @@ final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
         EntityId $person,
         ?EntityId $owner,
         ?EntityId $after = null,
+        ?string $purpose = null,
     ): array {
         $q = $this->sql->quote(...);
         return $this->sql->fetch(
@@ -153,6 +159,7 @@ final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
                 ($owner === null
                     ? ""
                     : " AND " . $q("owner_user_id") . " = ?") .
+                ($purpose === null ? "" : " AND " . $q("purpose") . " = ?") .
                 ($after === null ? "" : " AND " . $q("id") . " < ?") .
                 " ORDER BY " .
                 $q("id") .
@@ -160,6 +167,7 @@ final readonly class SqlServiceFeeRepository implements ServiceFeeRepository
             [
                 $person->value,
                 ...$owner === null ? [] : [$owner->value],
+                ...$purpose === null ? [] : [$purpose],
                 ...$after === null ? [] : [$after->value],
             ],
             11,

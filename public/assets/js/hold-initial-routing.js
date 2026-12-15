@@ -23,15 +23,16 @@ window.createHoldInitialRouting = function (ui) {
     const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
     const states = { active: T('active'), scheduled: T('scheduled'), ended: T('ended') };
     let session = null;
-    function open(hold, person, back) {
+    function open(hold, person, back, studentId = null) {
         if (!id(hold) || !id(person) || session && !session.beforeLeave()) return;
         session?.dispose();
-        let source = null, draft = null, acknowledged = null, needsRead = false, saving = false;
+        let unresolved = null, source = null, draft = null, acknowledged = null, needsRead = false, saving = false;
         session = window.createRegistrationChangeSession({ node, request, task: run => task(run),
             labels: { ...JSON.parse(document.getElementById('registration-change-labels').textContent), pending: T('Wait for the routing request before changing or leaving this task.') },
-            open: () => openDrawer(T('Assign owning office'), T('EARLIER UNASSIGNED HOLD')),
-            clear: () => { source = draft = acknowledged = null; needsRead = saving = false; },
-            onDenied: () => {
+            open: () => openDrawer(T('Assign owning office'), T('EARLIER UNASSIGNED HOLD'), { studentId }),
+            clear: () => { unresolved = source = draft = acknowledged = null; needsRead = saving = false; },
+            onDenied: root => {
+                ui.invalidate?.(root);
                 const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, T('Back to restriction'));
                 exit.addEventListener('click', () => { if (exit.isConnected && window.privateWorkflowActive(exit)) task(back); });
                 session.root.append(exit);
@@ -50,6 +51,32 @@ window.createHoldInitialRouting = function (ui) {
             node('h3', { class: 'h5' }, T('Office assigned.')), node('p', {}, T('Submitted office: {name}', { name: acknowledged.name })),
             node('p', { style: 'white-space: pre-wrap' }, acknowledged.reason),
             node('p', { class: 'form-text' }, T('This acknowledgement applies to the received routing save. Current routing is read separately.')))] : [];
+        const validReceipt = (value, command) => value?.status === 'saved' && value.id === hold
+            && value.office_id === command.office_id && value.operation_id === command.operation_id;
+        function checkButton(turn) {
+            return button(turn, T('Check recorded assignment'), async () => {
+                if (!unresolved) return;
+                const { command, frozen } = unresolved;
+                const verified = await s.work(async () => {
+                    s.announce(T('Checking the original office assignment…'));
+                    try {
+                        const value = await request(base + 'office/receipt/', 'POST', command);
+                        if (!s.current(turn)) return false;
+                        if (!validReceipt(value, command)) { s.deny(); return false; }
+                        return true;
+                    } catch (error) {
+                        if (!s.current(turn)) return false;
+                        if ([401, 403].includes(error.status)) s.deny();
+                        else s.announce(T('The original assignment could not be verified. Check again or compare current routing.'), true);
+                        return false;
+                    }
+                });
+                if (!verified || !s.current(turn)) return;
+                acknowledged = frozen;
+                draft = unresolved = null;
+                return read();
+            });
+        }
         async function read(compare = false) {
             const turn = s.next(); if (turn === null || !s.live()) return;
             const retry = button(turn, T('Retry routing read'), () => read(compare)); retry.disabled = true;
@@ -96,7 +123,7 @@ window.createHoldInitialRouting = function (ui) {
                     ? T('This hold already has an owning office. Initial routing is unavailable; review current details for a separately reviewed handoff.')
                     : T('The hold is still unassigned. Adopting this source does not submit a routing request.')),
                 node('p', { class: 'form-text' }, T('A current read cannot identify which request assigned an office or establish whether your reason was recorded. No original-request receipt is inferred.')),
-                actions(...(!assigned ? [button(turn, T('Use current unassigned source and keep my draft'), () => { source = value; needsRead = false; edit(); })] : []),
+                actions(...(unresolved ? [checkButton(turn)] : []), ...(!assigned ? [button(turn, T('Use current unassigned source and keep my draft'), () => { unresolved = null; source = value; needsRead = false; edit(); })] : []),
                     button(turn, T('Resume routing draft'), () => edit()), button(turn, T('Compare current routing'), () => read(true)), button(turn, T('Back to restriction'), leave)));
             s.announce(T('Current routing checked. Your proposed office and reason are retained.'), true);
         }
@@ -114,12 +141,13 @@ window.createHoldInitialRouting = function (ui) {
                 autocomplete: 'off', 'aria-describedby': error.id, value: draft.reason });
             const save = node('button', { type: 'submit', class: 'btn btn-primary' }, T('Assign owning office'));
             const compare = button(turn, T('Compare current routing'), () => read(true)), backButton = button(turn, T('Back to restriction'), leave);
-            const sync = () => { if (!s.current(turn)) return; save.disabled = saving || needsRead || assigned || !choices.length;
+            const check = checkButton(turn);
+            const sync = () => { if (!s.current(turn)) return; check.hidden = !unresolved; save.disabled = saving || needsRead || assigned || !choices.length;
                 office.disabled = reason.disabled = compare.disabled = backButton.disabled = saving; };
             office.addEventListener('change', () => { if (s.current(turn) && office.isConnected && !saving && draft) { draft.office_id = office.value; office.setCustomValidity(''); office.removeAttribute('aria-invalid'); officeError.textContent = ''; } });
             reason.addEventListener('input', () => { if (s.current(turn) && reason.isConnected && !saving && draft) { draft.reason = reason.value; reason.setCustomValidity(''); reason.removeAttribute('aria-invalid'); error.textContent = ''; } });
             const form = node('form', { class: 'record-form', noValidate: true }, node('label', { for: office.id, class: 'form-label' }, T('Owning office')), office, officeError,
-                node('label', { for: reason.id, class: 'form-label' }, T('Routing reason')), reason, error, actions(save, compare, backButton));
+                node('label', { for: reason.id, class: 'form-label' }, T('Routing reason')), reason, error, actions(save, check, compare, backButton));
             form.addEventListener('submit', event => { event.preventDefault(); if (!s.current(turn) || !form.isConnected || save.disabled || !draft || !source) return;
                 officeError.textContent = choices.some(row => row.id === draft.office_id) ? '' : T('Choose a current active office.');
                 office.setCustomValidity(officeError.textContent); office.setAttribute('aria-invalid', String(officeError.textContent !== ''));
@@ -134,12 +162,16 @@ window.createHoldInitialRouting = function (ui) {
                         try {
                             const value = await request(base + 'office/', 'POST', command);
                             if (!s.current(turn)) return;
-                            if (!value || value.status !== 'saved') { s.deny(); return; }
+                            if (!validReceipt(value, command)) { s.deny(); return; }
                             acknowledged = frozen; draft = null; received = true;
                         } catch (failure) {
                             if (!s.current(turn)) return;
                             if ([401, 403, 404].includes(failure.status)) s.deny();
-                            else { needsRead = true; s.announce([400, 409, 410, 422].includes(failure.status)
+                            else {
+                                needsRead = true;
+                                const refused = [400, 409, 410, 422].includes(failure.status);
+                                unresolved = refused ? null : { command, frozen };
+                                s.announce(refused
                                 ? T('The routing save was refused. Compare current routing before another save; your draft is retained.')
                                 : T('The routing result is unknown. Compare current routing before another save; your draft is retained.'), true); }
                         } finally { if (s.current(turn)) { saving = false; sync(); } }

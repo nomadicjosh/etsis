@@ -16,8 +16,22 @@ async function fixture(page,options={}){
         else if(path==='/sis/offices/'){phase='offices';result={items:choices,can_administer:false,today:'2026-08-10'};}
         else if(path.endsWith('/handoff/review/')){phase='review';const reference=id(++counter);result={operation_id:reference,review_token:`fictional-handoff-${reference}`,from_office:current().office_name,to_office:choices.find(row=>row.id===data.to_office_id).name,hold:facts,person:{id:id(4),name:'Fictional Student',institutional_id:'S-FICTIONAL'},notes_count:notes,review_minutes:20,follow_up:work};receipts.set(result.review_token,{version,operation_id:reference,from:owner,to:data.to_office_id});}
         else if(path.endsWith('/handoff/confirm/')){phase='confirm';const plan=receipts.get(data.review_token),status=faults.get(phase);if(!plan||!plan.accepted&&plan.version!==version){if(!status)faults.set(phase,409);}else if(!status||status>=500){if(!plan.accepted){owner=plan.to;version++;notes++;work={assigned_user_id:null,assignee_name:null,follow_up_on:null,work_revision:0};plan.accepted=true;}result={id:id(3),operation_id:plan.operation_id,from_office_id:plan.from,to_office_id:plan.to};}}
+        else if (path.endsWith('/handoff/receipt/')) {
+            phase = 'receipt';
+            const plan = receipts.get(data.review_token);
+            if (!plan?.accepted) return route.fulfill({ status: 404, json: {} });
+            result = { id: id(3), operation_id: plan.operation_id, from_office_id: plan.from, to_office_id: plan.to };
+        }
         if(phase){result=structuredClone(result);const gate=gates.get(phase);if(gate){gates.delete(phase);gate.arrive();await gate.waiting;}const status=faults.get(phase);faults.delete(phase);if(status)return route.fulfill({status,json:{error:'Fictional private handoff upstream payload.'}});const run=damage.get(phase);damage.delete(phase);if(run)result=run(result);}
         await route.fulfill({json:result,headers:{'Cache-Control':'private, no-store'}});
-    });await page.goto('/admin/hold-handoff-fixture/');await page.locator('.workspace-nav-link[data-workspace="holds"]').click();await page.getByRole('button',{name:'Review hold',exact:true}).click();if(options.openingStatus)faults.set('source',options.openingStatus);await recordAction(page,'Hand off to another office');if(!options.openingStatus)await expect(page.getByLabel('Receiving office',{exact:true})).toBeVisible();return f;
+    });
+    await page.goto('/admin/hold-handoff-fixture/');
+    await page.locator('.workspace-nav-link[data-workspace="holds"]').click();
+    await page.getByRole('button', { name: 'Review hold', exact: true }).click();
+    await expect(page.locator('#drawer-title')).toHaveText('LIBRARY.HOLD');
+    if (options.openingStatus) faults.set('source',options.openingStatus);
+    await recordAction(page,'Hand off to another office');
+    if (!options.openingStatus) await expect(page.getByLabel('Receiving office',{exact:true})).toBeVisible();
+    return f;
 }
 module.exports={fixture,id,offices,facts};

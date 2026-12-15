@@ -141,6 +141,14 @@ async function fixture(page, options = {}) {
                 items,
                 next_after: offset + 50 < notes.length ? items.at(-1).id : null,
             };
+        } else if (path.endsWith('/handoff/find/')) {
+            phase = 'find';
+            result = {
+                id: id(3), operation_id: data.operation_id,
+                from_office_id: id(2), to_office_id: id(1),
+                from_office: 'Earlier Library', to_office: 'Registrar',
+                recorded_at: '2026-08-12T08:45:00+00:00',
+            };
         } else if (path.endsWith('/history/')) {
             phase = 'history';
             const position = data.cursor

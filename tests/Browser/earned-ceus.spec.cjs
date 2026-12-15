@@ -90,7 +90,7 @@ test('owner academic records omit CEUs and a separate CEU record has no academic
     await page.route('**/portal/api/**', route => {
         const url = new URL(route.request().url());
         let json = { items: [] };
-        if (url.pathname === '/portal/api/me/') json = {
+        if (['/portal/api/me/', '/portal/api/transcript-context/'].includes(url.pathname)) json = {
             person: { id: id(1), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL' },
             contact: { preferred_name: 'Alex', phone: '', address: '', version: 0 },
             students: [{ id: id(2), primary_program_id: id(3), entry_term_id: id(4), active: 1, enrollments: [] }],

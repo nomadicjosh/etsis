@@ -23,7 +23,8 @@ async function startup(section, response) {
     const error = new Node(), content = new Node(), requests = [];
     let rendering = false;
     const document = {
-        querySelector: selector => ({ '#campus-config': config, '#campus-error': error,
+        getElementById: id => id.endsWith('-labels') ? { textContent: '{}' } : null,
+        querySelector: selector => selector.endsWith('-labels') ? { textContent: '{}' } : ({ '#campus-config': config, '#campus-error': error,
             '#campus-service-content': content })[selector] || null,
         createElement(tag) {
             if (tag === 'div') { rendering = true; throw new Error('Stopped before DOM rendering.'); }
@@ -32,12 +33,12 @@ async function startup(section, response) {
         createTextNode: text => new Node(text),
         createDocumentFragment() { rendering = true; throw new Error('Stopped before DOM rendering.'); },
     };
-    const context = vm.createContext({ document, Node, window: { addEventListener() {} },
+    const context = vm.createContext({ document, Node, location: { hash: '' }, window: { addEventListener() {} },
         fetch: async (url, options) => {
             requests.push({ url, options });
             return { ok: true, status: 200, json: async () => response };
         } });
-    for (const asset of ['registration-drops.js', 'application-history.js']) {
+    for (const asset of ['account-payments.js', 'payment-activity.js', 'service-fees.js', 'registration-change-recovery.js', 'transcript-copies.js', 'registration-drops.js', 'application-history.js']) {
         vm.runInContext(readFileSync(path.join(__dirname, '../../public/assets/js', asset), 'utf8'),
             context, { filename: asset, timeout: 500 });
     }
@@ -67,7 +68,7 @@ test('missing person context or an invalid application list stops the form from 
     }
 });
 
-test('the campus overview still loads its full service context', async () => {
+test('the campus overview reads its own identity context', async () => {
     const result = await startup('overview', {});
     assert.equal(result.rendering, true);
     assert.deepEqual(result.requests.map(request => request.url), ['/portal/api/me/']);
@@ -79,3 +80,23 @@ test('admissions updates starts without loading the full student overview', asyn
     assert.equal(result.rendering, true);
     assert.deepEqual(result.requests, []);
 });
+
+test('transcripts start with the dedicated owner context', async () => {
+    const result = await startup('transcripts', {});
+    assert.equal(result.rendering, true);
+    assert.deepEqual(result.requests.map(request => request.url), ['/portal/api/transcript-context/']);
+});
+
+test('personal information uses its own contact and identity context', async () => {
+    const result = await startup('profile', {});
+    assert.equal(result.rendering, true);
+    assert.deepEqual(result.requests.map(request => request.url), ['/portal/api/profile-context/']);
+});
+
+for (const section of ['grades', 'registration', 'progress', 'advising', 'updates']) {
+    test(section + ' starts without a campus overview read', async () => {
+        const result = await startup(section, {});
+        assert.equal(result.rendering, true);
+        assert.deepEqual(result.requests, []);
+    });
+}

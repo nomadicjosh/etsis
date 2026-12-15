@@ -26,7 +26,7 @@ window.createHoldHandoff = function (ui) {
         && !/[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(value);
     const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
     let session = null;
-    function open(hold, back) {
+    function open(hold, back, studentId = null) {
         if (!id(hold) || session && !session.beforeLeave()) return;
         session?.dispose();
         let source = null, offices = null, draft = { to: '', reason: '' }, acknowledgement = null;
@@ -39,9 +39,10 @@ window.createHoldHandoff = function (ui) {
                 saved: T('The original office handoff was saved. Its acknowledgement is retained.'),
                 return: T('Read current hold routing'), return_failed: T('The handoff was accepted. Read current routing again.'),
             },
-            open: () => openDrawer(T('Hand off this hold'), T('OFFICE RESPONSIBILITY')),
+            open: () => openDrawer(T('Hand off this hold'), T('OFFICE RESPONSIBILITY'), { studentId }),
             clear: () => { source = offices = draft = acknowledgement = null; },
-            onDenied: () => {
+            onDenied: root => {
+                ui.invalidate?.(root);
                 const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, T('Back to restriction'));
                 exit.addEventListener('click', () => { if (exit.isConnected && window.privateWorkflowActive(exit)) task(back); });
                 session.root.append(exit);
@@ -124,6 +125,10 @@ window.createHoldHandoff = function (ui) {
                 command: value => ({ review_token: value.review_token, acknowledge_access: true }),
                 binding: value => ({ operation_id: value.operation_id, from_office_id: from, to_office_id: to, from: value.from_office, to: value.to_office }),
                 submit: command => request(base + 'handoff/confirm/', 'POST', command),
+                checkReceipt: command => request(base + 'handoff/receipt/', 'POST', { review_token: command.review_token }),
+                checkLabel: T('Check recorded handoff'),
+                checkingLabel: T('Checking the original office handoff…'),
+                checkFailed: T('Could not verify this handoff. Check again or retry the original request.'),
                 validReceipt: (value, command, binding) => value && value.id === hold && value.operation_id === binding.operation_id
                     && value.from_office_id === from && value.to_office_id === to,
                 consent: T('I approve the receiving office’s access to this hold, its notes and its history.'),
@@ -131,6 +136,10 @@ window.createHoldHandoff = function (ui) {
                     node('section', { role: 'region', 'aria-label': T('Office handoff comparison'), class: 'border rounded bg-white p-3 my-3' },
                         node('h4', { class: 'h6' }, T('Current office')), node('p', { class: 'text-break' }, value.from_office),
                         node('h4', { class: 'h6' }, T('Receiving office')), node('p', { class: 'text-break' }, value.to_office)), summary(value.hold),
+                    node('p', { class: 'text-break' }, T(
+                        'Decision reference: {reference}. Use it in hold history to check whether this handoff was recorded.',
+                        { reference: value.operation_id },
+                    )),
                     node('h4', { class: 'h6' }, T('Reason')), node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, intent.reason),
                     node('p', {}, T('This review includes {count} internal staff notes and expires in {minutes} minutes.', { count: value.notes_count, minutes: value.review_minutes })),
                     node('p', {}, T('The receiving office’s authorized delegates will be able to read this hold, its existing notes and its history. Earlier offices and decisions remain in history.')),

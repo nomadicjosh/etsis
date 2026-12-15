@@ -133,6 +133,9 @@ final class StudentPrimaryProgramHistoryTest extends TestCase
         $events = $f->sql->rows("sis_history_events");
         $receipts = $f->sql->rows("sis_history_operations");
         $f->clock->time = $f->clock->time->modify("+1 day");
+        $operation = new EntityId($receipt['operation_id']);
+        self::assertSame($receipt, $f->primaryProgramService()->receipt($p->studentId, $operation));
+        self::assertNull($f->primaryProgramService()->receipt($p->studentId, EntityId::generate()));
         self::assertSame(
             $receipt,
             $f->primaryProgramService()->commit($p->studentId, $p->id, $preview["review_token"]),

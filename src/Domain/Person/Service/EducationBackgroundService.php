@@ -53,6 +53,84 @@ final readonly class EducationBackgroundService
         return $current?->facts() ?? ['entries' => [], 'version' => 0];
     }
 
+    private function instruction(
+        #[\SensitiveParameter] array $entries,
+        int $version,
+        #[\SensitiveParameter] string $reason,
+        bool $staff,
+        string $action,
+        string $entryKey,
+    ): array {
+        $review = $action !== 'details_updated';
+        if ($version < 0 || $version === PHP_INT_MAX) {
+            throw new ValidationException([['field' => 'version', 'message' => 'Reload the educational background.']]);
+        }
+        if (!$review && $version === 0 && trim($reason) === '') {
+            $reason = $staff ? 'Educational background first recorded by staff.'
+            : 'Educational background first supplied by the account owner.';
+        }
+        $reason = EducationBackground::reason($reason);
+        $input = $review ? null : EducationBackground::fromInput($entries, $version + 1);
+        $intent = ProfileLedger::intent([$version, $input?->facts(), $action, $entryKey, $reason, $staff]);
+        return [$input, $reason, $intent];
+    }
+
+    public function receipt(
+        ?EntityId $staffPerson,
+        int $version,
+        #[\SensitiveParameter] ?array $submission = null,
+    ): ?array {
+        $actor = $this->authorization->actor();
+        $staff = $staffPerson !== null;
+        $person = $this->authorization->person($actor, $staffPerson, $staff);
+        $expected = null;
+        if ($submission !== null) {
+            $action = $submission['action'];
+            if ($action !== 'details_updated') {
+                if (!$staff || !in_array($action, ['reviewed', 'changes_requested'], true)) {
+                    throw new AccessDeniedException();
+                }
+                $this->reviewer($actor);
+            }
+            [, , $expected] = $this->instruction(
+                $submission['entries'],
+                $version - 1,
+                $submission['reason'],
+                $staff,
+                $action,
+                $submission['entry_key'],
+            );
+        }
+        return $this->transactions->run(function () use ($person, $staff, $actor, $expected, $version): ?array {
+            if ($staff) {
+                $this->authorization->lockStaffRoles();
+            }
+            $this->rows->lock($person->id);
+            $current = $this->authorization->person($actor, $person->id, $staff);
+            $receipt = $this->history->educationDecision(
+                $current,
+                $this->background->current($current->id),
+                $actor,
+                $version,
+                $staff,
+                $expected,
+            );
+            if ($receipt === null) {
+                return null;
+            }
+            $review = $receipt['action'] !== 'details_updated';
+            if ($review) {
+                $this->reviewer($actor);
+            }
+            $this->audit->record($actor, 'person.education_receipt', $person->id);
+            $this->authorization->person($actor, $person->id, $staff);
+            if ($review) {
+                $this->reviewer($actor);
+            }
+            return $receipt + ['person_id' => $person->id->value];
+        });
+    }
+
     /** @param array<mixed> $entries */
     public function save(
         #[\SensitiveParameter] array $entries,
@@ -101,16 +179,7 @@ final readonly class EducationBackgroundService
         if ($review) {
             $this->reviewer($actor);
         }
-        if ($version < 0 || $version === PHP_INT_MAX) {
-            throw new ValidationException([['field' => 'version', 'message' => 'Reload the educational background.']]);
-        }
-        if (!$review && $version === 0 && trim($reason) === '') {
-            $reason = $staff ? 'Educational background first recorded by staff.'
-            : 'Educational background first supplied by the account owner.';
-        }
-        $reason = EducationBackground::reason($reason);
-        $input = $review ? null : EducationBackground::fromInput($entries, $version + 1);
-        $intent = ProfileLedger::intent([$version, $input?->facts(), $action, $entryKey, $reason, $staff]);
+        [$input, $reason, $intent] = $this->instruction($entries, $version, $reason, $staff, $action, $entryKey);
         $operation = DerivedIdentity::from($person->id, 'person.education:' . $actor->value . ':' . $intent);
         $this->transactions->run(function () use (
             $actor,

@@ -36,11 +36,15 @@ window.createInstitutionalAid = function (ui) {
             return result;
         });
     }
-    const currentScope = (body, account, original = null) => call(body, `accounts/${encodeURIComponent(account)}/`, 'GET', undefined,
-        r => r.account_id === account && (!original || r.currency === original.currency));
+    const matches = (item, scope) => /^[0-9A-HJKMNP-TV-Z]{26}$/.test(scope?.student_id)
+        && item?.student_id === scope.student_id && item.account_id === scope.account_id && item.currency === scope.currency;
+    const validList = (result, scope) => matches(result, scope) && Array.isArray(result.items)
+        && result.items.every(row => matches(row?.definition, scope));
+    const currentScope = (body, account, original) => call(body, `accounts/${encodeURIComponent(account)}/`, 'GET', undefined,
+        r => r.account_id === account && validList(r, original));
     const currentFund = (body, id) => call(body, `funds/${encodeURIComponent(id)}/`, 'GET', undefined, r => r.id === id);
     const currentPackage = (body, id, original = null) => call(body, `packages/${encodeURIComponent(id)}/`, 'GET', undefined,
-        r => r.id === id && (!original || r.definition.account_id === original.account_id && r.definition.currency === original.currency));
+        r => r.id === id && matches(r.definition, original));
     function field(form, name, label, value = '', type = 'text') {
         const id = `aid-field-${++serial}`;
         const input = node(type === 'textarea' ? 'textarea' : 'input', { id, name, required: true, class: 'form-control', value,
@@ -62,10 +66,104 @@ window.createInstitutionalAid = function (ui) {
             text(`${L.deadline}: ${d.deadline}`), text(`${L.available_on}: ${d.available_on}`), ...lines,
             node('p', { class: 'fw-semibold' }, `${L.total}: ${money(d.total_minor, d.currency)}`));
     }
+    const key = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    async function readReceipt(body, scope, operation, review = null) {
+        const response = await call(body, `accounts/${scope.account_id}/receipt/`, 'POST', { operation_id: operation }, result => {
+            const r = result?.receipt;
+            if (r === null) return true;
+            const states = ui.staff ? ['offered', 'cancelled', 'disbursed', 'returned'] : ['accepted', 'declined'];
+            return key(r?.id) && r.operation_id === operation && r.account_id === scope.account_id
+                && r.currency === scope.currency && (!ui.staff || matches(r, scope)) && states.includes(r.status)
+                && Number.isInteger(r.version) && r.version >= 1 && r.version <= 4
+                && typeof r.title === 'string' && Number.isSafeInteger(r.total_minor) && r.total_minor > 0
+                && /^\d{4}-\d{2}-\d{2}$/.test(r.recorded_on)
+                && (!review || (review.id === r.id && review.decision_version === r.version
+                    && review.definition.status === r.status && review.definition.total_minor === r.total_minor
+                    && review.definition.title === r.title));
+        });
+        if (!response?.receipt) throw new Error(L.receipt_missing);
+        return response.receipt;
+    }
+    function samePublication(d, expected) {
+        return ['name', 'active', 'currency', 'source', 'verify_enrollment'].every(field => d?.[field] === expected[field])
+            && ['id', 'code', 'title'].every(field => d.liability?.[field] === expected.liability[field]);
+    }
+    async function readPublication(body, operation, review = null) {
+        const response = await call(body, 'funds/receipt/', 'POST', { operation_id: operation }, result => {
+            const r = result?.receipt;
+            if (r === null) return true;
+            const d = r?.definition;
+            return key(r?.id) && r.operation_id === operation && Number.isInteger(r.version) && r.version >= 1 && r.version <= 64
+                && /^\d{4}-\d{2}-\d{2}$/.test(r.recorded_on) && d?.source === 'institutional_grant'
+                && typeof d.name === 'string' && /^[A-Z]{3}$/.test(d.currency) && key(d.liability?.id)
+                && typeof d.liability.code === 'string' && typeof d.liability.title === 'string'
+                && typeof d.active === 'boolean' && typeof d.verify_enrollment === 'boolean'
+                && (!review || (review.id === r.id && review.decision_version === r.version
+                    && samePublication(d, review.definition)));
+        });
+        if (!response?.receipt) throw new Error(L.publication_missing);
+        return response.receipt;
+    }
+    function receiptFinder(body, scope, ownerView = null) {
+        const output = node('div');
+        const finder = window.privateReceiptFinder({
+            node, task, body,
+            labels: scope ? L : { ...L, receipt_find: L.publication_find,
+                receipt_reference: L.publication_reference, receipt_missing: L.publication_missing },
+            read: async operation => {
+                if (!scope) return readPublication(body, operation);
+                try { return await readReceipt(ownerView ? finder : body, scope, operation); }
+                catch (error) {
+                    if (ownerView?.active() && [401, 403, 404].includes(error.status)) ownerView.deny();
+                    throw error;
+                }
+            },
+            show: r => {
+                const result = !scope ? card(L.publication_title, details(r.definition),
+                    text(L.publication_revision + ' ' + r.version), text(r.recorded_on),
+                    node('code', {}, r.operation_id), text(L.publication_note)) : card(L.receipt_title, text(r.title), text(L['receipt_' + r.status]),
+                    text(money(r.total_minor, r.currency)), text(r.recorded_on), node('code', {}, r.operation_id), text(L.receipt_note));
+                result.tabIndex = -1;
+                output.replaceChildren(result);
+                result.focus();
+            },
+        });
+        finder.addEventListener('input', () => output.replaceChildren());
+        finder.addEventListener('submit', () => output.replaceChildren());
+        finder.addEventListener('toggle', () => { if (!finder.open) output.replaceChildren(); });
+        finder.append(output);
+        return finder;
+    }
+    function sameAward(d, original) {
+        return ['account_id', 'currency', 'title', 'terms', 'deadline', 'available_on', 'total_minor']
+            .every(field => d?.[field] === original[field])
+            && Array.isArray(d.lines) && d.lines.length === original.lines.length
+            && d.lines.every((line, i) => {
+                const expected = original.lines[i];
+                return line?.minor === expected.minor && (ui.staff
+                    ? line.fund_id === expected.fund_id && line.fund_version === expected.fund_version
+                        && line.fund_event_id === expected.fund_event_id && line.fund?.name === expected.fund?.name
+                    : line.name === expected.name);
+            });
+    }
     function reviewed(body, form, send, done, options) {
+        let reviewedId, reviewedVersion, reviewedStatus, definition;
+        const denied = () => Object.assign(new Error(controls(body).labels.denied), { status: 403 });
         window.mountPrivateReviewForm({ node, task, button, root: body, form, controls: controls(body), labels: L,
-            send, comparison: r => {
+            send: async () => {
+                const review = await send();
+                if (!key(review?.id) || !key(review.operation_id) || review.decision_version !== options.version() + 1)
+                    return controls(body).guard(() => { throw denied(); });
+                return review;
+            },
+            comparison: r => {
+                reviewedId = r.id;
+                reviewedVersion = r.decision_version;
+                definition = r.definition;
+                reviewedStatus = r.definition.status;
                 const items = [details(r.definition)];
+                items.push(node('p', { class: 'text-break' }, (options.scope ? L.receipt_reference : L.publication_reference) + ' ',
+                    node('code', { 'data-aid-reference': '' }, r.operation_id)), text(options.scope ? L.receipt_help : L.publication_help));
                 if (r.basis?.sources?.accounting) {
                     const before = r.basis.balance_minor, delta = r.definition.status === 'disbursed' ? -1 : 1;
                     items.push(card(L.effects, text(`${L.posted_on}: ${r.basis.sources.accounting.posted_on}`),
@@ -76,9 +174,37 @@ window.createInstitutionalAid = function (ui) {
                 if (r.reason) items.push(node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, r.reason));
                 return items;
             },
-            commit: proof => request(base + 'confirm/', 'POST', { review_token: proof }), saved: done,
+            commit: async proof => {
+                const receipt = await request(base + 'confirm/', 'POST', { review_token: proof });
+                if (receipt?.id !== reviewedId || receipt.version !== reviewedVersion
+                    || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(receipt.event_id)) throw denied();
+                return receipt;
+            },
+            saved: done,
+            readRecovery: { label: L.reload_recorded, message: L.recorded },
+            protectNavigation: true,
+            ...options,
+            checkSaved: options.scope ? {
+                label: L.receipt_check, failed: L.receipt_missing,
+                read: review => readReceipt(body, options.scope, review.operation_id, review),
+            } : {
+                label: L.publication_check, failed: L.publication_missing,
+                read: review => readPublication(body, review.operation_id, review),
+            },
             capture: () => Object.fromEntries([...form.elements].filter(field => field.name).map(field =>
-                [field.name, field.type === 'checkbox' ? field.checked : field.value])), ...options,
+                [field.name, field.type === 'checkbox' ? field.checked : field.value])),
+            current: async receipt => {
+                const current = await options.current(receipt);
+                if (!activeView(body)) return null;
+                if (current?.id !== reviewedId || !Number.isSafeInteger(current.version)) throw denied();
+                if (current.version < receipt.version) throw new Error(L.recorded);
+                if (options.scope && !sameAward(current.definition, definition)) throw denied();
+                if (!options.scope && current.version === reviewedVersion && !samePublication(current.definition, definition))
+                    throw denied();
+                if (reviewedStatus && current.history?.find(row => row.version === receipt.version)?.status !== reviewedStatus)
+                    throw denied();
+                return current;
+            },
         });
     }
     function ownerList(account, back) {
@@ -86,7 +212,9 @@ window.createInstitutionalAid = function (ui) {
             node, request, task, labels: L, prefix: base,
         });
         const scope = ui.account;
-        const states = ['offered', 'accepted', 'declined', 'cancelled', 'disbursed', 'returned'];
+        const versions = { offered: [1], accepted: [2], declined: [2], cancelled: [2, 3], disbursed: [3], returned: [4] };
+        const preceding = { accepted: ['offered'], declined: ['offered'], cancelled: ['offered', 'accepted'],
+            disbursed: ['accepted'], returned: ['disbursed'] };
         const label = (value, max = 500) => typeof value === 'string' && value.trim() !== '' && value.length <= max;
         const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
             && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
@@ -95,15 +223,19 @@ window.createInstitutionalAid = function (ui) {
             const d = r?.definition;
             return id(r?.id) && Number.isInteger(r.version) && r.version >= 1 && r.version <= 4
                 && d?.account_id === account && d.currency === scope.currency && label(d.title) && label(d.terms, 4000)
-                && states.includes(d.status) && date(d.deadline) && date(d.available_on)
-                && (d.disbursed_on == null || date(d.disbursed_on)) && (d.returned_on == null || date(d.returned_on))
+                && Object.hasOwn(versions, d.status) && versions[d.status].includes(r.version)
+                && date(d.deadline) && date(d.available_on)
+                && (['disbursed', 'returned'].includes(d.status) ? date(d.disbursed_on) : d.disbursed_on == null)
+                && (d.status === 'returned' ? date(d.returned_on) : d.returned_on == null)
                 && Array.isArray(d.lines) && d.lines.length >= 1 && d.lines.length <= 10
                 && d.lines.every(line => label(line?.name) && positive(line.minor))
                 && positive(d.total_minor) && d.total_minor === d.lines.reduce((sum, line) => sum + line.minor, 0);
         };
         const bound = (r, selected) => row(r) && r.id === selected && label(r.term_code)
             && Array.isArray(r.history) && r.history.length === r.version
-            && r.history.every((h, i) => h?.version === i + 1 && date(h.recorded_on) && states.includes(h.status))
+            && r.history.every((h, i) => h?.version === i + 1 && date(h.recorded_on)
+                && (i === 0 ? h.status === 'offered' : Object.hasOwn(preceding, h.status)
+                    && preceding[h.status].includes(r.history[i - 1].status)))
             && r.history.at(-1).status === r.definition.status;
         const display = d => details({ title: d.title, status: d.status, terms: d.terms, deadline: d.deadline,
             available_on: d.available_on, total_minor: d.total_minor, currency: d.currency,
@@ -115,7 +247,8 @@ window.createInstitutionalAid = function (ui) {
                 `accounts/${account}/${target.after ? `?${new URLSearchParams({ after: target.after })}` : ''}`,
                 r => r?.account_id === account && r.currency === scope.currency && label(r.term_code)
                     && page(r.items, r.next_after, target, row, true), r => {
-                    v.content.replaceChildren(text(L.intro), node('p', { class: 'fw-semibold text-break' }, r.term_code),
+                    v.content.replaceChildren(text(L.intro),
+                        receiptFinder(body, { account_id: account, currency: scope.currency }, v), node('p', { class: 'fw-semibold text-break' }, r.term_code),
                         ...r.items.map(item => card(item.definition.title, text(L[item.definition.status]),
                             text(money(item.definition.total_minor, item.definition.currency)),
                             v.button(L.view, () => openPackage(body, item.id, target), false, { 'data-owner-billing-row': item.id }))),
@@ -157,25 +290,31 @@ window.createInstitutionalAid = function (ui) {
         if (id(account) && scope?.id === account && /^[A-Z]{3}$/.test(scope.currency)) openList(body);
         else view(body).deny(false);
     }
-    async function list(account, back, after = null) {
+    async function list(account, back, after = null, scope = null) {
         if (!ui.staff) return ownerList(account, back);
         const body = ui.open(L.title);
         body.append(button(L.back_account, back, 'arrow-left'), text(L.intro));
-        const nav = actions(); body.append(nav);
-        if (allowed('sis:aid:award')) nav.append(button(L.offer, () => offer(account, () => list(account, back, after)), 'gift'));
-        if (ui.staff) nav.append(button(L.funds, () => funds(() => list(account, back, after)), 'bank'));
-        const r = await call(body, `accounts/${encodeURIComponent(account)}/${after ? `?after=${encodeURIComponent(after)}` : ''}`, 'GET', undefined, r => r.account_id === account);
+        const r = await call(body, `accounts/${encodeURIComponent(account)}/${after ? `?after=${encodeURIComponent(after)}` : ''}`,
+            'GET', undefined, result => result.account_id === account && validList(result, scope));
         if (!activeView(body)) return;
+        ui.setStudentPrivacy(body, scope.student_id);
+        body.append(receiptFinder(body, scope));
+        const restore = () => list(account, back, after, scope);
+        const nav = actions(); body.append(nav);
+        if (allowed('sis:aid:award')) nav.append(button(L.offer, () => offer(account, restore, scope), 'gift'));
+        nav.append(button(L.funds, () => funds(restore), 'bank'));
         body.append(node('p', { class: 'fw-semibold text-break' }, r.term_code));
         for (const row of r.items) body.append(card(row.definition.title, text(L[row.definition.status]),
             text(money(row.definition.total_minor, row.definition.currency)), button(L.view, () => show(row.id,
-                () => list(account, back, after)), 'journal-check')));
+                restore, L.back_packages, null, scope), 'journal-check')));
         if (!r.items.length) body.append(text(L.empty));
-        if (r.next_after) body.append(button(L.more, () => list(account, back, r.next_after), 'chevron-right'));
+        if (r.next_after) body.append(button(L.more, () => list(account, back, r.next_after, scope), 'chevron-right'));
     }
     async function funds(back, after = null) {
         const body = ui.open(L.funds); body.append(button(L.back, back, 'arrow-left'), text(L.fund_help));
-        if (allowed('sis:aid:manage') && allowed('sis:finance:ledger')) body.append(button(L.new_fund, () => fundForm(null, () => funds(back)), 'plus-lg'));
+        if (allowed('sis:aid:manage') && allowed('sis:finance:ledger')) {
+            body.append(receiptFinder(body, null), button(L.new_fund, () => fundForm(null, () => funds(back)), 'plus-lg'));
+        }
         const r = await call(body, `funds/${after ? `?after=${encodeURIComponent(after)}` : ''}`);
         if (!activeView(body)) return;
         for (const row of r.items) {
@@ -216,15 +355,24 @@ window.createInstitutionalAid = function (ui) {
         const enrolled = check(form, 'verify_enrollment', L.enrollment_required, d?.verify_enrollment ?? true);
         const active = check(form, 'active', L.active, d?.active ?? true);
         const reason = field(form, 'reason', L.reason, '', 'textarea');
-        reviewed(body, form, () => call(body, 'funds/review/', 'POST', { id: row?.id || null, version: row?.version || 0,
-            name: name.value, currency: currency.value, liability_id: liability.value, verify_enrollment: enrolled.checked,
-            active: active.checked, reason: reason.value }), back, {
-                current: result => currentFund(body, result.id),
-                refresh: async () => {
-                    if (row) row = await currentFund(body, row.id);
-                    else await call(body, 'funds/');
-                },
+        reviewed(body, form, () => {
+            const draft = { id: row?.id || null, version: row?.version || 0, name: name.value, currency: currency.value,
+                liability_id: liability.value, verify_enrollment: enrolled.checked, active: active.checked, reason: reason.value };
+            return call(body, 'funds/review/', 'POST', draft, review => {
+                const publication = review?.definition;
+                return (!draft.id || review?.id === draft.id) && publication?.source === 'institutional_grant'
+                    && publication.name === draft.name.trim() && publication.currency === draft.currency
+                    && publication.liability?.id === draft.liability_id && publication.active === draft.active
+                    && publication.verify_enrollment === draft.verify_enrollment;
             });
+        }, back, {
+            version: () => row?.version || 0,
+            current: result => currentFund(body, result.id),
+            refresh: async () => {
+                if (row) row = await currentFund(body, row.id);
+                else await call(body, 'funds/');
+            },
+        });
     }
     function minor(input, currency) {
         const exponent = new Intl.NumberFormat(undefined, { style: 'currency', currency }).resolvedOptions().maximumFractionDigits;
@@ -235,11 +383,12 @@ window.createInstitutionalAid = function (ui) {
         if (value < 1n || value > 2000000000n) { input.setCustomValidity(L.invalid_amount); input.reportValidity(); return null; }
         input.setCustomValidity(''); return Number(value);
     }
-    async function offer(account, back) {
+    async function offer(account, back, expected) {
         const body = ui.open(L.offer), form = node('form', { class: 'card card-body bg-white border' });
         body.append(button(L.back, back, 'arrow-left'), text(L.offer_help));
-        let scope = await currentScope(body, account);
+        let scope = await currentScope(body, account, expected);
         if (!activeView(body)) return;
+        ui.setStudentPrivacy(body, scope.student_id);
         const title = field(form, 'title', L.package_title);
         const terms = field(form, 'terms', L.terms, '', 'textarea');
         const deadline = field(form, 'deadline', L.deadline, '', 'date');
@@ -273,10 +422,21 @@ window.createInstitutionalAid = function (ui) {
             const lines = [...awardRows.children].map(row => ({ fund_id: row.querySelector('select').value,
                 minor: minor(row.querySelector('input'), scope.currency) }));
             if (lines.some(line => line.minor === null) || !lines.length) throw new Error(L.invalid_amount);
-            return call(body, `accounts/${encodeURIComponent(account)}/offer/`, 'POST', { title: title.value, terms: terms.value,
-                deadline: deadline.value, available_on: available.value, lines, reason: reason.value });
-        }, current => show(current.id, back, L.back_packages, current), {
-            current: result => currentPackage(body, result.id, { account_id: account, currency: scope.currency }),
+            const draft = { title: title.value, terms: terms.value, deadline: deadline.value, available_on: available.value,
+                lines, reason: reason.value };
+            const ordered = [...lines].sort((a, b) => a.fund_id.localeCompare(b.fund_id));
+            return call(body, `accounts/${encodeURIComponent(account)}/offer/`, 'POST', draft, result => {
+                const d = result?.definition;
+                return matches(d, scope) && d.status === 'offered' && d.title === draft.title.trim()
+                    && d.terms === draft.terms.trim() && d.deadline === draft.deadline && d.available_on === draft.available_on
+                    && d.total_minor === lines.reduce((sum, line) => sum + line.minor, 0)
+                    && Array.isArray(d.lines) && d.lines.length === ordered.length
+                    && d.lines.every((line, i) => line?.fund_id === ordered[i].fund_id && line.minor === ordered[i].minor);
+            });
+        }, current => show(current.id, back, L.back_packages, current, scope), {
+            scope,
+            version: () => 0,
+            current: result => currentPackage(body, result.id, scope),
             refresh: async () => {
                 const fresh = await currentScope(body, account, scope);
                 if (!activeView(body)) return;
@@ -293,9 +453,10 @@ window.createInstitutionalAid = function (ui) {
         });
         load.click();
     }
-    async function show(id, back, backLabel = L.back_packages, observed = null) {
+    async function show(id, back, backLabel = L.back_packages, observed = null, scope = null) {
         const body = ui.open(L.view); body.append(button(backLabel, back, 'arrow-left'));
-        const r = observed ?? await currentPackage(body, id); if (!activeView(body)) return;
+        const r = observed ?? await currentPackage(body, id, scope); if (!activeView(body)) return;
+        ui.setStudentPrivacy(body, scope.student_id);
         body.append(text(r.term_code), details(r.definition));
         const nav = actions(); body.append(nav);
         if (!ui.staff && r.definition.status === 'offered') {
@@ -314,9 +475,10 @@ window.createInstitutionalAid = function (ui) {
     }
     async function action(r, kind, back, backLabel = L.back_packages, owner = null) {
         const body = ui.open(L[kind]), form = node('form', { class: 'card card-body bg-white border' });
+        if (ui.staff) ui.setStudentPrivacy(body, r.definition.student_id);
         const packageDetails = owner?.display ?? details;
         const context = node('div', {}, packageDetails(r.definition));
-        const resume = current => owner ? owner.resume(current) : show(r.id, back, backLabel, current);
+        const resume = current => owner ? owner.resume(current) : show(r.id, back, backLabel, current, r.definition);
         const read = () => owner ? call(body, `packages/${r.id}/`, 'GET', undefined, owner.verify)
             : currentPackage(body, r.id, r.definition);
         body.append(button(L.back_record, () => resume(null), 'arrow-left'), context, text(L[`${kind}_help`]));
@@ -325,9 +487,14 @@ window.createInstitutionalAid = function (ui) {
         if (reference) reference.maxLength = 120;
         const eligible = kind === 'disburse' ? check(form, 'eligible', L.eligible, false, true) : null;
         if (!ui.staff) check(form, 'decision', L.owner_decision, false, true);
+        const expected = { accept: 'accepted', decline: 'declined', cancel: 'cancelled', disburse: 'disbursed', return: 'returned' };
         reviewed(body, form, () => call(body, `packages/${encodeURIComponent(r.id)}/review/`, 'POST', { version: r.version,
-            action: kind, ...(reason ? { reason: reason.value } : {}), ...(reference ? { reference: reference.value, eligible: eligible.checked } : {}) }),
+            action: kind, ...(reason ? { reason: reason.value } : {}), ...(reference ? { reference: reference.value, eligible: eligible.checked } : {}) },
+        review => review?.id === r.id && review.definition?.status === expected[kind]
+            && sameAward(review.definition, r.definition) && (!ui.staff || matches(review.definition, r.definition))),
         resume, {
+            scope: r.definition,
+            version: () => r.version,
             current: read,
             refresh: async () => {
                 const current = await read();

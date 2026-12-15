@@ -112,6 +112,7 @@ final class CampusFixture
     public SqlCampusRepository $repository;
     public SqlPaymentRepository $payments;
     public CampusService $service;
+    public \Domain\Person\Service\ContactChangeReceipts $contactReceipts;
     public \Domain\Person\Service\PersonContactService $contacts;
     public \Domain\Person\Service\EmergencyContactsService $emergency;
     public \Domain\Person\Service\EducationBackgroundService $education;
@@ -225,6 +226,16 @@ final class CampusFixture
             $f->access
         );
         $addressBooks = new \Infrastructure\Persistence\Repository\SqlAddressBookRepository($f->sql, $this->cipher);
+        $this->contactReceipts = new \Domain\Person\Service\ContactChangeReceipts(
+            $profileAccess,
+            new \Infrastructure\Persistence\Repository\SqlPersonProfileRepository($f->sql),
+            new \Infrastructure\Persistence\Repository\SqlPersonContactRepository($f->sql, $this->cipher),
+            $addressBooks,
+            new \Infrastructure\Persistence\Repository\SqlEmergencyContactsRepository($f->sql, $this->cipher),
+            $f->profileLedger(),
+            $f->transactions,
+            $f->audit,
+        );
         $this->addresses = new \Domain\Person\Service\PersonAddressService(
             $addressBooks,
             new \Infrastructure\Persistence\Repository\SqlPersonContactRepository($f->sql, $this->cipher),

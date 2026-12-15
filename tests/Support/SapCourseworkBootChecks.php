@@ -19,7 +19,10 @@ if ($app->router->match($without)->getStatusCode() !== 403) {
     throw new RuntimeException('Source calculation lost CSRF.');
 }
 $e = $workDecode($teachingPost($base . 'coursework/', $context));
-if ($e['totals']['gpa_milli'] !== 4000 || count($e['rows']) !== 1) {
+if (
+    ($e['scope'] ?? null) !== ['student_id' => $context['student_id']] + $context ||
+    $e['totals']['gpa_milli'] !== 4000 || count($e['rows']) !== 1
+) {
     throw new RuntimeException('Actual registered coursework was not calculated.');
 }
 $courseworkFixture->sap->save(null, 0, null, [
@@ -30,6 +33,14 @@ $courseworkFixture->sap->save(null, 0, null, [
     ]],
 ]);
 $match = $workDecode($teachingPost($base . 'policy-match/', $context));
+$selectionScope = [
+    'student_id' => $context['student_id'],
+    'pursuit_id' => $context['pursuit_id'],
+    'term_id' => $context['term_id'],
+];
+if (($match['scope'] ?? null) !== $selectionScope + ['load_id' => null]) {
+    throw new RuntimeException('Policy match did not retain the selected pursuit and period.');
+}
 $selected = $context + ['selection_mode' => 'automatic', 'selection_hash' => $match['selection_hash']];
 $workDecode($teachingPost($base . 'coursework/', $selected));
 $selected['selection_hash'] = str_repeat('0', 64);

@@ -14,7 +14,11 @@ async function fixture(page,options={}){
         calls.push({path,data,csrf:request.headers()['x-csrf-token']});let result={items:[],next_after:null},phase=null;
         if(path==='/sis/ui/metrics/')result={cards:[],intake:[],pipeline:[],queue:[]};
         else if(path==='/sis/ui/data/students/')result={items:[{id:id(1),person_id:id(2),given_name:'Alex',family_name:'Example',institutional_id:'S-FICTIONAL',active:true}],next_after:null};
-        else if(path===`/sis/students/${id(1)}/`)result={id:id(1),person_id:id(2),given_name:'Alex',family_name:'Example',institutional_id:'S-FICTIONAL',active:true,primary_program:{id:id(4),code:'BS.CS',title:'Fictional computing'},entry_term:{id:id(5),code:'26/FA'},revision:'student'};
+        else if(path===`/sis/students/${id(1)}/record/`)result={id:id(1),person_id:id(2),given_name:'Alex',family_name:'Example',institutional_id:'S-FICTIONAL',active:true,primary_program:{id:id(4),code:'BS.CS',title:'Fictional computing'},entry_term:{id:id(5),code:'26/FA'},revision:'student'};
+        else if(path===`/sis/students/${id(1)}/directory-privacy/`)result={
+            student_id:id(1),name:'Alex Example',institutional_id:'S-FICTIONAL',status:'none_recorded',
+            directory_sharing_restricted:false,as_of:'2026-08-10',timezone:'UTC',
+        };
         else if(path.startsWith('/sis/history-checks/')){
             phase=path.endsWith('/run/')?'run':'history';const error=faults.get(phase);
             if(phase==='run'){

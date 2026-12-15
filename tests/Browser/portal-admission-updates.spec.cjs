@@ -14,8 +14,8 @@ test('applicants read their next steps and acknowledge an update without loading
             application_id: application, revision: 3, unread: true, program_code: 'BA.ART',
             program_title: 'Fictional Arts', term_code: '26/FA', updated_at: '2026-11-17T10:00:00.000000Z' }],
             unread_count: read ? 0 : 1, next: null };
-        else if (path === `/portal/api/applications/${application}/next-steps/`) json = { office: 'Admissions',
-            next_step: 'Arrange delivery of your previous transcript.', items: [] };
+        else if (path === `/portal/api/applications/${application}/next-steps/`) json = { application_id: path.split('/applications/')[1].split('/')[0], office: 'Admissions',
+            application_status: 'submitted', next_step: 'Arrange delivery of your previous transcript.', items: [] };
         else if (path === `/portal/api/admissions-updates/${notice}/read/`) {
             expect(request.method()).toBe('POST');
             expect(request.headers()['x-csrf-token']).toBe('fictional-test-token');
@@ -58,7 +58,8 @@ test('an exact bell link opens current guidance and deletes only its displayed p
         let json = { items: [], next: null };
         if (path === '/portal/api/admissions-updates/') json = { items: deleted ? [] : [item], unread_count: deleted ? 0 : 1, next: null };
         else if (path === `/portal/api/admissions-updates/${notice}/`) json = item;
-        else if (path.endsWith('/next-steps/')) json = { office: 'Fictional admissions', next_step: 'Review your fictional offer.', items: [] };
+        else if (path.endsWith('/next-steps/')) json = { application_id: path.split('/applications/')[1].split('/')[0],
+            application_status: 'accepted', office: 'Fictional admissions', next_step: 'Review your fictional offer.', items: [] };
         else if (request.method() === 'POST') {
             expect(request.headers()['x-csrf-token']).toBe('fictional-test-token');
             writes.push({ path, body: JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')) });
@@ -93,6 +94,47 @@ test('an exact bell link opens current guidance and deletes only its displayed p
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(errors).toEqual([]);
 });
+
+for (const status of [503, 403]) {
+    test(`exact admissions link after list status ${status}`, async ({ page }) => {
+        const notice = id(7), application = id(8);
+        let reads = 0, exactReads = 0, acknowledgements = 0;
+        await page.route('**/portal/api/**', async route => {
+            const path = new URL(route.request().url()).pathname;
+            let json = { items: [], next: null };
+            if (path === '/portal/api/admissions-updates/') {
+                const query = new URL(route.request().url()).searchParams;
+                if (query.toString() === 'include_read=0' && ++reads === 1) {
+                    return route.fulfill({ status, json: { error: 'Fictional private diagnostic.' } });
+                }
+                json.unread_count = 0;
+            } else if (path === `/portal/api/admissions-updates/${notice}/`) {
+                exactReads++;
+                json = { id: notice, application_id: application, revision: 2,
+                    program_code: 'ARTS-UG', program_title: 'Fictional Undergraduate Arts', term_code: '26/FA' };
+            } else if (path === `/portal/api/applications/${application}/next-steps/`) {
+                json = { application_id: application, office: 'Admissions', next_step: 'Review your fictional next step.',
+                    application_status: 'submitted', items: [] };
+            } else if (path === `/portal/api/admissions-updates/${notice}/read/`) {
+                acknowledgements++;
+                json = { unread: false };
+            }
+            await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
+        });
+        await page.goto(`/portal/admissions-updates/?update=${notice}`);
+        const detail = page.getByRole('region', { name: 'Admissions update details' });
+        if (status === 403) {
+            await expect(page.getByText('Admissions updates are unavailable for this account.', { exact: true })).toBeFocused();
+            await expect(detail).toBeHidden();
+            expect([exactReads, acknowledgements]).toEqual([0, 0]);
+        } else {
+            await expect(detail).toContainText('Review your fictional next step.');
+            await expect(detail).toContainText('Update marked read.');
+            expect([exactReads, acknowledgements]).toEqual([1, 1]);
+        }
+        await expect(page.locator('main')).not.toContainText('Fictional private diagnostic.');
+    });
+}
 
 async function verifyBell(page, workspace = false) {
     const notice = id(5), writes = [], errors = [];

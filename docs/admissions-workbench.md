@@ -8,6 +8,8 @@ Choose **Admissions → Start an application**, select the existing person, acad
 
 **Back to application setup** retains the selections and unfinished answers for the same person, program, term and published form. Reopen that same selection to resume. A different selection or published form starts with fresh answers; one applicant’s answers are never copied to another. After submission, **Start another application** obtains a fresh submission request. **Back to Admissions** or **Back to person record** returns to the originating workspace.
 
+If an application fee is due, resolve the quote under the appropriate office duties, then choose **Return to application setup**. The original person, program and term remain selected. If the balance reopens during submission, [recheck the original fee](service-fees.md#staff-assisted-intake-after-a-fee-changes) before reviewing the answers again.
+
 ## Identity correction follow-up
 
 Staff with person-management access open **an application → Identity correction requests** to load the person’s bounded identity-only follow-up list. Request specific owner-visible information, then review the reply and current recorded names/ID. **Edit person names** opens the canonical staff editor inline with a required protected correction reason; applying a correction does not close the request or decide admission. A separate owner-visible resolution closes or cancels the follow-up. Identifier/credential changes retain their existing authorized paths.
@@ -70,9 +72,9 @@ The [connected checklist handoff qualification](student-browser-qualification.md
 
 ## Applicant program and entry-term correction requests
 
-Applicants open **Start your application → Your applications → Application correction requests** for the relevant application. Choose **Planned program**, **Entry term** or **Submitted answers**, explain the requested correction, then choose **Send request**. Submitted answers is available only when protected history verifies a genuine form submission; direct applications and earlier unrecorded submissions do not offer it. New requests are available while the application awaits an admissions decision. Each application can have one open request for each area. A request asks the office to review a change; it does not replace the current target, approve admission, create a student or satisfy a formal checklist requirement.
+Applicants open **Start your application → Your applications → Application correction requests** for the relevant application. Choose **Planned program**, **Entry term**, **Application checklist**, **Application documents** or **Submitted answers**, explain the requested correction, then choose **Send request**. Submitted answers is available only when protected history verifies a genuine form submission; direct applications and earlier unrecorded submissions do not offer it. New requests are available while the application awaits an admissions decision. Each application can have one open request for each area. An unavailable topic displays a message and disables sending while keeping unsent wording in the form. Use **Refresh requests** to check whether the topic has reopened after staff reply or the request is cancelled. A request asks the office to review a change; it does not replace the current target, approve admission, create a student or satisfy a formal checklist requirement.
 
-Use **Open requests** to review pending work and **Closed requests** to read earlier replies/cancellations. **Cancel request** withdraws the follow-up, leaving the application itself unchanged. For changes after an admission decision, contact admissions through the institution's normal channels; staff retain their existing separate deferral/withdrawal/decision workflows.
+Use **Open requests** to review pending work and **Closed requests** to read earlier replies/cancellations. **Cancel request** withdraws the follow-up, leaving the application itself unchanged. After acceptance and before matriculation, choose **Entry term** to ask admissions to review a later intake or **Admission offer** to ask about your letter or its response instructions. Contact admissions for other changes after a decision.
 
 ### Staff review and correction returns
 
@@ -80,17 +82,54 @@ Staff open **Admissions → an application → Application correction requests**
 
 Staff with admissions-management access can read requests and enter a **Reply visible to the applicant**. Where a change is appropriate, staff who also have the existing correction duty can choose **Review program correction** or **Review entry-term correction**. These open the ordinary reviewed correction editors. Their program/form/calendar eligibility rules and permissions still apply. Return with **Back to application**; the same request panel reopens and keeps the unsent reply. A successful correction refreshes the application revision before follow-up closure. Request text is never interpreted as a program identifier, term selection or approval.
 
+For an accepted application’s entry-term request, staff with the independent
+deferment duty can choose **Review intake deferment**. The usual intake
+approval and fresh offer requirements apply. The same follow-up reopens after
+approval with the reply draft preserved. Send the reply and close it separately.
+
+For an offer question, **Check my admission offer** opens the current letter
+and keeps the question draft. Staff can open **Review admission offer** beside
+the pending question, then reply separately. An offer question can stay open
+alongside an entry-term request. The letter, its deadline and any response
+continue through the existing offer workflow.
+
 Choose **Reply and close follow-up** to save the explanation. The reply may explain a completed correction, a declined change, or the additional institutional steps required. Closing the follow-up does not itself correct the program/intake or decide admission. A concurrent application change requires refresh before a new closure. Staff can resolve an existing follow-up after a later decision/withdrawal, but cannot use this panel to bypass the existing actual-change restrictions.
 
 Closure creates/coalesces the existing private admissions update reference only while the request's original account still owns the person/application. **Admissions updates → Read update → Application correction requests → Closed requests** opens the reply without loading student academic or financial context. Account relinking does not transfer earlier private request messages to a new owner or send the new account an update for the original owner's request. Separately authorized staff retain the request with an account-change explanation and the existing super-account safeguards.
 
+### When the target program requires a different form
+
+Use **Find programs** in **Correct application program**. A target using a different published form is listed with instructions to ask the applicant to complete a new application. Targets without a verified published form show that status. Eligible targets using the same shared form can be selected for correction. A program-specific source also offers this search so staff can explain the available path in their reply.
+
+The applicant can start a new application from **Start your application** under the same sign-in account, choose the intended program and entry term, and complete the current form. The new application has its own answers and admissions review. The earlier submission, answers and status remain on the original record. A staff reply can explain the new application requirement without changing either record.
+
+### Checklist and document follow-up
+
+Choose **Application checklist** to ask admissions about a missing item, its instructions or recorded progress. Choose **Application documents** for an upload or file status question. Describe the issue briefly and keep document contents out of the message. Use **Documents** for an upload when the institution offers it.
+
+In **Your applications**, choose **Check my application checklist** or **Check my application documents** while writing the question. The corresponding panel opens on the same page and the draft stays in place. The same controls are available on an earlier question or reply.
+
+Each topic can have one open request on the application. A checklist question and a document question can remain open together. Keep the follow-up reference to check the request after leaving the page. **Closed requests** shows earlier replies and cancellations.
+
+From a submitted application, staff can choose **Review application checklist** or **Review application documents** beside the question. The relevant panel opens in the same drawer. An open panel keeps its unsaved work. Return to **Application correction requests** to finish the reply draft. Choose **Reply and close follow-up** to send the explanation.
+
+A follow-up leaves item progress, file visibility, scanning, retention, evidence selection and admissions decisions unchanged. Each of those actions has its own controls. Follow-up pages verify the application, reader, open or closed view and page boundary. The document list verifies the application and reader before showing filenames or download links.
+
 ### Submitted-answer follow-up
+
+On **Apply**, choose **Submitted answers** in a correction request and select **Check my submitted answers**. This opens the retained answers for the selected application. **Close answers** returns to the question and keeps the unsent message. A previous answer question also offers the same check. If the viewer is already open for this form, the shortcut returns focus to it and keeps any work in progress. A temporary failure allows another read. A different submission or lost access clears the private application page.
 
 An applicant's answer follow-up asks staff for help; it does not reopen the original form, enable editing or pause decisions. Staff choose **Review application answers** to focus the existing retained-answer viewer in the same application. The unsent follow-up reply remains in place while reviewing answers and using their separate controls. Staff with `sis:admissions:amend` may choose **Request corrections** under the existing revision policy, enter owner-visible instructions, review and confirm. That separate request pauses decisions until resubmission or staff closure. General admissions access or an applicant's follow-up alone grants no amendment authority. If policy already permits owner revisions before a decision, the ordinary **Revise answers** action remains available independently.
 
 An actual resubmission retains the original answers/form and advances the application once through the existing protected writer. It does not close the applicant's follow-up. Refresh its requests, review the current application revision and reply separately; an older closure cannot overwrite the newer context. A follow-up may instead close with an explanation when no answer change is appropriate. Cancellation/closure appends no answer, target or outcome event, and original request retries remain exact after later resubmission or acceptance.
 
 Denied/unavailable answer reads and review/confirmation actions clear retained answer content, instructions and confirmation controls; a lost session follows the workspace's existing sign-in recovery. Ordinary transient failures retain drafts and the same confirmation token. The answer editor and follow-up keep private data in page memory only. This extension uses the existing encrypted working-request table, bounded verified application history and original area-scoped limits. No migration, new journal, historical backfill, automatic message or conversion between application forms is added.
+
+### Confirm a correction follow-up by reference
+
+Save the **Follow-up reference** shown on the form and request card. After an interrupted send, cancellation or reply, **Check saved follow-up** compares the captured action, message and revision with the protected receipt. The read cannot send another message or close a request. If the receipt matches, the panel refreshes the request list. A failed check keeps the captured draft locked for another check or an exact retry.
+
+After leaving the page, open the same application's **Application correction requests → Find follow-up receipts**. Applicants see their original send and any cancellation they made. Staff see only their own recorded closure. Each result shows the original action, area, time and reference. Read the current thread separately to see the response. The private POST to `change-requests/receipts/` returns no message, reply, actor or intent hash. It checks application access and recorded ownership and audits matched reads.
 
 ### Request limits, privacy and recovery
 
@@ -152,13 +191,35 @@ From that guidance, **Open this application’s documents** and **Check this app
 
 If staff have not added guidance, the portal directs the applicant to contact admissions. Checklist progress alone is not an admission approval or registration confirmation. Reading next steps neither changes the application nor writes an event/audit. Closing it or refreshing the application list prevents detached viewers from restoring late results.
 
+**Current application status** distinguishes acceptance, a recorded offer
+response, and completed matriculation. After verified matriculation,
+**Check registration options** opens the student’s existing registration
+workflow. A closed or unverifiable application directs the applicant to
+admissions, with any applicant-visible office instructions still available.
+
+When you have an open correction request, **Review open correction requests** opens the active list for that application and moves focus to **Open requests**. The request text stays in the correction panel. If you switch from closed requests, any unsent draft stays available. Sending or cancelling a request refreshes the open guidance when the first request opens or the last one closes. The application decision remains separate.
+
+**Next steps** shows when a withdrawal request is awaiting admissions review.
+**Open withdrawal request** takes you to the selected application’s withdrawal panel
+for its current status and available actions. Submitting or cancelling the request
+refreshes the open guidance while the application retains its own status.
+
+When admissions requests answer changes from the current applicant, **Open
+requested answer changes** opens the submitted answers for that application.
+The instructions remain in the answer reader. A saved resubmission refreshes
+the open guidance and removes the action once the request is resolved.
+
 Withdrawn applications are paused in the follow-up queue without changing their working case, unless an applicant correction request still needs a response. Returning one to review restores its unfinished tasks; this is separate from changing a student record or closing a person account. See [application withdrawal](admissions-decisions.md#withdraw-an-application-or-return-it-to-review).
 
 ## In-portal admissions updates
 
 Applicants can choose **Admissions updates** from their application toolbar or campus-services navigation. This page is available to a signed-in person before they have a student record. It loads only update metadata, without requesting the full student overview. Updates show the application program and entry term, the update time and whether they are unread. Use **Read update** to open the current next steps. **Include read updates** and explicit refresh let applicants revisit earlier guidance; lists contain twenty records per page.
 
+In an open notice, **View application** takes you to the matching application, including older records outside the first page. The browser clears the temporary link fragment and requests only that application for the signed-in owner. If the reference cannot be verified, choose **Return to latest applications**. Opening the link does not load answers, change the application or acknowledge a second notice.
+
 The shared workspace and signed-in portal bell includes admissions notices in [one account list](account-notifications.md). Choose **View admissions update** to open that exact notice's current guidance, application history and correction-request controls, or choose **Delete notification**. The bell has no preference editor or read filter. Its visible-page count includes unread admissions notices, including those beyond the first page. Sound and display preferences remain under the person's workspace record or portal **Personal information**. Following a notice link still requires its current original owner; a copied, deleted or inaccessible link reveals no application content.
+
+If the update list temporarily fails, a link to a specific notice can still open its current guidance after the notice and application are verified. An access refusal on the list stops the link and clears private details.
 
 Saving a change to applicant-visible office, next step or checklist guidance automatically creates an unread update for the application's current owner. Staff-only notes, internal tasks, assignments and working status stay silent unless an enforced checklist changes the applicant's generic readiness message. That message never identifies hidden tasks or their counts. The update and case save commit together. Existing cases receive no fabricated backfill; their next visible change creates the first update.
 
@@ -204,9 +265,21 @@ Open **Documents** in staff application review or **Your applications → Docume
 
 When deployment setup is complete, choose one PDF, JPEG or PNG of up to **5 MiB**, then **Upload document**. The server checks the bytes instead of trusting the browser's media type or filename extension. Each application can retain twenty documents, and each person can retain fifty across applications. Originals are immutable: upload a replacement as a new file. An interrupted request can retry the same selected file without creating another document or duplicate audit. Changing the file or its initial audience starts another upload reference. A retry preserves the accepted upload without reversing later access changes.
 
-If the upload response is lost, **Retry original document upload** sends the same file, reference and audience. You cannot replace the selection while its outcome is unresolved. If the upload was accepted but the document list could not be read, **Retry document list** reads the list without sending the file again. If the accepted file is no longer visible under current access, the panel says so without restoring the file or its earlier permissions.
+### Check an upload after leaving the page
+
+Before sending the file, keep the **Upload reference** alongside the application reference in a private place. If the upload response is lost, choose **Check original upload** to verify the saved record without sending any bytes again. When confirmed, the panel refreshes the current document list.
+
+After closing the drawer or tab, sign in with the account that uploaded the file and open **Documents** on the same application. Use the same portal or staff workspace as before. Enter the number in **Saved upload reference** and choose **Find my upload**. The receipt shows the original upload time and the current scan status. **Clear upload receipt** clears the reference and result.
+
+Only the original uploader can check this receipt. Applicants can check only files still visible to them. An unconfirmed reference can mean the file is unavailable, hidden or removed. It does not prove that the original upload failed. A receipt does not grant permission to download a file.
+
+**Retry original document upload** sends the same file, reference and audience. You cannot replace the selection while its outcome is unresolved. If the upload was accepted but the document list could not be read, **Retry document list** reads the list without sending the file again. If the accepted file is no longer visible under current access, the panel says so without restoring the file or its earlier permissions.
+
+If access is denied while reading or updating the document list, the panel clears the selected file, download links and editing controls. Close and reopen **Documents** to check current access. Reopening reads the list without repeating the upload.
 
 An upload starts in **Waiting for safety scan**. The background worker changes it to **Available** only after a successful scan; unavailable scanners and inconclusive results keep it quarantined. A rejected file cannot be downloaded. You can leave the page while scanning and choose **Refresh documents** later. Uploading or scanning does not mark a checklist item received, verify a credential, accept an application or award credit. Staff review the actual material and update working checklist progress separately.
+
+For a rejected file, **Choose a replacement file** takes you to the document selector and preserves any file you already selected. The replacement has its own upload reference and safety scan. If online uploads are unavailable, the document panel directs you to admissions for replacement instructions.
 
 Available files download as private attachments with a neutral filename. They are never published as media, rendered inline or sent to an AI provider. The application encrypts durable file contents and metadata, keeps storage outside the public directory and verifies the protected scan/routing state and file digest before download. Filenames, file contents, scanner output and disposal reasons stay out of logs and jobs. Downloads are audited by actor and document reference. Expiry prevents owner downloads; authorized admissions staff can still review retained material.
 
@@ -254,6 +327,10 @@ These holds are operational CRUD with required atomic audit, not a second domain
 Migration **20261122000001** adds the empty protected hold table and portable indexes/foreign references. It grants no permissions and invents no earlier holds or academic events. Its schema compiles for MySQL, PostgreSQL, SQLite, SQL Server and Oracle; this is not live qualification of all five engines. For a focused real-router check, run the configured PHP interpreter with `tests/Support/ConsoleStatusSmoke.php check-document-holds`. It uses fictional SQLite records and checks CSRF, private/no-store responses, debug suppression, dual authority, applicant privacy, confirmation/release and exact retries.
 
 ### Recover a hold decision or history read
+
+Keep the **Hold decision reference** shown during review. To verify an earlier placement or release, open **Documents** on the application where you recorded that action. Under **Document preservation**, enter the reference and choose **Find my hold decision**. You need the original staff account and both admissions and document retention permissions. A review alone has no receipt.
+
+The receipt shows the original action, scope, time and hold reference. A release has its own decision reference. For a person hold placed through one application and released through another, check each decision on its original application. **Clear hold receipt** dismisses the result. Use **Refresh documents** for current preservation status. Reading a receipt cannot reinstate or release a hold.
 
 If a placement or release may have been recorded, use **Retry original hold confirmation**. The browser sends the same operation and reviewed proof. The reason, revise and cancel controls, and workspace exits stay protected during recovery. Once a receipt is verified, **Retry reading current documents** only reloads the document list. It does not submit another hold decision. The list reflects later independent holds, and loss of access clears the private draft.
 

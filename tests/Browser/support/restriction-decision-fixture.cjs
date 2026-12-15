@@ -13,13 +13,22 @@ async function fixture(page,options={}){
         else if(path===`/sis/restrictions/${id(3)}/`){phase='source';result=current();}
         else if(path==='/sis/ui/operation-id/'){phase='operation';result={id:id(++counter)};}
         else if(path.endsWith('/notes/'))result={items:[...notes].sort((a,b)=>b.id.localeCompare(a.id)),next_after:null};
+        else if (path.endsWith('/receipt/')) {
+            phase = 'receipt';
+            const original = receipts.get(data.operation_id);
+            if (!original || JSON.stringify(original) !== JSON.stringify(data)) faults.set(phase, 404);
+            result = { status: 'saved', id: record.id, operation_id: data.operation_id,
+                action: path.endsWith('/end/receipt/') ? 'end' : 'note' };
+        }
         else if(path.endsWith('/notes/append/')||path.endsWith('/end/')){
             phase='save';const ending=path.endsWith('/end/'),original=receipts.get(data.operation_id),status=faults.get(phase);
             if(original&&JSON.stringify(original)!==JSON.stringify(data)||!original&&ending&&data.revision!==current().revision){if(!status)faults.set(phase,409);}
-            else if(!status||status>=500){if(!original){receipts.set(data.operation_id,structuredClone(data));if(ending){record.ends_on=data.ends_on;version++;}notes.push({id:data.operation_id,actor_id:id(5),actor_name:'Fictional Staff',content:ending?data.reason:data.note,created_at:'2026-08-10T13:00:00Z'});}result={status:'saved'};}
+            else if(!status||status>=500){if(!original){receipts.set(data.operation_id,structuredClone(data));if(ending){record.ends_on=data.ends_on;version++;}notes.push({id:data.operation_id,actor_id:id(5),actor_name:'Fictional Staff',content:ending?data.reason:data.note,created_at:'2026-08-10T13:00:00Z'});}result={status:'saved',id:record.id,operation_id:data.operation_id,action:ending?'end':'note'};}
         }
         if(phase){result=structuredClone(result);const gate=gates.get(phase);if(gate){gates.delete(phase);gate.arrive();await gate.waiting;}const status=faults.get(phase);faults.delete(phase);if(status)return route.fulfill({status,json:{error:'Fictional private upstream response.'}});const run=damage.get(phase);damage.delete(phase);if(run)result=run(result);}
         await route.fulfill({json:result,headers:{'Cache-Control':'private, no-store'}});
-    });await page.goto('/admin/hold-handoff-fixture/');await page.locator('.workspace-nav-link[data-workspace="holds"]').click();await page.getByRole('button',{name:'Review hold',exact:true}).click();if(options.openingStatus)faults.set('source',options.openingStatus);if(options.openingDamage)damage.set('source',options.openingDamage);await page.getByRole('button',{name:options.kind==='end'?'Set or shorten end date':'Add staff note',exact:true}).click();if(!options.openingStatus&&!options.openingDamage)await expect(page.getByLabel(options.kind==='end'?'Reason for ending the hold':'Staff note',{exact:true})).toBeVisible();return f;
+    });await page.goto('/admin/hold-handoff-fixture/');await page.locator('.workspace-nav-link[data-workspace="holds"]').click();await page.getByRole('button',{name:'Review hold',exact:true}).click();
+    await expect(page.locator('#drawer-title')).toHaveText(record.code);
+    if(options.openingStatus)faults.set('source',options.openingStatus);if(options.openingDamage)damage.set('source',options.openingDamage);await page.getByRole('button',{name:options.kind==='end'?'Set or shorten end date':'Add staff note',exact:true}).click();if(!options.openingStatus&&!options.openingDamage)await expect(page.getByLabel(options.kind==='end'?'Reason for ending the hold':'Staff note',{exact:true})).toBeVisible();return f;
 }
 module.exports={fixture,id};

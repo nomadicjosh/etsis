@@ -23,6 +23,7 @@ use Infrastructure\EventSourcing\ProtectedEventCodec;
 use Infrastructure\EventSourcing\SqlHistoricalEventStore;
 use Infrastructure\EventSourcing\SqlHistoricalIntegrityVerifier;
 use Infrastructure\EventSourcing\SqlHistoryInventory;
+use Infrastructure\Operations\LocalGradebookCheckpoint;
 use Infrastructure\Operations\LocalHistoryAnchorStorage;
 use Infrastructure\Persistence\DatabaseUnitOfWork;
 use Infrastructure\Persistence\SqlRecords;
@@ -96,6 +97,49 @@ final class HistoryAnchorTest extends TestCase
             new SqlHistoricalIntegrityVerifier($sql, $store, $f->codec, $schemas),
             $f->sis->clock,
         );
+    }
+
+    public function testWorkingGradebookComparisonDetectsMissingEmptyAndChangedUnassignedTables(): void
+    {
+        $f = new HistoryVerificationFixture();
+        $key = $this->directory . '/independent.key';
+        $this->storage($f)->generateKey($key);
+        $marks = new LocalGradebookCheckpoint(
+            EventStoreFixture::config($f->sis->connection->queryBuilder()),
+            $this->directory . '/web',
+            static fn() => $f->sis->sql,
+        );
+        $pdo = $f->sis->connection->pdo;
+        $pdo->exec('CREATE TABLE sis_scores_unassigned (id TEXT PRIMARY KEY, earned_hundredths INTEGER)');
+        $pdo->exec('CREATE TABLE sis_attendance_unassigned (id TEXT PRIMARY KEY, status TEXT)');
+        $id = \Domain\Shared\ValueObject\EntityId::generate()->value;
+        $pdo->prepare('INSERT INTO sis_scores_unassigned VALUES (?, 9000)')->execute([$id]);
+        $options = [$this->directory . '/marks', $key, 'fictional', 1];
+        $marks->capture(...$options);
+        self::assertStringNotContainsString($id, file_get_contents($options[0]));
+        self::assertTrue($marks->matches(...$options));
+        $pdo->exec('ALTER TABLE sis_attendance_unassigned RENAME TO misplaced');
+        self::assertFalse($marks->matches(...$options));
+        $pdo->exec('ALTER TABLE misplaced RENAME TO sis_attendance_unassigned');
+        $pdo->exec('UPDATE sis_scores_unassigned SET earned_hundredths = 8000');
+        self::assertFalse($marks->matches(...$options));
+        $pdo->exec('UPDATE sis_scores_unassigned SET earned_hundredths = 9000');
+        self::assertTrue($marks->matches(...$options));
+        $pdo->prepare('INSERT INTO sis_attendance_unassigned VALUES (?, ?)')->execute([$id, 'late']);
+        try {
+            $marks->capture($this->directory . '/limited', $key, 'fictional', 1);
+            self::fail('Partial inventory was accepted.');
+        } catch (RuntimeException) {
+            self::assertFileDoesNotExist($this->directory . '/limited');
+        }
+        $pdo->exec('ALTER TABLE sis_scores RENAME TO scoped');
+        $pdo->exec('ALTER TABLE sis_scores_unassigned RENAME TO sis_scores');
+        try {
+            $marks->capture($this->directory . '/legacy', $key, 'fictional', 10);
+            self::fail('An unscoped gradebook was accepted.');
+        } catch (\PDOException) {
+            self::assertFileDoesNotExist($this->directory . '/legacy');
+        }
     }
 
     public function testEmptyAndPopulatedCheckpointsAreReadOnlyAndExplicitlyMinimized(): void

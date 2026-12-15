@@ -427,6 +427,53 @@ final class PrerequisitePermissionTest extends TestCase
         $s->service->register($student, $section->id);
     }
 
+    public function testALaterCoursePublicationRequiresItsOwnSectionApprovalAndPreservesTheOriginal(): void
+    {
+        [$s, $student, $pursuit, $section, , $catalog] = $this->institution();
+        $service = $s->prerequisitePermissions();
+        $approval = $this->review($s, $student, $pursuit, $section->id);
+        $receipt = $this->confirm($service, $student, $pursuit, $section->id, $approval);
+        $selection = new RegistrationBatchSelection($section->id, $student);
+        $batches = $s->registrationBatches();
+        $pending = $batches->review($selection);
+        self::assertSame("permission", $pending["students"][0]["prerequisites"]["status"]);
+
+        $s->registration->addPrerequisite($section->courseId, $s->section()->courseId);
+        $version = $s->publishCourse($section->courseId);
+        $later = new \Domain\Registration\Section(
+            EntityId::generate(),
+            $section->courseId,
+            $section->termId,
+            $s->access->actor,
+            "FICTION.ALTERNATE",
+            10,
+            true,
+            true,
+            new \Domain\Finance\ValueObject\Money(10000, "USD"),
+        );
+        $s->registration->addSection($later);
+        $binding = $catalog->bindings()->review($later->id, $version, "Fictional replacement prerequisites.");
+        $catalog->bindings()->commit($later->id, $binding["review_token"]);
+
+        $current = $service->view($student, $pursuit, $section->id);
+        self::assertTrue($current["active"]);
+        self::assertSame($approval["approval"], $current["state"]["approval"]);
+        self::assertSame($receipt, $this->confirm($service, $student, $pursuit, $section->id, $approval));
+        $laterSelection = new RegistrationBatchSelection($later->id, $student);
+        self::assertSame("missing", $batches->review($laterSelection)["students"][0]["prerequisites"]["status"]);
+        $separateApproval = $this->review($s, $student, $pursuit, $later->id);
+        self::assertSame($version->value, $separateApproval["approval"]["course_version_id"]);
+        $this->confirm($service, $student, $pursuit, $later->id, $separateApproval);
+        self::assertSame("permission", $batches->review($laterSelection)["students"][0]["prerequisites"]["status"]);
+        $accepted = $batches->commit(
+            new EntityId($pending["operation_id"]),
+            $selection,
+            $pending["revision"],
+            $pending["review_token"],
+        );
+        self::assertSame(1, $accepted["created"]);
+    }
+
     public function testProjectionTamperingCannotGrantRegistration(): void
     {
         [$s, $student, $pursuit, $section] = $this->institution();

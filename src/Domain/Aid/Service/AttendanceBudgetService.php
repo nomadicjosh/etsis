@@ -13,6 +13,7 @@ use Domain\Finance\Repository\AccountRepository;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\LedgerSchema;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -43,6 +44,7 @@ final readonly class AttendanceBudgetService
         private AuditTrail $audit,
         private Clock $clock,
         private ReviewProof $proof,
+        private HistoricalEventEvidence $evidence,
         private TermNeedSources $needSources,
     ) {
     }
@@ -90,6 +92,11 @@ final readonly class AttendanceBudgetService
             'term_id' => $row['term_id'], 'currency' => $row['currency'], 'owner_id' => $person->ownerUserId->value,
             'identity' => [$person->identityVersion, $person->institutionalId->value, $person->givenName,
                 $person->familyName]];
+    }
+
+    private static function budgetContext(array $scope): array
+    {
+        return array_intersect_key($scope, array_flip(['account_id', 'student_id', 'term_id', 'currency']));
     }
 
     private function sources(?EntityId $account, array $input, EntityId $actor): array
@@ -340,22 +347,25 @@ final readonly class AttendanceBudgetService
                 throw new CorruptHistoryException();
             }
             $budget ??= IsirCoordination::budget();
+            $publications = [];
             foreach ($r['history'] as $item) {
-                if (isset($item['definition']['need_review'])) {
-                    $this->needSources->verify($item['definition']['need_review'], $item['definition'], $budget);
+                $definition = $item['definition'];
+                if (isset($definition['need_review'])) {
+                    $this->needSources->verify($definition['need_review'], $definition, $budget);
                 }
-            }
-            $preset = $this->ledger->load(
-                new EntityId($d['preset']['id']),
-                $budget
-            ) ?? throw new CorruptHistoryException();
-            $publication = $preset['history'][$d['preset']['version'] - 1] ?? throw new CorruptHistoryException();
-            if (
-                $publication['event_id'] !== $d['preset']['event_id'] ||
-                LedgerSchema::hash($publication['definition']) !==
-                LedgerSchema::hash($d['preset']['definition'])
-            ) {
-                throw new CorruptHistoryException();
+                $source = $definition['preset'];
+                $publications[$source['id']] ??= $this->ledger->load(
+                    new EntityId($source['id']),
+                    $budget
+                ) ?? throw new CorruptHistoryException();
+                $publication = $publications[$source['id']]['history'][$source['version'] - 1]
+                ?? throw new CorruptHistoryException();
+                if (
+                    $publication['event_id'] !== $source['event_id'] ||
+                    LedgerSchema::hash($publication['definition']) !== LedgerSchema::hash($source['definition'])
+                ) {
+                    throw new CorruptHistoryException();
+                }
             }
         } elseif ($mode === 'owner') {
             throw new AccessDeniedException();
@@ -416,6 +426,56 @@ final readonly class AttendanceBudgetService
         return ['id' => $r['id'], 'account_id' => $r['definition']['account_id'],
             'current' => $history[count($history) - 1], 'history' => $history,
             ...($current === null ? [] : ['need_source_current' => $current])];
+    }
+
+    public function receipt(EntityId $id, ?EntityId $account, EntityId $operation): ?array
+    {
+        $duty = $account === null ? self::MANAGE : self::ASSIGN;
+        $actor = $this->actor('staff', $duty);
+        return $this->transactions->run(function () use ($id, $account, $operation, $actor, $duty): ?array {
+            $this->roles->lock();
+            $this->actor('staff', $duty, $actor);
+            $budget = IsirCoordination::budget();
+            $record = $this->authorizedRecord($id, 'staff', $actor, $budget);
+            if (($record['definition']['account_id'] ?? null) !== $account?->value) {
+                return null;
+            }
+            foreach ($record['history'] as $item) {
+                if ($item['operation_id'] !== $operation->value || $item['actor_id'] !== $actor->value) {
+                    continue;
+                }
+                $previous = $record['history'][$item['version'] - 2]['definition'] ?? [];
+                $need = isset($item['definition']['need_review']) || isset($previous['need_review']);
+                if ($need) {
+                    $this->actor('staff', IsirService::READ, $actor);
+                }
+                $events = $this->evidence->operationEvents($operation);
+                if (
+                    count($events ?? []) !== 1 || (string) $events[0]->event->eventId() !== $item['event_id'] ||
+                    $events[0]->context->actor?->value !== $actor->value
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $this->audit->record($actor, 'attendance_budget.receipt', $id);
+                if ($record !== $this->authorizedRecord($id, 'staff', $actor, $budget)) {
+                    throw new ConcurrentModificationException();
+                }
+                if ($need) {
+                    $this->actor('staff', IsirService::READ, $actor);
+                }
+                $this->actor('staff', $duty, $actor);
+
+                return [
+                    'id' => $id->value,
+                    'account_id' => $account?->value,
+                    'operation_id' => $operation->value,
+                    'version' => $item['version'],
+                    'event_id' => $item['event_id'],
+                ];
+            }
+
+            return null;
+        });
     }
 
     public function show(EntityId $id, string $mode = 'staff'): array
@@ -485,7 +545,8 @@ final readonly class AttendanceBudgetService
             }
             $this->actor($mode, expected: $actor);
             return ['items' => $items, 'next_after' => $next,
-                ...($mode === 'owner' ? ['account_id' => $account->value] : [])];
+                ...($mode === 'owner' ? ['account_id' => $account->value] : []),
+                ...($mode === 'staff' && $source !== null ? self::budgetContext($source) : [])];
         });
     }
 
@@ -505,7 +566,7 @@ final readonly class AttendanceBudgetService
                 throw new ConcurrentModificationException();
             }
             $this->actor('staff', IsirService::READ, $actor);
-            return $result;
+            return self::budgetContext($scope) + $result;
         });
     }
 

@@ -5,6 +5,15 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'Check recorded assignment' => trans(
+        'Check recorded assignment',
+    ),
+    'Checking the original office assignment…' => trans(
+        'Checking the original office assignment…',
+    ),
+    'The original assignment could not be verified. Check again or compare current routing.' => trans(
+        'The original assignment could not be verified. Check again or compare current routing.',
+    ),
     'active' => trans('active'),
     'scheduled' => trans('scheduled'),
     'ended' => trans('ended'),

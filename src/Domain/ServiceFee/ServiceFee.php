@@ -18,12 +18,15 @@ final class ServiceFee extends EventSourcedAggregate
     private ?string $previous = null;
     private array $payments = [];
     private array $refunds = [];
+    private array $paymentVersions = [];
     private array $bankReturns = [];
-    private bool $waived = false;
+    private ?string $waiverId = null;
     private ?string $applied = null;
     private ?array $appliedReference = null;
     private array $receipts = [];
     private array $captureStates = [];
+    private bool $reassessmentBlocked = false;
+    private bool $reassessed = false;
 
     public static function validate(array $p): void
     {
@@ -75,7 +78,25 @@ final class ServiceFee extends EventSourcedAggregate
                 throw new CorruptHistoryException();
             }
             $this->assessment = $d;
+        } elseif ($p['action'] === 'reassess') {
+            if (
+                !$this->canReassess($d['policy']['currency'])
+                || FeeSchema::hash($this->assessment['policy']) !== FeeSchema::hash($d['previous_policy'])
+                || $d['policy']['revision'] <= $this->assessment['policy']['revision']
+                || ($this->payments !== []
+                    && FeeSchema::hash($d['accounting']) !== FeeSchema::hash($this->assessment['accounting'] ?? null))
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->reassessed = true;
+            $this->assessment['policy'] = $d['policy'];
+            $this->assessment['accounting'] = $d['accounting'];
         } else {
+            $this->reassessmentBlocked = $this->reassessmentBlocked || match ($p['action']) {
+                'payment' => $d['channel'] !== 'staff',
+                'refund' => false,
+                default => true,
+            };
             if ($this->assessment === null) {
                 throw new CorruptHistoryException();
             }
@@ -131,6 +152,7 @@ final class ServiceFee extends EventSourcedAggregate
                     }
                 }
                 $this->payments[$d["payment_id"]] = $d;
+                $this->paymentVersions[$d["payment_id"]] = $e->playhead();
             } elseif ($p["action"] === "waive") {
                 if (
                     !$this->assessment["policy"]["waivers"] ||
@@ -139,7 +161,15 @@ final class ServiceFee extends EventSourcedAggregate
                 ) {
                     throw new CorruptHistoryException();
                 }
-                $this->waived = true;
+                $this->waiverId = $p['operation_id'];
+            } elseif ($p['action'] === 'void_waiver') {
+                if (
+                    $this->correctableWaiver() !== $d['waiver_id']
+                    || $d['minor'] !== $this->assessment['policy']['minor'] - $this->net()
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $this->waiverId = null;
             } elseif ($p["action"] === "apply") {
                 if (!$this->cleared() || $this->applied !== null) {
                     throw new CorruptHistoryException();
@@ -150,7 +180,7 @@ final class ServiceFee extends EventSourcedAggregate
                     "decision_id" => $p["operation_id"],
                     "minor" => $this->assessment["policy"]["minor"],
                     "currency" => $this->assessment["policy"]["currency"],
-                    "waived" => $this->waived,
+                    "waived" => $this->waiverId !== null,
                     "version" => $e->playhead(),
                 ];
             } elseif ($p['action'] === 'bank_return') {
@@ -191,14 +221,42 @@ final class ServiceFee extends EventSourcedAggregate
         $this->assertCaptureBudget();
         $this->previous = $p["operation_id"];
     }
+    public function paymentVersion(string $payment): ?int
+    {
+        return $this->paymentVersions[$payment] ?? null;
+    }
+
     public function captures(): array
     {
         return $this->captureStates;
     }
 
+    public function correctableWaiver(): ?string
+    {
+        if (
+            $this->waiverId === null || $this->applied !== null || $this->pendingReturn()
+            || $this->net() < 0 || $this->net() >= $this->assessment['policy']['minor']
+            || \Domain\Payments\ValueObject\CaptureState::held($this->captureStates) !== 0
+        ) {
+            return null;
+        }
+        return $this->waiverId;
+    }
+
+    public function reassessed(): bool
+    {
+        return $this->reassessed;
+    }
+
+    public function canReassess(string $currency): bool
+    {
+        return $this->assessment !== null && !$this->reassessmentBlocked
+        && ($this->payments === [] || $this->assessment['policy']['currency'] === $currency);
+    }
+
     public function due(): int
     {
-        return $this->assessment === null || $this->waived
+        return $this->assessment === null || $this->waiverId !== null
         ? 0 : max(0, $this->assessment['policy']['minor'] - $this->net());
     }
 
@@ -218,7 +276,7 @@ final class ServiceFee extends EventSourcedAggregate
     public function cleared(): bool
     {
         return $this->assessment !== null && !$this->pendingReturn() &&
-        ($this->waived ||
+        ($this->waiverId !== null ||
         $this->net() >= $this->assessment["policy"]["minor"]);
     }
     public function net(): int
@@ -233,7 +291,7 @@ final class ServiceFee extends EventSourcedAggregate
             "decision_id" => $this->previous,
             "payments" => $this->payments,
             "refunds" => $this->refunds,
-            "waived" => $this->waived,
+            "waived" => $this->waiverId !== null,
             "applied_to" => $this->applied,
             "applied_reference" => $this->appliedReference,
             "cleared" => $this->cleared(),

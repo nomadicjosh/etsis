@@ -5,6 +5,38 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'report_row' => trans('report row {row}'),
+    'report_help' => trans(
+        'Pages list up to 50 students. Review the page before downloading. If results change, run the report again.'
+    ),
+    'report_changed' => trans('Results changed. Run the report again and review the page before downloading.'),
+    'report_export_help' => trans(
+        'The CSV contains the report results. Check current student directory privacy separately and follow your institution’s release procedure before sharing.'
+    ),
+    'privacy_check' => trans('Check directory privacy for {name}'),
+    'unlinked' => trans('No student record is linked to this applicant.'),
+    'privacy_close' => trans('Close privacy notice'),
+    'check' => trans('Check directory privacy'),
+    'record_title' => trans('Student record'),
+    'record_review' => trans('Record review'),
+    'record_loading' => trans('Loading record details…'),
+    'record_failed' => trans('The student record could not be loaded. Try again.'),
+    'record_retry' => trans('Retry student record'),
+    'directory_denied' => trans('Access to these records is unavailable. The search and results have been cleared.'),
+    'record_unavailable' => trans('Student record unavailable'),
+    'record_cleared' => trans(
+        'Private student details have been cleared. Reopen the student record to check current access.'
+    ),
+    'enrollments_retry' => trans('Retry registration list'),
+    'enrollments_failed' => trans('The requested registrations could not be loaded. Try again.'),
+    'enrollments_more' => trans('Load more registrations'),
+    'programs_retry' => trans('Retry program page'),
+    'programs_failed' => trans('The requested program page could not be loaded. Try again.'),
+    'programs_loading' => trans('Loading student programs…'),
+    'programs_previous' => trans('Previous program page'),
+    'programs_next' => trans('Next program page'),
+    'programs_count' => trans('{count} programs on this page.'),
+    'programs_more' => trans('More are available.'),
     'title' => trans('Student directory privacy'),
     'loading' => trans('Checking the current FERPA directory restriction…'),
     'restricted' => trans('FERPA directory restriction recorded'),
@@ -49,6 +81,17 @@ return [
     'owner_none' => trans('You have no recorded online directory-information choice.'),
     'owner_requested' => trans('Your online directory-information restriction is recorded.'),
     'owner_rescinded' => trans('You rescinded your online directory-information restriction.'),
+    'owner_restricted' => trans(
+        'A separate directory restriction is active. Changing your online choice does not end that restriction.'
+    ),
+    'owner_unverified' => trans(
+        'An earlier directory record needs review. Contact the registrar before relying on its dates. '
+        . 'Your online choice will not change that earlier record.'
+    ),
+    'staff_unverified' => trans(
+        'An earlier entry has no verified placement decision. Check the original evidence before relying on its dates. '
+        . 'Recording a separate request does not resolve the earlier entry.'
+    ),
     'owner_legacy' => trans(
         'A separate FERPA-coded record also exists. Your online choice does not remove that record. '
         . 'Contact the registrar to review any remaining restriction.'
@@ -92,6 +135,11 @@ return [
     'staff_rescinded' => trans('Received directory restriction is recorded as rescinded.'),
     'staff_online' => trans('Online student choice'),
     'staff_legacy' => trans('Existing FERPA-coded record'),
+    'staff_legacy_evidence' => trans(
+        'Check the retained institutional record for the student’s actual request or rescission. '
+        . 'If verified, record it using the original receipt date and the private evidence reference. '
+        . 'Refer unresolved evidence to the registrar for review.'
+    ),
     'staff_action' => trans('Receipt action'),
     'staff_request' => trans('Record received request'),
     'staff_rescind' => trans('Record received rescission'),

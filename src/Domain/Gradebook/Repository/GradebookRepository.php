@@ -54,18 +54,25 @@ interface GradebookRepository
         int $limit,
     ): array;
     /** @return array<string, mixed>|null */
-    public function attendanceRecord(EntityId $section, EntityId $student, string $on): ?array;
+    public function attendanceRecord(EntityId $section, EntityId $student, EntityId $enrollment, string $on): ?array;
     /** @return list<array<string, mixed>> */
-    public function attendancePage(EntityId $section, EntityId $student, ?EntityId $after, int $limit): array;
+    public function attendancePage(
+        EntityId $section,
+        EntityId $student,
+        EntityId $enrollment,
+        ?EntityId $after,
+        int $limit,
+    ): array;
     /** @return array<string, int> */
-    public function attendanceCounts(EntityId $section, EntityId $student): array;
-    public function score(AssignmentScore $score, int $expectedVersion): void;
+    public function attendanceCounts(EntityId $section, EntityId $student, EntityId $enrollment): array;
+    public function score(AssignmentScore $score, EntityId $enrollment, int $expectedVersion): void;
     /** @return array{earned_hundredths:?int,version:int,excused:bool}|null */
-    public function scoreRecord(EntityId $assignment, EntityId $student): ?array;
+    public function scoreRecord(EntityId $assignment, EntityId $student, EntityId $enrollment): ?array;
 
     public function attendance(
         EntityId $section,
         EntityId $student,
+        EntityId $enrollment,
         string $on,
         string $status,
         int $expectedVersion,
@@ -74,7 +81,32 @@ interface GradebookRepository
     public function scores(
         EntityId $student,
         EntityId $section,
+        EntityId $enrollment,
         ?EntityId $after = null,
         ?int $limit = null,
     ): array;
+
+    /** Include the cursor so that its ownership can be verified.
+     * @return list<array<string,mixed>>
+     */
+    public function retainedMarks(
+        EntityId $enrollment,
+        bool $scores,
+        int $limit,
+        ?EntityId $after = null,
+        ?EntityId $mark = null,
+    ): array;
+
+    /** @return list<array<string,mixed>> Earlier working rows with no known enrollment. */
+    public function unassignedMarks(
+        EntityId $student,
+        EntityId $section,
+        bool $scores,
+        int $limit,
+        ?EntityId $after = null,
+        ?EntityId $mark = null,
+    ): array;
+
+    /** @return array<string, mixed>|null */
+    public function matchingMark(EntityId $enrollment, bool $scores, string $key): ?array;
 }

@@ -44,6 +44,8 @@ final class TranscriptUpdatesTest extends TestCase
             $audit ?? $f->audit,
             $f->clock,
             $f->admissions,
+            new \Domain\Transcript\Service\TranscriptArtifactReader($t->campus->cipher),
+            $f->feeClearance(),
         );
     }
 
@@ -59,6 +61,72 @@ final class TranscriptUpdatesTest extends TestCase
     private function owner(TranscriptFixture $t, EntityId $request): EntityId
     {
         return new EntityId($t->repository->request($request)["owner_user_id"]);
+    }
+
+    public function testOwnerCanVerifyOnlyTheExactOriginalSubmissionOutsideTheRecentRequestList(): void
+    {
+        $t = new TranscriptFixture();
+        $f = $t->sis;
+        $request = $t->request();
+        $record = $t->repository->request($request);
+        $other = $f->student();
+        $f->access->actor = new EntityId($record['owner_user_id']);
+        $f->access->staff = false;
+        $service = $t->campus->service;
+        $student = new EntityId($record['student_id']);
+        $electronic = EntityId::generate();
+        $recipient = 'fictional@example.invalid';
+        self::assertNull($service->transcriptReceipt($electronic, $student, 'electronic', $recipient));
+        $service->requestTranscript($electronic, $student, 'electronic', $recipient);
+        $service->transitionTranscript($electronic, 'cancelled', 0);
+        for ($index = 0; $index < 51; ++$index) {
+            $service->requestTranscript(EntityId::generate(), $student, 'pickup', '');
+        }
+        $first = $service->ownerTranscripts();
+        $context = $service->transcriptContext();
+        self::assertSame(
+            ['person', 'students', 'transcript_requests', 'transcript_next_after', 'request_id'],
+            array_keys($context),
+        );
+        self::assertSame(['id', 'given_name', 'family_name', 'institutional_id'], array_keys($context['person']));
+        self::assertSame(['id', 'primary_program_id'], array_keys($context['students'][0]));
+        self::assertSame([$student->value], array_column($context['students'], 'id'));
+        self::assertSame($first['items'], $context['transcript_requests']);
+        self::assertSame($first['next_after'], $context['transcript_next_after']);
+        try {
+            $service->transcriptContext($other->personId);
+            self::fail('A stale transcript tab received another person’s context.');
+        } catch (AccessDeniedException) {
+            $current = $service->transcriptContext(new EntityId($context['person']['id']));
+            self::assertSame($context['person'], $current['person']);
+        }
+        self::assertCount(50, $first['items']);
+        self::assertSame($first['items'][49]['id'], $first['next_after']);
+        $last = $service->ownerTranscripts(new EntityId($first['next_after']));
+        self::assertCount(3, $last['items']);
+        self::assertNull($last['next_after']);
+        self::assertContains($electronic->value, array_column($last['items'], 'id'));
+        self::assertCount(53, array_unique(array_column([...$first['items'], ...$last['items']], 'id')));
+        self::assertStringNotContainsString('recipient', json_encode([$first, $last]));
+        $before = $f->sql->rows('sis_transcript_requests');
+        self::assertSame([
+            'request_id' => $electronic->value,
+            'student_id' => $student->value,
+            'delivery' => 'electronic',
+        ], $service->transcriptReceipt($electronic, $student, 'electronic', $recipient));
+        self::assertNull($service->transcriptReceipt($electronic, $student, 'pickup', ''));
+        self::assertNull($service->transcriptReceipt($electronic, $student, 'electronic', 'other@example.invalid'));
+        self::assertSame($before, $f->sql->rows('sis_transcript_requests'));
+        $f->access->actor = $f->admissions->person($other->personId)->ownerUserId;
+        try {
+            $service->ownerTranscripts(new EntityId($first['next_after']));
+            self::fail('Another account continued from a private transcript reference.');
+        } catch (AccessDeniedException) {
+            self::assertSame([], $service->ownerTranscripts()['items']);
+        }
+        self::assertNull($service->transcriptReceipt($electronic, $other->id, 'electronic', $recipient));
+        $this->expectException(AccessDeniedException::class);
+        $service->transcriptReceipt($electronic, $student, 'electronic', $recipient);
     }
 
     public function testReviewAndPreviewStaySilentAndPreparationPublishesOnlyMinimalOwnerStatus(): void
@@ -95,7 +163,11 @@ final class TranscriptUpdatesTest extends TestCase
         );
         self::assertSame($request->value, $detail["request_id"]);
         $status = $this->updates($t)->ownerRequestStatus($request);
-        self::assertSame(["request_id", "requested_at", "delivery", "status"], array_keys($status));
+        self::assertSame(
+            ["request_id", "version", "requested_at", "delivery", "status", "prepared_at"],
+            array_keys($status),
+        );
+        self::assertSame($f->sql->rows('sis_transcript_documents')[0]['created_at'], $status['prepared_at']);
         self::assertSame("ready", $status["status"]);
         self::assertSame("ready", $detail["status"]);
         self::assertStringNotContainsString(
@@ -108,7 +180,16 @@ final class TranscriptUpdatesTest extends TestCase
         foreach ($privateFields as $private) {
             self::assertArrayNotHasKey($private, $items[0]);
             self::assertArrayNotHasKey($private, $detail);
+            self::assertArrayNotHasKey($private, $status);
         }
+        $f->sql->update(
+            'sis_transcript_documents',
+            ['created_at' => '2026-08-12T12:00:00+00:00'],
+            ['id' => $document->value],
+        );
+        $unverified = $this->updates($t)->ownerRequestStatus($request);
+        self::assertSame('ready', $unverified['status']);
+        self::assertArrayNotHasKey('prepared_at', $unverified);
     }
 
     public function testReadAndPhysicalDeletionLeaveDocumentsAndAcceptedExpiredRetriesIntact(): void
@@ -201,7 +282,13 @@ final class TranscriptUpdatesTest extends TestCase
         self::assertSame([$delivered], $f->sql->rows("sis_transcript_updates"));
         self::assertSame("fulfilled", $updates->detail(new EntityId($delivered["id"]))["status"]);
         $updates->delete(new EntityId($delivered["id"]), 3);
-        self::assertSame("fulfilled", $updates->ownerRequestStatus($request)["status"]);
+        $ownerStatus = $updates->ownerRequestStatus($request);
+        self::assertSame('fulfilled', $ownerStatus['status']);
+        self::assertSame($receipt['delivered_at'], $ownerStatus['delivered_at']);
+        self::assertSame(
+            ['request_id', 'version', 'requested_at', 'delivery', 'status', 'delivered_at'],
+            array_keys($ownerStatus),
+        );
         self::assertSame([], $updates->page(false)["items"]);
         $f->access->actor = $staff;
         $f->access->staff = true;
@@ -221,6 +308,35 @@ final class TranscriptUpdatesTest extends TestCase
         self::assertSame([], $f->sql->rows("sis_transcript_updates"));
         self::assertCount(2, $f->sql->rows("sis_transcript_documents"));
         self::assertCount(1, $f->sql->rows("sis_transcript_deliveries"));
+        $f->sql->update(
+            'sis_transcript_deliveries',
+            ['encrypted_content' => 'damaged fixture'],
+            ['id' => $operation->value],
+        );
+        $f->access->actor = $this->owner($t, $request);
+        $f->access->staff = false;
+        $unverified = $updates->ownerRequestStatus($request);
+        self::assertSame('fulfilled', $unverified['status']);
+        self::assertArrayNotHasKey('delivered_at', $unverified);
+    }
+
+    public function testUnverifiedFeeReferenceDoesNotReplaceTheOwnedTranscriptStatus(): void
+    {
+        $t = new TranscriptFixture();
+        $f = $t->sis;
+        $request = $t->request();
+        $f->sql->update(
+            'sis_transcript_requests',
+            ['fee_id' => EntityId::generate()->value],
+            ['id' => $request->value],
+        );
+        $f->access->actor = $this->owner($t, $request);
+        $f->access->staff = false;
+        $status = $this->updates($t)->ownerRequestStatus($request);
+        self::assertSame($request->value, $status['request_id']);
+        self::assertSame('pending', $status['status']);
+        self::assertTrue($status['fee_unverified']);
+        self::assertArrayNotHasKey('fee_id', $status);
     }
 
     public function testEvenTranscriptStaffCannotReadOrDeleteAnotherAccountsNotice(): void

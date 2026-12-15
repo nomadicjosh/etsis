@@ -88,6 +88,44 @@ final readonly class CampusService
         return $news;
     }
 
+    public function campusNews(?EntityId $after = null, ?EntityId $expectedPerson = null): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->repository->personForUser($actor);
+        $items = array_map(
+            static fn(array $row): array => [
+                'id' => $row['id'],
+                'code' => $row['code'],
+                'title' => $row['title'],
+                'excerpt' => $row['excerpt'],
+            ],
+            $this->repository->news($actor, $after),
+        );
+        $this->verifyPortalOwner($actor, $person->value, $expectedPerson);
+        return [
+            'person_id' => $person->value,
+            'items' => $items,
+            'next_after' => count($items) === 24 ? $items[23]['id'] : null,
+        ];
+    }
+
+    public function campusArticle(string $code, ?EntityId $expectedPerson = null): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->repository->personForUser($actor);
+        $article = $this->article($code, true);
+        $this->verifyPortalOwner($actor, $person->value, $expectedPerson);
+        $content = $article['content_format'] === 'html' ? 'content_html' : 'content';
+        return [
+            'person_id' => $person->value,
+            'id' => $article['id'],
+            'code' => $article['code'],
+            'title' => $article['title'],
+            'content_format' => $article['content_format'],
+            $content => $article[$content],
+        ];
+    }
+
     /** @return array<string, mixed> */
     public function article(string $code, bool $campus = false): array
     {
@@ -105,30 +143,24 @@ final readonly class CampusService
     /** @return array<string, mixed> */
     public function me(): array
     {
-        $user = $this->access->authenticatedUserId();
-        $data = $this->repository->overview($user);
-        $person = new EntityId($data["person"]["id"]);
-        $data["contact"] = $this->contacts->view($person);
-        $data["news"] = $this->repository->news($user);
-        $data["transcript_requests"] = $this->repository->transcriptRequests($user);
-        $data["request_id"] = EntityId::generate()->value;
-        $data["payment_id"] = EntityId::generate()->value;
-        foreach ($data["students"] as &$student) {
-            $student["enrollments"] = $this->repository->enrollments(new EntityId($student["id"]));
-        }
-        unset($student);
-        foreach ($data["accounts"] as &$account) {
-            $statement = $this->accounts->account(new AccountId($account["id"]));
-            $account["balance_minor"] = $statement->balance()->minor;
-        }
-        unset($account);
-        return $data;
+        $context = $this->profileContext();
+        $context['contact'] = ['preferred_name' => $context['contact']['preferred_name']];
+        return $context;
     }
 
-    /** @return array{person_id: string, items: list<array<string, mixed>>} */
-    public function applications(): array
-    {
-        return $this->repository->applications($this->access->authenticatedUserId());
+    /** @return array{person_id: string, items: list<array<string, mixed>>, next_after: ?string} */
+    public function applications(
+        ?EntityId $expectedPerson = null,
+        ?EntityId $after = null,
+        ?EntityId $application = null,
+    ): array {
+        if ($after !== null && $application !== null) {
+            throw new \InvalidArgumentException('Choose an application or a page boundary.');
+        }
+        $actor = $this->access->authenticatedUserId();
+        $context = $this->repository->applications($actor, $after, $application);
+        $this->verifyPortalOwner($actor, $context['person_id'], $expectedPerson);
+        return $context;
     }
 
     /** @return array{person_id:string,contact:array{preferred_name:string,phone:string,address:string,version:int,mailing_managed:bool}} */
@@ -137,9 +169,14 @@ final readonly class CampusService
         return ["person_id" => $person->value, "contact" => $this->contacts->view($person)];
     }
 
-    public function saveContact(string $preferredName, string $phone, string $address, int $version): void
-    {
-        $this->contacts->save($preferredName, $phone, $address, $version);
+    public function saveContact(
+        string $preferredName,
+        string $phone,
+        string $address,
+        int $version,
+        ?EntityId $expectedPerson = null,
+    ): void {
+        $this->contacts->save($preferredName, $phone, $address, $version, $expectedPerson);
     }
 
     public function reviewRegistrationPlan(
@@ -219,10 +256,10 @@ final readonly class CampusService
         $this->registration->drop($student, $section);
     }
     /** @return array<string, mixed> */
-    public function reviewDrop(EntityId $student, EntityId $section): array
+    public function reviewDrop(EntityId $student, EntityId $section, EntityId $enrollment): array
     {
         $this->repository->ownedStudent($this->access->authenticatedUserId(), $student);
-        return $this->registration->reviewDrop($student, $section);
+        return $this->registration->reviewDrop($student, $section, $enrollment);
     }
     /** @return array<string, mixed> */
     public function dropReviewed(
@@ -280,30 +317,47 @@ final readonly class CampusService
     }
 
     /** @return array<string, mixed> */
-    public function gradebookOverview(EntityId $student, EntityId $section): array
-    {
-        $actor = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($actor, $student, $section): array {
-            $this->repository->ownedStudent($actor, $student);
-            $result = $this->grades->scoreOverview($student, $section);
-            $this->repository->ownedStudent($actor, $student);
-            if ($this->access->authenticatedUserId()->value !== $actor->value) {
-                throw new AccessDeniedException();
-            }
-            return $result;
-        });
+    public function gradebookOverview(
+        EntityId $student,
+        EntityId $section,
+        ?EntityId $enrollment = null,
+    ): array {
+        return $this->readCoursework($section, $student, $enrollment);
     }
 
     /** Current working scores for the signed-in learner, not final grade or credit evidence. */
-    public function sectionCoursework(EntityId $section): array
+    public function sectionCoursework(EntityId $section, ?EntityId $enrollment = null): array
+    {
+        return $this->readCoursework($section, null, $enrollment);
+    }
+
+    private function readCoursework(EntityId $section, ?EntityId $student, ?EntityId $enrollment): array
     {
         $actor = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($actor, $section): array {
+        return $this->transactions->run(function () use ($actor, $section, $student, $enrollment): array {
+            if ($student !== null) {
+                $this->repository->ownedStudent($actor, $student);
+            }
             $scope = $this->repository->ownedCourseworkSection($actor, $section);
+            if ($student !== null && $scope['student_id'] !== $student->value) {
+                throw new AccessDeniedException();
+            }
+            if ($enrollment !== null && $scope['enrollment_id'] !== $enrollment->value) {
+                throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
+                    'Your registration changed. Refresh your registration list.'
+                ));
+            }
             try {
-                $result = $this->grades->scoreOverview(new EntityId($scope['student_id']), $section);
+                $result = $this->grades->scoreOverview(
+                    new EntityId($scope['student_id']),
+                    $section,
+                    new EntityId($scope['enrollment_id']),
+                );
             } catch (DomainException | RecordNotFoundException) {
                 throw new AccessDeniedException();
+            }
+            if ($student !== null) {
+                $this->repository->ownedStudent($actor, $student);
             }
             if (
                 $scope !== $this->repository->ownedCourseworkSection($actor, $section) ||
@@ -311,35 +365,54 @@ final readonly class CampusService
             ) {
                 throw new AccessDeniedException();
             }
-            $fields = array_flip(['title', 'earned_hundredths', 'possible_hundredths', 'bonus_hundredths',
-                'excused', 'drop_protected', 'weight_hundredths', 'excluded', 'dropped', 'category_title',
-                'category_weight_hundredths', 'category_drop_lowest']);
-            $summary = $result['summary'];
-            foreach (['excused_assignments', 'dropped_assignments', 'categories'] as $key) {
-                if (isset($summary[$key])) {
-                    $summary[$key] = array_map(
-                        static fn (array $item): array => array_diff_key($item, array_flip([
-                            'assignment_id', 'category_id', 'student_id', 'id',
-                        ])),
-                        $summary[$key],
-                    );
-                }
-            }
-            unset($summary['grade_policy_context']);
             return [
                 'section_id' => $section->value,
-                'section_code' => $scope['section_code'],
-                'course_code' => $scope['course_code'],
-                'items' => array_map(
-                    static fn (array $row): array => array_intersect_key($row, $fields),
-                    $result['items'],
-                ),
-                'summary' => $summary,
+                ...($student === null ? [
+                    'section_code' => $scope['section_code'],
+                    'course_code' => $scope['course_code'],
+                ] : ['student_id' => $student->value]),
+                ...($student === null || $enrollment !== null ? ['enrollment_id' => $scope['enrollment_id']] : []),
+                ...$this->studentScores($result),
             ];
         });
     }
 
-    /** @return array<string, mixed> */
+    /** @return array{items:list<array<string,mixed>>,summary:array<string,mixed>} */
+    private function studentScores(array $result): array
+    {
+        $fields = array_flip([
+            'title', 'earned_hundredths', 'possible_hundredths', 'bonus_hundredths', 'excused', 'drop_protected',
+            'weight_hundredths', 'excluded', 'dropped', 'category_title', 'category_weight_hundredths',
+            'category_drop_lowest',
+        ]);
+        $score = static fn(array $row): array => array_intersect_key($row, $fields);
+        $summary = array_intersect_key($result['summary'], array_flip([
+            'mode', 'percent_hundredths', 'coverage_hundredths', 'pending', 'graded', 'excused', 'excluded', 'dropped',
+            'bonus_enabled', 'bonus_earned_hundredths', 'bonus_only', 'bonus_pending', 'unapplied_bonus_hundredths',
+            'awaiting_categories', 'grade_policy', 'dropped_assignments', 'excused_assignments', 'categories',
+        ]));
+        foreach (['excused_assignments', 'dropped_assignments'] as $key) {
+            if (isset($summary[$key])) {
+                $summary[$key] = array_map($score, $summary[$key]);
+            }
+        }
+        if (isset($summary['categories'])) {
+            $categoryFields = array_flip([
+                'title', 'weight_hundredths', 'assignments', 'graded', 'coverage_hundredths', 'percent_hundredths',
+                'drop_lowest', 'dropped', 'excused', 'fully_excused', 'protected_assignments', 'cap_at_hundred',
+                'capped', 'raw_percent_hundredths', 'unapplied_bonus_hundredths', 'bonus_only_cap_hundredths',
+                'bonus_only_raw_percent_hundredths', 'bonus_only_applied_percent_hundredths', 'bonus_only_limited',
+                'regular_bonus_cap_hundredths', 'regular_bonus_raw_percent_hundredths',
+                'regular_bonus_applied_percent_hundredths', 'regular_bonus_limited',
+            ]);
+            $summary['categories'] = array_map(
+                static fn(array $row): array => array_intersect_key($row, $categoryFields),
+                $summary['categories'],
+            );
+        }
+        return ['items' => array_map($score, $result['items']), 'summary' => $summary];
+    }
+
     /** @return array<string, mixed> */
     public function accountOverview(): array
     {
@@ -413,6 +486,7 @@ final readonly class CampusService
         $result = array_intersect_key($entry, array_flip([
             'operation_id', 'type', 'minor', 'currency', 'reversed',
             'charge_source_label', 'registration_price', 'refund_allocations',
+            'linked_refund_minor',
         ]));
         if (isset($result['registration_price'])) {
             $result['registration_price'] = array_intersect_key($result['registration_price'], array_flip([
@@ -428,6 +502,185 @@ final readonly class CampusService
             );
         }
         return $result;
+    }
+
+    /** @return array{students: list<array{id: string}>} */
+    public function studentLinks(?EntityId $expectedPerson = null): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->repository->personForUser($actor);
+        $students = $this->repository->studentLinks($person);
+        $this->verifyPortalOwner($actor, $person->value, $expectedPerson);
+        return ['students' => $students];
+    }
+
+    private function verifyPortalOwner(EntityId $actor, string $person, ?EntityId $expectedPerson = null): void
+    {
+        if (
+            ($expectedPerson !== null && $person !== $expectedPerson->value)
+            || $this->access->authenticatedUserId()->value !== $actor->value
+            || $this->repository->personForUser($actor)->value !== $person
+        ) {
+            throw new AccessDeniedException();
+        }
+    }
+
+    public function registrationContext(?EntityId $expectedPerson = null): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $person = $this->repository->personForUser($actor);
+        $students = $this->repository->registrationStudents($person);
+        $this->verifyPortalOwner($actor, $person->value, $expectedPerson);
+        return ['person' => ['id' => $person->value], 'students' => $students];
+    }
+
+    public function registeredSections(
+        EntityId $person,
+        ?EntityId $student = null,
+        ?EntityId $after = null,
+        ?EntityId $enrollment = null,
+    ): array {
+        $actor = $this->access->authenticatedUserId();
+        $this->verifyPortalOwner($actor, $person->value);
+        if (($student === null) === ($enrollment === null) || ($after !== null && $enrollment !== null)) {
+            throw new InvalidArgumentException('Choose a registration page or a specific enrollment.');
+        }
+        if ($enrollment !== null) {
+            $student = $this->repository->registrationStudent($person, $enrollment);
+        }
+        $page = ['enrollments' => [], 'next_after' => null];
+        if ($student !== null) {
+            $this->repository->ownedStudent($actor, $student);
+            $page = $this->repository->registeredSections($student, $after, $enrollment);
+            $this->repository->ownedStudent($actor, $student);
+            if ($enrollment !== null && $page['enrollments'] === []) {
+                $student = null;
+            }
+        }
+        $this->verifyPortalOwner($actor, $person->value);
+        return [
+            'person_id' => $person->value,
+            'student_id' => $student?->value,
+            'after' => $after?->value,
+            'enrollment_id' => $enrollment?->value,
+            ...$page,
+        ];
+    }
+
+    public function courseworkChoices(EntityId $person, EntityId $student, ?EntityId $after = null): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $this->verifyPortalOwner($actor, $person->value);
+        $this->repository->ownedStudent($actor, $student);
+        $choices = $this->repository->courseworkChoices($student, $after);
+        $this->repository->ownedStudent($actor, $student);
+        $this->verifyPortalOwner($actor, $person->value);
+        return [
+            'person_id' => $person->value,
+            'student_id' => $student->value,
+            'after' => $after?->value,
+            ...$choices,
+        ];
+    }
+
+    public function gradeContext(?EntityId $expectedPerson = null): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $context = $this->repository->gradeContext($actor);
+        $this->verifyPortalOwner($actor, $context['person_id'], $expectedPerson);
+        return $context;
+    }
+
+    public function profileContext(?EntityId $expectedPerson = null): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $context = $this->repository->profileContext($actor);
+        $person = new EntityId($context['person']['id']);
+        $context['contact'] = $this->contacts->view($person);
+        $this->verifyPortalOwner($actor, $person->value, $expectedPerson);
+        return $context;
+    }
+
+    public function transcriptContext(?EntityId $expectedPerson = null): array
+    {
+        $actor = $this->access->authenticatedUserId();
+        $context = $this->repository->transcriptContext($actor);
+        $person = new EntityId($context['person']['id']);
+        if ($expectedPerson !== null && $person->value !== $expectedPerson->value) {
+            throw new AccessDeniedException();
+        }
+        $requests = $this->ownerTranscriptPage($actor, $person);
+        return $context + [
+            'transcript_requests' => $requests['items'],
+            'transcript_next_after' => $requests['next_after'],
+            'request_id' => EntityId::generate()->value,
+        ];
+    }
+
+    public function ownerTranscripts(?EntityId $after = null): array
+    {
+        $user = $this->access->authenticatedUserId();
+        return $this->ownerTranscriptPage($user, $this->repository->personForUser($user), $after);
+    }
+
+    private function ownerTranscriptPage(EntityId $user, EntityId $person, ?EntityId $after = null): array
+    {
+        $items = $this->repository->transcriptRequests($user, $after, 51);
+        $this->verifyPortalOwner($user, $person->value);
+        return [
+            'person_id' => $person->value,
+            'after' => $after?->value,
+            'items' => array_slice($items, 0, 50),
+            'next_after' => count($items) > 50 ? $items[49]['id'] : null,
+        ];
+    }
+
+    private function matchesTranscriptRequest(
+        array $record,
+        EntityId $actor,
+        EntityId $student,
+        string $delivery,
+        #[\SensitiveParameter] string $recipient,
+    ): bool {
+        return (
+            $record['owner_user_id'] === $actor->value &&
+            $record['student_id'] === $student->value &&
+            $record['delivery'] === $delivery &&
+            in_array($delivery, ['pickup', 'electronic'], true) &&
+            $this->cipher->open($record['encrypted_recipient']) === ($delivery === 'electronic' ? $recipient : '')
+        );
+    }
+
+    /** Check the original intent independently of the latest fifty requests and today's fee policy. */
+    public function transcriptReceipt(
+        EntityId $request,
+        EntityId $student,
+        string $delivery,
+        #[\SensitiveParameter] string $recipient,
+    ): ?array {
+        $user = $this->access->authenticatedUserId();
+        return $this->transactions->run(function () use ($request, $student, $user, $delivery, $recipient): ?array {
+            $this->repository->lockTranscriptStudent($student);
+            $person = $this->repository->personForUser($user);
+            $this->repository->lockPerson($person);
+            $this->repository->ownedStudent($user, $student);
+            try {
+                $record = $this->repository->transcriptRequest($request);
+            } catch (RecordNotFoundException) {
+                return null;
+            }
+            if (!$this->matchesTranscriptRequest($record, $user, $student, $delivery, $recipient)) {
+                return null;
+            }
+            if (
+                $this->access->authenticatedUserId()->value !== $user->value ||
+                $this->repository->personForUser($user)->value !== $person->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            $this->repository->ownedStudent($user, $student);
+            return ['request_id' => $request->value, 'student_id' => $student->value, 'delivery' => $delivery];
+        });
     }
 
     public function requestTranscript(
@@ -449,21 +702,20 @@ final readonly class CampusService
         }
         $this->transactions->run(function () use ($request, $student, $user, $delivery, $recipient): void {
             // Serialize retries and never turn a repeated click into duplicate requests.
+            $this->repository->lockTranscriptStudent($student);
             $person = $this->repository->personForUser($user);
             $this->repository->lockPerson($person);
+            $this->repository->ownedStudent($user, $student);
+            if ($this->access->authenticatedUserId()->value !== $user->value) {
+                throw new AccessDeniedException();
+            }
             try {
                 $existing = $this->repository->transcriptRequest($request);
             } catch (RecordNotFoundException) {
                 $existing = null;
             }
             if ($existing !== null) {
-                if (
-                    $existing["owner_user_id"] !== $user->value ||
-                    $existing["student_id"] !== $student->value ||
-                    $existing["delivery"] !== $delivery ||
-                    $this->cipher->open($existing["encrypted_recipient"]) !==
-                        ($delivery === "electronic" ? $recipient : "")
-                ) {
+                if (!$this->matchesTranscriptRequest($existing, $user, $student, $delivery, $recipient)) {
                     throw new DomainException("This request identifier has already been used.");
                 }
                 return;
@@ -503,8 +755,13 @@ final readonly class CampusService
         $record = $this->repository->transcriptRequest($id);
         if ($record["owner_user_id"] !== $user->value) {
             $this->access->requirePermission("sis:transcript:manage");
+        } else {
+            $this->repository->ownedStudent($user, new EntityId($record['student_id']));
         }
         $this->fees->verifyTranscript($record);
+        if ($this->access->authenticatedUserId()->value !== $user->value) {
+            throw new AccessDeniedException();
+        }
         $record["recipient"] = $this->cipher->open($record["encrypted_recipient"]);
         unset($record["encrypted_recipient"]);
         return $record;
@@ -519,6 +776,10 @@ final readonly class CampusService
                 if ($record["owner_user_id"] !== $actor->value) {
                     throw new AccessDeniedException("Access denied.");
                 }
+                $student = new EntityId($record['student_id']);
+                $this->repository->lockTranscriptStudent($student);
+                $this->repository->lockPerson($this->repository->personForUser($actor));
+                $this->repository->ownedStudent($actor, $student);
                 if ($record["status"] !== "pending") {
                     throw new DomainException("Only pending requests can be cancelled.");
                 }
@@ -533,6 +794,10 @@ final readonly class CampusService
             }
             $this->repository->changeTranscriptStatus($id, $status, $version);
             $this->audit->record($actor, "transcript." . $status, $id);
+            $this->repository->ownedStudent($actor, $student);
+            if ($this->access->authenticatedUserId()->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
         });
     }
 }

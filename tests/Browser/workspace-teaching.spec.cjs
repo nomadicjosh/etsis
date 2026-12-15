@@ -56,6 +56,7 @@ test("teaching pages, assignment edits, attendance corrections and explicit rost
                 grade_code: null,
             }));
             result = {
+                export_revision: "a".repeat(64),
                 items: data.after ? rows.slice(50) : rows.slice(0, 50),
                 next_after: data.after ? null : id(249),
                 can_grade: true,
@@ -110,6 +111,8 @@ test("teaching pages, assignment edits, attendance corrections and explicit rost
             });
             return;
         }
+        if (path.includes('/context/roster/')) result.roster_scope = { section_id: path.split('/').at(-2),
+            after: data?.after || null, search: data?.search || '', grade_status: data?.grade_status || 'all' };
         await route.fulfill({ json: result });
     });
     await page.goto("/admin/");
@@ -128,7 +131,7 @@ test("teaching pages, assignment edits, attendance corrections and explicit rost
     expect(download.suggestedFilename()).toBe("section-roster.csv");
     expect(await fs.readFile(await download.path(), "utf8")).toContain("S-0,Alex");
     expect(calls.find((item) => item.path.includes("/exports/"))).toMatchObject({
-        data: { after: "" },
+        data: { after: "", export_revision: "a".repeat(64) },
         csrf: "fictional-test-token",
     });
     await page.getByRole("button", { name: "Edit assignment", exact: true }).click();
@@ -151,6 +154,7 @@ test("teaching pages, assignment edits, attendance corrections and explicit rost
     await expect(page.locator("#drawer-body")).toContainText("late: 1");
     expect(calls.find((item) => item.path === `/sis/sections/${section}/attendance/`)?.data).toMatchObject({
         student_id: student,
+        enrollment_id: id(200),
         status: "late",
         revision: "fictional-attendance-revision",
     });
@@ -180,6 +184,7 @@ test("roster filters persist on return and export only the applied search", asyn
     const section = id(701),
         calls = [],
         errors = [];
+    let secondPage = null, exportGate = null;
     const rows = [
         {
             id: id(702),
@@ -213,17 +218,21 @@ test("roster filters persist on return and export only the applied search", asyn
                 items: [{ id: section, code: "FIC.101.A", course_title: "Fictional course", capacity: 20 }],
                 next_after: null,
             };
-        else if (path.includes("/context/roster/"))
+        else if (path.includes("/context/roster/")) {
+            if (data.after && secondPage) await secondPage;
             result = {
+                export_revision: "b".repeat(64),
                 items: rows.filter(
                     (row) =>
                         (!data.search || row.given_name.includes(data.search)) &&
                         (data.grade_status !== "needs_grade" || !row.grade_code),
                 ),
-                next_after: null,
+                next_after: data.search === "Jamie" && !data.after ? rows[1].id : null,
                 can_grade: true,
             };
+        }
         else if (path.includes("/exports/roster/")) {
+            if (exportGate) await exportGate;
             await route.fulfill({
                 contentType: "text/csv",
                 body: "Institutional ID,Given name\nF-2,Jamie\n",
@@ -233,6 +242,8 @@ test("roster filters persist on return and export only the applied search", asyn
             await route.fulfill({ status: 422, json: { error: "Fictional unavailable average." } });
             return;
         }
+        if (path.includes('/context/roster/')) result.roster_scope = { section_id: path.split('/').at(-2),
+            after: data?.after || null, search: data?.search || '', grade_status: data?.grade_status || 'all' };
         await route.fulfill({ json: result });
     });
     await page.goto("/admin/");
@@ -261,6 +272,25 @@ test("roster filters persist on return and export only the applied search", asyn
         grade_status: "needs_grade",
         after: "",
     });
+    let releaseExport, releasePage;
+    exportGate = new Promise(resolve => { releaseExport = resolve; });
+    secondPage = new Promise(resolve => { releasePage = resolve; });
+    const downloads = [];
+    page.on("download", file => downloads.push(file));
+    const exportRequest = page.waitForRequest("**/exports/roster/**");
+    await page.getByRole("button", { name: "Export roster page", exact: true }).click();
+    await exportRequest;
+    const nextRequest = page.waitForRequest("**/context/roster/**");
+    await page.getByRole("button", { name: "Next page", exact: true }).and(page.locator(":enabled")).click();
+    await nextRequest;
+    const exportFinished = page.waitForEvent("requestfinished", request => request.url().includes("/exports/roster/"));
+    releaseExport();
+    await exportFinished;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    releasePage();
+    await expect(page.getByRole("button", { name: "Previous page", exact: true }).and(page.locator(":enabled")))
+        .toHaveCount(1);
+    expect(downloads).toHaveLength(0);
     await page.setViewportSize({ width: 375, height: 812 });
     await accessible(page);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);

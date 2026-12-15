@@ -20,7 +20,7 @@
                 generation++; busy = false; dirty = false; confirming = false; needsRefresh = false;
                 capture = () => null; body.removeAttribute('data-private-confirmation-pending'); toggle.disabled = false; refresh.disabled = false;
             } });
-            const leave = () => !busy && !confirming && !decisions.pending && (!dirty || window.confirm(L.unsaved));
+            const leave = (checking = false) => !busy && !confirming && !decisions.pending && (checking || !dirty || window.confirm(L.unsaved));
             const button = (text, action, style = 'btn-outline-secondary') => {
                 const control = node('button', { type: 'button', class: `btn ${style}` }, text);
                 control.addEventListener('click', () => {
@@ -32,6 +32,7 @@
             }
             async function current(after = null) {
                 const data = await request(base + (after ? `?after=${encodeURIComponent(after)}` : ''));
+                if (data?.application_id !== application) throw Object.assign(new Error(), { status: 403 });
                 if (!Array.isArray(data?.items) || typeof data.application_status !== 'string'
                     || typeof data.has_pending !== 'boolean' || !['request', 'direct', 'staff_only'].includes(data.policy?.mode)
                     || data.pending_id !== null && typeof data.pending_id !== 'string') throw new Error();
@@ -184,17 +185,27 @@
             };
             document.addEventListener('click', navigating, true); window.addEventListener('beforeunload', unloading);
             const protect = () => { if (!protectedView) { decisions.protect(); protectedView = true; } };
+            function open() {
+                if (!window.privateWorkflowActive(container)) return;
+                if (expanded) {
+                    (body.querySelector('h2') || status).focus();
+                    return;
+                }
+                expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true');
+                protect();
+                return task(() => load());
+            }
             refresh.addEventListener('click', () => { if (refresh.isConnected) task(refreshContext); });
             toggle.addEventListener('click', () => {
                 if (!leave()) return;
                 if (expanded) { generation++; expanded = false; dirty = false; content.hidden = true; body.replaceChildren(); toggle.setAttribute('aria-expanded', 'false'); }
-                else { expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true'); protect(); task(() => load()); }
+                else void open();
             });
-            if (initiallyOpen) { expanded = true; content.hidden = false; toggle.setAttribute('aria-expanded', 'true'); protect(); task(() => load()); }
-            return { beforeLeave: leave };
+            if (initiallyOpen) void open();
+            return { beforeLeave: leave, open };
         },
-        queue(container, openApplication, initial = null) {
-            return window.createAdmissionOfficeQueue({ node, request, task, container, openApplication, initial, withdrawal: true });
+        queue(container, openApplication, initial = null, privacy = {}) {
+            return window.createAdmissionOfficeQueue({ ...privacy, node, request, task, container, openApplication, initial, withdrawal: true });
         },
     });
 })();

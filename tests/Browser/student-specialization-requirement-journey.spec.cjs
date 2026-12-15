@@ -372,3 +372,68 @@ test('actual publication continuation, independent progress retry and lost dutie
     expect(await facts(page)).toEqual(before);
     expect(state.errors).toEqual([]);
 });
+
+test('selection and assignment receipts survive removal and reopen independently without resubmitting', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await prepare(page);
+    const { office, ids, base } = state;
+    state.requirements = base + ids.specialization_a + '/requirements/';
+    const drawer = office.locator('#drawer-body');
+    let writes = 0;
+    office.on('request', request => {
+        if ([base, state.requirements].some(path => request.url().endsWith(path + 'commit/'))) writes++;
+    });
+    async function interrupted(path, confirm, accepted) {
+        const operation = await drawer.getByText('Specialization decision reference', { exact: false })
+            .locator('code').textContent();
+        await office.route('**' + path + 'commit/', async route => {
+            const response = await route.fetch();
+            expect(response.status()).toBe(200);
+            await route.abort('failed');
+        }, { times: 1 });
+        await b(office, confirm).click();
+        const check = b(office, 'Check saved specialization decision');
+        await expect(check).toBeVisible();
+        await expect(check).toBeEnabled();
+        const observed = office.waitForResponse(response => response.url().endsWith(base + 'receipt/'));
+        await check.press('Enter');
+        expect((await observed).status()).toBe(200);
+        await expect(office.getByRole('region', { name: accepted, exact: true })).toContainText('Fictional ART');
+        return operation;
+    }
+    await open(state);
+    await office.locator('#student-specialization-' + ids.specialization_a).check();
+    await office.getByLabel('Reason for this selection change', { exact: true }).fill(raw);
+    await b(office, 'Review specialization selection').click();
+    const choice = await interrupted(base, 'Confirm specialization selection', 'Accepted specialization selection');
+    await openRequirements(state);
+    await b(office, 'Choose a requirements publication').click();
+    await note(office).fill(raw);
+    await b(office, 'Review publication 1').click();
+    const assignment = await interrupted(state.requirements, 'Confirm requirements assignment', 'Accepted requirements assignment');
+    expect(choice).not.toBe(assignment);
+    await assign(state, ids.specialization_requirements_2);
+    await decide(state, []);
+    const after = await facts(page);
+    await open(state);
+    await b(office, 'Specialization history').click();
+    for (const [operation, label] of [[assignment, 'Fictional ART requirements 1'], [choice, 'Fictional ART']]) {
+        await drawer.locator('summary').filter({ hasText: 'Find a specialization receipt' }).press('Enter');
+        await drawer.getByLabel('Specialization decision reference', { exact: true }).fill(operation.toLowerCase());
+        await b(office, 'Find a specialization receipt').press('Enter');
+        await expect(drawer.getByRole('heading', { name: 'Recorded specialization decision' })).toBeFocused();
+        await expect(drawer).toContainText(operation);
+        await expect(drawer).toContainText(label);
+        await expect(drawer).not.toContainText('Fictional ART requirements 2');
+        await expect(drawer).not.toContainText('Fictional protected selection reason');
+        await b(office, 'Specialization history').click();
+    }
+    const input = { operation_id: assignment };
+    await json(page, base + 'receipt/', input, {}, 403);
+    const saved = await json(office, base + 'receipt/', input);
+    expect(JSON.stringify(saved)).not.toMatch(/review_token|actor_id|reason/);
+    expect((await post(office, base + 'receipt/', input, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(writes).toBe(2);
+    expect(await facts(page)).toEqual(after);
+    expect(state.errors).toEqual([]);
+});

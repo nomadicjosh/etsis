@@ -144,6 +144,32 @@ Complete recovery deliberately:
 4. Verify expected [issued transcript originals](transcript-recovery.md), selected projections and private documents/photos with their recovered keys. Confirm the configured filesystem, source release, business totals and institution-specific acceptance inventory. Do not replay side effects, regenerate official originals from today's catalog or fabricate missing history.
 5. Use the [two-checkpoint comparison](history-checkpoint-recovery.md#compare-the-proposed-cutover-boundary) against the source boundary captured after draining writers. Only after institutional acceptance, plan the separate deployment switch and worker resumption. Existing source storage and rejected recovery copies remain preserved for investigation.
 
+### Verify working marks before cutover
+
+Compare the isolated copy against the drained source or an independently retained inventory from the approved cutoff. Check counts and protected row digests for scores, attendance, assignment definitions and calculation settings. Keep the comparison private. A matching journal checkpoint can coexist with a changed working score.
+
+On the upgraded source, stop all writers and background jobs. Use the same maintenance window as the backup. With the independent checkpoint key already created, capture to a new private file outside the backup trees. Keep the file with the approved backup reference and store the key separately.
+
+```sh
+php codex sis:gradebook:checkpoint --action=capture --quiesced \
+    --scope=fictional-campus --file=/srv/etsis-recovery/checkpoints/baseline.marks \
+    --key-file=/srv/etsis-recovery/operator/checkpoint.key
+```
+
+On the isolated, read-only candidate use the matching artifact, key and installation scope.
+
+```sh
+php codex sis:gradebook:checkpoint --action=compare --quiesced \
+    --scope=fictional-campus --file=/srv/etsis-recovery/checkpoints/baseline.marks \
+    --key-file=/srv/etsis-recovery/operator/checkpoint.key
+```
+
+For a later cutover, repeat with a separate file from the final drained source. Compare the candidate to that final file before promotion. Both files are independent of journal checkpoints. The command never overwrites a file or prints student identifiers, counts or digests. Exit 0 confirms the requested operation succeeded. Keep the copy isolated on any other exit.
+
+Each run checks the full inventory twice and requires identical results. The default limit is 2,000 combined rows. Use `--rows` up to 10,000 when appropriate. Each pass is limited to 16 MiB of canonical row data and checks a five-second processing budget. A larger inventory needs a separately reviewed comparison. The command depends on the operator stopping writers. It does not acquire a database-wide lock, repair data or validate the academic correctness of the marks.
+
+For each sampled early drop and re-registration, compare both enrollment identifiers, versions, excusals, scores and attendance dates and statuses. Only the replacement attempt’s marks may appear on its worksheet. If the source includes `sis_scores_unassigned` or `sis_attendance_unassigned`, verify their presence and contents separately, including when empty. Never assign these rows using the current roster. Stop promotion on any unexplained difference and obtain a matched copy or reconcile from independently verified evidence.
+
 ## Bounds and qualification
 
 One nonblocking local operation lock prevents simultaneous commands using the same work directory. Defaults are 120 seconds, one GiB per component and 2,000 files; explicit limits accept 1–1,800 seconds, up to ten GiB and 10,000 files. Directory traversal and metadata are bounded too. The independent history check retains its existing 2,000-row default/10,000-row ceiling. Incomplete traversals never count as complete backups.
@@ -152,4 +178,4 @@ An archive beyond the current complete-history bound needs a separately approved
 
 Child processes use one Go scheduler thread, a 96 MiB Go soft memory limit, one file reader, no compression/cache and a one-MiB/second upload cap. PHP remains separately capped by the operator. The Go limit is not an OS hard memory guarantee; set service/cgroup limits appropriate to the deployment. Use low priority and an outer process deadline for unattended runs. Native exporter waits are bounded. Larger installations require reviewed limits and load qualification rather than browser uploads or silent partial success.
 
-Qualification uses real local Restic encryption, fictional populated SQLite databases, exact protected rows/private artifact keys and actual console/provider cold restore with live database access forbidden. The opt-in PostgreSQL case uses owned disposable databases, fictional records and the same server's installed DDL, restores all SIS rows and compares the independent journal checkpoint using only recovered event keys. In the extended drill, the restored candidate matched the backup and an unchanged cutoff, but was refused for the later cutoff after an additional protected source decision. The current fictional source matched the later cutoff. The drill passed in 21.075 seconds with 15 assertions under a PostgreSQL-enforced read-only candidate comparison, with no switch of real traffic. It preserves the configured application database and roles. Live S3, other engines, production scale, physical/PITR recovery, retention/legal holds, independent custody/security review and institution-led cutover acceptance remain open.
+Qualification uses real local Restic encryption, fictional populated SQLite databases, exact protected rows/private artifact keys and actual console/provider cold restore with live database access forbidden. The opt-in PostgreSQL case uses owned disposable databases, fictional records and the same server's installed DDL, restores all SIS rows and compares the independent journal checkpoint using only recovered event keys. In the extended drill, the restored candidate matched the backup and an unchanged cutoff, but was refused for the later cutoff after an additional protected source decision. The current fictional source matched the later cutoff. A separate gradebook comparison detected a changed working score while the journal still matched. The read-only restored candidate matched the original working inventory, including both attempts and the unassigned marks. No real traffic was switched. It preserves the configured application database and roles. Live S3, other engines, production scale, physical/PITR recovery, retention/legal holds, independent custody/security review and institution-led cutover acceptance remain open.

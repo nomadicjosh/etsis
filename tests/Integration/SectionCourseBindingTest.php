@@ -8,10 +8,13 @@ use Codefy\Domain\EventSourcing\EventStream;
 use Domain\Catalog\Course;
 use Domain\Catalog\Service\CatalogEditor;
 use Domain\Catalog\Service\CoursePublicationService;
+use Domain\Catalog\Service\CoursePrerequisiteService;
 use Domain\Finance\ValueObject\Money;
+use Domain\Gradebook\GradeDefinition;
 use Domain\Registration\Section;
 use Domain\Registration\SectionCourseBinding;
 use Domain\Registration\Service\SectionCourseBindingService;
+use Domain\Registration\ValueObject\EnrollmentHistoryId;
 use Domain\Registration\ValueObject\SectionCourseBindingId;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
@@ -207,6 +210,76 @@ final class SectionCourseBindingTest extends TestCase
         $this->f->service->register($student->id, $this->section->id);
     }
 
+    public function testPublishedPrerequisiteEquivalentRetainsItsActualSupportingCourseAfterRemoval(): void
+    {
+        $f = $this->f;
+        $student = $f->student()->id;
+        $required = EntityId::generate();
+        $f->registration->addCourse(new Course($required, 'MATH.090', 'Foundations', 1000));
+        $equivalent = $f->section(faculty: $f->access->actor);
+        $earlier = $f->service->register($student, $equivalent->id);
+        $grade = new GradeDefinition(EntityId::generate(), 'P', 0, true, false);
+        $f->legacyGrade($grade);
+        $review = $f->academicCredits()->review(
+            $student,
+            $equivalent->id,
+            $earlier->id,
+            $grade->id,
+            0,
+            reason: 'Fictional completed equivalent coursework.',
+        );
+        $f->academicCredits()->commit($student, $equivalent->id, $review['review_token']);
+        $editor = new CoursePrerequisiteService(
+            new SqlCatalogRevisionRepository($f->sql),
+            new SqlCatalogWorkflowRepository($f->sql),
+            $f->access,
+            $f->transactions,
+            $f->audit,
+        );
+        $groups = [[$required->value]];
+        $equivalents = [$required->value => [$equivalent->courseId->value]];
+        $editor->save(
+            $this->course,
+            $groups,
+            $editor->current($this->course)['revision'],
+            equivalents: $equivalents,
+        );
+        $original = $this->publish();
+        $this->bind($original);
+        $accepted = $f->service->register($student, $this->section->id);
+        $readEvidence = static function () use ($f, $accepted): array {
+            $events = iterator_to_array(EventStoreFixture::framework($f->connection->queryBuilder())
+                ->getAggregateHistoryFor(new EnrollmentHistoryId($accepted->id->value)));
+            return $events[0]->metaParam('prerequisite_evidence');
+        };
+        $evidence = $readEvidence();
+        self::assertSame([$required->value], $evidence['required_course_ids']);
+        self::assertSame($equivalents, $evidence['equivalents']);
+        self::assertSame([$equivalent->courseId->value], array_column($evidence['support'], 'course_id'));
+        self::assertSame([$earlier->id->value], array_column($evidence['support'], 'source_id'));
+        $credit = $f->sql->one('sis_academic_credits', ['source_id' => $accepted->id->value]);
+        self::assertSame($original->value, $f->sql->one(
+            'sis_credit_course_versions',
+            ['id' => $credit['id']],
+        )['course_version_id']);
+
+        $editor->save($this->course, $groups, $editor->current($this->course)['revision']);
+        $later = $this->newSection('MATH.101.B');
+        $this->bind($this->publish(), $later);
+        self::assertFalse($f->prerequisitesMet($student, $this->course));
+        self::assertSame($accepted->id->value, $f->service->register($student, $this->section->id)->id->value);
+        self::assertSame($evidence, $readEvidence());
+        $enrollments = $f->sql->rows('sis_enrollments');
+        $entries = $f->sql->rows('sis_account_entries');
+        try {
+            $f->service->register($student, $later->id);
+            self::fail('Registration accepted coursework that the later publication excludes.');
+        } catch (DomainException) {
+            self::assertSame($enrollments, $f->sql->rows('sis_enrollments'));
+            self::assertSame($entries, $f->sql->rows('sis_account_entries'));
+        }
+    }
+
     public function testStaleSectionReviewRollsBackEventReceiptAndProjection(): void
     {
         $review = $this->service->review($this->section->id, $this->publish(), "Fictional review");
@@ -315,8 +388,8 @@ final class SectionCourseBindingTest extends TestCase
         $version = $this->publish();
         $this->bind($version);
         $student = $this->f->student();
-        $this->f->service->register($student->id, $this->section->id);
-        $review = $this->f->service->reviewDrop($student->id, $this->section->id);
+        $enrollment = $this->f->service->register($student->id, $this->section->id);
+        $review = $this->f->service->reviewDrop($student->id, $this->section->id, $enrollment->id);
         $this->f->service->drop($student->id, $this->section->id);
         self::assertSame([], $this->f->sql->rows("sis_credit_course_versions"));
         self::assertCount(1, $this->f->sql->rows("sis_section_course_versions"));

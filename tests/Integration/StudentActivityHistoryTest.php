@@ -128,6 +128,9 @@ final class StudentActivityHistoryTest extends TestCase
         $events = $f->sql->rows("sis_history_events");
         $receipts = $f->sql->rows("sis_history_operations");
         $f->clock->time = $f->clock->time->modify("+1 day");
+        $operation = new EntityId($review['operation_id']);
+        self::assertSame($receipt, $f->activityService()->receipt($id, $operation));
+        self::assertNull($f->activityService()->receipt($id, EntityId::generate()));
         self::assertSame($receipt, $f->activityService()->commit($id, $review["review_token"]));
         self::assertTrue($f->admissions->student($id)->active);
         self::assertSame($events, $f->sql->rows("sis_history_events"));

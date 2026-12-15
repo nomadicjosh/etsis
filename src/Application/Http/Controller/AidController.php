@@ -152,6 +152,31 @@ final readonly class AidController
             ),
         );
     }
+    public function publicationReceipt(ServerRequest $request): ResponseInterface
+    {
+        return $this->json(['receipt' => $this->service->publicationReceipt(
+            FormInput::from($request)->id('operation_id')
+        )]);
+    }
+
+    public function receipt(ServerRequest $request, string $account): ResponseInterface
+    {
+        return $this->json(['receipt' => $this->service->packageReceipt(
+            new EntityId($account),
+            FormInput::from($request)->id('operation_id'),
+            'staff'
+        )]);
+    }
+
+    public function ownerReceipt(ServerRequest $request, string $account): ResponseInterface
+    {
+        return $this->json(['receipt' => $this->service->packageReceipt(
+            new EntityId($account),
+            FormInput::from($request)->id('operation_id'),
+            'owner'
+        )]);
+    }
+
     public function confirm(ServerRequest $request): ResponseInterface
     {
         return $this->json(

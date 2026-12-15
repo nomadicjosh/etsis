@@ -82,6 +82,32 @@ final readonly class WaitlistLedger
         }
         return $root;
     }
+    public function verifyIndexedEntry(array $row, SectionWaitlist $root): array
+    {
+        $entry = $root->entries()[$row['id']] ?? throw new CorruptHistoryException();
+        $indexed = $entry;
+        unset($indexed['changed_at'], $row['section_id']);
+        if (!hash_equals(WaitlistPolicy::hash($indexed), WaitlistPolicy::hash($row))) {
+            throw new CorruptHistoryException();
+        }
+        return $entry;
+    }
+
+    /** The caller has verified the enrollment and holds its student, person and section locks. */
+    public function completedEntryFor(
+        EntityId $enrollment,
+        EntityId $section,
+        EntityId $student,
+        EntityId $person,
+    ): ?EntityId {
+        $row = $this->records->completedForEnrollment($enrollment, $section, $student, $person);
+        if ($row === null) {
+            return null;
+        }
+        $entry = $this->verifyIndexedEntry($row, $this->load($section, self::budget()));
+        return new EntityId($entry['id']);
+    }
+
     /** The coordinator owns current authorization and the student/section/course locks. */
     public function verifyCreditChoice(
         \Domain\Registration\ValueObject\SelectedRegistrationCredits $choice,

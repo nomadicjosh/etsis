@@ -137,6 +137,15 @@ Selected qualification covers fictional SQLite workflows, actual framework/HTTP 
 
 ## Recover owner account reads
 
+From an account’s **Payment activity**, choose **View account statement** to
+read its current balance and posted entries. **Back to payment activity**
+reloads the same page and restores focus to the statement button, including
+when you were looking at older receipts.
+
+When an online checkout has a matching posted payment, **View posted payment in statement** opens the current statement and focuses the exact payment entry. Returning reloads the original activity page and focuses that payment’s action if it is still available.
+
+On **View statement**, a payment with recorded refunds shows **Current refunds linked to this receipt**. The payment detail opened from an individual refund shows both that refund’s share and the current total. The total follows the receipt through recorded payment corrections. A tuition or withdrawal credit affects the account balance and appears separately from a cash refund.
+
 **Student portal → Student accounts** now mounts its account overview before requesting the private owner context. First-load and later refresh failures offer **Retry account overview**. **Refresh balances and accounts** obtains current owned membership and authoritative balances; removed accounts leave no usable retained action. Invoices load independently after that context is verified, so an invoice-list failure does not hide account actions. Balances remain separate by account and currency. Zero is a current balance, and a negative balance remains an account credit requiring separate cash-refund review.
 
 **View statement** opens its dialog with loading feedback before reading the selected account. A temporary failure offers **Retry account statement** for that exact account. Successful keyboard retries focus the recovered table region; narrow screens scroll the table locally. Retained registration quantities/rates, charge-source descriptions, reversed postings, linked refund references and charge-credit deductions remain visible. The displayed balance comes from the authoritative account; the browser does not derive it by adding rows.

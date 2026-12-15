@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use DateTimeImmutable;
+use Domain\Gradebook\Assignment;
+use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Backup\BackupService;
 use Domain\Shared\EventSourcing\HistoryAnchorService;
 use Infrastructure\Backup\LazyBackupHistory;
@@ -15,6 +18,7 @@ use Infrastructure\EventSourcing\HistoricalSchemaRegistry;
 use Infrastructure\EventSourcing\SqlHistoricalEventStore;
 use Infrastructure\EventSourcing\SqlHistoricalIntegrityVerifier;
 use Infrastructure\EventSourcing\SqlHistoryInventory;
+use Infrastructure\Operations\LocalGradebookCheckpoint;
 use Infrastructure\Persistence\DatabaseUnitOfWork;
 use Infrastructure\Persistence\SqlRecords;
 use PHPUnit\Framework\TestCase;
@@ -46,8 +50,11 @@ final class EncryptedBackupNativeTest extends TestCase
             $source = new NativeQualificationDatabase(
                 $f->root . "/native-source",
             );
-            $source->seed($f->history->sis);
+            $sis = $f->history->sis;
+            [$student, $section, $assignment, $attempt] = $this->recordTwoAttempts($sis);
+            $source->seed($sis);
             $sourceConnection = $source->connection();
+            $this->addUnassignedMarks($sourceConnection->pdo, $student, $section, $assignment);
             $settings = $source->workerSettings();
             $sql = new SqlRecords($sourceConnection->queryBuilder());
             $schemas = new HistoricalSchemaRegistry();
@@ -87,6 +94,18 @@ final class EncryptedBackupNativeTest extends TestCase
                 $f->maintenance,
             );
             $before = $this->facts($sourceConnection->pdo);
+            foreach (['sis_scores', 'sis_attendance'] as $table) {
+                self::assertSame(2, $before[$table]['count']);
+                self::assertSame(1, $before[$table . '_unassigned']['count']);
+            }
+            $marks = new LocalGradebookCheckpoint(
+                \EventStoreFixture::config($f->history->sis->connection->queryBuilder()),
+                $f->project . '/public',
+                static fn() => $sql,
+            );
+            $options = [$f->root . '/checkpoints/marks', $f->root . '/operator/checkpoint.key', 'fictional-campus', 20];
+            $marks->capture(...$options);
+            self::assertTrue($marks->matches(...$options));
             $engine->initialize($f->config->budget());
             $captured = $service->capture(
                 $f->config->plan,
@@ -95,6 +114,18 @@ final class EncryptedBackupNativeTest extends TestCase
             );
             // A genuine later journal write on the fictional source must not be silently lost on promotion.
             $sameCutoff = $anchorService->capture("fictional-campus");
+            // A changed working mark alone is invisible to a journal checkpoint.
+            $change = $sourceConnection->pdo->prepare(
+                'UPDATE sis_scores SET earned_hundredths = 8100, version = version + 1 WHERE enrollment_id = ?',
+            );
+            $change->execute([$attempt]);
+            self::assertSame(1, $change->rowCount());
+            self::assertTrue($anchorService->compare($sameCutoff, 'fictional-campus'));
+            self::assertFalse($marks->matches(...$options));
+            $working = $this->facts($sourceConnection->pdo);
+            self::assertNotSame($before['sis_scores'], $working['sis_scores']);
+            $working['sis_scores'] = $before['sis_scores'];
+            self::assertSame($before, $working);
             $f->history->stream(1, $store);
             $laterCutoff = $anchorService->capture("fictional-campus");
             $laterSource = $this->facts($sourceConnection->pdo);
@@ -205,9 +236,16 @@ final class EncryptedBackupNativeTest extends TestCase
                 $f->config->plan->checkpointKey,
             );
             self::assertTrue($verifier->compare($anchor, "fictional-campus"));
-            self::assertSame(3, $anchor->data["inventory"]["events"]);
+            self::assertGreaterThan(3, $before['sis_history_events']['count']);
+            self::assertSame($before['sis_history_events']['count'], $anchor->data['inventory']['events']);
             self::assertFalse($anchorService->compare($anchor, "fictional-campus"));
             $target->connection()->pdo->exec("SET default_transaction_read_only = on");
+            $restoredMarks = new LocalGradebookCheckpoint(
+                $recoveredConfiguration,
+                $f->project . '/public',
+                static fn() => $restoredSql,
+            );
+            self::assertTrue($restoredMarks->matches(...$options));
             self::assertSame(
                 "both_checkpoints_match",
                 $verifier->compareCutover($anchor, $sameCutoff, "fictional-campus", 2000),
@@ -227,6 +265,46 @@ final class EncryptedBackupNativeTest extends TestCase
             $source?->close();
             $f->dispose();
         }
+    }
+
+    private function recordTwoAttempts(\SisFixture $sis): array
+    {
+        $student = $sis->student($sis->user())->id;
+        $section = $sis->section(faculty: $sis->access->actor)->id;
+        $sis->service->register($student, $section, true);
+        $book = $sis->gradebook();
+        $day = new DateTimeImmutable('2026-08-11');
+        $assignment = EntityId::generate();
+        $book->addAssignment(new Assignment($assignment, $section, 'Fictional quiz', 10000, $day));
+        $book->score($assignment, $student, 9200, 0);
+        $book->attendance($student, $section, $day, 'late');
+        $drop = $sis->drops->review($student, $section);
+        $sis->drops->commit(
+            $student,
+            $section,
+            new EntityId($drop['enrollment_id']),
+            $drop['version'],
+            new EntityId($drop['operation_id']),
+            $drop['revision'],
+            $drop['effective_on'],
+        );
+        $next = $sis->service->register($student, $section, true);
+        $book->score($assignment, $student, 7800, 0);
+        $book->attendance($student, $section, $day, 'present');
+        return [$student->value, $section->value, $assignment->value, $next->id->value];
+    }
+
+    private function addUnassignedMarks(\PDO $pdo, string $student, string $section, string $assignment): void
+    {
+        // The disposable clone starts with the current schema. Model separately retained pre-upgrade rows.
+        $pdo->exec('CREATE TABLE sis_scores_unassigned AS SELECT id, assignment_id, student_id, '
+            . 'earned_hundredths, version, excused FROM sis_scores WITH NO DATA');
+        $pdo->exec('CREATE TABLE sis_attendance_unassigned AS SELECT id, section_id, student_id, '
+            . 'held_on, status, version FROM sis_attendance WITH NO DATA');
+        $pdo->prepare('INSERT INTO sis_scores_unassigned VALUES (?, ?, ?, 0, 2, 1)')
+            ->execute([EntityId::generate()->value, $assignment, $student]);
+        $pdo->prepare('INSERT INTO sis_attendance_unassigned VALUES (?, ?, ?, ?, ?, 2)')
+            ->execute([EntityId::generate()->value, $section, $student, '2026-08-11', 'absent']);
     }
 
     private function facts(\PDO $pdo): array

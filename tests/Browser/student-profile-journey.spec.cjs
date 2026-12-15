@@ -17,13 +17,21 @@ async function officeView(page) {
     await page.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
     await page.getByRole('button', { name: 'Contact information', exact: true }).click();
 }
-async function setup(page) {
-    const ids = await start(page, '?profile_updates=1');
+async function setup(page, fixture = '?profile_updates=1') {
+    const ids = await start(page, fixture);
     await register(page);
     const registered = await facts(page);
     expect(registered).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10000 });
     const office = await page.context().newPage(); await officeView(office);
+    const loading = page.waitForResponse('**/portal/api/profile-context/');
     await page.goto('/portal/student/profile/');
+    const response = await loading;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    const profile = await response.json();
+    expect(Object.keys(profile).sort()).toEqual(['contact', 'person', 'students']);
+    expect(profile.students).toEqual([{ id: ids.student }]);
     return { ids, registered, office };
 }
 async function lose(page, pattern) {
@@ -69,7 +77,11 @@ test('profile follow-up connects owner contact, dated mailing and emergency upda
     await page.getByLabel('Phone number', { exact: true }).fill('5550101000');
     await page.getByLabel('Mailing address', { exact: true }).fill('Fictional earlier mailing text.');
     const contact = await lose(page, '**/portal/api/contact/');
+    const refreshed = page.waitForResponse('**/portal/api/contact/*/');
     await recover(page, 'Save personal information', page.getByLabel('Phone number', { exact: true }));
+    const currentContact = await refreshed;
+    expect(currentContact.status()).toBe(200);
+    expect(currentContact.request().headers()['x-profile-person']).toBe((await currentContact.json()).person_id);
     await page.unroute(contact.pattern);
     const contacted = await facts(page);
     expect(contacted).toMatchObject({ enrollment_id: registered.enrollment_id, credit_id: registered.credit_id,
@@ -90,7 +102,7 @@ test('profile follow-up connects owner contact, dated mailing and emergency upda
     await expect(page.getByLabel('Mailing address', { exact: true })).toBeEditable({ editable: false });
     await expect(page.getByLabel('Mailing address', { exact: true })).toHaveValue(/Fictional current mailing address/);
     await page.getByRole('button', { name: 'Save personal information', exact: true }).click();
-    await expect.poll(async () => (await read(page, '/portal/api/me/')).contact.phone).toBe('5550102000');
+    await expect.poll(async () => (await read(page, '/portal/api/profile-context/')).contact.phone).toBe('5550102000');
     await requests(page).getByRole('button', { name: 'Open emergency contacts', exact: true }).click();
     await page.getByRole('button', { name: 'Add emergency contact', exact: true }).click();
     await emergencyCard(page).getByLabel('Name', { exact: true }).fill('Fictional Emergency Contact');
@@ -124,14 +136,14 @@ test('profile follow-up connects owner contact, dated mailing and emergency upda
     await page.reload();
     await requests(page).getByRole('button', { name: 'Finished requests', exact: true }).click();
     await expect(requests(page).getByRole('article')).toHaveCount(3);
-    const latest = await read(page, '/portal/api/me/');
+    const latest = await read(page, '/portal/api/profile-context/');
     expect(latest.contact.phone).toBe('5550102000');
     expect(latest.contact.address).toContain('Fictional current mailing address.');
     expect((await post(page, '/portal/api/contact/', contact.command)).status()).toBe(200);
     expect((await post(page, '/portal/api/addresses/', addresses.command)).status()).toBe(200);
     expect((await post(page, '/portal/api/emergency-contacts/', emergency.command)).status()).toBe(200);
     expect(await facts(page)).toEqual(profiles);
-    expect((await read(page, '/portal/api/me/')).contact).toEqual(latest.contact);
+    expect((await read(page, '/portal/api/profile-context/')).contact).toEqual(latest.contact);
     expect((await page.request.get(`/sis/students/${ids.student}/record/`, { headers: { ...staff, Accept: 'application/json' } })).status()).toBe(403);
     await page.setViewportSize({ width: 320, height: 900 });
     expect((await new AxeBuilder({ page }).include('main').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
@@ -140,14 +152,14 @@ test('profile follow-up connects owner contact, dated mailing and emergency upda
 
 
 test('dated address conflict recovery keeps independent edits and does not replace a newer mailing address', async ({ page }) => {
-    const { registered, office } = await setup(page);
+    const { ids, registered, office } = await setup(page);
     const path = '/portal/api/addresses/';
     const initial = await read(page, path);
     const row = (id, purpose, lines) => ({ id, purpose, lines, locality: '', region: '',
         postal_code: '00100', country_code: 'US', valid_from: '2026-08-01', valid_until: '' });
     const mailing = row(initial.new_ids[0], 'mailing', 'Fictional original mailing address');
     const home = row(initial.new_ids[1], 'home', 'Fictional original home address');
-    expect((await post(page, path, { addresses: [mailing, home], version: 0 })).status()).toBe(200);
+    expect((await post(page, path, { person_id: ids.person, addresses: [mailing, home], version: 0 })).status()).toBe(200);
     await page.route(`**${path}`, route => route.fulfill({ status: 503 }), { times: 1 });
     await page.getByRole('button', { name: 'Manage addresses', exact: true }).click();
     await page.getByRole('button', { name: 'Retry dated address read', exact: true }).press('Enter');
@@ -160,7 +172,7 @@ test('dated address conflict recovery keeps independent edits and does not repla
     await addressCard(page).last().getByLabel('Purpose', { exact: true }).selectOption('campus');
     await addressCard(page).last().getByLabel(street, { exact: true }).fill('Fictional owner campus address');
     await addressCard(page).last().getByLabel('Country', { exact: true }).selectOption('US');
-    const profile = await read(page, '/portal/api/me/');
+    const profile = await read(page, '/portal/api/profile-context/');
     const staffPath = `/sis/ui/people/${profile.person.id}/addresses/`;
     const staffBook = await read(office, staffPath, staff);
     const billing = row(staffBook.new_ids[0], 'billing', 'Fictional new staff billing address');
@@ -198,11 +210,11 @@ test('dated address conflict recovery keeps independent edits and does not repla
 });
 
 test('emergency contact conflict recovery compares genuine saved order while preserving the unsent owner list', async ({ page }) => {
-    const { registered, office } = await setup(page);
+    const { ids, registered, office } = await setup(page);
     const path = '/portal/api/emergency-contacts/';
     const fields = (name, phone) => ({ name, phone, relationship: '', email: '' });
     const earlier = [fields('Fictional original contact', '005501010000')];
-    expect((await post(page, path, { contacts: earlier, version: 0 })).status()).toBe(200);
+    expect((await post(page, path, { person_id: ids.person, contacts: earlier, version: 0 })).status()).toBe(200);
     await page.route(`**${path}`, route => route.fulfill({ status: 503 }), { times: 1 });
     await page.getByRole('button', { name: 'Manage emergency contacts', exact: true }).click();
     await page.getByRole('button', { name: 'Retry emergency contact read', exact: true }).press('Enter');
@@ -212,7 +224,7 @@ test('emergency contact conflict recovery compares genuine saved order while pre
     await emergencyCard(page).last().getByLabel('Name', { exact: true }).fill(proposed.name);
     await emergencyCard(page).last().getByLabel('Phone number', { exact: true }).fill(proposed.phone);
     await page.getByRole('button', { name: 'Move earlier: contact 2', exact: true }).click();
-    const profile = await read(page, '/portal/api/me/');
+    const profile = await read(page, '/portal/api/profile-context/');
     const staffPath = `/sis/ui/people/${profile.person.id}/emergency-contacts/`;
     const competing = fields('Fictional newly saved priority', '005501030000');
     expect((await post(office, staffPath, { contacts: [competing, ...earlier], version: 1 }, staff)).status()).toBe(200);
@@ -300,7 +312,7 @@ test('profile requests recover original instructions and replies while stale and
     await expect(page.getByLabel('Phone number', { exact: true })).toHaveValue('5550104000');
     await page.getByLabel('Phone number', { exact: true }).fill('5550106000');
     await page.getByRole('button', { name: 'Save personal information', exact: true }).click();
-    await expect.poll(async () => (await read(page, '/portal/api/me/')).contact.phone).toBe('5550106000');
+    await expect.poll(async () => (await read(page, '/portal/api/profile-context/')).contact.phone).toBe('5550106000');
     const updated = await facts(page);
     await requests(page).getByLabel('Update for staff', { exact: true }).fill('Fictional owner update for review.');
     const responded = await lose(page, '**/profile-update-requests/*/respond/');
@@ -332,10 +344,346 @@ test('profile requests recover original instructions and replies while stale and
     expect((await post(office, base, requested.command, staff)).status()).toBe(200);
     expect((await post(page, `/portal/api/profile-update-requests/${requested.accepted.id}/respond/`, responded.command)).status()).toBe(200);
     expect((await post(office, `/sis/ui/people/${ids.person}/contact/`, staffSaved.command, staff)).status()).toBe(200);
-    expect((await read(page, '/portal/api/me/')).contact.phone).toBe('5550106000');
+    expect((await read(page, '/portal/api/profile-context/')).contact.phone).toBe('5550106000');
     expect(await facts(page)).toEqual(updated);
     expect((await post(page, `/portal/api/profile-update-requests/${requested.accepted.id}/respond/`, responded.command,
         { 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await page.request.get('/portal/api/profile-update-requests/',
         { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
+});
+
+test('staff and owner recover their own profile request actions after lost replies and closure', async ({ page }) => {
+    test.setTimeout(180000);
+    const { ids, registered, office } = await setup(page);
+    const writes = [];
+    for (const browser of [office, page]) browser.on('request', request => {
+        const path = new URL(request.url()).pathname;
+        if (path.includes('update-requests/') && !path.endsWith('/receipts/') && request.method() === 'POST') {
+            writes.push(path);
+        }
+    });
+    async function check(browser, pattern, button, action) {
+        const lost = await lose(browser, pattern);
+        const panel = requests(browser);
+        await panel.getByRole('button', { name: button, exact: true }).click();
+        const control = panel.getByRole('button', { name: 'Check saved profile request action', exact: true });
+        await expect(control).toBeVisible();
+        await expect(panel).toContainText(lost.accepted.id);
+        const response = browser.waitForResponse(r => r.url().endsWith('/receipts/'));
+        await control.press('Enter');
+        const result = await response;
+        expect(result.status()).toBe(200);
+        expect(result.headers()['cache-control']).toContain('no-store');
+        expect(result.headers()['phpdebugbar-id']).toBeUndefined();
+        const saved = await result.json();
+        expect(saved.items).toMatchObject([{ ...lost.accepted, area: 'contact', action }]);
+        expect(JSON.stringify(saved)).not.toMatch(/Fictional|instructions|intent|message|actor_id|resolution/);
+        await expect(control).toBeHidden();
+        await browser.unroute(pattern);
+        return lost.accepted.id;
+    }
+    await compose(office, 'contact');
+    const reference = await check(office, '**/update-requests/', 'Send profile update request', 'request');
+    await page.reload();
+    await requests(page).getByLabel('Update for staff', { exact: true }).fill('Fictional reviewed details.');
+    expect(await check(page, '**/profile-update-requests/*/respond/', 'Send update for review', 'respond')).toBe(reference);
+    await officeView(office);
+    await requests(office).getByLabel('Resolution note visible to the owner', { exact: true }).fill('Fictional outcome.');
+    expect(await check(office, '**/update-requests/*/resolve/', 'Save request outcome', 'close')).toBe(reference);
+    async function lookup(browser, actions) {
+        const panel = requests(browser);
+        const finder = panel.locator('details').filter({ hasText: 'Find my profile request receipts' });
+        await finder.locator('summary').press('Enter');
+        const input = finder.getByLabel('Profile request reference', { exact: true });
+        await input.fill(reference.toLowerCase());
+        const response = browser.waitForResponse(r => r.url().endsWith('/receipts/'));
+        await input.press('Enter');
+        const items = (await (await response).json()).items;
+        expect(items.map(item => item.action)).toEqual(actions);
+        await expect(finder).toContainText(reference);
+        await expect(finder).not.toContainText('Fictional');
+        await expect(panel.getByRole('article')).toHaveCount(0);
+        return finder;
+    }
+    await page.reload();
+    const mine = await lookup(page, ['respond']);
+    await expect(mine).toContainText('Response recorded');
+    await expect(mine).not.toContainText('Request closed');
+    await officeView(office);
+    const theirs = await lookup(office, ['request', 'close']);
+    await expect(theirs).toContainText('Request closed');
+    const endpoint = '/portal/api/profile-update-requests/receipts/';
+    expect((await post(page, endpoint, { request_id: reference }, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, '/sis/ui/people/' + ids.person + '/update-requests/receipts/',
+        { request_id: reference })).status()).toBe(403);
+    expect(writes).toHaveLength(3);
+    expect(await facts(page)).toEqual(registered);
+});
+
+test('contact, address and emergency receipts verify the exact change independently of current information', async ({ page }) => {
+    test.setTimeout(180000);
+    const { ids, registered, office } = await setup(page);
+    const click = label => page.getByRole('button', { name: label, exact: true }).click();
+    const receiptPath = '/portal/api/contact-receipts/';
+    async function checked(browser, pattern, save, area) {
+        const lost = await lose(browser, pattern);
+        const writes = [];
+        const record = req => {
+            if (req.method() === 'POST' && !req.url().endsWith('/contact-receipts/')) writes.push(req.method());
+        };
+        browser.on('request', record);
+        await browser.getByRole('button', { name: save, exact: true }).click();
+        const check = browser.getByRole('button', { name: 'Check saved change', exact: true });
+        await expect(check).toBeVisible();
+        const after = await facts(page);
+        const response = browser.waitForResponse(r => r.url().endsWith('/contact-receipts/'));
+        await check.press('Enter');
+        const result = await response;
+        expect(result.status()).toBe(200);
+        expect(result.headers()['cache-control']).toContain('no-store');
+        expect(result.headers()['phpdebugbar-id']).toBeUndefined();
+        const { receipt } = await result.json();
+        expect(receipt).toMatchObject({ person_id: ids.person, area, version: lost.command.version + 1 });
+        expect(Object.keys(receipt).sort()).toEqual(['area', 'person_id', 'recorded_at', 'version']);
+        await expect(check).toHaveCount(0);
+        browser.off('request', record);
+        expect(writes).toHaveLength(1);
+        await browser.unroute(pattern);
+        expect(await facts(page)).toEqual(after);
+        return receipt.version;
+    }
+    const phone = page.getByLabel('Phone number', { exact: true });
+    await phone.fill('5550100101');
+    await page.getByLabel('Mailing address', { exact: true }).fill('Fictional earlier mailing text.');
+    const contact = await checked(page, '**/portal/api/contact/', 'Save personal information', 'contact');
+    await phone.fill('5550100102');
+    await click('Manage addresses');
+    await click('Add address');
+    const card = addressCard(page);
+    await card.getByLabel('Street or postal address', { exact: true }).fill('Fictional current mailing address.');
+    await card.getByLabel('City or locality', { exact: true }).fill('Fictional City');
+    await card.getByLabel('Country', { exact: true }).selectOption('US');
+    await card.getByLabel('From date', { exact: true }).fill('2026-08-01');
+    const address = await checked(page, '**/portal/api/addresses/', 'Save addresses', 'addresses');
+    await expect(phone).toHaveValue('5550100102');
+    await expect(page.getByText('Contact information revision · ' + (contact + 1), { exact: true })).toBeVisible();
+    await click('Save personal information');
+    await expect.poll(async () => (await read(page, '/portal/api/profile-context/')).contact.phone).toBe('5550100102');
+    await click('Manage emergency contacts');
+    await click('Add emergency contact');
+    await emergencyCard(page).getByLabel('Name', { exact: true }).fill('Fictional Relative');
+    await emergencyCard(page).getByLabel('Phone number', { exact: true }).fill('5550100103');
+    const emergency = await checked(page, '**/portal/api/emergency-contacts/', 'Save emergency contacts', 'emergency');
+    await page.reload();
+    async function lookup(browser, label, version) {
+        const input = browser.getByLabel(label, { exact: true });
+        const panel = input.locator('xpath=ancestor::details[1]');
+        await panel.locator('summary').press('Enter');
+        await input.fill(String(version));
+        await input.press('Enter');
+        await expect(panel.getByRole('status')).toContainText('This is the original change.');
+        await expect(panel.getByRole('status')).not.toContainText('Fictional');
+    }
+    await lookup(page, 'Contact information revision', contact);
+    await click('Manage addresses');
+    await lookup(page, 'Address book revision', address);
+    await click('Manage emergency contacts');
+    await lookup(page, 'Emergency contacts revision', emergency);
+    const data = { area: 'contact', version: contact, person_id: ids.person };
+    const staffPath = '/sis/ui/people/' + ids.person + '/contact-receipts/';
+    expect(await (await post(office, staffPath, data, staff)).json()).toEqual({ receipt: null });
+    expect((await post(page, receiptPath, data, { 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect((await post(page, staffPath, data)).status()).toBe(403);
+    await officeView(office);
+    await office.getByLabel('Phone number', { exact: true }).fill('5550100104');
+    const staffVersion = await checked(office, '**/sis/ui/people/*/contact/', 'Save contact information', 'contact');
+    await lookup(office, 'Contact information revision', staffVersion);
+    expect(await (await post(page, receiptPath, { ...data, version: staffVersion })).json()).toEqual({ receipt: null });
+    expect((await facts(page)).financial_digest).toEqual(registered.financial_digest);
+});
+
+test('photo follow-up reaches the applicant and the student without granting authority to replace a photo', async ({ page }) => {
+    test.setTimeout(120000);
+    const { office, registered } = await setup(page, '?identity=1');
+    const photo = browser => browser.getByRole('region', { name: 'Profile photo', exact: true });
+    const open = scope => scope.getByRole('button', { name: 'Open profile photo', exact: true }).press('Enter');
+    const changes = [];
+    for (const browser of [page, office]) browser.on('request', req => {
+        if (req.method() === 'POST' && req.url().includes('/photo/')) changes.push(req.method());
+    });
+    await send(office, 'photo');
+    await send(office, 'contact');
+    await page.goto('/portal/apply/');
+    await page.getByRole('button', { name: 'Profile photo requests', exact: true }).click();
+    const applicant = page.getByRole('region', { name: 'Profile photo requests', exact: true });
+    await expect(applicant).toContainText('Fictional photo follow-up.');
+    await expect(applicant).not.toContainText('Fictional contact follow-up.');
+    await expect(photo(page)).toHaveCount(0);
+    const answer = applicant.getByLabel('Update for staff', { exact: true });
+    await answer.fill('Fictional photo review requires staff assistance.');
+    await open(applicant);
+    await expect(photo(page)).toBeFocused();
+    await expect(photo(page)).toContainText('No profile photo has been selected.');
+    await expect(answer).toHaveValue('Fictional photo review requires staff assistance.');
+    const lost = await lose(page, '**/profile-update-requests/*/respond/');
+    await applicant.getByRole('button', { name: 'Send update for review', exact: true }).click();
+    await applicant.getByRole('button', { name: 'Check saved profile request action', exact: true }).click();
+    await expect(applicant).toContainText('Ready for staff review');
+    await page.unroute(lost.pattern);
+    await page.goto('/portal/student/profile/');
+    await open(requests(page));
+    await expect(photo(page)).toBeFocused();
+    await expect(photo(page)).toHaveCount(1);
+    await requests(office).getByRole('button', { name: 'Refresh requests', exact: true }).click();
+    const row = requests(office).getByRole('article').filter({ hasText: 'Fictional photo follow-up.' });
+    await expect(row).toContainText('Fictional photo review requires staff assistance.');
+    const note = row.getByLabel('Resolution note visible to the owner', { exact: true });
+    await note.fill('Fictional assistance arranged separately.');
+    await open(row);
+    await expect(photo(office)).toBeFocused();
+    await expect(photo(office)).toContainText('No profile photo has been selected.');
+    await expect(photo(office).locator('input[type=file]')).toHaveCount(0);
+    await expect(note).toHaveValue('Fictional assistance arranged separately.');
+    await row.getByRole('button', { name: 'Save request outcome', exact: true }).click();
+    await expect(row).toHaveCount(0);
+    await requests(page).getByRole('button', { name: 'Finished requests', exact: true }).click();
+    await expect(requests(page)).toContainText('Fictional assistance arranged separately.');
+    expect(changes).toEqual([]);
+    expect(await facts(page)).toEqual(registered);
+});
+
+test('a photo confirmation can be verified after response loss and by reference after removal', async ({ page }) => {
+    test.setTimeout(120000);
+    const { office, ids, registered } = await setup(page, '?identity=1&photo_fixture=1');
+    const photo = page.getByRole('region', { name: 'Profile photo', exact: true });
+    const click = name => photo.getByRole('button', { name, exact: true }).click();
+    await send(office, 'photo');
+    await page.reload();
+    await requests(page).getByRole('button', { name: 'Open profile photo', exact: true }).click();
+    await photo.getByRole('checkbox', { name: /I agree to send a hash/ }).check();
+    await click('Review my Gravatar');
+    const lost = await lose(page, '**/portal/api/person/photo/confirm/');
+    let writes = 0;
+    page.on('request', req => { if (req.url().endsWith('/photo/confirm/')) writes++; });
+    await click('Confirm photo change');
+    await expect(photo.getByRole('button', { name: 'Check saved photo change' })).toBeEnabled();
+    const accepted = await facts(page);
+    expect(accepted.events).toBe(registered.events + 1);
+    await click('Check saved photo change');
+    await expect(photo).toContainText('Profile photo updated.');
+    const current = photo.getByRole('img', { name: 'Current profile photo' });
+    await expect.poll(() => current.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+    for (const path of ['','content/']) {
+        const denied = await page.request.get('/portal/api/person/photo/' + path, {
+            headers: { Accept: 'application/json', 'X-Profile-Person': ids.program },
+        });
+        expect(denied.status()).toBe(403);
+        expect(denied.headers()['cache-control']).toContain('no-store');
+    }
+    expect(writes).toBe(1);
+    expect(await facts(page)).toEqual(accepted);
+    const proof = { draft_id: lost.command.draft_id };
+    await page.unroute(lost.pattern);
+    await click('Review removing the photo');
+    await click('Confirm photo change');
+    await expect(photo).toContainText('No profile photo has been selected.');
+    const after = await facts(page);
+    await page.reload();
+    await photo.locator('summary').filter({ hasText: 'Find my photo receipt' }).click();
+    const lookup = photo.getByLabel('Photo change reference', { exact: true });
+    await lookup.fill(proof.draft_id);
+    await lookup.press('Enter');
+    await expect(photo).toContainText('Photo saved');
+    await expect(photo).toContainText('No profile photo has been selected.');
+    await expect(photo.locator('img')).toHaveCount(0);
+    const response = await post(page, '/portal/api/person/photo/receipt/', proof);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(Object.keys((await response.json()).receipt).sort()).toEqual(['recorded_at', 'reference', 'removed', 'version']);
+    expect((await post(office, '/sis/people/' + ids.person + '/photo/receipt/', proof, staff)).status()).toBe(403);
+    expect(await facts(page)).toEqual(after);
+    expect(writes).toBe(2);
+    await expect(requests(page)).toContainText('Fictional photo follow-up.');
+});
+
+test('applicant handles contact follow-up without losing a draft or loading the student dashboard', async ({ page }) => {
+    test.setTimeout(150000);
+    const ids = await start(page, '?applicant=1&profile_updates=1');
+    const office = await page.context().newPage();
+    await officeView(office);
+    for (const area of ['contact', 'addresses', 'emergency_contacts']) await send(office, area);
+    let dashboard = 0;
+    page.on('request', request => { if (new URL(request.url()).pathname === '/portal/api/me/') dashboard++; });
+    await page.goto('/portal/apply/');
+    await page.getByLabel('Choose your academic program').selectOption(ids.program);
+    await page.getByLabel('When would you like to begin?').selectOption(ids.term);
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    const plans = page.getByRole('textbox', { name: 'Your study plans', exact: true });
+    await plans.fill('Fictional unsaved application.');
+    for (const [name, action] of [
+        ['Contact information requests', 'Open contact information'],
+        ['Address update requests', 'Open dated addresses'],
+        ['Emergency contact requests', 'Open emergency contacts'],
+    ]) {
+        const panel = page.getByRole('region', { name, exact: true });
+        await panel.getByRole('button', { name, exact: true }).click();
+        await panel.getByRole('button', { name: action, exact: true }).click();
+        if (action === 'Open contact information') {
+            const phone = page.getByLabel('Phone number', { exact: true });
+            await phone.fill('5550101000');
+            const contact = await lose(page, '**/portal/api/contact/');
+            await recover(page, 'Save personal information', phone);
+            await page.unroute(contact.pattern);
+            await expect(phone).toHaveValue('5550101000');
+        } else {
+            const add = action === 'Open dated addresses' ? 'Add address' : 'Add emergency contact';
+            await expect(page.getByRole('button', { name: add, exact: true })).toBeVisible();
+        }
+        await panel.getByLabel('Update for staff', { exact: true }).fill('Fictional applicant reviewed these details.');
+        await panel.getByRole('button', { name: 'Send update for review', exact: true }).click();
+        await expect(panel.getByText(/^Ready for staff review/)).toBeVisible();
+        await expect(plans).toHaveValue('Fictional unsaved application.');
+    }
+    await requests(office).getByRole('button', { name: 'Refresh requests', exact: true }).click();
+    await expect(requests(office).getByText(/^Ready for staff review/)).toHaveCount(3);
+    expect(await facts(page)).toMatchObject({ students: 0, credits: 0 });
+    expect(dashboard).toBe(0);
+});
+
+test('stale applicant contact reads, writes and follow-up clear without changing either record', async ({ page }) => {
+    test.setTimeout(90000);
+    const ids = await start(page, '?applicant=1&profile_updates=1');
+    const office = await page.context().newPage();
+    await officeView(office);
+    await send(office, 'contact');
+    await page.goto('/portal/apply/');
+    const baseline = await facts(page);
+    const wrong = ids.program;
+    for (const [path, data] of [
+        ['contact', { preferred_name: 'Fictional stale owner', address: '', phone: '' }],
+        ['addresses', { addresses: [] }],
+        ['emergency-contacts', { contacts: [] }],
+    ]) {
+        const endpoint = '/portal/api/' + path + '/';
+        expect((await post(page, endpoint, { ...data, version: 0, person_id: wrong })).status()).toBe(403);
+        const denied = await page.request.get(endpoint + (path === 'contact' ? wrong + '/' : ''), {
+            headers: { Accept: 'application/json', 'X-Profile-Person': wrong },
+        });
+        expect(denied.status()).toBe(403);
+        expect(denied.headers()['cache-control']).toContain('no-store');
+    }
+    const panel = page.getByRole('region', { name: 'Contact information requests', exact: true });
+    await panel.getByRole('button', { name: 'Contact information requests', exact: true }).click();
+    await panel.getByRole('button', { name: 'Open contact information', exact: true }).click();
+    const phone = page.getByLabel('Phone number', { exact: true });
+    await phone.fill('5550102000');
+    await page.route('**/portal/api/profile-update-requests/**', route => {
+        expect(route.request().headers()['x-profile-person']).toBe(ids.person);
+        return route.continue({ headers: { ...route.request().headers(), 'x-profile-person': wrong } });
+    });
+    await panel.getByRole('button', { name: 'Refresh requests', exact: true }).click();
+    await expect(phone).toHaveCount(0);
+    await expect(page.getByText('Fictional contact follow-up.', { exact: true })).toHaveCount(0);
+    expect(await facts(page)).toEqual(baseline);
 });

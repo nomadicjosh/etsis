@@ -164,6 +164,36 @@ window.createStudentActivity = function (ui) {
                 /^[a-f0-9]{64}$/.test(value.revision)
             );
         }
+        async function receipt(operation, current) {
+            try {
+                const response = await request(base + 'receipt/', 'POST', { operation_id: operation });
+                if (!current()) return;
+                const saved = response?.receipt;
+                if (saved === null) throw new Error(labels.receipt_missing);
+                if (!bound(saved) || saved.operation_id !== operation || !date(saved.effective_on)
+                    || typeof saved.requested_active !== 'boolean' || typeof saved.resulting_active !== 'boolean'
+                    || !integer(saved.version) || saved.version < 2) {
+                    s.deny();
+                    return;
+                }
+                return saved;
+            } catch (error) {
+                if (current() && [401, 403, 404].includes(error.status)) s.deny();
+                throw error;
+            }
+        }
+        function finder(turn) {
+            return window.privateReceiptFinder({
+                node, task, body: s.root, labels,
+                read: operation => receipt(operation, () => s.current(turn)),
+                show: saved => {
+                    if (!s.current(turn)) return;
+                    acknowledged = saved;
+                    needsRead = true;
+                    return load(true);
+                },
+            });
+        }
         const acknowledgement = () =>
             acknowledged
                 ? [
@@ -174,6 +204,7 @@ window.createStudentActivity = function (ui) {
                               class: 'border rounded bg-white p-3 my-3',
                           },
                           heading(T('Activity decision recorded.')),
+                          node('p', { class: 'text-break' }, labels.receipt_reference + ' · ' + acknowledged.operation_id),
                           recordSummary([
                               [
                                   T('Accepted status'),
@@ -226,7 +257,7 @@ window.createStudentActivity = function (ui) {
                 }
                 const history = await request(base + 'history/', 'POST', {});
                 if (!s.current(turn)) return;
-                if (!validHistory(history)) {
+                if (!validHistory(history) || (saved && history.version < acknowledged.version)) {
                     s.deny();
                     return;
                 }
@@ -293,6 +324,10 @@ window.createStudentActivity = function (ui) {
                     button(turn, T('Refresh current activity'), () =>
                         load(true),
                     ),
+                    ...(draft ? [button(turn, T('Resume activity draft'), () => {
+                        acknowledged = null;
+                        edit();
+                    })] : []),
                     button(turn, T('Record another activity decision'), () => {
                         draft = acknowledged = null;
                         return load();
@@ -444,6 +479,7 @@ window.createStudentActivity = function (ui) {
                       ]
                     : []),
                 form,
+                finder(turn),
                 actions(
                     button(turn, T('Refresh student activity source'), () => {
                         needsRead = true;
@@ -508,6 +544,9 @@ window.createStudentActivity = function (ui) {
                     });
                     return [
                         h,
+                        node('p', { class: 'text-break' }, labels.receipt_reference + ' · ',
+                            node('code', { class: 'text-body' }, value.operation_id)),
+                        node('p', { class: 'form-text' }, labels.receipt_help),
                         recordSummary([
                             [
                                 T('Previously known on that date'),
@@ -551,6 +590,10 @@ window.createStudentActivity = function (ui) {
                     ];
                 },
                 command: (value) => ({ review_token: value.review_token }),
+                checkReceipt: (command, binding) => receipt(binding.operation, s.live),
+                checkLabel: labels.receipt_check,
+                checkingLabel: labels.receipt_reading,
+                checkFailed: labels.receipt_missing,
                 binding: (value) => ({
                     operation: value.operation_id,
                     version: value.version === 0 ? 2 : value.version + 1,
@@ -627,6 +670,7 @@ window.createStudentActivity = function (ui) {
             s.root.replaceChildren(
                 s.status,
                 actions(button(turn, returnLabel, returnRun)),
+                finder(turn),
                 metadata,
                 node(
                     'p',

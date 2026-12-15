@@ -718,6 +718,28 @@ final class AdvisingCheckInTest extends TestCase
         $this->rejects($migration->down(...), \LogicException::class);
     }
 
+    public function testChangedFollowUpPageIsRefusedBeforeShowingPrivateNotes(): void
+    {
+        [$s, $student, $pursuit] = $this->setupCase();
+        $service = $this->service($s);
+        $id = EntityId::generate();
+        $this->record($service, $student, $pursuit, $id);
+        $before = $service->listing($student, $pursuit, 'staff');
+        self::assertSame($student->value, $before['student_id']);
+        self::assertSame($pursuit->value, $before['pursuit_id']);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(
+            static function () use ($service, $student, $pursuit, $id): void {
+                $service->act($student, $pursuit, 'staff', $id, 'cancel', 0, 'Fictional competing change.');
+            }
+        );
+        $this->rejects(
+            fn() => $this->service($s, $audit)->listing($student, $pursuit, 'staff'),
+            ConcurrentModificationException::class,
+        );
+        self::assertSame($before['items'], $service->listing($student, $pursuit, 'staff')['items']);
+    }
+
     public function testAuditFailureAndLatePermissionRevocationRollBackWritesAndPrivateReads(): void
     {
         [$s, $student, $pursuit] = $this->setupCase();

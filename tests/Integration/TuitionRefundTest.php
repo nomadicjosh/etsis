@@ -160,6 +160,11 @@ final class TuitionRefundTest extends TestCase
         $providerCalls = $g->client->calls;
         $id = new EntityId($this->withdraw($s, $student->id, $a->id)["tuition_refund"]["id"]);
         $case = $s->refunds()->case($id);
+        self::assertSame($student->id->value, $case['student_id']);
+        self::assertSame($invoice['term_id'], $case['term_id']);
+        $ownerCase = $s->refunds()->case($id, 'owner');
+        self::assertArrayNotHasKey('student_id', $ownerCase);
+        self::assertArrayNotHasKey('term_id', $ownerCase);
         $fee = array_find($case["lines"], static fn(array $l): bool => $l["name"] === "Fictional flat term fee");
         self::assertNotNull($fee);
         $retained = $s->tuitionLedger()->bill($bill)->state()["refunds"][$id->value];
@@ -322,13 +327,25 @@ final class TuitionRefundTest extends TestCase
             ),
             "Approve fictional refund credit.",
         );
+        $operation = new EntityId($r['operation_id']);
+        self::assertNull($s->refunds()->decisionReceipt($id, $operation));
         $result = $s->refunds()->confirm($r["review_token"]);
+        $saved = $s->refunds()->decisionReceipt($id, $operation);
+        self::assertSame('approved', $saved['status']);
+        self::assertSame(
+            array_column($r['definition']['lines'], 'minor', 'source_id'),
+            array_column($saved['lines'], 'minor', 'source_id'),
+        );
+        self::assertArrayNotHasKey('reason', $saved);
+        self::assertArrayNotHasKey('actor', $saved);
+        self::assertNull($s->refunds()->decisionReceipt($id, EntityId::generate()));
         self::assertSame("approved", $s->refunds()->case($id)["status"]);
         $owner = $s->refunds()->case($id, 'owner');
         self::assertSame($owner['decision_minor'], array_sum(array_column($owner['lines'], 'approved_minor')));
         self::assertSame(array_column($case['lines'], 'minor'), array_column($owner['lines'], 'approved_minor'));
+        self::assertSame(array_column($case['lines'], 'invoice_id'), array_column($owner['lines'], 'invoice_id'));
         foreach ($owner['lines'] as $line) {
-            self::assertSame(['name', 'minor', 'approved_minor'], array_keys($line));
+            self::assertSame(['name', 'invoice_id', 'minor', 'approved_minor'], array_keys($line));
         }
         self::assertSame(
             46500,
@@ -411,6 +428,9 @@ final class TuitionRefundTest extends TestCase
         $r = $this->reviewCredit($s, $id, "decline");
         $s->refunds()->confirm($r["review_token"]);
         self::assertSame("declined", $s->refunds()->case($id)["status"]);
+        $saved = $s->refunds()->decisionReceipt($id, new EntityId($r['operation_id']));
+        self::assertSame('declined', $saved['status']);
+        self::assertSame(0, array_sum(array_column($saved['lines'], 'minor')));
         self::assertFalse(
             $s->registrationBilling->hasWithdrawalCredits(
                 $student->id,

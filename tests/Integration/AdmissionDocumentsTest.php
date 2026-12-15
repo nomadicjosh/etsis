@@ -651,6 +651,30 @@ final class AdmissionDocumentsTest extends TestCase
         self::assertSame(1, $worker->run()['ready']);
         self::assertSame(self::PDF, $service->download($f->application, $id, false)['bytes']);
     }
+    public function testUploadReceiptRequiresTheOriginalChannelAndDoesNotRefreshOrDownloadTheFile(): void
+    {
+        [$f, $service, $worker, $repo] = $this->fixture();
+        foreach ([false, true] as $staff) {
+            $id = EntityId::generate();
+            $service->upload($f->application, $id, 'fictional-proof.pdf', self::PDF, $staff);
+            $row = $repo->find($id);
+            $result = $service->uploadReceipt($f->application, $id, $staff);
+            self::assertSame([
+                'application_id' => $f->application->value,
+                'channel' => $staff ? 'staff' : 'owner',
+                'upload_id' => $id->value,
+                'receipt' => ['uploaded_at' => $row['created_at'], 'status' => 'quarantined'],
+            ], $result);
+            self::assertSame($row, $repo->find($id));
+            self::assertNull($service->uploadReceipt($f->application, EntityId::generate(), $staff)['receipt']);
+            $worker->run();
+            $service->retain($f->application, $id, (int) $repo->find($id)['version'], false, visible: $staff);
+            self::assertNull($service->uploadReceipt($f->application, $id, !$staff)['receipt']);
+            $receipt = $service->uploadReceipt($f->application, $id, $staff)['receipt'];
+            self::assertSame($staff ? ['uploaded_at' => $row['created_at'], 'status' => 'ready'] : null, $receipt);
+        }
+    }
+
     public function testStaffFilesAreHiddenFromOwnersUntilRecordsStaffExplicitlyShareThem(): void
     {
         [$f, $service, $worker, $repo] = $this->fixture();
@@ -685,8 +709,14 @@ final class AdmissionDocumentsTest extends TestCase
             self::assertSame([], $f->campus->sis->sql->rows('sis_admission_documents'));
         }
         $service->upload($f->application, EntityId::generate(), 'fictional.pdf', self::PDF, true);
-        self::assertCount(1, $service->listing($f->application, true)['items']);
-        self::assertSame([], $service->listing($f->application, false)['items']);
+        $staff = $service->listing($f->application, true);
+        $owner = $service->listing($f->application, false);
+        self::assertSame($f->application->value, $staff['application_id']);
+        self::assertSame($staff['application_id'], $owner['application_id']);
+        self::assertSame('staff', $staff['channel']);
+        self::assertSame('owner', $owner['channel']);
+        self::assertCount(1, $staff['items']);
+        self::assertSame([], $owner['items']);
     }
     public function testScanCompletionPreservesAnAccessChangeMadeDuringScanning(): void
     {
@@ -834,6 +864,38 @@ final class AdmissionDocumentsTest extends TestCase
         $documents->reviewPurge($f->application, $id, 2, 'Fictional expiry again.');
     }
 
+    public function testHoldLookupRequiresTheOriginalStaffMemberAndDecisionApplication(): void
+    {
+        [$f] = $this->fixture();
+        $s = $f->campus->sis;
+        $person = $s->admissions->application($f->application)->personId;
+        $other = $s->legacyApplication($person, $s->program, $s->term)->id;
+        $actor = $s->user();
+        [$placement] = $this->changeHold($f, 'person', 'place');
+        [$release] = $this->changeHold($f, 'person', 'release', $other);
+        $this->changeHold($f, 'person', 'place');
+        $holds = $f->documentHolds();
+        $before = $s->sql->rows('sis_admission_document_holds');
+        $history = $s->sql->rows('sis_history_events');
+        $s->clock->time = $s->clock->now()->modify('+1 day');
+        $cases = [[$placement, $f->application, $other], [$release, $other, $f->application]];
+        foreach ($cases as [$review, $app, $wrong]) {
+            $operation = new EntityId($review['operation_id']);
+            self::assertNull($holds->receipt($wrong, $operation)['receipt']);
+            $found = $holds->receipt($app, $operation);
+            self::assertSame($app->value, $found['application_id']);
+            self::assertSame($operation->value, $found['operation_id']);
+            self::assertSame($placement['operation_id'], $found['receipt']['hold_id']);
+            self::assertSame($review['action'], $found['receipt']['action']);
+            self::assertSame('person', $found['receipt']['scope']);
+            self::assertArrayNotHasKey('reason', $found['receipt']);
+        }
+        $s->access->actor = $actor;
+        self::assertNull($holds->receipt($other, new EntityId($release['operation_id']))['receipt']);
+        self::assertSame($before, $s->sql->rows('sis_admission_document_holds'));
+        self::assertSame($history, $s->sql->rows('sis_history_events'));
+    }
+
     public function testHoldReceiptsPreserveOriginalOutcomesAcrossReleaseNewCyclesAndReviewExpiry(): void
     {
         [$f] = $this->fixture();
@@ -901,6 +963,33 @@ final class AdmissionDocumentsTest extends TestCase
             }
         }
         self::assertArrayNotHasKey('retention_holds', $documents->listing($f->application, false));
+    }
+
+    public function testHoldLookupRechecksBothDutiesAfterTheRequiredAudit(): void
+    {
+        [$f] = $this->fixture();
+        $s = $f->campus->sis;
+        [$review] = $this->changeHold($f, 'case', 'place');
+        $operation = new EntityId($review['operation_id']);
+        $before = $s->sql->rows('sis_audit');
+        $audit = $this->createStub(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->method('record')->willReturnCallback(
+            static function (EntityId $actor, string $action, EntityId $subject) use ($s): void {
+                $s->audit->record($actor, $action, $subject);
+                $s->access->staff = false;
+            }
+        );
+        foreach (['sis:admissions:manage', 'sis:admissions:documents:retain'] as $remaining) {
+            $s->access->staff = true;
+            $s->access->grants = [$remaining];
+            try {
+                $f->documentHolds($audit)->receipt($f->application, $operation);
+                self::fail('A hold receipt escaped after permission loss.');
+            } catch (AccessDeniedException) {
+                self::assertFalse($s->access->staff);
+                self::assertSame($before, $s->sql->rows('sis_audit'));
+            }
+        }
     }
 
     public function testAuditFailureAndAuthorityLossDuringHoldConfirmationRollBackTheDecision(): void

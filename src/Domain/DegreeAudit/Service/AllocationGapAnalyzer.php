@@ -121,10 +121,10 @@ final readonly class AllocationGapAnalyzer
 
     /**
      * Proven cross-group shortages only; absence is not proof that a placement exists.
-     * Examine pairs, whole connected components and bounded three/four-group subsets.
+     * Examine pairs, whole connected components and bounded proper subsets.
      * @return array{conflicts:list<array<string,mixed>>,more_conflicts:bool,analysis_limited?:bool}
      */
-    public function competition(AllocationProblem $problem): array
+    public function competition(AllocationProblem $problem, bool $reproduceFourGroupLimit = false): array
     {
         $result = ["conflicts" => [], "more_conflicts" => false];
         if ($problem->sharing === null && $problem->reuse !== CourseGroupReuse::OneGroup) {
@@ -214,13 +214,16 @@ final readonly class AllocationGapAnalyzer
         }
         // Keep the existing pair/component checks even when the additional subset budget is exhausted.
         $comparisons = 0;
+        $largest = 0;
         foreach ($components as $component) {
-            if (count($component) > 5) {
-                // Proper subsets of five or more groups are outside this explanation's supported bounds.
-                $result["analysis_limited"] = true;
-            }
+            $largest = max($largest, count($component));
         }
-        for ($size = 3; $size <= 4; $size++) {
+        $maximum = $largest - 1;
+        if ($reproduceFourGroupLimit && $maximum > 4) {
+            $maximum = 4;
+            $result["analysis_limited"] = true;
+        }
+        for ($size = 3; $size <= $maximum; $size++) {
             foreach ($components as $component) {
                 if (count($component) <= $size) {
                     continue;

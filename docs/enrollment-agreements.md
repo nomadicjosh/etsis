@@ -66,6 +66,8 @@ Working text, review proofs and validated receipts stay in page memory. If accep
 
 A definite refusal requires **Refresh agreement context** before a new review. An unavailable refresh retains the exact working fields; a successful refresh permits a fresh review against current sources. A changed publication, identity, deadline, expected version or independent duty can refuse confirmation. Closing or superseding a read makes its later reply inert. Loss of owner/staff read access clears private text and controls.
 
+Agreement and publication lists verify the requested cursor and the order of the returned references. A continuation that repeats an earlier agreement clears the list instead of offering actions or opening terms from the invalid page.
+
 ## Preservation and implementation
 
 Both aggregate types, `enrollment_agreement_template` and `student_enrollment_agreement`, use the sole protected `sis_history_events` journal, expected versions, operation receipts, bounded replay, current source checks and mandatory audit. Headers are verified against that journal. `sis_agreement_documents` holds durable encrypted original artifacts, rather than a second event store or disposable cache. Preserve these documents and encryption keys with the database backup and institution-approved retention controls; do not delete them as rebuildable caches.
@@ -77,3 +79,9 @@ The connected fictional journeys cover publication, assignment, owner signing/de
 ## Native interruption and contention acceptance
 
 The [selected PostgreSQL qualification](native-workflow-qualification.md#enrollment-agreement-and-directory-privacy-recovery) now exercises publication, assignment and actual signed HTML/PDF through terminated uncommitted transactions and lost accepted replies. Duplicate signature confirmations, signature/decline competition and first-worker commit/process-loss alternatives preserve one valid outcome and one original document set. Later publication, withdrawal, explicit unsigned replacement and expired original retries retain the actual canonical student's charged registration, credits and account facts. The same definitions cover bounded SQLite retry behavior. Broader institution-selected terms/retention, load, complete reconstruction/restore and independent accessibility acceptance remain separate gates.
+
+## Find an agreement receipt
+
+Keep the agreement decision reference shown at review. After a lost confirmation reply, **Check saved agreement decision** checks the original instruction and reads the current record. After you leave, use **Find agreement receipt** on the student’s **Enrollment agreements** page. Publishers can find their publications under **Agreement publications**.
+
+The student who signed or declined can check that original action after withdrawal. Staff can check their own assignments, withdrawals and publications with the corresponding current permissions. The receipt shows the title, version, original action and time. Open the current agreement to inspect later changes or retrieve retained copies. A receipt lookup never signs, withdraws or reassigns terms.

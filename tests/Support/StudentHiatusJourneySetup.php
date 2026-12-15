@@ -17,7 +17,7 @@ use SisFixture;
 /** Reference setup and a delegated registrar; the browser records all student outcomes. */
 final class StudentHiatusJourneySetup
 {
-    public static function create(SisFixture $sis): array
+    public static function create(SisFixture $sis, bool $reports = false): array
     {
         $sis->gradeScale([
             ['code' => 'W', 'min_score_milli' => 0, 'max_score_milli' => 49999,
@@ -43,6 +43,7 @@ final class StudentHiatusJourneySetup
         $sis->access->actor = $registrar->ownerUserId;
         StudentJourneyStaffSetup::grant($sis, [
             'admin:dashboard', 'sis:student:read', 'sis:registration:manage', 'sis:restrictions:manage',
+            ...($reports ? ['sis:reporting:manage', 'sis:reporting:run', 'sis:finance:read'] : []),
         ]);
         new SqlOfficeRepository($sis->sql)->saveDelegation([
             'id' => EntityId::generate()->value, 'office_id' => $sis->office->value,

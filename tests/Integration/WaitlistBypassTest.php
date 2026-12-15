@@ -494,11 +494,15 @@ final class WaitlistBypassTest extends TestCase
             $service->confirm($this->input($section, $r));
         }
         $first = $service->history($section);
+        self::assertSame($section->value, $first['section_id']);
+        self::assertNull($first['before']);
         self::assertCount(20, $first['items']);
         self::assertSame('Fictional reason 21', $first['items'][0]['reason']);
         $r = $service->review($students[22]->id, $section, new EntityId($entries[22]), 'Fictional newest reason');
         $service->confirm($this->input($section, $r));
         $last = $service->history($section, $first['next_before'], $first['through']);
+        self::assertSame($section->value, $last['section_id']);
+        self::assertSame($first['next_before'], $last['before']);
         self::assertCount(1, $last['items']);
         self::assertSame('Fictional reason 1', $last['items'][0]['reason']);
         self::assertSame($first['through'], $last['through']);

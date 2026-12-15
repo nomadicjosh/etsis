@@ -160,6 +160,15 @@ final class RegistrationPlanTest extends TestCase
             $before = $this->snapshot($f);
             $review = $f->registrationBatches()->reviewPlan($plan, true);
             self::assertFalse($review["can_confirm"]);
+            if ($failure === 'limit') {
+                self::assertSame([[
+                    'term_id' => $f->term->value,
+                    'registered_courses' => 0,
+                    'selected_courses' => 2,
+                    'projected_courses' => 2,
+                    'course_limit' => 1,
+                ]], $review['term_course_limits']);
+            }
             try {
                 $this->commit($f, $plan, $review);
                 self::fail("An ineligible schedule was accepted.");
@@ -264,7 +273,7 @@ final class RegistrationPlanTest extends TestCase
 
     public function testStaleExpiredChangedSelectionsAndForeignReviewsCannotWrite(): void
     {
-        foreach (["stale", "expired", "actor", "selection", "channel"] as $failure) {
+        foreach (["stale", "term_count", "expired", "actor", "selection", "channel"] as $failure) {
             [$f, $plan] = $this->fixture();
             $review = $f->registrationBatches()->reviewPlan($plan, true);
             if ($failure === "expired") {
@@ -272,6 +281,9 @@ final class RegistrationPlanTest extends TestCase
             }
             if ($failure === "stale") {
                 $f->sql->update("sis_sections", ["fee_minor" => 9999], ["id" => $plan->sections[0]->value]);
+            }
+            if ($failure === 'term_count') {
+                $f->service->register($plan->student, $f->section()->id);
             }
             if ($failure === "actor") {
                 $f->access->actor = $f->user();
@@ -291,7 +303,7 @@ final class RegistrationPlanTest extends TestCase
 
     public function testFinalAuditExpiryPermissionLossAndSectionChangesRollBackTheWholePlan(): void
     {
-        foreach (["expiry", "permission", "section", "owner", "policy"] as $failure) {
+        foreach (["expiry", "permission", "section", "owner", "policy", "term_count"] as $failure) {
             [$f, $plan] = $this->fixture();
             $review = $f->registrationBatches()->reviewPlan($plan, true);
             $before = $this->snapshot($f);
@@ -329,6 +341,9 @@ final class RegistrationPlanTest extends TestCase
                         require_once dirname(__DIR__) . "/Support/RegistrationScheduleFixture.php";
                         new \Tests\Support\RegistrationScheduleFixture($this->f)->policy()->save("warn", 0);
                     }
+                    if ($this->failure === 'term_count' && $action === 'registration.plan_completed') {
+                        $this->f->service->register($this->plan->student, $this->f->section()->id);
+                    }
                 }
                 public function forSubject(EntityId $subject): array
                 {
@@ -344,7 +359,13 @@ final class RegistrationPlanTest extends TestCase
                     true,
                 );
                 self::fail("A changed or expired final schedule committed.");
-            } catch (AccessDeniedException | ConcurrentModificationException | ValidationException) {
+            } catch (AccessDeniedException | ConcurrentModificationException | ValidationException $error) {
+                if ($failure === 'term_count') {
+                    self::assertSame(
+                        'The term registration count changed before completion. Review the schedule again.',
+                        $error->getMessage(),
+                    );
+                }
                 self::assertSame($before, $this->snapshot($f));
             }
         }

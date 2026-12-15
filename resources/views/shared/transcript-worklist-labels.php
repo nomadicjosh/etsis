@@ -10,6 +10,7 @@ return [
     "queue_delivery" => trans_html("Delivery"),
     "queue_requested" => trans_html("Requested"),
     "queue_actions" => trans_html("Actions"),
+    "queue_privacy" => trans_html("transcript request {reference}"),
     "queue_open" => trans_html("Open Record {reference}"),
     "delivered" => trans_html("Delivered"),
     "cancelled" => trans_html("Cancelled"),

@@ -203,6 +203,43 @@ final readonly class StudentProgramStatusLedger
     {
         return $this->load($assignment, $operation, $actor)["receipt"];
     }
+
+    public function cohortReceipt(
+        StudentProgram $assignment,
+        EntityId $operation,
+        EntityId $actor,
+        #[\SensitiveParameter] string $reason,
+        ?string $previousCatalog,
+    ): array {
+        $observe = function (\Domain\Shared\EventSourcing\StoredEvent $stored) use (
+            $actor,
+            $operation,
+            $reason,
+            $previousCatalog,
+        ): void {
+            $payload = $stored->event->payload();
+            if ($payload['decision_id'] !== $operation->value) {
+                return;
+            }
+            if (
+                !$stored->event instanceof \Domain\Student\Event\StudentCohortWasChanged
+                || $stored->operation?->value !== $operation->value || $stored->context->origin !== 'command'
+                || $stored->context->correlation?->value !== $operation->value
+                || $stored->context->actor?->value !== $actor->value || $stored->context->reason !== $reason
+                || ($payload['previous_catalog']['catalog_id'] ?? null) !== $previousCatalog
+                || $this->history->verifyOperation($operation) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
+        };
+        $result = $this->load($assignment, $operation, $actor, observe: $observe);
+        return $result['receipt'] ?? throw new CorruptHistoryException();
+    }
+
+    public function statusReceipt(StudentProgram $assignment, EntityId $operation, EntityId $actor): ?array
+    {
+        return $this->load($assignment, $operation, $actor, standalone: true)['receipt'];
+    }
     /** @return array<string,mixed> */
     public function cohortContext(StudentProgram $assignment, ?HistoryReadBudget $budget = null): array
     {
@@ -459,6 +496,7 @@ final readonly class StudentProgramStatusLedger
         ?HistoryReadBudget $budget = null,
         ?int $cohortPosition = null,
         ?\Closure $observe = null,
+        bool $standalone = false,
     ): array {
         $budget ??= new HistoryReadBudget();
         $root = StudentProgramStatus::root(new StudentProgramStatusId($assignment->id->value));
@@ -484,6 +522,21 @@ final readonly class StudentProgramStatusLedger
                     if ($stored->context->actor?->value !== $actor?->value) {
                         throw new AccessDeniedException("This program decision belongs to another actor.");
                     }
+                    if ($standalone && !$stored->event instanceof StudentProgramStatusWasChanged) {
+                        continue;
+                    }
+                    if ($standalone && $stored->context->correlation?->value !== $operation?->value) {
+                        continue;
+                    }
+                    if (
+                        $standalone && (
+                            $receipt !== null || $stored->operation?->value !== $operation?->value
+                            || $stored->context->origin !== 'command' || $stored->context->reason === null
+                            || $this->history->verifyOperation($operation) !== 1
+                        )
+                    ) {
+                        throw new CorruptHistoryException();
+                    }
                     $receipt = $this->result(
                         $root,
                         $operation ?? throw new CorruptHistoryException(),
@@ -492,7 +545,7 @@ final readonly class StudentProgramStatusLedger
                     );
                 }
                 if (
-                    $stored->event instanceof \Domain\Student\Event\StudentCohortWasChanged &&
+                    !$standalone && $stored->event instanceof \Domain\Student\Event\StudentCohortWasChanged &&
                     $root->decision() === $operation?->value
                 ) {
                     if ($stored->context->actor?->value !== $actor?->value) {

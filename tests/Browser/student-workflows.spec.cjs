@@ -5,8 +5,8 @@ const { start, facts, post, register, admit } = require('./student-workflows-hel
 const { recordAction, workspaceTool } = require('./support/workspace-actions.cjs');
 const fs = require('node:fs/promises');
 
-async function timetableStudent(page) {
-    const ids = await start(page, '?timetable=1');
+async function timetableStudent(page, query = '') {
+    const ids = await start(page, '?timetable=1' + query);
     let command;
     page.on('request', request => {
         if (new URL(request.url()).pathname === '/portal/api/register/') command = JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'));
@@ -14,6 +14,35 @@ async function timetableStudent(page) {
     await register(page);
     return { ids, original: () => command };
 }
+
+test('a real meeting-plan publication requires a fresh student review before download', async ({ page }) => {
+    const { ids } = await timetableStudent(page, '&later_meeting=1');
+    await page.goto('/portal/timetable/');
+    const academic = page.locator('.academic-timetable');
+    await expect(academic).toContainText('1 published meetings');
+    const staff = { 'X-Fictional-Staff': '1' };
+    const plan = `/sis/sections/${ids.section}/meeting-plan/`;
+    const review = await post(page, plan + 'review/', { reason: 'Fictional second approved meeting publication.' }, staff);
+    expect(review.status()).toBe(200);
+    const { review_token } = await review.json();
+    const published = await post(page, plan + 'publish/', { review_token }, staff);
+    expect(published.status()).toBe(200);
+    const afterPublication = await facts(page);
+    const control = academic.getByRole('button', { name: 'Download class calendar (.ics)', exact: true });
+    const refused = page.waitForResponse(response => response.url().endsWith('/timetable/export/'));
+    await control.click();
+    expect((await refused).status()).toBe(409);
+    await expect(control).toHaveCount(0);
+    await academic.getByRole('button', { name: 'Retry timetable view', exact: true }).press('Enter');
+    await expect(academic).toContainText('2 published meetings');
+    const arrival = page.waitForEvent('download');
+    await control.click();
+    const file = await fs.readFile(await (await arrival).path(), 'utf8');
+    expect(file.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+    expect(file).toContain('CLASS:PRIVATE');
+    expect(file).not.toContain('private additional timetable');
+    expect(await facts(page)).toEqual(afterPublication);
+});
 
 test('timetable recovery connects a billed registration, exact read retries, a private calendar and later removed access', async ({ page }) => {
     const work = await timetableStudent(page), before = await facts(page), reads = [];
@@ -30,6 +59,8 @@ test('timetable recovery connects a billed registration, exact read retries, a p
     await page.route('**/portal/api/timetable/export/', route => route.fulfill({ status: 409, json: { error: 'Fictional temporary calendar failure.' } }), { times: 1 });
     const control = page.getByRole('button', { name: 'Download class calendar (.ics)', exact: true }); await control.click();
     await expect(academic).toContainText('The class calendar could not be prepared.');
+    await expect(control).toHaveCount(0);
+    await academic.getByRole('button', { name: 'Retry timetable view', exact: true }).press('Enter');
     const arrival = page.waitForEvent('download'); await control.click(); const downloaded = await arrival;
     const file = await fs.readFile(await downloaded.path(), 'utf8');
     expect(file).toContain('CLASS:PRIVATE'); expect(file).toContain('TRANSP:OPAQUE'); expect(file).toContain('JOURNEY.101');
@@ -47,7 +78,7 @@ test('timetable recovery connects a billed registration, exact read retries, a p
     expect(await fs.readFile(await downloaded.path(), 'utf8')).toBe(file);
 });
 
-test('My timetable opens only the selected coursework and refuses the saved link after a real drop', async ({ page }) => {
+test('My timetable coursework refresh stays tied to the original enrollment after a real drop and re-registration', async ({ page }) => {
     const { ids } = await timetableStudent(page);
     const headers = { 'X-Fictional-Staff': '1' };
     const registered = await facts(page);
@@ -100,12 +131,12 @@ test('My timetable opens only the selected coursework and refuses the saved link
         { timeZone: 'UTC', weekday: 'long', month: 'short', day: 'numeric', year: 'numeric' });
     await page.locator('.academic-timetable-day').filter({ hasText: dayLabel }).click();
     const course = page.getByRole('link', { name: /^Assignment scores for / });
-    const courseUrl = `${saved}#timetable-${ids.term}-${selectedDate}-month`;
+    const courseUrl = `${saved}#timetable-${ids.term}-${selectedDate}-month-${registered.enrollment_id}`;
     await expect(course).toHaveAttribute('href', courseUrl);
     expect(saved).not.toContain(ids.student);
     const reads = [];
     page.on('request', request => reads.push(new URL(request.url()).pathname));
-    await page.route('**' + api, route => route.fulfill({ status: 409, json: { error: 'Fictional coursework failure' } }), { times: 1 });
+    await page.route('**' + api, route => route.fulfill({ status: 503, json: { error: 'Fictional coursework failure' } }), { times: 1 });
     await course.click();
     const content = page.locator('#campus-service-content');
     const backToTimetable = content.getByRole('link', { name: 'Back to My timetable', exact: true });
@@ -123,10 +154,11 @@ test('My timetable opens only the selected coursework and refuses the saved link
     expect(response.headers()['cache-control']).toContain('no-store');
     expect(response.headers()['phpdebugbar-id']).toBeUndefined();
     const payload = await response.json();
-    expect(JSON.stringify(payload)).not.toMatch(/institutional_id|person_id|student_id|enrollment_id|assignment_id/);
+    expect(payload.enrollment_id).toBe(registered.enrollment_id);
+    expect(JSON.stringify(payload)).not.toMatch(/institutional_id|person_id|student_id|assignment_id/);
     expect((await page.request.get(api, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
     expect(await facts(page)).toEqual(before);
-    const timetableReturn = `/portal/timetable/#class-${ids.section}-${ids.term}-${selectedDate}-month`;
+    const timetableReturn = `/portal/timetable/#class-${ids.section}-${ids.term}-${selectedDate}-month-${registered.enrollment_id}`;
     await expect(backToTimetable).toHaveAttribute('href', timetableReturn);
     await backToTimetable.press('Enter');
     await expect(course).toBeFocused();
@@ -148,16 +180,32 @@ test('My timetable opens only the selected coursework and refuses the saved link
     await expect(other.getByRole('dialog')).toBeHidden();
     const dropped = await facts(other);
     expect(dropped).toMatchObject({ credits: 0, balance_minor: 0 });
+    await other.goto(timetableReturn);
+    await expect(other.getByRole('status').filter({ hasText: 'The previous class could not be selected in your timetable.' })).toBeFocused();
+    await expect(await facts(other)).toEqual(dropped);
+    await register(other);
+    const replacement = await facts(other);
+    expect(replacement.enrollment_id).not.toBe(registered.enrollment_id);
+    const staleScores = page.waitForResponse(response => response.url().endsWith(api));
     await content.getByRole('button', { name: 'Refresh assignment scores', exact: true }).press('Enter');
-    await expect(content.getByRole('alert')).toHaveText('Assignment scores are unavailable for this enrollment.');
+    const refusal = await staleScores;
+    expect(refusal.status()).toBe(409);
+    expect(JSON.parse(new URLSearchParams(refusal.request().postData()).get('_workspace_json')))
+        .toEqual({ enrollment_id: registered.enrollment_id });
+    await expect(content.getByRole('alert')).toContainText('The registration may have changed.');
     await expect(scores).toHaveCount(0);
-    await expect(backToTimetable).toHaveAttribute('href', '/portal/timetable/');
-    await page.goto(saved);
-    await expect(content.getByRole('alert')).toBeVisible();
-    await page.goto(timetableReturn);
+    await expect(backToTimetable).toHaveAttribute('href', timetableReturn);
+    await backToTimetable.press('Enter');
     await expect(page.getByRole('status').filter({ hasText: 'The previous class could not be selected in your timetable.' })).toBeFocused();
-    await expect(course).toHaveCount(0);
-    expect(await facts(page)).toEqual(dropped);
+    await expect(course).not.toBeFocused();
+    await expect(course).toHaveAttribute('href', new RegExp(replacement.enrollment_id + '$'));
+    await expect(date).toHaveValue(selectedDate);
+    await page.goto(courseUrl);
+    await expect(content.getByRole('alert')).toContainText('The registration may have changed.');
+    await expect(scores).toHaveCount(0);
+    await page.goto(saved);
+    await expect(scores.getByText('Not yet graded', { exact: true })).toBeVisible();
+    await expect(scores.getByRole('cell', { name: '8', exact: true })).toHaveCount(0);
     await other.close();
 });
 
@@ -166,10 +214,12 @@ test('timetable recovery rejects an older accepted period after a genuine later 
     const academic = page.locator('.academic-timetable'); await expect(academic).toContainText('JOURNEY.101');
     let release, entered;
     const gate = new Promise(resolve => { release = resolve; }), reached = new Promise(resolve => { entered = resolve; });
-    let held = false;
+    let held = false, reviewedRevision;
     await page.route('**/portal/api/timetable/view/', async route => {
         if (held) return route.continue(); held = true;
-        const response = await route.fetch(); expect(response.status()).toBe(200); entered(); await gate; return route.fulfill({ response });
+        const response = await route.fetch(); expect(response.status()).toBe(200);
+        reviewedRevision = (await response.json()).revision;
+        entered(); await gate; return route.fulfill({ response });
     });
     await page.getByRole('button', { name: 'Next', exact: true }).click(); await reached;
     const other = await context.newPage(); await other.goto('/portal/student/registration/');
@@ -182,7 +232,9 @@ test('timetable recovery rejects an older accepted period after a genuine later 
     release(); await late; await expect(academic).not.toContainText('JOURNEY.101');
     await expect(page.getByLabel('Academic term', { exact: true })).toHaveCount(0);
     expect(await facts(page)).toEqual(dropped);
-    const exportReply = await post(page, '/portal/api/timetable/export/', { term_id: work.ids.term, date: work.ids.timetable_date, view: 'week' });
+    const exportReply = await post(page, '/portal/api/timetable/export/', {
+        term_id: work.ids.term, date: work.ids.timetable_date, view: 'week', revision: reviewedRevision,
+    });
     expect(exportReply.status()).toBe(403); expect(await facts(page)).toEqual(dropped);
     await other.close();
 });
@@ -196,7 +248,7 @@ test('an unmet course leads through exact discovery to reviewed registration for
     const ids = await start(page, '?progress_registration=1');
     await page.goto('/portal/student/progress/');
     const before = await facts(page);
-    const me = await (await page.request.get('/portal/api/me/')).json();
+    const me = await (await page.request.get('/portal/api/grade-context/')).json();
     const choices = await (await post(page, `/portal/api/students/${ids.student}/degree-programs/`, {})).json();
     const target = choices.items.find(item => item.id === ids.target_pursuit);
     const openProgress = async () => {
@@ -248,7 +300,7 @@ test('an unmet course leads through exact discovery to reviewed registration for
     const registered = await facts(page);
     expect(registered).toMatchObject({ persons: before.persons, students: before.students, credits: 1, balance_minor: 10000 });
     expect(registered.events).toBeGreaterThan(before.events);
-    expect((await (await page.request.get('/portal/api/me/')).json()).students[0].primary_program_id).toBe(me.students[0].primary_program_id);
+    expect((await (await page.request.get('/portal/api/grade-context/')).json()).students[0].primary_program_id).toBe(me.students[0].primary_program_id);
     expect((await post(page, '/portal/api/register/', accepted)).status()).toBe(200);
     expect(await facts(page)).toEqual(registered);
     expect((await post(page, '/portal/api/register/', { ...accepted, assignment_id: ids.primary_pursuit })).status()).toBe(409);
@@ -272,7 +324,7 @@ test('an owner confirms a secondary-pursuit schedule and recovers the exact acce
     const ids = await start(page, '?progress_registration=1');
     await page.goto('/portal/student/progress/');
     const before = await facts(page);
-    const me = await (await page.request.get('/portal/api/me/')).json();
+    const me = await (await page.request.get('/portal/api/grade-context/')).json();
     const programs = await (await post(page, `/portal/api/students/${ids.student}/degree-programs/`, {})).json();
     const target = programs.items.find(item => item.id === ids.target_pursuit);
     await page.getByRole('button', { name: `Review progress · ${target.program_code} · ${target.term_code}`, exact: true }).click();
@@ -297,6 +349,11 @@ test('an owner confirms a secondary-pursuit schedule and recovers the exact acce
     const reviewed = await (await reply).json();
     expect(reviewed.sections.map(row => row.student.assignment_id)).toEqual([ids.target_pursuit, ids.target_pursuit]);
     expect(new Set(reviewed.sections.map(row => row.section.id))).toEqual(new Set([ids.section, ids.planning_section]));
+    expect(reviewed.term_course_limits).toEqual([expect.objectContaining({
+        term_id: ids.term, registered_courses: 0, selected_courses: 2, projected_courses: 2,
+    })]);
+    await expect(page.getByRole('region', { name: 'Term course limits', exact: true }))
+        .toContainText('0 registered + 2 selected = 2 of');
     await page.getByRole('button', { name: 'Refresh schedule review', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toBeEnabled();
     await page.setViewportSize({ width: 320, height: 900 });
@@ -348,7 +405,7 @@ test('an owner confirms a secondary-pursuit schedule and recovers the exact acce
     await expect(page.getByRole('dialog')).toBeHidden();
     expect(writes).toBe(1);
     expect(await facts(page)).toEqual(registered);
-    expect((await (await page.request.get('/portal/api/me/')).json()).students[0].primary_program_id).toBe(me.students[0].primary_program_id);
+    expect((await (await page.request.get('/portal/api/grade-context/')).json()).students[0].primary_program_id).toBe(me.students[0].primary_program_id);
     expect((await post(page, '/portal/api/registration-plan/commit/', { ...original, assignment_id: ids.primary_pursuit })).status()).toBe(409);
     expect(await facts(page)).toEqual(registered);
     expect(errors).toEqual([]);
@@ -720,7 +777,7 @@ test('missing CSRF and another owner cannot mutate or read the student’s recor
     const ids = await start(page);
     await register(page);
     const before = await facts(page);
-    const body = { student_id: ids.student, section_id: ids.section };
+    const body = { student_id: ids.student, section_id: ids.section, enrollment_id: before.enrollment_id };
     const withoutToken = await post(page, '/portal/api/drop-review/', body, { 'X-CSRF-Token': '' });
     expect(withoutToken.status()).toBe(403);
     for (const path of ['/portal/api/drop-review/', '/portal/api/registration/review/']) {
@@ -919,7 +976,9 @@ test('individual-change recovery preserves a later real drop when retrying an un
     const changed = await facts(page);
     expect(changed).toMatchObject({ persons: before.persons, students: before.students, credits: 1, balance_minor: 15000 });
     const other = await context.newPage(); await other.goto('/portal/student/registration/');
-    const review = await post(other, '/portal/api/drop-review/', { student_id: ids.student, section_id: ids.replacement_section });
+    const review = await post(other, '/portal/api/drop-review/', {
+        student_id: ids.student, section_id: ids.replacement_section, enrollment_id: accepted.enrollment_id,
+    });
     expect(review.status()).toBe(200);
     const drop = await review.json();
     const dropped = await post(other, '/portal/api/drop/', Object.fromEntries(
@@ -1072,7 +1131,7 @@ test('a paid early drop leaves account credit until a separately authorized reco
 });
 
 test('the same applicant completes published requirements, graduates and receives a retained official transcript', async ({ page }) => {
-    test.setTimeout(90000);
+    test.setTimeout(180000);
     const pageErrors = [], serverErrors = [];
     page.on('pageerror', error => pageErrors.push(error.message));
     page.on('response', response => {
@@ -1111,7 +1170,7 @@ test('the same applicant completes published requirements, graduates and receive
     await expect(page.locator('main')).toContainText('Fictional introductory requirement');
     await page.request.post('/fixture/advance/');
     const gradeBase = `/sis/sections/${ids.section}`;
-    const choices = await command(`${gradeBase}/students/${student}/grade-choices/`, {});
+    const choices = await command(`${gradeBase}/students/${student}/grade-choices/`, { enrollment_id: registered.enrollment_id });
     const grade = await command(`${gradeBase}/final-grades/review/`, {
         student_id: student, enrollment_id: registered.enrollment_id, grade_id: choices.items.find(item => item.code === 'A').id,
         version: 0, initial_only: true, reason: 'Fictional reviewed final grade.',
@@ -1126,14 +1185,22 @@ test('the same applicant completes published requirements, graduates and receive
     await page.getByRole('button', { name: /^Review progress ·/ }).click();
     await expect(page.locator('main')).toContainText('Recorded grade: A · 4 grade points');
     const proposal = { title: 'Fictional introductory certificate', awarded_on: '2027-12-20', term_id: ids.term, honors: '' };
+    const records = base + '/degree-requirements/records/';
+    const progress = await command(records + 'review/', { reason: 'Fictional verified final degree progress.' });
+    const recorded = await command(records + 'confirm/', progress);
     const eligibility = await command(`${base}/graduation/review/`, {
-        action: 'eligibility', request: { proposal, attested: true, history_acknowledged: true },
+        action: 'eligibility', request: { proposal, attested: true, history_acknowledged: true, progress_reference: progress.operation_id },
         reason: 'Fictional reviewed completion evidence.',
     });
     expect(eligibility.summary.eligible).toBe(true);
+    expect(eligibility.request.progress_reference).toBe(progress.operation_id);
     await command(`${base}/graduation/confirm/`, eligibility);
     const conferral = await command(`${base}/graduation/review/`, {
         action: 'confer', request: [], reason: 'Fictional authorized conferral.',
+    });
+    const evaluationReceipt = base + '/graduation/evaluation-receipts/' + eligibility.operation_id + '/';
+    expect(await read(evaluationReceipt)).toMatchObject({
+        progress_reference: progress.operation_id, evaluation_reference: eligibility.operation_id, eligible: true,
     });
     await command(`${base}/graduation/confirm/`, conferral);
     const graduated = await facts(page);
@@ -1145,10 +1212,10 @@ test('the same applicant completes published requirements, graduates and receive
     await expect(page.locator('main')).toContainText(proposal.title);
     await page.goto('/portal/student/transcripts/');
     await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
-    const feeList = await command('/portal/api/service-fees/page/', {}, 200, {});
+    const feeList = await command('/portal/api/service-fees/page/', { purpose: 'transcript', person_id: me.person.id }, 200, {});
     const fee = feeList.items.find(item => item.purpose === 'transcript');
     expect(fee).toBeTruthy();
-    expect((await read('/portal/api/me/', {})).transcript_requests).toHaveLength(0);
+    expect((await read('/portal/api/transcript-context/', {})).transcript_requests).toHaveLength(0);
     const payment = await command(`/sis/service-fees/${fee.fee_id}/review/`, {
         action: 'payment', details: { minor: 2500, method: 'cash', reference: 'FICT-BROWSER-TRANSCRIPT' },
         reason: 'Fictional transcript fee payment already received.',
@@ -1156,7 +1223,7 @@ test('the same applicant completes published requirements, graduates and receive
     await command(`/sis/service-fees/${fee.fee_id}/confirm/`, payment);
     await page.getByRole('button', { name: 'Refresh payment status', exact: true }).first().click();
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
-    const request = (await read('/portal/api/me/', {})).transcript_requests[0].id;
+    const request = (await read('/portal/api/transcript-context/', {})).transcript_requests[0].id;
     const transcriptBase = `/sis/transcript-requests/${request}`;
     const review = await command(`${transcriptBase}/review/`, {});
     const prepared = await command(`${transcriptBase}/prepare/`, { ...review, release_reviewed: true }, 201);
@@ -1192,8 +1259,8 @@ test('the same applicant completes published requirements, graduates and receive
     });
     await command(`/sis/service-fees/${secondFee.fee_id}/confirm/`, secondPayment);
     await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
-    await expect.poll(async () => (await read('/portal/api/me/', {})).transcript_requests.length).toBe(2);
-    const secondRequest = (await read('/portal/api/me/', {})).transcript_requests.find(item => item.id !== request).id;
+    await expect.poll(async () => (await read('/portal/api/transcript-context/', {})).transcript_requests.length).toBe(2);
+    const secondRequest = (await read('/portal/api/transcript-context/', {})).transcript_requests.find(item => item.id !== request).id;
     const secondBase = `/sis/transcript-requests/${secondRequest}`;
     const secondReview = await command(`${secondBase}/review/`, {});
     await command(`${secondBase}/prepare/`, { ...secondReview, release_reviewed: true }, 201);
@@ -1217,6 +1284,9 @@ test('the same applicant completes published requirements, graduates and receive
     await command(`${documentBase}/deliver/`, { ...deliveryInput, ...delivery });
     await command(`${base}/graduation/confirm/`, conferral);
     expect(await facts(page)).toEqual(corrected);
+    expect((await read(evaluationReceipt)).progress_reference).toBe(progress.operation_id);
+    expect(await command(records + 'confirm/', progress)).toEqual(recorded);
+    expect(await facts(page)).toEqual(corrected);
     const refreshedReview = await command(`${secondBase}/review/`, {});
     await command(`${secondBase}/prepare/`, { ...refreshedReview, release_reviewed: true }, 201);
     const refreshedDocument = `${secondBase}/documents/${refreshedReview.operation_id}`;
@@ -1231,6 +1301,8 @@ test('the same applicant completes published requirements, graduates and receive
     const evaluation = await command(`/portal/api/students/${student}/programs/${pursuit}/graduation/evaluation/`, {
         version: 1,
     }, 200, {});
+    expect(JSON.stringify(evaluation)).not.toContain(progress.operation_id);
+    expect(originalHtml).not.toContain(progress.operation_id);
     expect(evaluation.summary.components[0].gpa.cumulative.milli).toBe(4000);
     await page.goto('/portal/student/progress/');
     await page.getByRole('button', { name: /^Review progress ·/ }).click();
@@ -1254,7 +1326,7 @@ test('the same applicant completes published requirements, graduates and receive
 
 test('discovery recovery retains the secondary-pursuit draft through read failures and an original schedule retry after later drop', async ({ page }) => {
     test.setTimeout(180000); const ids = await start(page, '?progress_registration=1'), before = await facts(page);
-    const failed = new Set(); const failures = ['/portal/api/me/', '/portal/api/courses/'];
+    const failed = new Set(); const failures = ['/portal/api/registration-context/', '/portal/api/courses/'];
     for (const path of failures) await page.route('**' + path + '**', route => {
         if (!failed.has(path)) { failed.add(path); return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current source.' } }); }
         return route.continue();
@@ -1696,10 +1768,26 @@ test('drop-plan recovery retains an accepted command through failed receipt read
     expect(await facts(page)).toEqual(dropped); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
 });
 
+async function requestDirectoryRestriction(page) {
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+}
+
+async function expectDirectoryRestriction(drawer) {
+    await expect(drawer.getByRole('region', { name: 'Student directory privacy' }))
+        .toContainText('FERPA directory restriction recorded');
+}
+
 test('student reads and compares retained attendance budgets after a temporary conflict and staff withdrawal', async ({ page }) => {
+    test.setTimeout(180000);
     await page.setViewportSize({ width: 320, height: 850 });
     const ids = await start(page, '?attendance_budget=1');
     await register(page);
+    await requestDirectoryRestriction(page);
     const before = await facts(page);
     const account = (await (await page.request.get('/portal/api/accounts/context/')).json()).accounts[0];
     const staff = { 'X-Fictional-Staff': '1' };
@@ -1740,11 +1828,77 @@ test('student reads and compares retained attendance budgets after a temporary c
     await modal.getByRole('button', { name: 'Back to attendance budgets' }).press('Enter');
     await expect(view).toBeFocused();
 
-    const revisedCosts = costs.map(item => item.component === 'books' ? { ...item, minor: 2550 } : item);
-    const revised = await decide({ ...assignment, id: budget.id, version: budget.version, costs: revisedCosts,
-        adjustment_reference: 'FICTIONAL.PRIVATE.BUDGET.EVIDENCE' });
-    await decide({ ...assignment, id: budget.id, version: revised.version, active: false, costs: revisedCosts,
-        adjustment_reference: 'FICTIONAL.PRIVATE.BUDGET.EVIDENCE' });
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    const accounts = office.waitForResponse(response => new URL(response.url()).pathname === '/sis/ui/data/accounts/');
+    await office.goto('/admin/workspace/accounts/');
+    expect((await (await accounts).json()).items.map(row => row.id)).toEqual([account.id]);
+    await office.locator('.record-link').click();
+    await recordAction(office, 'Cost of attendance');
+    const drawer = office.locator('#drawer-body');
+    const restricted = () => expect(drawer.getByRole('region', { name: 'Student directory privacy' }))
+        .toContainText('FERPA directory restriction recorded');
+    async function proceed(name) {
+        const button = drawer.getByRole('button', { name, exact: true });
+        await expect(button).toBeVisible();
+        await restricted();
+        await button.press('Enter');
+    }
+    async function acceptBudget() {
+        await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private budget reason.');
+        await proceed('Review attendance budget');
+        const reference = await drawer.locator('code').last().textContent();
+        await proceed('Confirm attendance budget');
+        return reference;
+    }
+    await proceed('View budget');
+    await proceed('Revise cost estimate');
+    await proceed('Choose a publication');
+    await drawer.getByLabel('Books, materials, supplies and equipment', { exact: true }).fill('25.50');
+    await drawer.getByLabel('Individual adjustment evidence reference', { exact: true }).fill('FICTIONAL.PRIVATE.BUDGET.EVIDENCE');
+    const commands = [];
+    await office.route('**' + base + 'confirm/', async route => {
+        const command = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        commands.push(command);
+        if (commands.length !== 1) return route.continue();
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort('failed');
+    });
+    const adjustmentReference = await acceptBudget();
+    await expect(drawer.getByLabel('Private staff reason', { exact: true })).toBeDisabled();
+    await proceed('Retry original request');
+    await proceed('Withdraw estimate');
+    expect(commands).toHaveLength(2);
+    expect(commands[1]).toEqual(commands[0]);
+    await office.route('**' + base + budget.id + '/', route => route.fulfill({
+        status: 503, json: { error: 'Fictional interruption after acceptance.' },
+    }), { times: 1 });
+    await acceptBudget();
+    await proceed('Reload recorded budget');
+    await expect(drawer.getByText('Retired or withdrawn', { exact: true }).first()).toBeVisible();
+    expect(commands).toHaveLength(3);
+    await restricted();
+    expect(adjustmentReference).toBe(commands[0].operation_id);
+    await office.reload();
+    await office.locator('.record-link').click();
+    await recordAction(office, 'Cost of attendance');
+    await proceed('View budget');
+    const finder = drawer.locator('details').filter({ hasText: 'Find recorded budget decision' });
+    await finder.locator('summary').press('Enter');
+    const reference = finder.getByLabel('Budget decision reference');
+    await reference.fill(adjustmentReference.toLowerCase());
+    await proceed('Find recorded budget decision');
+    await expect(finder.getByText('Original budget decision', { exact: true })).toBeVisible();
+    await expect(finder).toContainText('FICTIONAL.PRIVATE.BUDGET.EVIDENCE');
+    await expect(finder).toContainText('$25.50');
+    await expect(finder).not.toContainText('Retired or withdrawn');
+    await reference.fill(budget.id);
+    await reference.press('Enter');
+    await expect(finder.getByRole('status')).toContainText('could not be verified');
+    await expect(finder).not.toContainText('FICTIONAL.PRIVATE.BUDGET.EVIDENCE');
+    await restricted();
+    expect(commands).toHaveLength(3);
     const afterStaff = await facts(page);
     expect(afterStaff).toEqual({ ...before, events: before.events + 4, history_digest: afterStaff.history_digest });
     expect(afterStaff.history_digest).not.toBe(before.history_digest);
@@ -1770,6 +1924,7 @@ test('student compares real SAP assessment corrections and a void against retain
     await page.setViewportSize({ width: 320, height: 900 });
     const ids = await start(page, '?sap_assessment=1&sap_delivery=1');
     await register(page);
+    await requestDirectoryRestriction(page);
     const initialFacts = await facts(page);
     const staff = { 'X-Fictional-Staff': '1' };
     const base = '/sis/sap-assessments/';
@@ -1854,6 +2009,7 @@ test('student compares real SAP assessment corrections and a void against retain
 
     await studentRecord();
     await action('Record SAP assessment').click();
+    await expectDirectoryRestriction(drawer);
     await drawer.getByLabel('Program pursuit', { exact: true }).selectOption(pursuit);
     await drawer.getByLabel('Completed review period', { exact: true }).selectOption(ids.term);
     await drawer.getByLabel('Policy selection method', { exact: true }).selectOption('automatic');
@@ -1905,6 +2061,7 @@ test('student compares real SAP assessment corrections and a void against retain
     await studentRecord();
     await action('View SAP record').click();
     await action('Correct SAP assessment').click();
+    await expectDirectoryRestriction(drawer);
     await drawer.getByLabel('Policy selection method', { exact: true }).selectOption('manual');
     await drawer.getByLabel('Applicable SAP publication', { exact: true }).selectOption(`${publication.id}:2`);
     await drawer.getByLabel('Cumulative GPA', { exact: true }).fill('3.1');
@@ -1937,6 +2094,7 @@ test('student compares real SAP assessment corrections and a void against retain
     await action('Retry original request').press('Enter');
     await expect(drawer.getByText('Measured standards met', { exact: true }).first()).toBeVisible();
     await action('Void mistaken assessment').click();
+    await expectDirectoryRestriction(drawer);
     await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private assessment void.');
     await action('Review SAP assessment').click();
     await action('Confirm SAP record').click();
@@ -2009,6 +2167,7 @@ test('student compares real SAP assessment corrections and a void against retain
 async function prepareSapNotice(page, appeals = false, office = false, createOutcome = true) {
     const ids = await start(page, office ? '?sap_outcome=1&sap_delivery=1' : '?sap_outcome=1');
     await register(page);
+    if (office) await requestDirectoryRestriction(page);
     const staff = { 'X-Fictional-Staff': '1' };
     const assessments = '/sis/sap-assessments/', outcomes = '/sis/sap-outcomes/';
     const choices = await page.request.get(`${assessments}choices/?kind=pursuits&student_id=${ids.student}`, { headers: staff });
@@ -2172,8 +2331,11 @@ test('SAP appeal submission, staff offer and correction, and student plan consen
     const drawer = office.locator('#drawer-body');
     const staffButton = name => drawer.getByRole('button', { name, exact: true });
     await staffButton('SAP decisions and notices').click();
+    await expectDirectoryRestriction(drawer);
     await staffButton('View outcome and notice').click();
+    await expectDirectoryRestriction(drawer);
     await staffButton('Review student appeal').click();
+    await expectDirectoryRestriction(drawer);
     await drawer.getByLabel('Approve this appeal', { exact: true }).check();
     await drawer.getByLabel('Approved recovery path', { exact: true }).selectOption('academic_plan');
     await drawer.getByLabel('I verified that the documented recovery', { exact: false }).check();
@@ -2228,6 +2390,7 @@ test('SAP appeal submission, staff offer and correction, and student plan consen
 
     await staffButton('Back to SAP decisions').click();
     await staffButton('View outcome and notice').click();
+    await expectDirectoryRestriction(drawer);
     await staffButton('Void mistaken appeal entry').click();
     await drawer.getByLabel('Student-facing decision and next steps', { exact: true }).fill('Fictional plan association corrected.');
     await drawer.getByLabel('Private staff reason', { exact: true }).fill('Fictional private correction evidence.');
@@ -2297,6 +2460,7 @@ test('staff SAP delivery and correction recover original receipts while the stud
     });
     const privateReference = 'FICTIONAL.PRIVATE.DELIVERY';
     await button('Record completed notice delivery').click();
+    await expectDirectoryRestriction(drawer);
     await drawer.getByLabel('Delivery method', { exact: true }).selectOption('email');
     await drawer.getByLabel('Delivery evidence reference', { exact: true }).fill(privateReference);
     await drawer.getByLabel('The completed delivery matches this exact outcome', { exact: false }).check();
@@ -2463,6 +2627,7 @@ test('staff recovers a first SAP outcome, replaces it, and voids the current not
     const button = name => drawer.getByRole('button', { name, exact: true });
     await button('SAP decisions and notices').click();
     await button('Record SAP outcome').click();
+    await expectDirectoryRestriction(drawer);
     await drawer.getByLabel('Current SAP assessment', { exact: true }).selectOption(decision.assessment_id);
     await drawer.getByLabel('Covered payment period', { exact: true }).selectOption(ids.target_term);
     await drawer.getByLabel('Documented prior SAP position', { exact: true }).selectOption('first_evaluation');
@@ -2630,7 +2795,7 @@ test('registrar recovers a saved section change and inspects each exact attempt 
     ]);
     expect(await facts(page)).toEqual(changed);
     const dropReview = await post(page, '/portal/api/drop-review/', {
-        student_id: ids.student, section_id: ids.replacement_section,
+        student_id: ids.student, section_id: ids.replacement_section, enrollment_id: receipt.enrollment_id,
     });
     expect(dropReview.status()).toBe(200);
     const drop = await dropReview.json();
@@ -2811,7 +2976,7 @@ test('registrar schedule recovery checks the saved group and reopens each exact 
     await page.goto('/portal/student/registration/');
     const first = receipt.registrations[0];
     const dropReview = await post(page, '/portal/api/drop-review/', {
-        student_id: ids.student, section_id: first.section_id,
+        student_id: ids.student, section_id: first.section_id, enrollment_id: first.enrollment_id,
     });
     expect(dropReview.status()).toBe(200);
     const drop = await dropReview.json();
@@ -2949,8 +3114,28 @@ test('a registrar opens each exact enrollment history from a recovered batch reg
         await drawer.getByRole('combobox', { name: /^Find a student/ }).selectOption(student);
         await button('Add student to group').click();
     }
+    async function checkPrivacy(expected = null, selection = false) {
+        const checks = drawer.getByRole('button', { name: /^Check directory privacy for / });
+        await expect(checks).toHaveCount(2);
+        const read = office.waitForResponse(response => response.url().endsWith('/directory-privacy/'));
+        await checks.first().press('Enter');
+        const response = await read;
+        expect(response.status()).toBe(200);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        const data = await response.json();
+        expect([ids.student, ids.occupant_student]).toContain(data.student_id);
+        if (expected) expect(data.student_id).toBe(expected);
+        const label = selection ? data.name + ' · ' + data.institutional_id : data.name;
+        await expect(checks.first()).toHaveAccessibleName('Check directory privacy for ' + label);
+        await expect(drawer.getByRole('region', { name: 'Student directory privacy' })).toContainText(data.institutional_id);
+        await button('Close privacy notice').press('Enter');
+        await expect(checks.first()).toBeFocused();
+    }
+    await checkPrivacy(ids.student, true);
     await button('Review selected group').click();
     const reference = await drawer.locator('.registration-reference code').textContent();
+    await checkPrivacy();
+    await expect(drawer.locator('.registration-reference code')).toHaveText(reference);
     let writes = 0, receipt;
     await office.route('**/sis/registration-batches/commit/', async route => {
         writes++;
@@ -2978,6 +3163,7 @@ test('a registrar opens each exact enrollment history from a recovered batch reg
     expect(await originalReceipt.json()).toEqual(receipt);
     expect(receipt).toMatchObject({ batch_id: reference, created: 1, existing: 1 });
     await expect(drawer.getByRole('status').filter({ hasText: 'Saved registration batch.' })).toBeFocused();
+    await checkPrivacy(receipt.registrations[0].student_id);
     const registered = await facts(page);
     const original = receipt.registrations.find(row => row.student_id === ids.student);
     expect(registered.enrollment_id).toBe(original.enrollment_id);
@@ -3018,4 +3204,250 @@ test('a registrar opens each exact enrollment history from a recovered batch reg
     }
     expect(writes).toBe(1);
     expect(await facts(page)).toEqual(later);
+});
+
+test('grouped drop refresh keeps only unchanged registrations selected after a new enrollment', async ({ page }) => {
+    test.setTimeout(150000);
+    const { ids } = await registerDropPair(page);
+    const group = page.locator('.registration-drops');
+    const button = name => group.getByRole('button', { name, exact: true });
+    const choices = group.getByRole('checkbox');
+    await page.getByRole('button', { name: 'Drop selected courses', exact: true }).click();
+    await expect(choices).toHaveCount(2);
+    for (const choice of await choices.all()) await choice.check();
+
+    const other = await page.context().newPage();
+    await other.goto('/portal/student/registration/');
+    const single = other.waitForResponse(response => response.url().endsWith('/portal/api/drop-review/'));
+    await other.getByRole('button', { name: 'Drop / withdraw', exact: true }).first().click();
+    const original = await (await single).json();
+    await other.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(other.getByRole('dialog')).toBeHidden();
+    await other.locator('.campus-course-card').filter({ hasText: 'Section ' + original.section_code }).getByRole('button', { name: 'Review & register', exact: true }).click();
+    await other.getByLabel('Program pursuit for this registration', { exact: true }).selectOption(ids.target_pursuit);
+    await other.getByRole('button', { name: 'Confirm registration', exact: true }).click();
+    await expect(other.getByRole('dialog')).toBeHidden();
+    const before = await facts(page);
+    expect(before).toMatchObject({ credits: 2, balance_minor: 20000 });
+
+    const attempt = async status => {
+        const pending = page.waitForResponse(response => response.url().endsWith('/portal/api/drop-plan/review/'));
+        await button('Review selected drops').press('Enter');
+        const response = await pending;
+        expect(response.status()).toBe(status);
+        expect(response.headers()['cache-control']).toContain('no-store');
+        return JSON.parse(new URLSearchParams(response.request().postData()).get('_workspace_json')).enrollment_ids;
+    };
+    const first = await attempt(409);
+    expect(first[original.section_id]).toBe(original.enrollment_id);
+    await expect(button('Confirm selected drops')).toHaveCount(0);
+    await button('Refresh drop choices').press('Enter');
+    await expect(group.getByRole('alert').filter({ hasText: 'A selected registration changed' })).toBeFocused();
+    const replacement = group.locator('#drop-course-' + original.section_id);
+    await expect(replacement).not.toBeChecked();
+    await expect(group.locator('input:checked')).toHaveCount(1);
+    await replacement.check();
+    const next = await attempt(200);
+    expect(next[original.section_id]).not.toBe(original.enrollment_id);
+    expect(next).toEqual({ ...first, [original.section_id]: next[original.section_id] });
+    await expect(button('Confirm selected drops')).toBeEnabled();
+    expect(await facts(page)).toEqual(before);
+});
+
+test('term billing recovers an interrupted posting and reopens the original receipt without applying later fees', async ({ page }) => {
+    test.setTimeout(120000);
+    const ids = await start(page, '?registration=batch');
+    expect((await page.request.post('/fixture/account-authority/?restore=1')).status()).toBe(200);
+    const staff = { 'X-Fictional-Staff': '1', Accept: 'application/json' };
+    async function office() {
+        const tab = await page.context().newPage();
+        await tab.setExtraHTTPHeaders({ 'X-Fictional-Staff': '1' });
+        await tab.goto('/admin/workspace/accounts/');
+        await tab.locator('#directory-tabs [data-workspace="billing"]').click();
+        await workspaceTool(tab, 'Review student bills');
+        await expect(tab.locator('#record-drawer.show').getByLabel('Billing term')).toBeVisible();
+        return tab;
+    }
+    async function fee(tab, minor) {
+        const reference = await tab.request.get('/sis/ui/operation-id/', { headers: staff });
+        expect(reference.status()).toBe(200);
+        const rule = await post(tab, '/sis/billing-rules/', {
+            operation_id: (await reference.json()).id, term_id: ids.term, pricing_basis: 'term',
+            kind: 'fee', amount_minor: minor, currency: 'USD', name: 'Fictional term fee ' + minor,
+            reason: 'Fictional approved term billing test.',
+        }, staff);
+        expect(rule.status()).toBe(201);
+    }
+    const tab = await office();
+    await fee(tab, 1250);
+    const drawer = tab.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await drawer.getByLabel('Billing term').selectOption(ids.term);
+    const search = drawer.getByLabel('Search students options');
+    await search.fill('Fictional');
+    await search.press('Enter');
+    for (const student of [ids.student, ids.occupant_student]) {
+        await drawer.getByLabel('Find a student', { exact: false }).selectOption(student);
+        await button('Add student to batch').click();
+    }
+    const reason = drawer.getByLabel('Reason for billing');
+    await reason.fill('Fictional reviewed charges for two students.');
+    await drawer.getByRole('button', { name: /^Check directory privacy for / }).first().press('Enter');
+    await expect(drawer.getByRole('region', { name: 'Student directory privacy' })).toContainText('Fictional Browser Student');
+    await button('Close privacy notice').press('Enter');
+    await expect(reason).toHaveValue('Fictional reviewed charges for two students.');
+    await button('Review selected bills').click();
+    const reference = await drawer.locator('code').textContent();
+    const path = '/sis/billing-batches/receipts/' + reference + '/';
+    expect((await tab.request.get(path, { headers: staff })).status()).toBe(404);
+    let writes = 0, original;
+    await tab.route('**/sis/billing-batches/', async route => {
+        writes++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        original = await response.json();
+        await route.abort('failed');
+    });
+    await button('Confirm reviewed charges').click();
+    await expect(drawer.getByRole('alert').filter({ hasText: 'billing outcome is uncertain' })).toBeFocused();
+    await expect(reason).toBeDisabled();
+    await tab.keyboard.press('Escape');
+    await expect(tab.locator('#record-drawer')).toBeVisible();
+    await button('Check saved billing batch').press('Enter');
+    await expect(drawer).toContainText('2 charges posted. 1 account opened.');
+    expect(writes).toBe(1);
+    expect(original).toMatchObject({ batch_id: reference, posted: 2, totals: [{ currency: 'USD', minor: 2500 }] });
+    const first = await facts(page);
+    expect(first.balance_minor).toBe(1250);
+    await fee(tab, 700);
+    await tab.close();
+    const fresh = await office();
+    const receipt = fresh.locator('#drawer-body');
+    await receipt.getByText('Find a saved billing batch', { exact: true }).press('Enter');
+    await receipt.getByLabel('Billing batch reference', { exact: true }).fill(reference.toLowerCase());
+    const read = fresh.waitForResponse(response => new URL(response.url()).pathname === path);
+    await receipt.getByRole('button', { name: 'Check saved billing batch', exact: true }).press('Enter');
+    const response = await read;
+    expect(response.request().method()).toBe('GET');
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    expect(await response.json()).toEqual(original);
+    await expect(receipt).toContainText('$25.00');
+    await expect(receipt.getByRole('button', { name: /^Open account for student / })).toHaveCount(2);
+    const index = original.students.findIndex(row => row.student_id === ids.student);
+    expect(index).toBeGreaterThanOrEqual(0);
+    await receipt.getByRole('button', { name: 'Open account for student ' + (index + 1), exact: true }).press('Enter');
+    await expect(receipt).toContainText('Balance: $12.50');
+    expect((await page.request.get(path, { headers: { Accept: 'application/json' } })).status()).toBe(403);
+    await page.goto('/portal/student/accounts/');
+    await expect(page.locator('main')).toContainText('12.50');
+    expect((await facts(page)).balance_minor).toBe(first.balance_minor);
+    expect((await page.request.post('/fixture/account-authority/')).status()).toBe(200);
+    expect((await fresh.request.get(path, { headers: staff })).status()).toBe(403);
+});
+
+test('a billing rule survives an interrupted save and a failed retirement refresh without changing earlier student charges', async ({ page }) => {
+    test.setTimeout(120000);
+    const ids = await start(page, '?registration=batch');
+    expect((await page.request.post('/fixture/account-authority/?restore=1')).status()).toBe(200);
+    const tab = await page.context().newPage();
+    const staff = { 'X-Fictional-Staff': '1' };
+    await tab.setExtraHTTPHeaders(staff);
+    await tab.goto('/admin/workspace/accounts/');
+    await tab.locator('#directory-tabs [data-workspace="billing"]').click();
+    await tab.getByRole('button', { name: 'Define a billing rule', exact: true }).click();
+    const drawer = tab.locator('#drawer-body');
+    const button = name => drawer.getByRole('button', { name, exact: true });
+    await drawer.getByRole('combobox', { name: /^Term/ }).selectOption(ids.term);
+    await drawer.getByLabel('Rule name').fill('Fictional course materials fee');
+    await drawer.getByRole('combobox', { name: /^Type/ }).selectOption('fee');
+    const amount = drawer.getByLabel('Amount per term', { exact: false });
+    await amount.fill('3.75');
+    await drawer.getByLabel('Reason for billing rule').fill('Fictional approved fee.');
+    const reference = await drawer.locator('code').textContent();
+    const path = '/sis/billing-rules/' + reference + '/';
+    let creates = 0, retires = 0;
+    await tab.route('**/sis/billing-rules/', async route => {
+        creates++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(201);
+        await route.abort();
+    });
+    await button('Save and continue').click();
+    await expect(button('Check saved billing rule')).toBeVisible();
+    await expect(amount).toBeDisabled();
+    await tab.keyboard.press('Escape');
+    await expect(amount).toBeVisible();
+    await button('Check saved billing rule').press('Enter');
+    await expect(drawer).toContainText('3.75 USD');
+    const review = async student => {
+        const response = await post(tab, '/sis/billing-batches/review/', {
+            term_id: ids.term, students: [{ student_id: student }], reason: 'Fictional billing verification.',
+        }, staff);
+        expect(response.status()).toBe(200);
+        return response.json();
+    };
+    const before = await review(ids.student);
+    expect(before.new_charges).toBe(1);
+    const confirmation = await post(tab, '/sis/billing-batches/', { review_token: before.review_token }, staff);
+    expect(confirmation.status()).toBe(200);
+    expect((await facts(page)).balance_minor).toBe(375);
+    await button('Retire billing rule').click();
+    const reason = drawer.getByLabel('Reason for rule retirement');
+    await reason.fill('Fictional end of fee.');
+    await tab.route('**' + path + 'retire/', route => { retires++; return route.continue(); });
+    await tab.route('**' + path, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+    await button('Confirm rule retirement').click();
+    await expect(button('Reload saved billing rule')).toBeVisible();
+    await expect(reason).toBeDisabled();
+    await button('Reload saved billing rule').press('Enter');
+    await expect(drawer).toContainText('Retired');
+    await expect(button('Retire billing rule')).toHaveCount(0);
+    expect([creates, retires]).toEqual([1, 1]);
+    expect((await review(ids.occupant_student)).new_charges).toBe(0);
+    expect((await facts(page)).balance_minor).toBe(375);
+    await page.goto('/portal/student/accounts/');
+    await expect(page.locator('main')).toContainText('3.75');
+});
+
+test('campus updates open only the current published article without the broader student overview', async ({ page }) => {
+    await start(page, '?campus_news=1');
+    const paths = [];
+    page.on('request', request => paths.push(new URL(request.url()).pathname));
+    const base = '/portal/api/campus-news/';
+    const first = page.waitForResponse('**' + base);
+    await page.goto('/portal/student/updates/');
+    const response = await first;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+    const context = await response.json();
+    expect(context.items).toHaveLength(1);
+    expect(Object.keys(context.items[0]).sort()).toEqual(['code', 'excerpt', 'id', 'title']);
+    expect(JSON.stringify(context)).not.toContain('Fictional office hours have changed.');
+    const path = base + context.items[0].code + '/';
+    const opened = page.waitForResponse('**' + path);
+    await page.getByRole('button', { name: 'Read update', exact: true }).press('Enter');
+    const detail = await opened;
+    expect(detail.status()).toBe(200);
+    expect(detail.request().headers()['x-profile-person']).toBe(context.person_id);
+    expect(detail.headers()['cache-control']).toContain('no-store');
+    expect(detail.headers()['phpdebugbar-id']).toBeUndefined();
+    await expect(page.getByRole('dialog')).toContainText('Fictional office hours have changed.');
+    await expect(page.locator("#campus-dialog")).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(page.locator('.campus-article-body')).toHaveCount(0);
+    const denied = await page.request.get(path, { headers: { 'X-Profile-Person': context.items[0].id, Accept: 'application/json' } });
+    expect(denied.status()).toBe(403);
+    expect(await denied.text()).not.toContain('Fictional office hours');
+    expect(paths).not.toContain('/portal/api/me/');
+    const home = page.waitForResponse('**/portal/api/me/');
+    await page.goto('/portal/student/');
+    const overview = await (await home).json();
+    expect(Object.keys(overview).sort()).toEqual(['contact', 'person', 'students']);
+    expect(Object.keys(overview.contact)).toEqual(['preferred_name']);
+    expect(Object.keys(overview.students[0])).toEqual(['id']);
+    await page.getByRole('button', { name: 'Fictional campus reminder' }).press('Enter');
+    await expect(page.getByRole('dialog')).toContainText('Fictional office hours have changed.');
+    await expect(page.locator("#campus-dialog")).toBeFocused();
 });

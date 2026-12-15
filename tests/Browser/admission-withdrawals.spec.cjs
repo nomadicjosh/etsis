@@ -25,7 +25,7 @@ for (const staff of [false, true]) {
                 if (method === 'POST') window.withdrawalWrites.push({ url, body });
                 if (url.endsWith('/review/')) return { action: body.action, reason: body.reason, request: staff ? item : null, review_token: 'fictional-private-review' };
                 if (url.endsWith('/commit/')) return { status: staff ? 'approved' : 'pending', application_status: staff ? 'withdrawn' : 'submitted' };
-                return { items: staff ? [item] : [], next: null, policy: { mode: 'request', revision: 0 }, application_status: 'submitted', has_pending: staff, pending_id: staff ? item.id : null };
+                return { application_id: 'fictional-application', items: staff ? [item] : [], next: null, policy: { mode: 'request', revision: 0 }, application_status: 'submitted', has_pending: staff, pending_id: staff ? item.id : null };
             } }).mount(document.getElementById('requests'), 'fictional-application', { staff, canResolve: staff });
         }, staff);
         await page.getByRole('button', { name: 'Withdrawal', exact: true }).press('Enter');

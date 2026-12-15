@@ -123,6 +123,27 @@ Use the existing-Person procedures when the canonical row survives and only the
 identifier or owner link is missing. For a conflicting claim or a surviving orphaned
 identifier row, preserve the evidence for authorized identity reconciliation.
 
+#### Worked example for a missing student identity
+
+A registrar cannot find Morgan Example, a fictional student whose original account survives. Both the Person and identifier rows are missing. The authorized operator obtains the original Person ULID from verified evidence, replaces `PERSON_ULID` in each command below and keeps the details in a restricted incident record.
+
+1. Run the inspection above. For this case expect `missing_projection` with exit code 3. Stop on `ready` or an unexpected result. A competing account or identifier claim requires identity review.
+2. Preserve a matched backup and the original evidence. Rehearse in isolation. Enter a [stable maintenance window](maintenance-mode.md#a-stable-maintenance-window), drain writers and repeat the inspection before applying an approved repair.
+3. If the same verified gap remains, restore only that Person. Expect `restored` with exit code 0.
+
+   ```sh
+   php codex sis:projections:person-profile --person=PERSON_ULID --component=person --json --apply
+   ```
+
+4. If the response is lost, inspect again. A `maintenance_required`, `not_verified`, `unsupported_projection`, `limited` or `changed` response requires investigation before proceeding. Never clear another Person’s identifier to force a repair.
+5. Repeat the read-only inspection. Expect `ready` with exit code 0.
+
+   ```sh
+   php codex sis:projections:person-profile --person=PERSON_ULID --component=person --json
+   ```
+
+6. Verify that institutional ID and internal Person ULID resolve to the same identity with the original owner, names, directory restriction and identifier version. The storage key of the rebuilt identifier row may differ. Verify affected companion views and the original student workflow before releasing writers. Record the outcome privately.
+
 ### Restore both Person routes together
 
 When an existing Person has lost both the account-owner link and the institutional
@@ -279,7 +300,7 @@ Use [grade-change approval policy recovery](academic-credit-history.md#restore-t
 | Missing institutional credit | [Posted credit](academic-credit-history.md#restore-a-missing-posted-institutional-credit), [active ungraded credit](academic-credit-history.md#restore-a-missing-ungraded-institutional-credit), or [late withdrawal with an unknown grade](academic-credit-history.md#restore-a-missing-withdrawn-credit-with-an-unknown-grade) |
 | Awarded-course, posting term, ownership or CEU view | [Awarded course](academic-credit-history.md#restore-an-institutional-awarded-course-view), [posting term](academic-completion-dates.md#restore-a-recorded-institutional-posting-term), [pursuit attribution](student-academic-work.md#restore-institutional-coursework-pursuit-attribution), or [earned CEU view](earned-ceu-records.md#restore-a-recorded-earned-ceu-view) |
 
-Working gradebook scores and calculation drafts use the [matched backup restore procedure](encrypted-backups.md#restore-and-qualify-an-isolated-copy). On the isolated copy, compare the section’s working assignments, scores, calculation setup, and latest verified posted grades before approving the recovered copy. Pre-journal policy settings also require the institution’s backup and change records.
+Working gradebook scores, attendance and calculation drafts require a [separate comparison before cutover](encrypted-backups.md#verify-working-marks-before-cutover). On the isolated copy, compare the section’s working assignments, scores, calculation setup, and latest verified posted grades before approving the recovered copy. Pre-journal policy settings also require the institution’s backup and change records.
 
 The combined isolated PostgreSQL run passed **18 tests with 312 assertions**. The approval-policy case covered a pre-journal revision, read-only inspection, refusal on a missing earlier receipt, repair of a changed or missing settings row, and rollback of policy publication when its required audit failed. The focused local suite passed **36 tests with 305 assertions**.
 

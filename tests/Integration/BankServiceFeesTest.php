@@ -189,6 +189,22 @@ final class BankServiceFeesTest extends TestCase
         self::assertSame($refunds, $state['refunds']);
         self::assertSame(-500, $state['net_minor']);
         self::assertSame(3000, $s->feeLedger()->load($f->fee)->due());
+        $history = $s->fees()->timeline($f->fee, 'owner')['items'];
+        $decisions = array_column($history, null, 'action');
+        self::assertArrayHasKey('capture_reserve', $decisions);
+        self::assertSame(-500, $decisions['bank_return']['net_minor']);
+        self::assertSame(2000, $decisions['refund']['net_minor']);
+        foreach (['bank_return', 'refund'] as $action) {
+            self::assertSame($decisions['payment']['version'], $decisions[$action]['payment_version']);
+            self::assertNull($decisions[$action]['reason']);
+            self::assertArrayNotHasKey('payment_id', $decisions[$action]);
+        }
+        self::assertSame([
+            'fee_id' => $f->fee->value,
+            'payment' => $decisions['payment'],
+            'refund_minor' => 500,
+            'bank_return_minor' => 2500,
+        ], $s->fees()->timeline($f->fee, 'owner', paymentVersion: $decisions['payment']['version']));
         $this->expectException(ValidationException::class);
         $s->fees()->review($f->fee, 'refund', ['payment_id' => $payment->value,
             'minor' => 1, 'reference' => 'Fictional duplicate refund'], 'Fictional refused additional refund.');

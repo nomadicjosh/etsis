@@ -111,7 +111,8 @@ final readonly class GroupAllocationEvaluator
                     }
                 }
             }
-            if (($e["min_gpa_milli"] ?? ($d["min_gpa_milli"] ?? 0)) > 0) {
+            $averageMinimum = $e["min_gpa_milli"] ?? $d["min_gpa_milli"] ?? 0;
+            if ($averageMinimum > 0) {
                 $issues["group_average_gpa_unsupported"] = true;
             }
             $labels[$id] = [
@@ -124,6 +125,7 @@ final readonly class GroupAllocationEvaluator
                 "required_credits_milli" => $e["min_credits_milli"],
                 "required_courses" => $e["min_courses"] ?? 0,
                 "minimum_grade_points_milli" => $e["min_course_grade_points_milli"] ?? null,
+                ...($averageMinimum > 0 ? ["minimum_average_gpa_milli" => $averageMinimum] : []),
                 ...(($d['work_eligibility']['max_age_months_at_pursuit_start'] ?? null) !== null
                     || ($d['work_eligibility']['completed_since_pursuit_start'] ?? false))
                     ? ['work_eligibility_context' => new GroupWorkEligibility($d['work_eligibility'])
@@ -377,7 +379,10 @@ final readonly class GroupAllocationEvaluator
                     $labels[$id]['coverage'] = $coverage;
                 }
                 if ($outcome === "infeasible") {
-                    $competition = $this->gaps->competition($problem);
+                    $competition = $this->gaps->competition(
+                        $problem,
+                        reproduceFourGroupLimit: $effective['reproduce_four_group_limit'] ?? false,
+                    );
                 }
                 foreach ($planned->placements as $placement) {
                     $key =

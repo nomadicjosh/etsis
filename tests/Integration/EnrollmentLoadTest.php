@@ -265,6 +265,14 @@ final class EnrollmentLoadTest extends TestCase
         self::assertSame("FULL", $result["classification"]["code"]);
         self::assertSame("Computing", $result["items"][0]["course_title"]);
         self::assertFalse($result["official"]);
+        self::assertSame($student->id->value, $result['student_id']);
+        self::assertSame($pursuit->value, $result['pursuit_id']);
+        self::assertSame($s->clock->now()->format('Y-m-d'), $result['reviewed_on']);
+        $s->clock->time = $s->clock->time->modify('+1 year');
+        $later = $s->enrollmentLoad()->review($student->id, $pursuit, $s->term, 'staff');
+        self::assertSame('past', $later['term_timing']);
+        self::assertSame($s->clock->now()->format('Y-m-d'), $later['reviewed_on']);
+        self::assertSame($result['credits_milli'], $later['credits_milli']);
         self::assertSame($before, $s->sql->rows("sis_history_events"));
     }
 

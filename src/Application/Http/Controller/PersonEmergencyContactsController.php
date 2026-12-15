@@ -23,15 +23,17 @@ final readonly class PersonEmergencyContactsController
         private StudentAccess $access,
     ) {
     }
-    public function mine(): ResponseInterface
+    public function mine(ServerRequest $request): ResponseInterface
     {
         $person = $this->people->findByUser($this->access->authenticatedUserId())
         ?? throw new AccessDeniedException('The account needs its person record.');
-        return new JsonResponse($this->service->view($person->id));
+        $expected = FormInput::profileOwner($request) ?? $person->id;
+        return new JsonResponse($this->service->view($expected));
     }
     public function saveMine(ServerRequest $request): ResponseInterface
     {
-        $this->service->save($this->contacts($request), FormInput::from($request)->integer('version'));
+        $form = FormInput::from($request);
+        $this->service->save($this->contacts($request), $form->integer('version'), $form->id('person_id'));
         return new JsonResponse(['status' => 'saved']);
     }
     public function staff(string $id): ResponseInterface

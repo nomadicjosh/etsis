@@ -28,6 +28,47 @@ final class WithdrawalCreditPolicyTest extends TestCase
         return new DropWindows([['through' => null, 'grade_code' => 'W', 'credit_basis_points' => $rate]]);
     }
 
+    public function testReceiptForRemovingInheritedCreditStillRequiresFinanceAfterParentChanges(): void
+    {
+        $s = $this->fixture();
+        $section = $s->section()->id;
+        $parent = $s->publishDropPolicy($s->term, -1, $this->windows(5000));
+        $review = $s->dropPolicies->review(
+            $s->term,
+            -1,
+            $this->windows(0),
+            'Fictional override of a credit period.',
+            $section,
+            '2026-08-15'
+        );
+        $accepted = $s->dropPolicies->commit($s->term, $review['review_token'], $section);
+        self::assertSame($review['publication_id'], $accepted['publication_id']);
+        $s->publishDropPolicy($s->term, 0, $this->windows(0));
+        $s->clock->time = $s->clock->time->modify('+1 day');
+        $events = $s->sql->rows('sis_history_events');
+        $s->access->staff = false;
+        foreach ([[$parent, null], [$accepted, $section]] as [$publication, $scope]) {
+            $read = fn(): array => $s->dropPolicies->receipt(
+                $s->term,
+                new EntityId($publication['publication_id']),
+                $scope
+            );
+            $s->access->grants = ['sis:catalog:manage'];
+            try {
+                $read();
+                self::fail('A financial publication was recovered without current finance authority.');
+            } catch (AccessDeniedException) {
+                $s->access->grants[] = 'sis:finance:post';
+            }
+            $receipt = $read();
+            self::assertSame(0, $receipt['version']);
+            self::assertSame($publication['publication_id'], $receipt['publication_id']);
+            self::assertSame($scope === null ? 5000 : 0, $receipt['definition']['windows'][0]['credit_basis_points']);
+            self::assertCount(3, $receipt);
+        }
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+    }
+
     public function testCatalogDutyAloneCannotCreateRemoveOrOverrideAnInheritedFinancialSchedule(): void
     {
         foreach (['create', 'remove', 'section'] as $case) {

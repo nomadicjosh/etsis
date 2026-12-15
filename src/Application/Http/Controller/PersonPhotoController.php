@@ -27,11 +27,11 @@ final readonly class PersonPhotoController
     ) {
     }
 
-    public function view(?string $id = null): ResponseInterface
+    public function view(ServerRequest $request, ?string $id = null): ResponseInterface
     {
         return new JsonResponse(
             $this->photos->view(
-                $id === null ? null : new EntityId($id),
+                $id === null ? FormInput::profileOwner($request) : new EntityId($id),
                 $id !== null,
             ),
         );
@@ -71,7 +71,7 @@ final readonly class PersonPhotoController
         : ["", ""];
         return new JsonResponse(
             $this->photos->review(
-                $id === null ? null : new EntityId($id),
+                $id === null ? FormInput::profileOwner($request) : new EntityId($id),
                 $id !== null,
                 $form->integer("version", 0),
                 $source,
@@ -83,6 +83,17 @@ final readonly class PersonPhotoController
         );
     }
 
+    public function receipt(#[\SensitiveParameter] ServerRequest $request, ?string $id = null): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        return new JsonResponse(['receipt' => $this->photos->receipt(
+            $id === null ? FormInput::profileOwner($request) : new EntityId($id),
+            $id !== null,
+            $form->id('draft_id'),
+            $form->has('review_token') ? $form->text('review_token', 8192) : null,
+        )]);
+    }
+
     public function confirm(
         #[\SensitiveParameter] ServerRequest $request,
         ?string $id = null,
@@ -90,7 +101,7 @@ final readonly class PersonPhotoController
         $form = FormInput::from($request);
         return new JsonResponse(
             $this->photos->confirm(
-                $id === null ? null : new EntityId($id),
+                $id === null ? FormInput::profileOwner($request) : new EntityId($id),
                 $id !== null,
                 $form->id("draft_id"),
                 $form->text("review_token", 8192),
@@ -99,11 +110,12 @@ final readonly class PersonPhotoController
     }
 
     public function content(
+        ServerRequest $request,
         ?string $id = null,
         ?string $draft = null,
     ): ResponseInterface {
         $bytes = $this->photos->content(
-            $id === null ? null : new EntityId($id),
+            $id === null ? FormInput::profileOwner($request) : new EntityId($id),
             $id !== null,
             $draft === null ? null : new EntityId($draft),
         );
@@ -127,7 +139,7 @@ final readonly class PersonPhotoController
         ?string $id = null,
     ): ResponseInterface {
         $this->photos->discard(
-            $id === null ? null : new EntityId($id),
+            $id === null ? FormInput::profileOwner($request) : new EntityId($id),
             $id !== null,
             FormInput::from($request)->id("draft_id"),
         );

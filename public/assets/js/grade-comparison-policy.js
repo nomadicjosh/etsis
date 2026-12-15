@@ -60,6 +60,53 @@ window.createGradeComparisonPolicy = function (ui) {
                 else s.announce(L.read_failed, true);
             } finally { if (s.current(turn)) retry.disabled = false; }
         }
+        const reference = value => node('p', { class: 'text-break' }, L.reference + ' · ' + value);
+        const readReceipt = publication_id => request(base + 'receipt/', 'POST', { publication_id });
+        const validReceipt = (data, ref) => data?.status === 'published' && data.publication_id === ref
+            && sourceValid(data) && data.version > 0;
+        function resume() {
+            edit();
+            document.getElementById('find-comparison-policy')?.focus();
+        }
+        function lookup() {
+            const turn = s.next();
+            if (turn === null || !s.live()) return;
+            const input = node('input', { id: 'comparison-publication', type: 'text', class: 'form-control',
+                maxlength: 26, autocomplete: 'off', spellcheck: 'false', required: true });
+            const submit = node('button', { type: 'submit', class: 'btn btn-primary mt-2' }, L.check);
+            const form = node('form', { class: 'record-form-section' },
+                node('label', { class: 'form-label', for: input.id }, L.reference), input, submit);
+            const leave = () => actions(action(turn, L.resume, resume), action(turn, L.back, back));
+            s.root.replaceChildren(heading(L.find), s.status, form, leave());
+            s.announce('');
+            input.focus();
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                if (!s.current(turn) || submit.disabled || input.disabled) return;
+                const ref = input.value.trim().toUpperCase();
+                if (!id(ref)) { s.announce(L.reference_invalid, true); return; }
+                input.value = ref;
+                input.disabled = true;
+                s.announce(L.checking);
+                task(async () => {
+                    try {
+                        const result = await readReceipt(ref);
+                        if (!s.current(turn)) return;
+                        if (!validReceipt(result, ref)) { s.deny(); return; }
+                        const title = heading(L.published);
+                        s.root.replaceChildren(title, s.status, reference(ref),
+                            node('p', {}, L.receipt.replace('{version}', result.version)), describe(result.rules),
+                            action(turn, L.find, lookup), leave());
+                        s.announce('');
+                        title.focus();
+                    } catch (error) {
+                        if (!s.current(turn)) return;
+                        if ([401, 403].includes(error.status)) s.deny();
+                        else s.announce(L.missing, true);
+                    } finally { input.disabled = false; }
+                }, submit);
+            });
+        }
         function edit(message = '') {
             const turn = s.next(); if (turn === null || !s.live() || !source || !draft) return;
             const form = node('form', { class: 'record-form-section' });
@@ -90,8 +137,10 @@ window.createGradeComparisonPolicy = function (ui) {
                 if (!rules(desired) || !normalized || [...normalized].length > 1000 || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(normalized)) { s.announce(L.invalid, true); return; }
                 task(() => review({ rules: desired, version: source.version, reason: normalized }), submit);
             });
+            const find = action(turn, L.find, lookup);
+            find.id = 'find-comparison-policy';
             s.root.replaceChildren(heading(L.title), s.status, node('p', {}, sourceLabel()), describe(source.rules), guidance(), form,
-                actions(...(accepted ? [action(turn, L.show_receipt, receipt)] : []), action(turn, L.back, back)));
+                actions(find, ...(accepted ? [action(turn, L.show_receipt, receipt)] : []), action(turn, L.back, back)));
             s.announce(message);
         }
         function review(input) {
@@ -101,17 +150,23 @@ window.createGradeComparisonPolicy = function (ui) {
                     && plan.reason === input.reason && id(plan.publication_id) && typeof plan.review_token === 'string'
                     && plan.review_token.length > 0 && plan.review_token.length <= 8192,
                 present: plan => [heading(L.review), node('p', {}, sourceLabel()), describe(before.rules), heading(L.proposed), describe(plan.rules),
+                    reference(plan.publication_id), node('p', { class: 'form-text' }, L.reference_help),
                     node('p', { class: 'text-break', style: 'white-space: pre-wrap' }, plan.reason), guidance(), node('p', { class: 'form-text' }, L.expiry)],
                 command: plan => Object.fromEntries(['publication_id', 'version', 'rules', 'reason', 'review_token'].map(key => [key, plan[key]])),
                 label: L.publish, returns: [[L.revise, () => edit()], [L.refresh_source, () => load(true)]],
                 submit: original => request(base + 'publish/', 'POST', original),
+                checkLabel: L.check, checkingLabel: L.checking, checkFailed: L.missing,
+                checkReceipt: async original => {
+                    const result = await readReceipt(original.publication_id);
+                    return validReceipt(result, original.publication_id) && same(result.rules, original.rules) ? result : null;
+                },
                 validReceipt: (result, original) => result && result.status === 'published' && result.publication_id === original.publication_id && result.version === original.version + 1,
                 done: result => { accepted = { receipt: structuredClone(result), rules: structuredClone(input.rules) }; draft = null; reason = ''; receipt(); },
             });
         }
         function receipt() {
             const turn = s.next(); if (turn === null || !s.live() || !accepted) return;
-            s.root.replaceChildren(heading(L.published), s.status, node('p', {}, L.receipt.replace('{version}', accepted.receipt.version)),
+            s.root.replaceChildren(heading(L.published), s.status, reference(accepted.receipt.publication_id), node('p', {}, L.receipt.replace('{version}', accepted.receipt.version)),
                 describe(accepted.rules), guidance(), actions(action(turn, L.current, () => load(false)), action(turn, L.back, back)));
             s.announce('');
         }

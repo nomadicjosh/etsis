@@ -191,3 +191,33 @@ test('term search bounds manual pages and permits a new search without losing th
     await expect.poll(() => reads).toBe(51); await expect(page.getByLabel('Academic term', { exact: true })).toHaveValue(state.term.id);
     await expect(state.root).toContainText('MATH.101.26FA.A');
 });
+
+for (const fault of ['missing continuation', 'incorrect flag', 'shifted boundary', 'missing time zone']) {
+    test(`timetable clears an overnight class and its download on ${fault}`, async ({ page }) => {
+        const state = await start(page);
+        await expect(state.root).toContainText('MATH.101');
+        const view = state.makeView({ term_id: state.term.id });
+        const [first, second] = view.days;
+        view.items[0].ends_at = '2026-08-11T00:30:00-07:00';
+        first.items[0].continues_after = true;
+        second.items.push({ id: view.items[0].id, overlap_count: 0, continues_before: true, continues_after: false });
+        second.counts.published = 1;
+        await page.route('**/portal/api/timetable/view/', route => route.fulfill({ json: view }));
+        const refresh = page.getByRole('button', { name: 'View timetable', exact: true });
+        await refresh.click();
+        await expect(state.root).toContainText('Continues into the next day');
+        await state.root.locator('.academic-timetable-day').nth(1).click();
+        await expect(state.root).toContainText('Continues from an earlier day');
+        if (fault === 'missing continuation') {
+            second.items = [];
+            second.counts.published = 0;
+        } else if (fault === 'incorrect flag') second.items[0].continues_before = false;
+        else if (fault === 'shifted boundary') first.ends_at = second.starts_at = '2026-08-11T00:10:00-07:00';
+        else view.items[0].starts_at = '2026-08-10T10:00:00';
+        await refresh.click();
+        await expect(unavailable(page)).toBeFocused();
+        await expect(state.root).not.toContainText('MATH.101');
+        await expect(state.root.getByRole('button', { name: 'Download class calendar (.ics)' })).toHaveCount(0);
+        expect(state.errors).toEqual([]);
+    });
+}

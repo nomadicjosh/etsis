@@ -25,7 +25,7 @@ final class AdmissionAnswerFollowUpTest extends TestCase
         $s = $f->sis;
         $owner = $f->owner();
         $page = $owner->listing($f->application, true);
-        self::assertSame(['program', 'entry_term', 'answers'], $page['areas']);
+        self::assertSame(['program', 'entry_term', 'checklist', 'documents', 'answers'], $page['areas']);
         $before = $f->facts();
         $id = new EntityId($page['new_id']);
         $receipt = $owner->request($f->application, $id, 'answers', 'Please clarify my statement.', 0);
@@ -104,7 +104,10 @@ final class AdmissionAnswerFollowUpTest extends TestCase
     {
         $f = $this->fixture(false);
         $owner = $f->owner();
-        self::assertSame(['program', 'entry_term'], $owner->listing($f->application, true)['areas']);
+        self::assertSame(
+            ['program', 'entry_term', 'checklist', 'documents'],
+            $owner->listing($f->application, true)['areas'],
+        );
         $before = $f->facts();
         try {
             $owner->request($f->application, EntityId::generate(), 'answers', 'No form exists.', 0);

@@ -33,7 +33,9 @@ return [
     'more' => trans('More sections'),
     'none' => trans('No prerequisite exception'),
     'approved' => trans('Approved until {expiry}'),
-    'inactive' => trans('No longer applicable'),
+    'inactive_approval' => trans(
+        'The recorded approval no longer applies to registration. It lists an expiry of {expiry}.'
+    ),
     'expiry' => trans('Expires at'),
     'reason' => trans('Reason'),
     'date_help' => trans(

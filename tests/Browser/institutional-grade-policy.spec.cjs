@@ -111,3 +111,25 @@ test('pending publication locks native close and workspace navigation until the 
     await expect(button(page,'Revise policy')).toBeDisabled();gate.release();await expect(body(page)).toContainText('Original publication: version 1');
     expect(f.calls.filter(c=>c.path.endsWith('/publish/'))).toHaveLength(1);
 });
+
+for (const issue of ['different reference', 'invalid rules', 'lost permission']) {
+    test('saved comparison policy lookup clears private details after ' + issue, async ({ page }) => {
+        const f = await fixture(page);
+        await fill(page, 'Fictional unfinished change');
+        const saved = f.publish(exact);
+        await page.route('**/grade-comparison-policy/receipt/', route => issue === 'lost permission'
+            ? route.fulfill({ status: 403, json: {} })
+            : route.fulfill({ json: { ...saved, status: 'published',
+                ...(issue === 'different reference' ? { publication_id: '0'.repeat(25) + '9' }
+                    : { rules: { ...exact, rounding: 'half_up' } }) } }));
+        await button(page, 'Find a saved comparison policy').click();
+        await page.getByLabel('Comparison publication reference').fill(saved.publication_id);
+        await button(page, 'Check saved comparison policy').click();
+        await expect(button(page, 'Return to policy draft')).toHaveCount(0);
+        await expect(body(page)).not.toContainText('Fictional unfinished change');
+        await expect(body(page)).not.toContainText('Original publication: version');
+        await expect(body(page)).not.toContainText(saved.publication_id);
+        expect(f.calls.some(call => call.path.endsWith('/publish/'))).toBe(false);
+        expect(f.errors).toEqual([]);
+    });
+}

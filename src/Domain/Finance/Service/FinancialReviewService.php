@@ -24,6 +24,8 @@ use Domain\Shared\ValueObject\EntityId;
 use Domain\Student\Repository\HiatusRepository;
 use Domain\Student\StudentHiatus;
 
+use function Codefy\Framework\Helpers\trans;
+
 final readonly class FinancialReviewService
 {
     public function __construct(
@@ -92,6 +94,7 @@ final readonly class FinancialReviewService
             "items" => array_map(
                 static fn(array $r): array => [
                     "id" => $r["id"],
+                    "student_id" => $r["student_id"],
                     "status" => $r["status"],
                     "given_name" => $r["given_name"],
                     "family_name" => $r["family_name"],
@@ -150,26 +153,7 @@ final readonly class FinancialReviewService
     ): array {
         $actor = $this->staff(accounts: $postings !== []);
         $references = $this->references($postings);
-        if ($references !== [] && $action !== "complete") {
-            throw new ValidationException([
-                ["field" => "postings", "message" => "Posting references belong to a completed review outcome."],
-            ]);
-        }
-        $note = trim($reason);
-        if (
-            !mb_check_encoding($note, "UTF-8") ||
-            $note === "" ||
-            mb_strlen($note) > 10000 ||
-            preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $note)
-        ) {
-            throw new ValidationException([
-                ["field" => "note", "message" => "Enter a finance note of up to 10,000 characters."],
-            ]);
-        }
-        $request = ["version" => $version, "action" => $action, "note" => $note];
-        if ($references !== []) {
-            $request["postings"] = array_map(static fn(PostingReference $p): array => $p->values(), $references);
-        }
+        $request = $this->decisionRequest($version, $action, $reason, $references);
         return $this->transactions->run(function () use (
             $id,
             $operation,
@@ -185,6 +169,7 @@ final readonly class FinancialReviewService
             if ($previous !== null) {
                 $data = $this->payload($previous);
                 if (
+                    ($data["result"]["id"] ?? null) !== $id->value ||
                     $previous["review_id"] !== $id->value ||
                     $previous["actor_id"] !== $actor->value ||
                     $data["request"] !== $request
@@ -226,13 +211,73 @@ final readonly class FinancialReviewService
         });
     }
 
+    /** @param list<PostingReference> $postings
+     * @return array<string, mixed>
+     */
+    public function receipt(
+        EntityId $id,
+        EntityId $operation,
+        int $version,
+        string $action,
+        #[\SensitiveParameter] string $reason,
+        array $postings = [],
+    ): array {
+        $actor = $this->staff(accounts: $postings !== []);
+        $request = $this->decisionRequest($version, $action, $reason, $this->references($postings));
+        return $this->transactions->run(function () use ($id, $operation, $actor, $request): array {
+            $row = $this->reviews->action($operation);
+            if (($row['review_id'] ?? null) !== $id->value || ($row['actor_id'] ?? null) !== $actor->value) {
+                throw new RecordNotFoundException(trans('No matching finance review change was found.'));
+            }
+            $data = $this->payload($row);
+            if (($data['result']['id'] ?? null) !== $id->value || ($data['request'] ?? null) !== $request) {
+                throw new ConcurrentModificationException(trans('The saved finance change differs from this request.'));
+            }
+            $this->audit->record($actor, 'finance.review_receipt_read', $operation);
+            $this->staff($actor, isset($request['postings']));
+            return $data['result'];
+        });
+    }
+
+    /** @param list<PostingReference> $references
+     * @return array<string, mixed>
+     */
+    private function decisionRequest(
+        int $version,
+        string $action,
+        #[\SensitiveParameter] string $reason,
+        array $references,
+    ): array {
+        if ($references !== [] && $action !== "complete") {
+            throw new ValidationException([
+                ["field" => "postings", "message" => "Posting references belong to a completed review outcome."],
+            ]);
+        }
+        $note = trim($reason);
+        if (
+            !mb_check_encoding($note, "UTF-8") ||
+            $note === "" ||
+            mb_strlen($note) > 10000 ||
+            preg_match('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', $note)
+        ) {
+            throw new ValidationException([
+                ["field" => "note", "message" => "Enter a finance note of up to 10,000 characters."],
+            ]);
+        }
+        $request = ["version" => $version, "action" => $action, "note" => $note];
+        if ($references !== []) {
+            $request["postings"] = array_map(static fn(PostingReference $p): array => $p->values(), $references);
+        }
+        return $request;
+    }
+
     /** @return array<string, mixed> */
     public function history(EntityId $id, ?EntityId $after = null): array
     {
         $actor = $this->staff();
         return $this->transactions->run(function () use ($id, $after, $actor): array {
             $readAccounts = $this->canReadAccounts($actor);
-            $this->reviews->get($id);
+            $review = $this->reviews->get($id);
             $rows = $this->reviews->history($id, $after);
             $more = count($rows) > 50;
             $rows = array_slice($rows, 0, 50);
@@ -252,7 +297,12 @@ final readonly class FinancialReviewService
             }
             $this->audit->record($actor, "finance.review_history_read", $id);
             $this->staff($actor, $readAccounts);
-            return ["items" => $items, "next_after" => $more ? $rows[49]["id"] : null];
+            return [
+                "review_id" => $review->id->value,
+                "student_id" => $review->student->value,
+                "items" => $items,
+                "next_after" => $more ? $rows[49]["id"] : null,
+            ];
         });
     }
 
@@ -269,7 +319,12 @@ final readonly class FinancialReviewService
             $rows = array_slice($rows, 0, 25);
             $this->audit->record($actor, "finance.review_accounts_read", $id);
             $this->staff($actor, true);
-            return ["items" => $rows, "next_after" => $more ? $rows[24]["id"] : null];
+            return [
+                "review_id" => $review->id->value,
+                "student_id" => $review->student->value,
+                "items" => $rows,
+                "next_after" => $more ? $rows[24]["id"] : null,
+            ];
         });
     }
 

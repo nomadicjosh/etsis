@@ -97,6 +97,7 @@ async function fixture(page, options = {}) {
             };
         else if (path === `/sis/applications/${application}/documents/`)
             result = {
+                application_id: application, channel: 'staff',
                 enabled: false,
                 can_retain: true,
                 upload_id: id(22),

@@ -4,6 +4,8 @@ Photos belong to the canonical person. The same photo appears in that person's w
 
 Staff open **People → person → Manage profile photo**, or use **More → Profile photo**. Owners use **Personal information → Profile photo** in the portal or the photo section of **My profile**. Workspace drawers retain **Back to record**.
 
+The application and student portal bind photo requests to the person on the open page. If a different account signs in, the server refuses the earlier page's photo reads and changes. The browser loads saved images and previews privately and releases temporary image URLs after decoding. Closing a drawer or losing access clears the preview.
+
 ## Enable private photo handling
 
 Photo changes start disabled. Install the optional `fileinfo` and `imagick` PHP extensions; ZIP imports also need `zip`. Build the browser assets with `npm ci` and `npm run build:assets`. The cropper is the pinned MIT-licensed Cropper.js package; its code and license are served locally, without a CDN.
@@ -33,6 +35,18 @@ For the stated upload limits, configure the web PHP interpreter and front-end se
 **Use camera** requests video only after a deliberate click. Capture a frame and crop it like an upload. **Stop camera**, capturing, hiding the page, leaving the drawer and page exit stop the acquired tracks. Declined camera permission leaves the file chooser available. Camera capture is a source of an image, not an identity-verification decision.
 
 If another change makes a confirmation stale, **Reload current photo** keeps the local crop and reason while updating the selected record. Review again before confirming. Lost access clears private images and controls. **Discard photo draft** removes the unaccepted working artifact; page exit clears local buffers, while interrupted server drafts expire after twenty minutes. No image, reason or proof is saved in browser storage.
+
+## Respond to a photo request
+
+Staff can request a photo review under **People → Contact information → Profile update requests**. Owners can open **Profile photo requests** on the signed-in application page or use **Personal information → Requested updates**. Choose **Open profile photo**. Keep images out of request messages. Use the private editor for any change. If editing is unavailable, explain the correction needed in the reply.
+
+Staff can check the photo from the request without leaving the resolution draft. The separate photo management permission still applies. Closing the request leaves the selected photo unchanged.
+
+## Recover a photo confirmation
+
+Keep the **Photo change reference** shown at review. If the connection fails during confirmation, choose **Check saved photo change**. A match reloads the current selection. If necessary, **Retry this photo confirmation** sends the same reviewed instruction. When acceptance is known and only the current photo failed to load, **Reload current photo** performs a read.
+
+After leaving the page, expand **Find my photo receipt** in the same photo editor and enter the reference. A receipt shows whether a photo was saved or removed and when. The earlier image, file name, correction reason and review proof stay private. An earlier receipt can still be checked after another change or removal. A review without confirmation has no receipt. Only the original editor with current authority can verify it through the original owner or staff channel. Bulk imports have their own activity records.
 
 ## Institution-managed photos
 

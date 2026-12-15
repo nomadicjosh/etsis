@@ -14,6 +14,12 @@ async function fixture(page,options={}){
         else if(path==='/sis/offices/people/'){phase='people';result={items:people};}
         else if(path==='/sis/offices/'){phase='offices';result={items:choices,can_administer:false,today:'2026-08-10'};}
         else if(path==='/sis/ui/operation-id/'){phase='operation';result={id:id(++counter)};}
+        else if (path === '/sis/restrictions/placement/receipt/') {
+            phase = 'receipt';
+            const original = receipts.get(data.operation_id);
+            if (!original || JSON.stringify(original) !== JSON.stringify(data)) faults.set(phase, 404);
+            result = { id: data.operation_id };
+        }
         else if(path==='/sis/restrictions/'){
             phase='save';const original=receipts.get(data.operation_id),status=faults.get(phase);
             if(original&&JSON.stringify(original)!==JSON.stringify(data)){if(!status)faults.set(phase,409);}

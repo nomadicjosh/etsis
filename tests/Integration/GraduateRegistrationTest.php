@@ -232,6 +232,25 @@ final class GraduateRegistrationTest extends TestCase
             );
         self::assertSame($r["operation_id"], $result["operation_id"]);
         self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+        $receipt = $s->graduateApprovals()->receipt(
+            $f->student,
+            $f->target->section->id,
+            $f->pursuit,
+            new EntityId($r['operation_id']),
+        );
+        self::assertSame('advisor_approve', $receipt['action']);
+        self::assertSame($r['effective_at'], $receipt['effective_at']);
+        self::assertSame($result['version'], $receipt['version']);
+        self::assertArrayNotHasKey('reason', $receipt);
+        self::assertArrayNotHasKey('actor_id', $receipt);
+        self::assertArrayNotHasKey('scope', $receipt);
+        self::assertNull($s->graduateApprovals()->receipt(
+            $f->student,
+            $f->target->section->id,
+            $f->pursuit,
+            EntityId::generate(),
+        ));
+        self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
         $fresh = $s
             ->graduateApprovals()
             ->review(

@@ -199,7 +199,7 @@ final class SectionDropPolicyTest extends TestCase
         $sis = $this->fixture();
         $student = $sis->student()->id;
         $source = $sis->section(20, 1000);
-        $sis->service->register($student, $source->id, true);
+        $enrollment = $sis->service->register($student, $source->id, true);
         $this->publish($sis, $source->id, '2026-08-20');
         $row = $sis->sql->one('sis_sections', ['id' => $source->id->value]);
         $row['id'] = EntityId::generate()->value;
@@ -209,7 +209,8 @@ final class SectionDropPolicyTest extends TestCase
         $selection = new \Domain\Registration\ValueObject\SectionChangeSelection(
             $student,
             $source->id,
-            new EntityId($row['id'])
+            new EntityId($row['id']),
+            $enrollment->id,
         );
         $review = $sis->sectionChanges()->review($selection, true);
         self::assertTrue($review['can_confirm']);

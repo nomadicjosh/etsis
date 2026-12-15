@@ -18,6 +18,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -76,19 +77,32 @@ final readonly class AdmissionProgramCorrectionService
         $route = $this->admissions->application($id);
         return $this->transactions->run(function () use ($actor, $route, $search, $after): array {
             $a = $this->lock($route, $actor);
-            $this->eligible($a);
+            $this->awaitingDecision($a);
             $submission = $this->context->submission($a->id);
-            $rows = $this->admissions->programChoices(
-                trim($search),
-                $a->programId,
-                $after,
-                sharedForm: $submission === null ? null : new EntityId($submission['form_id'])
-            );
+            $rows = $this->admissions->programChoices(trim($search), $a->programId, $after);
             $more = count($rows) > 20;
             $rows = array_slice($rows, 0, 20);
+            $programForm = $this->programForm($a);
+            foreach ($rows as &$row) {
+                $row['form_path'] = $submission === null
+                    ? 'correction'
+                    : $this->formPath(new EntityId($row['id']), $submission['form_id'], $programForm);
+            }
+            unset($row);
             $this->authorize($actor);
             return ['items' => $rows, 'next' => $more ? $rows[array_key_last($rows)]['id'] : null];
         });
+    }
+
+    private function formPath(EntityId $target, string $source, bool $programForm): string
+    {
+        try {
+            $selected = $this->forms->active($target);
+        } catch (RecordNotFoundException) {
+            return 'no_form';
+        }
+
+        return !$programForm && $selected->id->value === $source ? 'correction' : 'new_application';
     }
 
     public function review(EntityId $id, EntityId $target, #[\SensitiveParameter] string $reason): array
@@ -213,7 +227,7 @@ final readonly class AdmissionProgramCorrectionService
             }
             try {
                 $selected = $this->forms->active($target);
-            } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            } catch (RecordNotFoundException) {
                 throw new ValidationException([['field' => 'target_program',
                     'message' => 'Choose a program using the same active shared application form.']]);
             }
@@ -230,16 +244,21 @@ final readonly class AdmissionProgramCorrectionService
 
     private function eligible(AdmissionApplication $a): void
     {
+        $this->awaitingDecision($a);
+        if ($this->programForm($a)) {
+            throw new ValidationException([['field' => 'form',
+                'message' => 'A program-specific form requires a new application for the target program.']]);
+        }
+    }
+
+    private function awaitingDecision(AdmissionApplication $a): void
+    {
         if (
             $a->status !== ApplicationStatus::Submitted || $this->withdrawals->pending($a->id) !== null
             || $this->answers->pending($a->id) !== null
         ) {
             throw new ValidationException([['field' => 'application',
                 'message' => 'Resolve pending requests on an application awaiting a decision.']]);
-        }
-        if ($this->programForm($a)) {
-            throw new ValidationException([['field' => 'form',
-                'message' => 'A program-specific form requires a new application for the target program.']]);
         }
     }
 

@@ -5,6 +5,15 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Graduate decision reference'),
+    'receipt_find' => trans('Find graduate decision receipt'),
+    'receipt_title' => trans('Original graduate decision'),
+    'receipt_check' => trans('Check saved graduate decision'),
+    'receipt_help' => trans('Save this reference to check the decision later for this pursuit and section.'),
+    'receipt_reading' => trans('Checking the recorded graduate decision…'),
+    'receipt_missing' => trans('The graduate decision could not be confirmed. Check the reference or try again.'),
+    'receipt_effective' => trans('Effective date and time'),
+    'receipt_history' => trans('Later decisions can change eligibility. Refresh eligibility for the current result.'),
     'Current graduate-course eligibility' => trans('Current graduate-course eligibility'),
     'Retry approval read' => trans('Retry approval read'),
     'Acknowledged decision: {reference}' => trans('Acknowledged decision: {reference}'),

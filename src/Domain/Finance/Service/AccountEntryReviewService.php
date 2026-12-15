@@ -11,6 +11,7 @@ use Domain\Communications\Service\MessageCipher;
 use Domain\Finance\Enum\EntryType;
 use Domain\Finance\Enum\AccountEntryAction;
 use Domain\Finance\Repository\AccountRepository;
+use Domain\Finance\StudentAccount;
 use Domain\Finance\ValueObject\AccountId;
 use Domain\Finance\ValueObject\Money;
 use Domain\Finance\ValueObject\PaymentDetails;
@@ -18,6 +19,7 @@ use Domain\Finance\ValueObject\RefundAllocation;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -26,6 +28,8 @@ use Domain\Shared\ValueObject\EntityId;
 use DomainException;
 use InvalidArgumentException;
 use Throwable;
+
+use function Codefy\Framework\Helpers\trans;
 
 /**
  * One review/confirmation boundary for staff postings and corrections; it performs no external settlement.
@@ -466,6 +470,51 @@ final readonly class AccountEntryReviewService
     }
 
     /** @return array<string,mixed> */
+    public function decisionReceipt(
+        AccountEntryAction $action,
+        AccountId $id,
+        ?EntityId $source,
+        #[\SensitiveParameter] string $token,
+    ): array {
+        $actor = $this->authorize();
+        $proof = $this->boundProof($action, $id, $source, $token, $actor);
+        $operation = new EntityId($proof["operation_id"]);
+        $hash = hash("sha256", $token);
+        return $this->transactions->run(function () use ($action, $id, $operation, $actor, $hash): array {
+            $account = $this->accounts->get($id, new HistoryReadBudget());
+            $this->actor($actor);
+            $accepted = $this->accepted($account, $action, $operation, $actor, $hash);
+            if ($accepted === null) {
+                throw new RecordNotFoundException(trans('No saved account decision matches this review.'));
+            }
+            $this->audit->record($actor, "account.decision_receipt_read", $operation);
+            $this->actor($actor);
+            return $accepted;
+        });
+    }
+
+    /** @return array<string,mixed>|null */
+    private function accepted(
+        StudentAccount $account,
+        AccountEntryAction $action,
+        EntityId $operation,
+        EntityId $actor,
+        string $hash,
+    ): ?array {
+        return match ($action) {
+            AccountEntryAction::Posting, AccountEntryAction::Refund => $account->postingResult(
+                $operation,
+                $actor,
+                $hash,
+            ),
+            AccountEntryAction::Correction => $account->correctionResult($operation, $actor, $hash),
+            AccountEntryAction::PaymentDetails => $account->paymentDetailsResult($operation, $actor, $hash),
+            AccountEntryAction::Reversal => $account->reversalResult($operation, $actor, $hash),
+            AccountEntryAction::ChargeCredit => $account->chargeCreditResult($operation, $actor, $hash),
+        };
+    }
+
+    /** @return array<string,mixed> */
     private function commit(
         AccountEntryAction $action,
         AccountId $id,
@@ -473,13 +522,7 @@ final readonly class AccountEntryReviewService
         #[\SensitiveParameter] string $token,
     ): array {
         $actor = $this->authorize();
-        $proof = $this->proof($token, $actor, $action);
-        if (
-            $proof["account_id"] !== (string) $id ||
-            ($proof["source_operation_id"] ?? null) !== $source?->value
-        ) {
-            throw new AccessDeniedException("This review belongs to another account entry.");
-        }
+        $proof = $this->boundProof($action, $id, $source, $token, $actor);
         $operation = new EntityId($proof["operation_id"]);
         $hash = hash("sha256", $token);
         return $this->transactions->run(function () use (
@@ -493,17 +536,7 @@ final readonly class AccountEntryReviewService
         ): array {
             $account = $this->accounts->get($id, new HistoryReadBudget());
             $this->actor($actor);
-            $accepted = match ($action) {
-                AccountEntryAction::Posting, AccountEntryAction::Refund => $account->postingResult(
-                    $operation,
-                    $actor,
-                    $hash,
-                ),
-                AccountEntryAction::Correction => $account->correctionResult($operation, $actor, $hash),
-                AccountEntryAction::PaymentDetails => $account->paymentDetailsResult($operation, $actor, $hash),
-                AccountEntryAction::Reversal => $account->reversalResult($operation, $actor, $hash),
-                AccountEntryAction::ChargeCredit => $account->chargeCreditResult($operation, $actor, $hash),
-            };
+            $accepted = $this->accepted($account, $action, $operation, $actor, $hash);
             if ($accepted !== null) {
                 return $accepted;
             }
@@ -571,6 +604,24 @@ final readonly class AccountEntryReviewService
             $this->fresh($proof);
             return $result;
         });
+    }
+
+    /** @return EntryProof */
+    private function boundProof(
+        AccountEntryAction $action,
+        AccountId $id,
+        ?EntityId $source,
+        #[\SensitiveParameter] string $token,
+        EntityId $actor,
+    ): array {
+        $proof = $this->proof($token, $actor, $action);
+        if (
+            $proof["account_id"] !== (string) $id ||
+            ($proof["source_operation_id"] ?? null) !== $source?->value
+        ) {
+            throw new AccessDeniedException("This review belongs to another account entry.");
+        }
+        return $proof;
     }
 
     private function authorize(): EntityId

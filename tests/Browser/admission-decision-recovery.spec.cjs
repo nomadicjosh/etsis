@@ -2,6 +2,7 @@ const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const path = require('node:path');
 const recovery = require('./admission-recovery-setup.cjs');
+const labels = require('./support/admission-labels.cjs');
 
 async function fixture(page, kind, staff, mode) {
     await page.setContent('<!doctype html><html lang="en"><head><title>Fictional admissions recovery</title></head><body><main><h1>Fictional application</h1></main><dialog aria-label="Private admissions task"><div id="task"></div></dialog></body></html>');
@@ -9,6 +10,7 @@ async function fixture(page, kind, staff, mode) {
     await page.addStyleTag({ path: path.resolve(staff ? 'public/assets/css/workspace.css' : 'public/themes/campus-harbor/public/css/theme.css') });
     await page.evaluate(() => document.querySelector('dialog').showModal());
     await recovery(page);
+    await labels(page, kind === 'offers' ? 'admission-offer-labels' : 'admission-withdrawal-labels');
     await page.addScriptTag({ path: path.resolve(`public/assets/js/admission-${kind}.js`) });
     await page.evaluate(({ kind, staff, mode }) => {
         const node = (tag, attributes = {}, ...children) => {
@@ -43,9 +45,10 @@ async function fixture(page, kind, staff, mode) {
                 state.readFailed = true; throw Object.assign(new Error('Fictional private refresh detail.'), { status: 503 });
             }
             if (state.applied && mode === 'deny_read') throw Object.assign(new Error('Fictional denied current read.'), { status: 403 });
-            if (kind === 'offers') return { offer: staff && !state.applied ? null : { ...offer, status: !staff && state.applied ? 'accepted' : 'pending' },
+            if (kind === 'offers') return { application_id: 'fictional-application', channel: staff ? 'staff' : 'owner',
+                offer: staff && !state.applied ? null : { ...offer, status: !staff && state.applied ? 'accepted' : 'pending' },
                 application_status: 'accepted', response_open: !staff && !state.applied };
-            return { items: staff || state.applied ? [{ ...item, status: staff && state.applied ? 'approved' : 'pending' }] : [], next: null,
+            return { application_id: 'fictional-application', items: staff || state.applied ? [{ ...item, status: staff && state.applied ? 'approved' : 'pending' }] : [], next: null,
                 policy: { mode: 'request' }, application_status: staff && state.applied ? 'withdrawn' : 'submitted',
                 has_pending: staff ? !state.applied : state.applied, pending_id: staff && !state.applied ? item.id : null };
         };

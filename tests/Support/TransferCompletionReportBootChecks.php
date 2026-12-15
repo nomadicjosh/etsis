@@ -54,7 +54,7 @@ $dateReport = \Domain\Shared\ValueObject\EntityId::generate()->value;
 $dateSaved = $teachingPost('/sis/report-studio/save/', ['report_id' => $dateReport,
     'operation_id' => $dateReport, 'version' => -1, 'name' => 'Fictional transfer chronology',
     'definition' => $dateDefinition]);
-$dateCsv = $teachingPost('/sis/report-studio/' . $dateReport . '/export/', ['offset' => 0]);
+$dateCsv = $exportStudioPage($dateReport);
 if (
     $dateSaved->getStatusCode() !== 201 || $dateCsv->getStatusCode() !== 200 ||
     !str_contains((string) $dateCsv->getBody(), '2026-06-12') ||

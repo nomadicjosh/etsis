@@ -9,8 +9,8 @@ const definition = () => ({ bill_id: id(2), account_id: id(6), currency: 'USD', 
 async function fixture(page) {
     const state = { calls: [], errors: [], review: null, status: 'pending', active: false, stale: false, denied: false,
         faults:{},gates:{},alter:{},proofs:new Map(),accepted:new Map(),template:structuredClone(template),version:0 };
-    const detail = () => ({ bill_id: id(2), account_id: id(6), version: state.active ? 1 : 0, currency: state.currency || 'USD', student_label: 'Fictional Student',
-        term_label: 'Fictional August', today: '2026-08-10', has_retained_template: state.active, request: { request_id: id(7), version: 1,
+    const detail = () => ({ student_id: id(71), term_id: id(72), bill_id: id(2), account_id: state.accountId ?? id(6), version: state.active ? 1 : 0, currency: state.currency || 'USD', student_label: 'Fictional Student',
+        term_label: 'Fictional August', today: '2026-08-10', has_retained_template: state.active, request: { request_id: state.requestId ?? id(7), version: 1,
             status: state.status, installment_count: 3, first_due_on: '2026-08-31', note: 'Fictional note <script>', decision_note: '' },
         plan: state.active ? { status: state.cancelled ? 'cancelled' : 'active', name: template.definition.name, scheduled_minor: 30000, current_minor: 30000,
             outside_plan_minor: 0, unscheduled_minor: 0, installments: installments.map(i => ({ ...i, covered_minor: 0, outstanding_minor: i.minor, status: 'upcoming' })),
@@ -29,14 +29,15 @@ async function fixture(page) {
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/tuition/plans/requests/') {
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access changed.' } });
-            result.items = state.status === 'pending' ? [{ bill_id: id(2), student_label: 'Fictional Student', term_label: 'Fictional August', installment_count: 3, first_due_on: '2026-08-31' }] : [];
+            result.after = url.searchParams.get('after');
+            result.items = state.status === 'pending' ? [{ account_id: id(6), request_id: id(7), student_id: id(71), term_id: id(72), currency: state.currency || 'USD', bill_id: id(2), student_label: 'Fictional Student', term_label: 'Fictional August', installment_count: 3, first_due_on: '2026-08-31' }] : [];
         } else if (path === `/sis/tuition/plans/bills/${id(2)}/`) result = detail();
         else if (path.endsWith('/quote/')) result = { version: state.version, definition: {...definition(),currency:state.currency || 'USD'} };
         else if (path === '/sis/tuition/plans/templates/') result.items = [state.template];
         else if (path === `/sis/tuition/plans/templates/${id(3)}/`) result = state.template;
         else if (path === `/sis/tuition/plans/assignment/${id(9)}/`) result = { schedule_id:id(9),label: 'Fictional tuition', record: state.assignment || null };
         else if (path === '/sis/tuition/schedules/') result.items = [{ id: id(9), definition: { name: 'Fictional tuition', currency: 'USD' } }];
-        else if (path === `/sis/tuition/invoices/${id(5)}/`) result = { id: id(5), bill_id: id(2), reference: 'INV-FICTIONAL', recipient: { name: 'Fictional Student' }, term_label: 'Fictional August', currency: 'USD',
+        else if (path === `/sis/tuition/invoices/${id(5)}/`) result = { id: id(5), bill_id: id(2), student_id: id(71), term_id: id(72), reference: 'INV-FICTIONAL', recipient: { name: 'Fictional Student' }, term_label: 'Fictional August', currency: 'USD',
             issued_at: '2026-08-10T12:00:00Z', due_on: '2026-08-31', total_minor: 30000, lines: [{ name: 'Fictional tuition', minor: 30000 }] };
         else if (path.includes('/tuition/plans/') && /\/(review|cancel|decline)\/$/.test(path)) {
             state.review = { path, data }; if (state.hold) await state.hold;

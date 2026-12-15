@@ -94,7 +94,12 @@ final class PersonIdentityTest extends TestCase
         $finance = $f->finance();
         $events = $f->sql->rows('sis_history_events');
         $enrollment = $f->sql->rows('sis_enrollments');
-        $person = $service->updateInstitutionalId($student->personId, '00009001', 0);
+        $person = $service->updateInstitutionalId(
+            $student->personId,
+            '00009001',
+            0,
+            'Fictional ID correction.',
+        );
         self::assertSame('00009001', $service->studentProfile($student->id)->person->institutionalId->value);
         self::assertSame('00009001', $hr->employeeProfile($employee)->person->institutionalId->value);
         $account = $finance->accountProfile(new \Domain\Finance\ValueObject\AccountId($locator['id']));
@@ -118,15 +123,30 @@ final class PersonIdentityTest extends TestCase
         $first = $service->createPerson($f->user(), 'Alex', 'Example', '00000001');
         $second = $service->createPerson($f->user(), 'Jamie', 'Example', '00000002');
         try {
-            $service->updateInstitutionalId($first->id, '00000002', 0);
+            $service->updateInstitutionalId(
+                $first->id,
+                '00000002',
+                0,
+                'Fictional ID correction.',
+            );
             self::fail('A duplicate reassignment was accepted.');
         } catch (InstitutionalIdUnavailableException) {
             self::assertSame('00000001', $service->person($first->id)->institutionalId->value);
             self::assertSame('00000002', $service->person($second->id)->institutionalId->value);
         }
-        $service->updateInstitutionalId($first->id, '00000003', 0);
+        $service->updateInstitutionalId(
+            $first->id,
+            '00000003',
+            0,
+            'Fictional ID correction.',
+        );
         $this->expectException(ConcurrentModificationException::class);
-        $service->updateInstitutionalId($first->id, '00000004', 0);
+        $service->updateInstitutionalId(
+            $first->id,
+            '00000004',
+            0,
+            'Fictional ID correction.',
+        );
     }
 
     public function testOwnerCannotChangeTheirOwnIdWithoutAssignmentPermission(): void
@@ -137,7 +157,12 @@ final class PersonIdentityTest extends TestCase
         $f->access->staff = false;
         self::assertSame($person->institutionalId->value, $service->person($person->id)->institutionalId->value);
         $this->expectException(AccessDeniedException::class);
-        $service->updateInstitutionalId($person->id, '00009001', 0);
+        $service->updateInstitutionalId(
+            $person->id,
+            '00009001',
+            0,
+            'Fictional ID correction.',
+        );
     }
 
     public function testCreationPermissionAloneAllowsAutomaticButNotManualAssignment(): void
@@ -152,15 +177,69 @@ final class PersonIdentityTest extends TestCase
         $service->createPerson($f->user(), 'Jamie', 'Example', '00000123');
     }
 
-    public function testSameIdDoesNotAdvanceVersionAndBlankEditGeneratesAnId(): void
+    public function testSameIdDoesNotAdvanceVersionAndExplicitNullGeneratesAnId(): void
     {
         $f = new SisFixture();
         $service = $this->service($f);
         $person = $service->createPerson($f->user(), 'Alex', 'Example', 'STAFF-1');
-        self::assertSame(0, $service->updateInstitutionalId($person->id, ' staff-1 ', 0)->identityVersion);
-        $changed = $service->updateInstitutionalId($person->id, '  ', 0);
+        $same = $service->updateInstitutionalId($person->id, ' staff-1 ', 0, 'Fictional ID review.');
+        self::assertSame(0, $same->identityVersion);
+        $changed = $service->updateInstitutionalId(
+            $person->id,
+            null,
+            0,
+            'Fictional ID correction.',
+        );
         self::assertSame(1, $changed->identityVersion);
         self::assertMatchesRegularExpression('/^P-[A-F0-9]{12}$/D', $changed->institutionalId->value);
+    }
+
+    public function testGeneratedAndManualCorrectionsHaveDistinctPrivateReceipts(): void
+    {
+        $f = new SisFixture();
+        $service = $this->service($f);
+        $id = $service->createPerson($f->user(), 'Alex', 'Example', 'STAFF-1')->id;
+        $reason = 'Fictional verified ID correction.';
+        $generated = $service->updateInstitutionalId($id, null, 0, $reason);
+        $history = new \Infrastructure\EventSourcing\SqlHistoricalEventStore(
+            $f->sql,
+            $f->transactions,
+            $f->clock,
+            new \Infrastructure\EventSourcing\ProtectedEventCodec(
+                EventStoreFixture::config($f->connection->queryBuilder())
+            ),
+            new \Infrastructure\EventSourcing\HistoricalSchemaRegistry(),
+        );
+        $events = $history->page(new \Domain\Shared\EventSourcing\StreamReference(
+            new \Domain\Person\ValueObject\PersonProfileId($id->value),
+            'person_profile',
+        ))->events;
+        self::assertSame($reason, $events[array_key_last($events)]->context->reason);
+        $stored = json_encode($f->sql->rows('sis_history_events'), JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString($reason, $stored);
+        self::assertStringNotContainsString($generated->institutionalId->value, $stored);
+        $service->updateInstitutionalId($id, '00009002', 1, $reason);
+        $original = ['identity_version' => 0, 'institutional_id' => null, 'reason' => $reason];
+        $receipt = $service->institutionalIdReceipt($id, 1, $original);
+        self::assertSame(['person_id', 'area', 'version', 'recorded_at'], array_keys($receipt));
+        self::assertSame('institutional_id', $receipt['area']);
+        self::assertSame($receipt, $service->institutionalIdReceipt($id, 1));
+        self::assertSame(2, $service->institutionalIdReceipt($id, 2)['version']);
+        self::assertNull($service->institutionalIdReceipt($id, 1, ['reason' => 'Other'] + $original));
+        $manual = ['institutional_id' => $generated->institutionalId->value] + $original;
+        self::assertNull($service->institutionalIdReceipt($id, 1, $manual));
+        self::assertSame(
+            $generated->institutionalId->value,
+            $service->updateInstitutionalId($id, null, 0, $reason)->institutionalId->value
+        );
+        $person = $service->person($id);
+        self::assertSame('00009002', $person->institutionalId->value);
+        $ledger = $f->profileLedger();
+        self::assertNull($ledger->profileCorrection($person, $f->access->actor, $ledger->verify($person)));
+        $f->access->staff = false;
+        $f->access->grants = ['sis:person:manage'];
+        $this->expectException(AccessDeniedException::class);
+        $service->institutionalIdReceipt($id, 1);
     }
 
     public function testMigrationBackfillsExistingPeopleAndPreservesIdsOnRerun(): void
@@ -176,7 +255,12 @@ final class PersonIdentityTest extends TestCase
         $migration->up();
         $identity = $f->sql->one('sis_person_identifiers', ['person_id' => $personId->value]);
         self::assertNotSame('', $identity['institutional_id']);
-        $this->service($f)->updateInstitutionalId($personId, 'RETAIN-0001', 0);
+        $this->service($f)->updateInstitutionalId(
+            $personId,
+            'RETAIN-0001',
+            0,
+            'Fictional ID correction.',
+        );
         $assigned = $f->sql->one('sis_person_identifiers', ['person_id' => $personId->value]);
         $migration->up();
         self::assertSame($assigned, $f->sql->one('sis_person_identifiers', ['person_id' => $personId->value]));
@@ -204,7 +288,26 @@ final class PersonIdentityTest extends TestCase
         self::assertSame('00001001', $data['institutional_id']);
         $id = $data['id'];
         $edit = new \Qubus\Http\ServerRequest([], [], '/sis/persons/' . $id . '/institutional-id/', 'POST');
-        $response = $router->match($edit->withParsedBody(['institutional_id' => 'staff-2001', 'identity_version' => '0']));
+        $handler = new \Qubus\Routing\Handlers\CallableRequestHandler($router->match(...));
+        $privacy = new \Application\Http\Middleware\SisPrivacyMiddleware();
+        $before = $f->sql->rows('sis_history_events');
+        $invalidCommands = [
+            ['reason' => 'Missing ID.'],
+            ['institutional_id' => '', 'reason' => 'Blank ID.'],
+            ['institutional_id' => null],
+            ['institutional_id' => '0001', 'reason' => ' '],
+            ['institutional_id' => '0001', 'reason' => str_repeat('x', 1001)],
+        ];
+        foreach ($invalidCommands as $invalid) {
+            $refused = $privacy->process($edit->withParsedBody(['identity_version' => '0'] + $invalid), $handler);
+            self::assertSame(422, $refused->getStatusCode());
+            self::assertSame($before, $f->sql->rows('sis_history_events'));
+        }
+        $response = $router->match($edit->withParsedBody([
+            'institutional_id' => 'staff-2001',
+            'identity_version' => '0',
+            'reason' => 'Fictional ID correction.',
+        ]));
         self::assertSame(200, $response->getStatusCode());
         $edited = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
         self::assertSame('STAFF-2001', $edited['institutional_id']);
@@ -220,9 +323,12 @@ final class PersonIdentityTest extends TestCase
             true,
             flags: JSON_THROW_ON_ERROR
         )['institutional_id']);
-        $handler = new \Qubus\Routing\Handlers\CallableRequestHandler($router->match(...));
-        $denied = new \Application\Http\Middleware\SisPrivacyMiddleware()->process(
-            $edit->withParsedBody(['institutional_id' => '00009999', 'identity_version' => '1']),
+        $denied = $privacy->process(
+            $edit->withParsedBody([
+                'institutional_id' => '00009999',
+                'identity_version' => '1',
+                'reason' => 'Fictional refused correction.',
+            ]),
             $handler,
         );
         self::assertSame(403, $denied->getStatusCode());

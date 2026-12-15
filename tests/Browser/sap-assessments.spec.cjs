@@ -65,22 +65,23 @@ async function fixture(page, mode = 'student', recorded = false, extended = fals
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') result.items = [student];
         if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(8), primary_program: program, entry_term: term };
-        if (path === '/portal/api/me/') result = { person: { id: id(8), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
+        if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(8), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/sap-assessments/')) {
             const stage = path === '/portal/api/sap-assessments/' ? 'list' : 'record';
             if (mode === 'owner' && s.faults?.[stage]) return route.fulfill({ status: s.faults[stage],
                 json: { error: 'Fictional SAP read conflict.' } });
             if (s.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
             if (path.endsWith('/choices/')) {
+                if (u.searchParams.has('student_id')) result.student_id = s.swap ? id(99) : student.id;
                 result.items = u.searchParams.get('kind') === 'terms' ? [term] : u.searchParams.get('kind') === 'programs' ? [program] :
                     u.searchParams.get('kind') === 'cohorts' ? [{ id: id(17), code: '2026-2027' }] : [{ id: id(5), program_id: program.id, program, status: 'active' }];
             } else if (path.endsWith('/schedule/')) result = { ...(s.schedule || { id: schedule.id, version: 0, program, definition: null, history: [] }),
                 can_manage_policies: !s.withdrawManage };
-            else if (path.endsWith('/load-choices/')) result = { items: [{ id: id(18), as_of_date: '2026-08-10', credits_milli: 3000,
+            else if (path.endsWith('/load-choices/')) result = { scope: Object.fromEntries(u.searchParams), items: [{ id: id(18), as_of_date: '2026-08-10', credits_milli: 3000,
                 classification: { code: 'FULL', label: 'Full time' } }], next_after: null };
-            else if (path.endsWith('/policy-match/')) result = { policy, schedule: s.schedule || schedule, window: { from: '2026-01-01', through: null }, selection_hash: 'b'.repeat(64),
+            else if (path.endsWith('/policy-match/')) result = { scope: { load_id: null, ...data }, policy, schedule: s.schedule || schedule, window: { from: '2026-01-01', through: null }, selection_hash: 'b'.repeat(64),
                 ...(s.applicability ? { applicability: s.applicability } : {}) };
-            else if (path.endsWith('/coursework/')) result = evidence;
+            else if (path.endsWith('/coursework/')) result = { ...evidence, scope: { ...data, ...(s.swap ? { term_id: id(99) } : {}) } };
             else if (path.endsWith('/review/')) {
                 s.proposal = data.student_id ? studentDefinition(data) : { ...policy.definition, ...data, kind: 'policy', program };
                 if (data.record_kind === 'schedule') s.proposal = { kind: 'schedule', program, name: data.name, active: data.active,
@@ -701,5 +702,24 @@ test('refreshing an unaccepted schedule draft requires selecting the current pol
     await expect(button('Confirm program SAP schedule')).toBeEnabled();
     expect(s.schedule).toBeNull();
     expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});
+
+for (const source of ['pursuit', 'coursework']) test('SAP retires the editor after a mismatched ' + source + ' response', async ({ page }) => {
+    const s = await fixture(page, 'student', true);
+    if (source === 'pursuit') {
+        s.swap = true;
+        await page.getByRole('button', { name: 'Record SAP assessment', exact: true }).click();
+    } else {
+        await measurements(page);
+        s.swap = true;
+        await page.getByLabel('Use recorded coursework totals', { exact: true }).check();
+        await page.getByRole('button', { name: 'Calculate recorded coursework', exact: true }).click();
+    }
+    const drawer = page.locator('#drawer-body');
+    await expect(drawer.getByRole('alert').filter({ hasText: 'This SAP information is no longer available' })).toBeFocused();
+    await expect(drawer.locator('form')).toHaveCount(0);
+    await expect(drawer.getByRole('button', { name: 'Back to student record', exact: true })).toHaveCount(0);
+    expect(s.calls.some(c => c.path.endsWith('/review/') || c.path.endsWith('/confirm/'))).toBe(false);
     expect(s.errors).toEqual([]);
 });

@@ -6,6 +6,7 @@ namespace Tests\Integration;
 
 use Domain\Audit\Repository\ActorDirectory;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\Enum\AccountEntryAction;
 use Domain\Finance\Enum\EntryType;
 use Domain\Finance\Enum\PaymentMethod;
 use Domain\Finance\Service\AccountEntryHistory;
@@ -121,6 +122,10 @@ final class PaymentRefundTest extends TestCase
         self::assertSame(750, $review["remaining_payment_minor"]);
         self::assertSame(-750, $review["resulting_balance_minor"]);
         $result = $service->commitRefund($id, $payment, $review["review_token"]);
+        self::assertSame(
+            $result,
+            $service->decisionReceipt(AccountEntryAction::Refund, $id, $payment, $review["review_token"]),
+        );
         $op = new EntityId($result["operation_id"]);
         $root = $s->accounts->get($id);
         self::assertNotSame($payment->value, $op->value);

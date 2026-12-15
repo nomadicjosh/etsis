@@ -22,6 +22,45 @@ final class AdmissionChangeRequestTest extends TestCase
         return new AdmissionChangeRequestFixture();
     }
 
+    public function testChecklistAndDocumentFollowUpsAreIndependentOfEachOtherAndApplicationFacts(): void
+    {
+        $f = $this->fixture();
+        $owner = $f->owner();
+        $before = $f->facts();
+        $guidance = $f->casework();
+        self::assertArrayNotHasKey('correction_pending', $guidance->applicant($f->application));
+        $ids = [];
+        foreach (['checklist', 'documents'] as $area) {
+            $page = $owner->listing($f->application, true);
+            self::assertContains($area, $page['areas']);
+            $id = new EntityId($page['new_id']);
+            $ids[$area] = $id;
+            $revision = $page['application_revision'];
+            $owner->request($f->application, $id, $area, 'Fictional clarification.', $revision);
+            try {
+                $owner->request($f->application, EntityId::generate(), $area, 'Another question.', $revision);
+                self::fail('Duplicate pending follow-up accepted.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame($before, $f->facts());
+            }
+        }
+        $steps = $guidance->applicant($f->application);
+        self::assertTrue($steps['correction_pending']);
+        self::assertStringNotContainsString('Fictional clarification.', json_encode($steps, JSON_THROW_ON_ERROR));
+        $f->sis->access->actor = $f->manager;
+        $staff = $f->service();
+        foreach ($ids as $area => $id) {
+            $staff->finish($f->application, $id, false, 0, $revision, 'Fictional reply.');
+            $receipt = $staff->receipts($f->application, $id, false)['items'][0];
+            self::assertSame($area, $receipt['area']);
+            self::assertSame('closed', $receipt['status']);
+        }
+        $f->owner();
+        self::assertArrayNotHasKey('correction_pending', $guidance->applicant($f->application));
+        self::assertCount(2, $owner->listing($f->application, true, true)['items']);
+        self::assertSame($before, $f->facts());
+    }
+
     public function testOwnerRequestStaffReplyAndOriginalRetriesPreserveAllBusinessFacts(): void
     {
         $f = $this->fixture();
@@ -30,6 +69,7 @@ final class AdmissionChangeRequestTest extends TestCase
         $owner = $f->owner();
         $page = $owner->listing($f->application, true);
         $id = new EntityId($page["new_id"]);
+        self::assertSame(['items' => []], $owner->receipts($f->application, $id, true));
         $message = "PRIVATE intended program <script>example</script>.";
         $created = $owner->request(
             $f->application,
@@ -61,6 +101,9 @@ final class AdmissionChangeRequestTest extends TestCase
             $page["application_revision"],
             "Owner-visible resolution.",
         );
+        $staffReceipt = $staff->receipts($f->application, $id, false)['items'];
+        self::assertSame(['closed'], array_column($staffReceipt, 'status'));
+        self::assertSame(['application_id', 'request_id', 'status', 'area', 'at'], array_keys($staffReceipt[0]));
         self::assertSame("closed", $closed["status"]);
         self::assertSame(
             $closed,
@@ -75,6 +118,21 @@ final class AdmissionChangeRequestTest extends TestCase
         );
         self::assertSame([], $staff->listing($f->application, false)["items"]);
         $f->owner();
+        $expected = [
+            'action' => 'request',
+            'area' => 'program',
+            'application_revision' => $page['application_revision'],
+            'message' => $message,
+        ];
+        $receipt = $owner->receipts($f->application, $id, true);
+        self::assertSame(['requested'], array_column($receipt['items'], 'status'));
+        self::assertSame($receipt, $owner->receipts($f->application, $id, true, $expected));
+        foreach (['area' => 'answers', 'message' => 'Different', 'application_revision' => 99] as $key => $value) {
+            self::assertSame(
+                ['items' => []],
+                $owner->receipts($f->application, $id, true, [$key => $value] + $expected),
+            );
+        }
         self::assertSame(
             "Owner-visible resolution.",
             $owner->listing($f->application, true, true)["items"][0][
@@ -173,6 +231,51 @@ final class AdmissionChangeRequestTest extends TestCase
             $page["application_revision"],
         );
         self::assertCount(2, $s->sql->rows("sis_admission_change_requests"));
+    }
+
+    public function testAnAcceptedApplicantCanAskForALaterIntakeWithoutChangingTheDecision(): void
+    {
+        $f = $this->fixture();
+        $decision = $f->sis->decisionService();
+        $review = $decision->review($f->application, true, 'Fictional acceptance before an entry-term question.');
+        $decision->commit($f->application, $review['review_token']);
+        $owner = $f->owner();
+        $page = $owner->listing($f->application, true);
+        $before = $f->facts();
+        self::assertSame(['entry_term', 'offer'], $page['requestable_areas']);
+        try {
+            $owner->request(
+                $f->application,
+                EntityId::generate(),
+                'program',
+                'Fictional program request.',
+                $page['application_revision']
+            );
+            self::fail('An accepted application allowed a program correction request.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame([], $owner->listing($f->application, true)['items']);
+        }
+        $id = new EntityId($page['new_id']);
+        $request = $owner->request(
+            $f->application,
+            $id,
+            'entry_term',
+            'Fictional later intake request.',
+            $page['application_revision']
+        );
+        self::assertSame('requested', $request['status']);
+        $remaining = $owner->listing($f->application, true);
+        self::assertSame(['offer'], $remaining['requestable_areas']);
+        $offerQuestion = $owner->request(
+            $f->application,
+            new EntityId($remaining['new_id']),
+            'offer',
+            'Fictional question about the response deadline.',
+            $remaining['application_revision'],
+        );
+        self::assertSame('requested', $offerQuestion['status']);
+        self::assertSame([], $owner->listing($f->application, true)['requestable_areas']);
+        self::assertSame($before, $f->facts());
     }
 
     public function testRealProgramCorrectionRequiresFreshClosureAndOriginalReceiptsSurviveLaterDecisions(): void
@@ -502,6 +605,7 @@ final class AdmissionChangeRequestTest extends TestCase
         }
         $s->access->actor = $nextOwner;
         self::assertSame([], $service->listing($f->application, true)["items"]);
+        self::assertArrayNotHasKey('correction_pending', $f->casework()->applicant($f->application));
         $s->access->actor = $f->manager;
         self::assertTrue(
             $service->listing($f->application, false)["items"][0][

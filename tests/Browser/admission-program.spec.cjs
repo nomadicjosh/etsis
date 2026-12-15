@@ -29,7 +29,10 @@ async function fixture(page, options = {}) {
             person: { id: { value: id(2) }, givenName: 'Fictional', familyName: 'Applicant', institutionalId: { value: 'F-123' } },
             labels: { program_code: current.code, program_title: current.title, term_code: '2027/FA' },
         };
-        else if (path.endsWith('/program/choices/')) result = { items: [target], next: 'fictional-next-page' };
+        else if (path.endsWith('/program/choices/')) result = {
+            items: [{ ...target, form_path: options.specific ? 'new_application' : 'correction' }],
+            next: 'fictional-next-page',
+        };
         else if (path.endsWith('/program/review/')) {
             if (options.denied) return route.fulfill({ status: 403, json: { message: 'Fictional access loss.' } });
             result = { person: { given_name: 'Fictional', family_name: '<Applicant>', institutional_id: 'F-123' },
@@ -104,7 +107,10 @@ test('narrow enlarged-text form and review have labels, keyboard access and no o
 test('program-specific forms explain the boundary and access loss clears private drafts', async ({ page }) => {
     await fixture(page, { specific: true });
     await expect(page.locator('#drawer-body')).toContainText('program-specific form');
-    await expect(page.getByRole('button', { name: 'Find programs', exact: true })).toHaveCount(0);
+    await page.getByRole('button', { name: 'Find programs', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('A new application is required.');
+    await expect(page.getByRole('radio')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Review program correction', exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'Back to application', exact: true }).click();
     await expect(page.getByRole('heading', { name: /Fictional Applicant/ })).toBeVisible();
     await page.unroute('**/sis/**');

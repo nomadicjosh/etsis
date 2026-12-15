@@ -158,6 +158,7 @@ final readonly class RefundService
             "issued" => $this->clock->now()->getTimestamp(),
         ];
         return [
+            'operation_id' => $data['operation'],
             "definition" => $definition,
             "reason" => $reason,
             "review_token" => $this->cipher->seal(
@@ -334,6 +335,8 @@ final readonly class RefundService
             $this->scope($bill, $mode, $actor);
         }
         return [
+            "bill_id" => $bill?->value,
+            "after" => $after?->value,
             "items" => $items,
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
         ];
@@ -358,6 +361,10 @@ final readonly class RefundService
             "bill_id" => $bill->value,
             "version" => $root->playhead(),
             "status" => $case["status"],
+            ...($mode === 'staff' ? [
+                'student_id' => $root->state()['student_id'],
+                'term_id' => $root->state()['term_id'],
+            ] : []),
             "student_label" => $detail["student_label"],
             "term_label" => $detail["term_label"],
             "currency" => $case["currency"],
@@ -378,6 +385,7 @@ final readonly class RefundService
                     )
                     : [
                         'name' => $line['name'],
+                        'invoice_id' => $line['invoice_id'],
                         'minor' => $line['minor'],
                         'approved_minor' => $approved === null ? null : $approved[$line['source_id']],
                     ],
@@ -504,6 +512,44 @@ final readonly class RefundService
             );
         });
     }
+    public function decisionReceipt(EntityId $id, EntityId $operation): ?array
+    {
+        $actor = $this->staff(true);
+        return $this->transactions->run(function () use ($id, $operation, $actor): ?array {
+            [$bill, $root, $case] = $this->captured($id, 'staff');
+            $this->scope($bill, 'staff', $actor);
+            $this->same($actor, true);
+            if (($case['decision_operation_id'] ?? null) !== $operation->value) {
+                return null;
+            }
+            $evidence = $this->bills->decisionEvidence($root, $bill, $operation, $actor, $this->evidence);
+            if ($evidence === null) {
+                return null;
+            }
+            [$payload, $stored] = $evidence;
+            $details = $payload['details'];
+            if (
+                $payload['action'] !== 'refund_decided' || $details['case_id'] !== $id->value
+                || $details['enrollment_id'] !== $case['enrollment_id'] || $details['lines'] !== $case['decision']
+                || ($details['action'] === 'approve' ? 'approved' : 'declined') !== $case['status']
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->same($actor, true);
+            return [
+                'operation_id' => $operation->value,
+                'case_id' => $id->value,
+                'bill_id' => $bill->value,
+                'student_id' => $root->state()['student_id'],
+                'term_id' => $root->state()['term_id'],
+                'status' => $case['status'],
+                'currency' => $case['currency'],
+                'lines' => $case['decision'],
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+            ];
+        });
+    }
+
     private function fresh(array $p): void
     {
         $age = $this->clock->now()->getTimestamp() - $p["issued"];

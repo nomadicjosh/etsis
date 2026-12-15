@@ -81,6 +81,13 @@ Publication, standing projection, protected event and required audit share one t
 
 Use **Open this pursuit’s standing** from the notice to see the exact program pursuit, not whichever program is primary today. For an active pursuit, the view separates the period in effect on the institution’s current date from earlier and upcoming periods. A closed pursuit shows its retained periods without implying a current determination. No recorded period does not mean good standing. The view does not establish registration clearance or graduation eligibility.
 
+**Find a saved standing decision** opens the original periods for one decision on that
+pursuit. Use the reference from the standing notification or request it from the registrar.
+The original accepted dates remain available after a correction or a notice deletion.
+**Return to current academic standing** refreshes the current periods. The original view
+shows the retained standing labels and dates. Staff reasons, GPA proposal evidence and
+enrollment-load evidence stay private.
+
 The saved link shows the current verified record even after deleting the notice. **Refresh recorded standing** repeats the same private read without writing, acknowledging a notice or loading other student records. Another account cannot use it, and the view never includes staff evidence.
 
 ## Reporting
@@ -168,9 +175,13 @@ After closing the drawer or tab, open **Academic standing** for the same pursuit
 **Find saved standing decision**. Only the submitting registrar with current standing and
 student-record duties can retrieve it. Historical corrections also require the correction duty.
 The receipt identifies the accepted version and periods, including an intentionally empty result.
-It excludes the protected reason and GPA/load proposal evidence. **Read current academic standing**
-loads the current periods separately. The read adds a restricted audit entry but no standing decision,
-charge, enrollment, notification or new historical fact.
+The registrar receipt and the student's original decision view show the protected recording time
+in the reader's time zone, alongside the separately recorded effective dates. A registrar receipt
+also identifies a correction to a closed pursuit.
+Decisions made from a GPA proposal also show the accepted GPA, assessment date, policy version
+and assessment basis. For a decision that used a recorded load, the original load summary
+requires current enrollment-load duty. The reason, raw calculation evidence and course rows
+stay protected. **Read current academic standing** loads the current periods separately.
 
 ## Remaining policy work
 
@@ -232,6 +243,13 @@ Open **Students → a student → Academic standing**, then choose **Propose fro
 The calculation uses that pursuit's selected retained requirements, grading publications, repeat-GPA rules and verified academic work. It evaluates **institutional GPA under the applicable cumulative or term basis**, excluding transfer work even when an overall-GPA policy includes transfers. Failing GPA-bearing work can produce a verified zero GPA. Missing requirements, undefined GPA, incompatible grading, unverifiable history, insufficient GPA credits or replay limits cannot produce a successful partial proposal. A proposal read writes no standing or academic decision.
 
 The new period initially uses the calculation's current date. Complete its inclusive dates and retain or shorten earlier periods as appropriate; periods still cannot overlap. This is a calculation from **current recorded work**, not a reconstruction of GPA at an earlier effective date or a census calculation. A selected-term assessment uses that term’s current recorded work as described below. Effective dates remain the institution's reviewed determination.
+
+When the proposed period starts before the GPA calculation, both the editor and
+confirmation explain which date governs the GPA evidence. The saved decision and
+standing history show the effective start and calculation date together for the
+exact period that used the proposal. Later periods and corrections keep their
+own dates. The proposal read verifies that the response belongs to the selected
+student and pursuit before it adds a draft period.
 
 The editor shows the proposed label, applied policy scope with retained target code/name where applicable, GPA, GPA credits, calculation date and published policy version. Degree-progress navigation preserves the draft, reason and proposal. **Use manual review instead**, changing the proposed standing, or removing its period clears the proposal evidence from the draft and announces that change. Manual review does not claim a verified GPA proposal. Recalculating replaces the pending proposed period while keeping its entered dates and optional reference.
 

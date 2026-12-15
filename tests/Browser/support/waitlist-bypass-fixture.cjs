@@ -18,7 +18,8 @@ async function fixture(page, options = {}) {
         }] : [];
         else if (path.endsWith('/waitlist/')) result = {
             section_id: section, section_code: 'HIST.101.A', policy: { enabled: true, maximum_active: 50, ordering: 'accepted_fifo', allocation: 'oldest_may_register' },
-            waiting_count: 22, seats_remaining: 1, next_after: url.search ? null : 20,
+            after: Number(url.searchParams.get('after')), active_before_page: url.search ? 20 : 0,
+            waiting_count: 21, seats_remaining: 1, next_after: url.search ? null : 20,
             items: [{ entry_id: url.search ? entry : id(5), student_id: url.search ? student : id(6),
                 current_name: url.search ? 'Alex <script>Example</script>' : 'Jordan Example',
                 current_institutional_id: 'S-FICTIONAL', accepted_position: url.search ? 22 : 20,
@@ -28,7 +29,8 @@ async function fixture(page, options = {}) {
             ++historyReads;
             if (options.delayHistory) await options.delayHistory();
             if (options.denyHistory && historyReads > 1) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
-            result = { section_code: 'HIST.101.A', through: Number(url.searchParams.get('through') || 25),
+            result = { section_id: section, before: Number(url.searchParams.get('before')) || null,
+                section_code: 'HIST.101.A', through: Number(url.searchParams.get('through') || 25),
                 next_before: url.searchParams.has('before') ? null : 22,
                 items: [{ operation_id: id(20), entry_id: entry, student_id: student, current_name: 'Alex <script>Example</script>', current_institutional_id: 'S-FICTIONAL',
                     effective_at: '2026-11-23T12:00:00+00:00', earlier_requests: 20, reason: 'Recorded <b>institutional</b> reason',

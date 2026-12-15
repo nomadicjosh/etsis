@@ -54,9 +54,13 @@ Activation refuses to start a term bill alongside other already-recorded registr
 
 A zero line remains on the issued invoice as an explicit exclusion. Its quoted quantity is settled by that review, so the excluded or discounted amount does not silently reappear on the next invoice. A later course produces only new positive pending increments against the previously reviewed quote. An invoice containing only excluded lines creates no student account, money posting or GL journal.
 
+When a later withdrawal lowers the estimated tuition below the quotes already reviewed, the staff term bill shows the difference between those quotes. A positive difference can also appear after an invoice excluded the entire tuition charge. Use the issued invoice, withdrawal credit and account records to verify the actual financial outcome.
+
 For positive lines, confirmation commits the retained invoice, student-account charges, original income counterparts, balanced journals, invoice index and audit together. A missing/closed accounting period, stale registration/account/profile, expired review or failed required write rolls the entire new issue back. Pending charges remain available for a fresh review. An already accepted original confirmation can be retried after its twenty-minute review expiry without issuing or charging again; current authority still applies.
 
 Each invoice retains its original student name and institutional ID, reference, issue time, due date, currency, quoted amounts, actual amounts and source pricing. Opening it later shows these issued facts. Account payments, credits and refunds affect the current statement separately. Staff can open the linked account with a return to the invoice. Staff and the verified student owner can print the private invoice or save it through the browser's Print action. Issued invoices are paged and retained; there is no public invoice URL or email attachment in this workflow.
+
+In the student portal and staff workspace, an adjusted invoice line shows the retained quote beside the invoiced amount. A line issued at zero from a positive quote is marked **Excluded from this invoice**.
 
 ## Recover a billing confirmation
 
@@ -69,6 +73,11 @@ Current readers verify the selected record and relevant bill, owner scope or cur
 The [connected billing qualification](student-browser-qualification.md#pending-billing-invoice-increments-and-recovery-bundle) covers discounted/excluded charges, genuine later registrations, a separate received payment, actual discounted early-drop reversals, explicit unissued repricing, zero invoices without an account and later positive issue. Original receipts preserve the later academic/financial facts and exact issued invoice bytes. This evidence leaves retrospective assessments, institutional pricing policies, bulk issue and independent release acceptance open.
 
 ## Recover an owner bill or invoice read
+
+When returning from **Payment plan** or **Withdrawal credits**, **Back to term
+bill** loads the same bill and invoice page. Once the read succeeds, keyboard
+focus returns to the action that opened the previous view, including after
+a retry.
 
 **Retry billing read** repeats the exact term-bill directory page, invoice list page or selected invoice. Temporary errors keep the last accepted page visible but pause its actions. Retry the requested page or choose **Keep the last loaded billing view** to return to the accepted page. **Previous page**, **Next page** and **Refresh this billing view** use the same scoped, bounded reads. Going back from an invoice rereads its originating bill page and focuses the original invoice if it is still listed. Going back from the bill similarly returns to the selected term bill. These reads never issue an invoice or act on a payment plan.
 
@@ -93,3 +102,9 @@ Schedule publications, assignments, pending-registration changes and invoices us
 ## Payment plans
 
 [Payment plans and student requests](payment-plans.md) now connect issued invoice charges to reviewed installment arrangements. Schedule defaults supply a starting template; staff accepts account arrangements and owner requests. Original invoices remain unchanged, and later invoices require deliberate plan recalculation.
+
+## Recover an invoice or repricing decision
+
+Save the **Billing decision reference** displayed during review. After an interrupted confirmation, choose **Check saved billing decision**. After closing the drawer, open the same term bill and use **Find billing decision receipt**. A lookup reads the recorded decision without issuing another invoice or repricing the bill. If no receipt can be confirmed, check the reference and current bill before taking further action.
+
+An invoice receipt opens the original invoice. A repricing receipt identifies the original schedule publication even after invoicing. Only the original staff member with current student read, finance read and posting access can retrieve a receipt. Repricing also requires ledger authority.

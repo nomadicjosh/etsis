@@ -4,8 +4,24 @@ window.createWorkspaceHiatus = function (ui) {
     const { node, request, task, table, badge, buildForm, formData, flow, openDrawer } = ui;
     const active = window.privateWorkflowActive;
     const decisions = window.createAcademicDecisionControls({ node, task, active,
-        labels: ui.academicWorkLabels, onDenied: ui.invalidate });
+        labels: ui.academicWorkLabels, onDenied: body => ui.invalidate(body, { retiredTitle: ui.privacyLabels.record_unavailable }) });
     const labels = ui.recoveryLabels;
+    function scoped(value, valid) {
+        if (!valid) throw Object.assign(new Error(ui.academicWorkLabels.decision_denied), { status: 403 });
+        return value;
+    }
+    async function historyPage(student, after = null) {
+        const value = await request(`/sis/students/${student}/hiatuses/`, "POST", after ? { after } : {});
+        return scoped(value, value?.student?.id === student && Array.isArray(value.items)
+            && value.items.every(item => item?.student_id === student));
+    }
+    async function reviewFor(student, path, data, hiatus = null) {
+        const value = await request(path, "POST", data);
+        return scoped(value, value?.student?.id === student && (!hiatus || value.hiatus_id === hiatus));
+    }
+    function returnReceipt(value, hiatus, operation) {
+        return scoped(value, value?.hiatus_id === hiatus && value.operation_id === operation);
+    }
     async function savedRead(body, read, missing) {
         return decisions.guard(body, async () => {
             try { return await read(); }
@@ -47,7 +63,7 @@ window.createWorkspaceHiatus = function (ui) {
         "DISM — Dismissal",
     ];
     async function choose() {
-        const body = openDrawer("Student hiatus history", "REGISTRAR RECORDS");
+        const body = openDrawer("Student hiatus history", "REGISTRAR RECORDS", { skipPrivacy: true, record: null });
         const form = await buildForm([["student_id", "Student", "lookup", "registrationstudents"]]);
         if (!active(body)) return;
         const submit = node(
@@ -59,7 +75,7 @@ window.createWorkspaceHiatus = function (ui) {
         form.addEventListener("submit", (event) => {
             event.preventDefault();
             task(async () => {
-                if (form.reportValidity()) await page(form.elements.student_id.value);
+                if (active(body) && form.reportValidity()) await page(form.elements.student_id.value);
             }, submit);
         });
         body.append(form);
@@ -126,13 +142,13 @@ window.createWorkspaceHiatus = function (ui) {
         show(initial);
     }
     async function page(student) {
-        const pendingView = openDrawer("Student hiatus history", "RECORD REVIEW");
+        const pendingView = openDrawer("Student hiatus history", "RECORD REVIEW", { pendingPrivacy: true });
         pendingView.append(
             node("p", { role: "status", class: "form-text" }, "Loading record details…"),
         );
-        const result = await decisions.guard(pendingView, () => request(`/sis/students/${student}/hiatuses/`, "POST", {}));
+        const result = await decisions.guard(pendingView, () => historyPage(student));
         if (!active(pendingView)) return;
-        const body = openDrawer("Student hiatus history", "REGISTRAR RECORDS");
+        const body = openDrawer("Student hiatus history", "REGISTRAR RECORDS", { studentId: student });
         body.append(
             node(
                 "p",
@@ -155,10 +171,7 @@ window.createWorkspaceHiatus = function (ui) {
         await pages(
             panel,
             result,
-            (after) =>
-                request(`/sis/students/${student}/hiatuses/`, "POST", {
-                    after,
-                }),
+            after => historyPage(student, after),
             (rows) =>
                 rows.length
                     ? grid(
@@ -177,7 +190,7 @@ window.createWorkspaceHiatus = function (ui) {
         );
     }
     async function create(student, draft = {}) {
-        const body = openDrawer("Record a student hiatus", "DETAILS → REVIEW → CONFIRM");
+        const body = openDrawer("Record a student hiatus", "DETAILS → REVIEW → CONFIRM", { studentId: student });
         const fields = [
             ["code", "Hiatus type", "choice", choices],
             ["starts_on", "Effective start date", "date"],
@@ -215,8 +228,8 @@ window.createWorkspaceHiatus = function (ui) {
                     delete data.deactivate;
                 }
                 const submitted = JSON.stringify(formData(form, fields));
-                const reviewed = await decisions.guard(body, () => request(
-                    `/sis/students/${student}/hiatus-workflow/review/`, "POST", data,
+                const reviewed = await decisions.guard(body, () => reviewFor(
+                    student, `/sis/students/${student}/hiatus-workflow/review/`, data,
                 ));
                 if (!active(body) || !active(form)) return;
                 if (submitted !== JSON.stringify(formData(form, fields))) {
@@ -239,7 +252,7 @@ window.createWorkspaceHiatus = function (ui) {
         );
     }
     async function plan(student, draft, reviewed) {
-        const body = openDrawer("Review student hiatus plan", "DETAILS → REVIEW → CONFIRM");
+        const body = openDrawer("Review student hiatus plan", "DETAILS → REVIEW → CONFIRM", { studentId: student });
         const eligible = new Set(
             reviewed.courses.filter((course) => course.eligible).map((course) => course.section_id),
         );
@@ -382,7 +395,10 @@ window.createWorkspaceHiatus = function (ui) {
                     review_token: reviewed.review_token, section_ids: [...selected], deactivate: activity.checked };
                 return request(`/sis/students/${student}/hiatus-workflow/commit/`, "POST", original);
             },
-            saved: async result => { completed(student, result); await ui.refreshDirectory(); },
+            saved: async result => {
+                completed(student, scoped(result, result?.id === reviewed.operation_id));
+                await ui.refreshDirectory();
+            },
         });
         body.append(button(labels.check_case, async () => {
             await savedRead(body, () => request(`/sis/students/${student}/hiatuses/${reviewed.operation_id}/`), labels.case_missing);
@@ -391,7 +407,7 @@ window.createWorkspaceHiatus = function (ui) {
     }
 
     function completed(student, result) {
-        const body = openDrawer("Hiatus plan completed", "STUDENT RECORDS UPDATED");
+        const body = openDrawer("Hiatus plan completed", "STUDENT RECORDS UPDATED", { studentId: student });
         body.append(
             node(
                 "p",
@@ -408,7 +424,7 @@ window.createWorkspaceHiatus = function (ui) {
         );
     }
     async function returnDetails(student, value, draft = {}) {
-        const body = openDrawer("Return from hiatus / readmission", "DETAILS → REVIEW → CONFIRM");
+        const body = openDrawer("Return from hiatus / readmission", "DETAILS → REVIEW → CONFIRM", { studentId: student });
         const fields = [
             ["return_on", "Return effective date", "date"],
             ["note", "Reason for return decision", "textarea"],
@@ -427,8 +443,8 @@ window.createWorkspaceHiatus = function (ui) {
                 if (!form.reportValidity()) return;
                 const data = { ...draft, ...formData(form, fields) };
                 const submitted = JSON.stringify(formData(form, fields));
-                const review = await decisions.guard(body, () => request(
-                    `/sis/students/${student}/hiatuses/${value.id}/return/review/`, "POST", data,
+                const review = await decisions.guard(body, () => reviewFor(
+                    student, `/sis/students/${student}/hiatuses/${value.id}/return/review/`, data, value.id,
                 ));
                 if (!active(body) || !active(form)) return;
                 if (submitted !== JSON.stringify(formData(form, fields))) {
@@ -447,7 +463,7 @@ window.createWorkspaceHiatus = function (ui) {
         );
     }
     function returnPlan(student, value, draft, review) {
-        const body = openDrawer("Review return / readmission plan", "DETAILS → REVIEW → CONFIRM");
+        const body = openDrawer("Review return / readmission plan", "DETAILS → REVIEW → CONFIRM", { studentId: student });
         const activity = node("input", {
             type: "checkbox",
             id: "return-reactivate",
@@ -522,17 +538,21 @@ window.createWorkspaceHiatus = function (ui) {
                     review_token: review.review_token, reactivate: activity.checked };
                 return request(`/sis/students/${student}/hiatuses/${value.id}/return/commit/`, "POST", original);
             },
-            saved: async saved => { returnCompleted(student, value.id, saved); await ui.refreshDirectory(); },
+            saved: async saved => {
+                returnCompleted(student, value.id, returnReceipt(saved, value.id, review.operation_id));
+                await ui.refreshDirectory();
+            },
         });
         body.append(button(labels.check_return, async () => {
             const saved = await savedRead(body,
-                () => request(`/sis/students/${student}/hiatuses/${value.id}/returns/${review.operation_id}/`), labels.return_missing);
+                async () => returnReceipt(await request(`/sis/students/${student}/hiatuses/${value.id}/returns/${review.operation_id}/`),
+                    value.id, review.operation_id), labels.return_missing);
             if (active(body)) returnCompleted(student, value.id, saved);
         }));
     }
 
     function returnCompleted(student, hiatus, saved) {
-        const body = openDrawer("Return decision recorded", "REGISTRAR RECORDS UPDATED");
+        const body = openDrawer("Return decision recorded", "REGISTRAR RECORDS UPDATED", { studentId: student });
         const result = saved.result;
         body.append(
             node(
@@ -550,13 +570,16 @@ window.createWorkspaceHiatus = function (ui) {
         );
     }
     async function record(student, id) {
-        const pendingView = openDrawer("Student hiatus", "RECORD REVIEW");
+        const pendingView = openDrawer("Student hiatus", "RECORD REVIEW", { pendingPrivacy: true });
         pendingView.append(
             node("p", { role: "status", class: "form-text" }, "Loading record details…"),
         );
-        const value = await decisions.guard(pendingView, () => request(`/sis/students/${student}/hiatuses/${id}/`));
+        const value = await decisions.guard(pendingView, async () => {
+            const item = await request(`/sis/students/${student}/hiatuses/${id}/`);
+            return scoped(item, item?.id === id && item.student_id === student);
+        });
         if (!active(pendingView)) return;
-        const body = openDrawer(value.label, "STUDENT HIATUS");
+        const body = openDrawer(value.label, "STUDENT HIATUS", { studentId: student });
         body.append(
             button("Back to hiatus history", () => page(student), "btn-link"),
             node("p", {}, `${value.starts_on} through ${value.ends_on || "open-ended"}`),
@@ -622,8 +645,8 @@ window.createWorkspaceHiatus = function (ui) {
         if (value.return_operation_id)
             body.append(
                 button(labels.view_return, async () => {
-                    const saved = await decisions.guard(body, () => request(
-                        `/sis/students/${student}/hiatuses/${id}/returns/${value.return_operation_id}/`));
+                    const saved = await decisions.guard(body, async () => returnReceipt(await request(
+                        `/sis/students/${student}/hiatuses/${id}/returns/${value.return_operation_id}/`), id, value.return_operation_id));
                     if (active(body)) returnCompleted(student, id, saved);
                 }),
             );
@@ -641,7 +664,7 @@ window.createWorkspaceHiatus = function (ui) {
                     "div",
                     { class: "inline-actions" },
                     button("Set or correct end date", async () => {
-                        const operation = await request("/sis/ui/operation-id/");
+                        const operation = await decisions.guard(body, () => request("/sis/ui/operation-id/"));
                         if (!active(body)) return;
                         const form = await flow(
                             "Save hiatus end date",
@@ -658,13 +681,14 @@ window.createWorkspaceHiatus = function (ui) {
                             () => record(student, id),
                             { ends_on: value.ends_on || "" },
                             "The previous date and your reason remain in the encrypted amendment history. A changed end date must not overlap another non-voided record of this type.",
+                            { studentId: student },
                         );
                         form.elements.ends_on.min = value.starts_on;
                     }),
                     button(
                         "Void this record",
                         async () => {
-                            const operation = await request("/sis/ui/operation-id/");
+                            const operation = await decisions.guard(body, () => request("/sis/ui/operation-id/"));
                             if (!active(body)) return;
                             await flow(
                                 "Confirm hiatus void",
@@ -678,6 +702,7 @@ window.createWorkspaceHiatus = function (ui) {
                                 () => record(student, id),
                                 {},
                                 "Keep this record and its comments as history, marked voided. Create a new record for corrected details. Voiding history does not restore course enrollments or reactivate the student. Review any course, activity or financial corrections separately.",
+                                { studentId: student },
                             );
                         },
                         "btn-outline-danger",

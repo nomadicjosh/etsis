@@ -1,6 +1,12 @@
 'use strict';
+const { calendarDays } = require('../support/calendar-days.cjs');
 const { expect } = require('@playwright/test');
 const id = n => String(n).padStart(26, '0');
+const pacific = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', timeZoneName: 'longOffset' });
+function midnight(date) {
+    const offset = pacific.formatToParts(new Date(date + 'T07:00:00Z')).find(part => part.type === 'timeZoneName');
+    return date + 'T00:00:00' + offset.value.slice(3);
+}
 async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps = false, online = false, beforeNavigate = null } = {}) {
     const state = { calls: [], shellCalls: [], errors: [], delay: false, release: null, exportMode: 'success', exportArrive: null, exportRelease: null };
     const term = { id: id(1), code: '26/FA', starts_on: '2026-08-03', ends_on: '2026-12-18' };
@@ -32,22 +38,22 @@ async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps 
             const code = date.toISOString().slice(0, 10);
             const daily = code === '2026-08-10' ? items : [];
             const tomorrow = new Date(date); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-            return { date: code, starts_at: `${code}T00:00:00-07:00`, ends_at: `${tomorrow.toISOString().slice(0, 10)}T00:00:00-07:00`,
+            return { date: code, starts_at: midnight(code), ends_at: midnight(tomorrow.toISOString().slice(0, 10)),
                 counts: { published: daily.length }, overlaps: summary(overlaps && daily.length),
                 items: daily.map(item => ({ id: item.id, overlap_count: item.overlap_count,
                     continues_before: false, continues_after: false })) };
         });
         return { from, through: days.at(-1).date, next: next.toISOString().slice(0, 10), previous: previous.toISOString().slice(0, 10),
-            view, timezone: 'America/Los_Angeles', today: '2026-08-10', term: data.term_id === other.id ? other : term,
+            view, timezone: 'America/Los_Angeles', today: '2026-08-10', revision: 'a'.repeat(64), term: data.term_id === other.id ? other : term,
             items, days, overlaps: summary(overlaps && items.length), totals: { published: items.length },
             classes: data.term_id === other.id ? [{ id: id(70), code: 'SP.2027.SEMINAR', title: 'Future seminar',
-                learning: true, teaching: false, schedule_status: 'unpublished' }] : [{ id: id(4), code: 'MATH.101.26FA.A',
-                course_code: 'MATH.101', title: 'Fictional course', learning: true, teaching: true, schedule_status: 'published' },
+                learning: true, teaching: false, enrollment_id: id(170), schedule_status: 'unpublished' }] : [{ id: id(4), code: 'MATH.101.26FA.A',
+                course_code: 'MATH.101', title: 'Fictional course', learning: true, teaching: true, enrollment_id: id(104), schedule_status: 'published' },
                 { id: id(5), code: 'Fictional asynchronous class', title: 'Independent research', learning: true,
-                    teaching: false, schedule_status: 'unscheduled' },
+                    teaching: false, enrollment_id: id(105), schedule_status: 'unscheduled' },
                 { id: id(6), code: 'Fictional unannounced class', title: 'Seminar', learning: false,
                     teaching: true, schedule_status: 'unpublished' }, ...(overlaps ? [{ id: id(8), code: 'ENG.201.26FA.B',
-                    title: 'Fictional writing seminar', learning: true, teaching: false, schedule_status: 'published' }] : [])] };
+                    title: 'Fictional writing seminar', learning: true, teaching: false, enrollment_id: id(108), schedule_status: 'published' }] : [])] };
     };
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/portal/api/**', async route => {
@@ -66,7 +72,7 @@ async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps 
             terms: empty ? [] : [term, other], recommended_term: empty ? null : term, next_after: null };
         else if (path === '/portal/api/advising-appointments/calendar/') response = {
             from: '2026-08-10', through: '2026-08-16', view: 'week', previous: '2026-08-03', next: '2026-08-17',
-            timezone: 'America/Los_Angeles', include_cancelled: false, items: [], days: [],
+            timezone: 'America/Los_Angeles', include_cancelled: false, revision: 'a'.repeat(64), items: [], days: calendarDays('2026-08-10', '2026-08-17', [], '-07:00'),
         };
         else if (path.endsWith('/join/')) response = { state: state.joinState || 'available', opens_at: '2026-08-10T16:45:00Z',
             launch: state.joinMode === 'bbb' && state.joinState !== 'early',
@@ -79,7 +85,7 @@ async function fixture(page, { empty = false, theme = 'campus-harbor', overlaps 
                 state.exportArrive = true;
                 await new Promise(resolve => { state.exportRelease = resolve; });
             }
-            response = { calendar: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n'
+            response = { revision: data.revision, calendar: 'BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\n'
                 + 'UID:' + 'a'.repeat(64) + '@etsis\r\nDTSTAMP:20260810T120000Z\r\n'
                 + 'DTSTART:20260810T170000Z\r\nDTEND:20260810T180000Z\r\n'
                 + 'SUMMARY:Fictional <img> class\r\nCLASS:PRIVATE\r\nTRANSP:OPAQUE\r\n'

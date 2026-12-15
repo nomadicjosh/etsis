@@ -59,15 +59,7 @@ final readonly class GraduateRegistrationPolicyService
     /** Internal institutional rules; the caller authorizes the employee or maintenance context. */
     public function current(?HistoryReadBudget $budget = null): array
     {
-        $counter = $this->state->current();
-        $root = $this->restore($budget ?? $this->budget());
-        if ($root->playhead() !== $counter) {
-            throw new ConcurrentModificationException(
-                \Codefy\Framework\Helpers\trans(
-                    "The graduate-course registration policy changed or its source disagrees. Refresh it.",
-                ),
-            );
-        }
+        $root = $this->checkedPolicy($budget ?? $this->budget());
         $rows = $root->records();
         $last = $rows === [] ? null : $rows[array_key_last($rows)];
         return [
@@ -76,6 +68,46 @@ final readonly class GraduateRegistrationPolicyService
             "rules" => $last["rules"] ?? GraduateRegistrationRules::DEFAULT,
         ];
     }
+    private function checkedPolicy(HistoryReadBudget $budget): GraduateRegistrationPolicy
+    {
+        $counter = $this->state->current();
+        $root = $this->restore($budget);
+        if ($root->playhead() !== $counter) {
+            throw new ConcurrentModificationException(
+                \Codefy\Framework\Helpers\trans(
+                    "The graduate-course registration policy changed or its source disagrees. Refresh it.",
+                ),
+            );
+        }
+        return $root;
+    }
+
+    public function receipt(EntityId $publication): ?array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($actor, $publication): ?array {
+            $this->roles->lock();
+            $root = $this->checkedPolicy($this->budget());
+            $record = array_find(
+                $root->records(),
+                static fn(array $row): bool => $row['publication_id'] === $publication->value,
+            );
+            $this->authorize($actor);
+            if ($record === null || $record['actor_id'] !== $actor->value) {
+                return null;
+            }
+            if ($this->history->verifyOperation($publication) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            return [
+                'status' => 'published',
+                'publication_id' => $publication->value,
+                'version' => $record['version'],
+                'rules' => $record['rules'],
+            ];
+        });
+    }
+
     public function review(array $rules, int $version, #[\SensitiveParameter] string $reason): array
     {
         $actor = $this->authorize();

@@ -19,6 +19,7 @@ final class MaintenanceCommandPolicyTest extends TestCase
             'sis:admissions:storage --mode=cache --apply',
             'sis:admissions:storage --mode=verify --apply',
             'sis:admissions:storage --mode offload --help',
+            'sis:gradebook:checkpoint --action=compare --quiesced',
             'sis:history:anchor --action=compare', 'sis:backup --action=capture --quiesced',
             'sis:database:postgres --switch',
             'sis:projections:academic-dates --apply',

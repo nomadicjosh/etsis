@@ -5,6 +5,48 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans_html;
 
 return [
+    'application_pages' => trans_html('Application pages'),
+    'older' => trans_html('Older applications'),
+    'newer' => trans_html('Newer applications'),
+    'page_retained' => trans_html('Your current application list and unfinished changes are still here.'),
+    'page_loaded' => trans_html('Application page'),
+    'page_invalid' => trans_html('The application list could not be verified. Refresh status and try again.'),
+    'application_denied' => trans_html(
+        'We cleared this page because we could not verify the applicant. Sign in again to continue.'
+    ),
+    'contact_title' => trans_html('Contact update requests'),
+    'contact_failed' => trans_html('Contact details could not be loaded. Open the requested editor again.'),
+    'contact_requests' => [
+        'contact' => trans_html('Contact information requests'),
+        'addresses' => trans_html('Address update requests'),
+        'emergency_contacts' => trans_html('Emergency contact requests'),
+    ],
+    'photo' => trans_html('Profile photo'),
+    'photo_requests' => trans_html('Profile photo requests'),
+    'open_photo' => trans_html('Open profile photo'),
+    'photo_help' => trans_html(
+        'Use the private photo editor to review or change a photo. Keep images and links out of messages. '
+        . 'If editing is unavailable, explain what needs correction in your reply.',
+    ),
+    'staff_photo_help' => trans_html(
+        'Review the current photo separately. Closing a request leaves the photo unchanged.',
+    ),
+    'list_failed' => trans_html('Profile requests could not be loaded. Try again.'),
+    'request_changed' => trans_html('This request changed. Refresh requests and review its current status.'),
+    'reference' => trans_html('Profile request reference'),
+    'receipt_check' => trans_html('Check saved profile request action'),
+    'receipt_find' => trans_html('Find my profile request receipts'),
+    'receipt_keep' => trans_html('Keep this reference to check your action after closing this page.'),
+    'receipt_missing' => trans_html('No matching profile request receipt could be verified.'),
+    'receipt_help' => trans_html('These are your original actions. Check the request list for its current status.'),
+    'receipt_loading' => trans_html('Checking saved profile request actions…'),
+    'receipt_refresh' => trans_html('Your action was saved. Refresh the list to see the current request.'),
+    'receipt_actions' => [
+        'request' => trans_html('Update requested'),
+        'respond' => trans_html('Response recorded'),
+        'close' => trans_html('Request closed'),
+        'cancel' => trans_html('Request cancelled'),
+    ],
     'identity' => trans_html('Recorded identity'),
     'identity_requests' => trans_html('Identity correction requests'),
     'request_identity' => trans_html('Request an identity correction'),
@@ -19,6 +61,14 @@ return [
     'given_name' => trans_html('Given name'),
     'family_name' => trans_html('Family name'),
     'institutional_id' => trans_html('Institutional ID'),
+    'save_profile' => trans_html('Save person profile'),
+    'profile_saved' => trans_html('Person profile saved.'),
+    'directory' => trans_html('Restrict public directory disclosure'),
+    'back_person' => trans_html('Back to person'),
+    'profile_help' => trans_html(
+        'Names stay connected across person, student, employment and sign-in records. '
+        . 'Directory restriction does not prevent authorized staff from doing their work.',
+    ),
     'save_names' => trans_html('Save person names'),
     'reason' => trans_html('Reason for profile correction'),
     'reason_help' => trans_html(

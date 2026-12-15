@@ -76,7 +76,13 @@ final class AssignmentBonusMigrationTest extends TestCase
             200,
         );
         $repository->addAssignment($assignment);
-        $repository->score(new AssignmentScore($assignment->id, $f->student()->id, 1100, 1000, 200), 0);
+        $student = $f->student();
+        $enrollment = $f->service->register($student->id, $section->id, true);
+        $repository->score(
+            new AssignmentScore($assignment->id, $student->id, 1100, 1000, 200),
+            $enrollment->id,
+            0,
+        );
         $tables = [
             "sis_assignments",
             "sis_scores",

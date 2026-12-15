@@ -29,6 +29,30 @@ final readonly class PersonEducationController
         ?? throw new AccessDeniedException('The account needs its person record.');
         return new JsonResponse($this->service->view($person->id));
     }
+    public function mineReceipt(ServerRequest $request): ResponseInterface
+    {
+        return $this->receipt($request, null);
+    }
+
+    public function staffReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->receipt($request, new EntityId($id));
+    }
+
+    private function receipt(ServerRequest $request, ?EntityId $person): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        $version = $form->integer('version', 1, 2000);
+        $action = $form->optionalText('action', 20);
+        $submission = $action === null ? null : [
+            'action' => $action,
+            'entries' => $action === 'details_updated' ? $this->entries($request) : [],
+            'entry_key' => $action === 'details_updated' ? '' : $form->text('entry_key', 40),
+            'reason' => $this->reason($request),
+        ];
+        return new JsonResponse(['receipt' => $this->service->receipt($person, $version, $submission)]);
+    }
+
     public function saveMine(ServerRequest $request): ResponseInterface
     {
         $this->service->save(

@@ -84,7 +84,9 @@ final readonly class AdvisingAppointmentController
     public function export(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $form = FormInput::from($request);
-        return new JsonResponse(['calendar' => $this->export->prepare(
+        $revision = $form->text('revision', 64);
+        return new JsonResponse(['revision' => $revision, 'calendar' => $this->export->prepare(
+            $revision,
             $form->optionalText('date', 10),
             $form->optionalText('view', 5) ?? 'week',
             $form->boolean('include_cancelled'),
@@ -129,45 +131,69 @@ final readonly class AdvisingAppointmentController
     }
 
     public function ownerReceipt(
+        #[\SensitiveParameter] ServerRequest $request,
         string $student,
         string $pursuit,
         string $appointment,
         string $reference,
     ): ResponseInterface {
-        return $this->actionReceipt($student, $pursuit, $appointment, $reference, 'owner');
+        return $this->actionReceipt($request, $student, $pursuit, $appointment, $reference, 'owner');
     }
 
     public function advisorReceipt(
+        #[\SensitiveParameter] ServerRequest $request,
         string $student,
         string $pursuit,
         string $appointment,
         string $reference,
     ): ResponseInterface {
-        return $this->actionReceipt($student, $pursuit, $appointment, $reference, 'advisor');
+        return $this->actionReceipt($request, $student, $pursuit, $appointment, $reference, 'advisor');
     }
 
     public function staffReceipt(
+        #[\SensitiveParameter] ServerRequest $request,
         string $student,
         string $pursuit,
         string $appointment,
         string $reference,
     ): ResponseInterface {
-        return $this->actionReceipt($student, $pursuit, $appointment, $reference, 'staff');
+        return $this->actionReceipt($request, $student, $pursuit, $appointment, $reference, 'staff');
     }
 
     private function actionReceipt(
+        #[\SensitiveParameter] ServerRequest $request,
         string $student,
         string $pursuit,
         string $appointment,
         string $reference,
         string $channel,
     ): ResponseInterface {
+        $submission = null;
+        if ($request->getMethod() === 'POST') {
+            $form = FormInput::from($request);
+            $action = $form->optionalText('action', 16) ?? 'schedule';
+            $id = $form->id('appointment_id');
+            $submission = [
+                'appointment_id' => $id->value,
+                'operation_id' => $action === 'schedule' ? $id->value : $form->id('operation_id')->value,
+                'action' => $action,
+                'version' => $action === 'schedule' ? -1 : $form->integer('version'),
+                'message' => $form->bodyText('message'),
+                'host_person_id' => $action === 'schedule' ? $form->id('host_person_id')->value : null,
+                'time' => in_array($action, ['schedule', 'reschedule'], true) ? [
+                    'start' => $form->text('start', 16),
+                    'end' => $form->text('end', 16),
+                    'timezone' => $form->text('timezone', 80),
+                ] : null,
+            ];
+        }
         return new JsonResponse($this->service->actionReceipt(
             new EntityId($student),
             new EntityId($pursuit),
             $channel,
             new EntityId($appointment),
             new EntityId($reference),
+            $submission,
         ));
     }
 

@@ -41,8 +41,21 @@ final readonly class SisFinancialReviewController
         return new JsonResponse($this->service->view(new EntityId($id)));
     }
 
-    public function change(ServerRequest $request, string $id): ResponseInterface
+    public function change(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
     {
+        return $this->decision($request, $id, $this->service->change(...));
+    }
+
+    public function receipt(#[\SensitiveParameter] ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->decision($request, $id, $this->service->receipt(...));
+    }
+
+    private function decision(
+        #[\SensitiveParameter] ServerRequest $request,
+        string $id,
+        callable $handle,
+    ): ResponseInterface {
         $f = FormInput::from($request);
         $body = $request->getParsedBody();
         $postings = is_array($body) ? $body["postings"] ?? [] : [];
@@ -62,16 +75,16 @@ final readonly class SisFinancialReviewController
                 $f->items("postings", 10),
             );
         }
-        return new JsonResponse(
-            $this->service->change(
-                new EntityId($id),
-                $f->id("operation_id"),
-                $f->integer("version"),
-                $f->text("action", 24),
-                $f->bodyText("note"),
-                $references,
-            ),
+        $operation = $f->id("operation_id");
+        $result = $handle(
+            new EntityId($id),
+            $operation,
+            $f->integer("version"),
+            $f->text("action", 24),
+            $f->bodyText("note"),
+            $references,
         );
+        return new JsonResponse($result + ["operation_id" => $operation->value]);
     }
 
     public function accounts(ServerRequest $request, string $id): ResponseInterface

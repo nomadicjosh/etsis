@@ -27,7 +27,7 @@ test('office delegates place and end holds through a private worklist without st
         else if (path === '/sis/restrictions/queue/') result = { items: [{ ...record(), assigned_user_id: null, assignee_name: '', follow_up_on: null }], next_after: null };
         else if (path === `/sis/restrictions/${hold}/`) result = record();
         else if (path.endsWith('/notes/')) result = { items: [{ id: id(20), actor_id: id(21), actor_name: 'Jamie Example', content: 'Fictional private note.', created_at: '2026-08-10T17:00:00Z' }], next_after: null };
-        else if (path.endsWith('/end/')) { ended = true; result = { status: 'saved' }; }
+        else if (path.endsWith('/end/')) { ended = true; result = { status: 'saved', id: hold, operation_id: body.operation_id, action: 'end' }; }
         else if (path === '/sis/restrictions/') result = { id: body.operation_id };
         else if (/\/sis\/restrictions\/[^/]+\/$/.test(path)) result = { ...record(), id: path.split('/')[3] };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });

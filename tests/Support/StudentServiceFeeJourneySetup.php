@@ -17,11 +17,12 @@ final class StudentServiceFeeJourneySetup
         return self::account($sis, 'Browser Student', 'student');
     }
 
-    public static function create(SisFixture $sis): array
+    public static function create(SisFixture $sis, bool $assisted = false): array
     {
         $officer = self::account($sis, 'Fee Registrar', 'registrar');
         $sis->access->actor = $officer->ownerUserId;
         StudentJourneyStaffSetup::grant($sis, [
+            ...($assisted ? ['sis:admissions:manage'] : []),
             'admin:dashboard', 'sis:person:manage', 'sis:student:read', 'sis:fees:manage', 'sis:transcript:manage',
         ]);
         return ['checked_authority' => true];

@@ -176,7 +176,7 @@ final class GroupCompetitionTest extends TestCase
         );
         self::assertCount(1, new AllocationGapAnalyzer()->competition($lastThree)["conflicts"]);
     }
-    public function testLargerUnsupportedSubsetsAreDisclosedEvenWithoutBudgetExhaustion(): void
+    public function testFiveGroupShortageAndEarlierExplanationCanBothBeReproduced(): void
     {
         $groups = array_map(fn($id) => $this->group($id), range(10, 15));
         $courses = [$this->course(1, range(10, 15))];
@@ -186,10 +186,17 @@ final class GroupCompetitionTest extends TestCase
         $courses[] = $this->course(5, [15]);
         $courses[] = $this->course(6, [15]);
         $problem = $this->problem($groups, $courses);
-        $result = new AllocationGapAnalyzer()->competition($problem);
-        self::assertSame([], $result["conflicts"]);
-        self::assertFalse($result["more_conflicts"]);
-        self::assertTrue($result["analysis_limited"]);
+        $analyzer = new AllocationGapAnalyzer();
+        $result = $analyzer->competition($problem);
+        self::assertCount(1, $result["conflicts"]);
+        self::assertSame(array_map(self::id(...), range(10, 14)), $result["conflicts"][0]["group_ids"]);
+        self::assertSame(3000, $result["conflicts"][0]["credit_shortfall_milli"]);
+        self::assertSame(1, $result["conflicts"][0]["course_shortfall"]);
+        self::assertArrayNotHasKey("analysis_limited", $result);
+        self::assertSame(
+            ["conflicts" => [], "more_conflicts" => false, "analysis_limited" => true],
+            $analyzer->competition($problem, reproduceFourGroupLimit: true),
+        );
         self::assertSame(AllocationOutcome::Infeasible, new CourseAllocationPlanner()->plan($problem)->outcome);
     }
     public function testOverlappingRulesAreNotAddedAndWaivedAllRequirementsDoNotCreateCourseDemand(): void

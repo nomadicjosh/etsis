@@ -8,7 +8,7 @@
         && Array.isArray(record.contacts) && record.contacts.length <= 5 && record.contacts.every(contact =>
             contact && Object.entries(keys).every(([key, max]) => typeof contact[key] === 'string'
                 && Array.from(contact[key]).length <= max) && contact.name.trim() && contact.phone.trim());
-    window.createPersonEmergencyContacts = ({ node, request, task, notify, labels: L }) => ({
+    window.createPersonEmergencyContacts = ({ node, request, task, notify, labels: L, receipts }) => ({
         async open(container, endpoint) {
             if (!window.privateWorkflowActive(container)) return;
             const ticket = {};
@@ -145,11 +145,11 @@
             form.addEventListener('submit', event => {
                 event.preventDefault();
                 if (conflict || !form.reportValidity()) return;
-                writer.submit({ contacts: read(), version: record.version }, save, async original => {
-                    await request(endpoint, 'POST', original);
+                writer.submit({ contacts: read(), version: record.version }, save, async (original, checking) => {
+                    if (!checking) await request(endpoint, 'POST', original);
                     try {
                         const current = await request(endpoint);
-                        if (!validList(current, original.version)) throw Object.assign(new Error(), { status: 403 });
+                        if (!validList(current, original.version + (checking ? 1 : 0))) throw Object.assign(new Error(), { status: 403 });
                         return current;
                     } catch (error) {
                         if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
@@ -165,6 +165,7 @@
             form.append(node('p', { class: 'form-text' },
                 'Add up to five people your institution may contact in an emergency. Name and phone are required; relationship and email are optional. Put your first contact at the top.'),
                 list, status, node('div', { class: 'd-flex flex-wrap gap-2' }, add, save), comparison);
+            if (receipts) writer.attachReceipts(receipts, 'emergency', () => record.version);
             container.replaceChildren(form); draw();
             (list.querySelector('input') || add).focus();
         },

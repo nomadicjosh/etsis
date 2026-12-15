@@ -297,6 +297,13 @@ $myEmergencyPost = $emergencyPost->withUri(new \Laminas\Diactoros\Uri('/portal/a
         'contacts' => [['name' => 'Fictional Owner Contact', 'phone' => '005678']],
         'version' => 0, 'person_id' => $other->id->value,
     ]);
+if ($app->router->match($myEmergencyPost)->getStatusCode() !== 403) {
+    throw new RuntimeException('The owner writer accepted a stale person identity.');
+}
+$myEmergencyPost = $myEmergencyPost->withParsedBody(array_replace(
+    $myEmergencyPost->getParsedBody(),
+    ['person_id' => $person->id->value],
+));
 if ($app->router->match($myEmergencyPost)->getStatusCode() !== 200) {
     throw new RuntimeException('The owner emergency contact writer failed without staff grants.');
 }
@@ -444,6 +451,13 @@ $address['lines'] = 'Fictional owner address';
 $ownerAddressPost = $addressPost->withUri($ownerAddresses->getUri())
     ->withHeader('X-CSRF-Token', 'fictionalcsrftoken')
     ->withParsedBody(['addresses' => [$address], 'version' => 0, 'person_id' => $other->id->value]);
+if ($app->router->match($ownerAddressPost)->getStatusCode() !== 403) {
+    throw new RuntimeException('The owner writer accepted a stale person identity.');
+}
+$ownerAddressPost = $ownerAddressPost->withParsedBody(array_replace(
+    $ownerAddressPost->getParsedBody(),
+    ['person_id' => $person->id->value],
+));
 if (
     $app->router->match($ownerAddressPost)->getStatusCode() !== 200
     || $app->make(\Domain\Person\Service\PersonAddressService::class)->view()['addresses'][0]['lines']

@@ -2,6 +2,8 @@ const {expect}=require('@playwright/test');
 const id = n => String(n).padStart(26, '0');
 
 async function fixture(page) {
+    const student = { id: id(30), person_id: id(29), given_name: 'Fictional', family_name: 'Student',
+        institutional_id: 'S-FICTIONAL', active: true };
     const section = { id: id(1), code: 'SCI.501.A', course_id: id(2), term_id: id(3),
         course_code: 'SCI.501', course_title: 'Fictional research', term_code: '26/FA', capacity: 20,
         active: 1, web_registration: 1, fee_minor: 0, currency: 'USD', delivery_mode: 'online' };
@@ -36,7 +38,15 @@ async function fixture(page) {
                 receipt, event_limit: 200,
             };
         } else if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
-        else if (path.startsWith('/sis/ui/data/')) result = { items: path.includes('/sections/') ? [section] : path.includes('/students/') ? [{ id: id(30), given_name: 'Fictional', family_name: 'Student', institutional_id: 'S-FICTIONAL', active: 1 }] : [], next_after: null };
+        else if (path === `/sis/students/${student.id}/record/`) result = {
+            ...student, primary_program: { id: id(11), code: 'ARTS.UG', title: 'Fictional Arts' },
+            entry_term: { id: id(3), code: '26/FA' }, revision: 'a'.repeat(64),
+        };
+        else if (path === `/sis/students/${student.id}/directory-privacy/`) result = {
+            student_id: id(30), name: 'Fictional Student', institutional_id: 'S-FICTIONAL',
+            status: 'restricted', directory_sharing_restricted: true, as_of: '2026-08-10', timezone: 'UTC',
+        };
+        else if (path.startsWith('/sis/ui/data/')) result = { items: path.includes('/sections/') ? [section] : path.includes('/students/') ? [student] : [], next_after: null };
         else if (path.endsWith('/eligible-programs/current/')) {
             if (state.deny) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
             result = { section_code: section.code, program_ids: state.saved, require_program_campus: state.campus, programs: state.programs.filter(p => state.saved.includes(p.id)).sort((a,b)=>a.id.localeCompare(b.id)), revision: state.revision };

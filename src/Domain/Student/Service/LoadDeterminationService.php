@@ -266,6 +266,57 @@ final readonly class LoadDeterminationService
         });
     }
 
+    public function viewRecorded(
+        EntityId $student,
+        EntityId $pursuit,
+        EntityId $term,
+        EntityId $reference,
+        string $channel,
+    ): array {
+        $actor = $this->authorize($student, $pursuit, $channel);
+        return $this->transactions->run(function () use (
+            $student,
+            $pursuit,
+            $term,
+            $reference,
+            $channel,
+            $actor,
+        ): array {
+            $this->students->lock($student);
+            $this->authorize($student, $pursuit, $channel, $actor);
+            $row = $this->records->find($reference);
+            if (
+                ($row['student_id'] ?? null) !== $student->value ||
+                $row['pursuit_id'] !== $pursuit->value ||
+                $row['term_id'] !== $term->value
+            ) {
+                throw new RecordNotFoundException();
+            }
+            $budget = new HistoryReadBudget(maximumBytes: 4194304, maximumMilliseconds: 5000);
+            $stored = $this->ledger->restore($reference, $budget) ?? throw new CorruptHistoryException();
+            $snapshot = new LoadDeterminationSnapshot($stored->event->payload()['snapshot']);
+            if (
+                $snapshot->data['student_id'] !== $student->value ||
+                $snapshot->data['pursuit_id'] !== $pursuit->value ||
+                $snapshot->data['term']['id'] !== $term->value
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'student.load_determinations_read', $student);
+            if ($this->ledger->restore($reference, $budget)?->hash !== $stored->hash) {
+                throw new CorruptHistoryException();
+            }
+            $this->authorize($student, $pursuit, $channel, $actor);
+            $budget->checkTime();
+            return [
+                'status' => 'recorded',
+                'operation_id' => $reference->value,
+                'term_id' => $term->value,
+                'item' => $this->listedView($snapshot, $stored->context->effectiveAt),
+            ];
+        });
+    }
+
     public function listing(
         EntityId $student,
         EntityId $pursuit,
@@ -297,25 +348,39 @@ final readonly class LoadDeterminationService
                 ) {
                     throw new CorruptHistoryException();
                 }
-                $view = $snapshot->view();
-                // A retained total does not reopen restricted early-drop coursework through a second reader.
-                unset($view["items"]);
-                if ($channel !== "staff") {
-                    unset(
-                        $view["term"]["id"],
-                        $view["program"]["id"],
-                        $view["policy"]["version_id"],
-                    );
-                }
-                $items[] = $view + ($channel === "staff" ? ["id" => $row["id"]] : []) + [
-                    "recorded_at" => $stored->context->effectiveAt->format(DATE_ATOM),
-                ];
+                $items[] = $this->listedView(
+                    $snapshot,
+                    $stored->context->effectiveAt,
+                    $channel === 'staff' ? $row['id'] : null,
+                );
             }
             $this->audit->record($actor, "student.load_determinations_read", $student);
             $this->authorize($student, $pursuit, $channel, $actor);
-            return ["items" => $items, "next_after" => count($rows) > 10 ? $rows[9]["id"] : null];
+            return [
+                "student_id" => $student->value,
+                "pursuit_id" => $pursuit->value,
+                "term_id" => $term->value,
+                "after" => $after?->value,
+                "items" => $items,
+                "next_after" => count($rows) > 10 ? $rows[9]["id"] : null,
+            ];
         });
     }
+    private function listedView(
+        LoadDeterminationSnapshot $snapshot,
+        \DateTimeImmutable $recordedAt,
+        ?string $staffReference = null,
+    ): array {
+        $view = $snapshot->view();
+        unset($view['items']);
+        if ($staffReference === null) {
+            unset($view['term']['id'], $view['program']['id'], $view['policy']['version_id']);
+        } else {
+            $view['id'] = $staffReference;
+        }
+        return $view + ['recorded_at' => $recordedAt->format(DATE_ATOM)];
+    }
+
     private function context(
         EntityId $student,
         EntityId $pursuit,
@@ -351,7 +416,7 @@ final readonly class LoadDeterminationService
             "pursuit_id" => $pursuit->value,
             "term" => $data["term"],
             "program" => array_intersect_key($data["program"], array_flip(["id", "code", "title"])),
-            "as_of_date" => $this->clock->now()->format("Y-m-d"),
+            "as_of_date" => $data['reviewed_on'],
             "policy" => $data["policy"],
             "sources" => $data["sources"],
         ];

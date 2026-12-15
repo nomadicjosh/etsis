@@ -5,6 +5,16 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_find' => trans('Find a specialization receipt'),
+    'receipt_reading' => trans('Checking the specialization decision…'),
+    'receipt_heading' => trans('Recorded specialization decision'),
+    'receipt_when' => trans('Decision {version} recorded on {date}.'),
+    'receipt_assignment' => trans('{code} — {title} · {name} · Publication {version}'),
+    'receipt_note' => trans('Refresh the pursuit to check whether this decision still applies.'),
+    'receipt_reference' => trans('Specialization decision reference'),
+    'receipt_check' => trans('Check saved specialization decision'),
+    'receipt_missing' => trans('No decision could be verified for this reviewer and pursuit.'),
+    'receipt_keep' => trans('Keep this reference privately for lookup in Specialization history.'),
     'Major' => trans('Major'),
     'Minor' => trans('Minor'),
     'Concentration' => trans('Concentration'),

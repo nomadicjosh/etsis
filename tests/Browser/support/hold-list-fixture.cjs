@@ -133,6 +133,7 @@ async function fixture(page, options = {}) {
             const item = rows.find((r) => r.id === path.split('/')[3]);
             result = {
                 ...item,
+                student_id: id(1),
                 follow_up: {
                     assigned_user_id: item?.assigned_user_id,
                     assignee_name: item?.assignee_name || null,

@@ -1,9 +1,11 @@
 "use strict";
 const test = require("node:test"),
     assert = require("node:assert/strict");
-const fs = require("node:fs"),
-    vm = require("node:vm");
+const { messages, workflows } = require("./support/workflows.cjs");
 const { node: element, walk } = require("./support/elements.cjs");
+const documentId = "00000000000000000000000003";
+const deliveryId = "00000000000000000000000004";
+const recovery = messages("workflow-recovery-labels");
 async function fixture({
     saved = false,
     interrupted = false,
@@ -21,13 +23,14 @@ async function fixture({
 } = {}) {
     const window = {},
         sent = [];
-    vm.runInNewContext(
-        fs.readFileSync("public/assets/js/workspace-transcripts.js", "utf8"),
-        { window },
-        { timeout: 500 },
-    );
+    workflows(window, ["workspace-transcripts"]);
     const node = (...args) => {
         const e = element(...args);
+        let retired = false;
+        Object.defineProperty(e, "isConnected", {
+            get: () => !retired && body !== undefined && walk(body).includes(e),
+            set: connected => { retired = !connected; },
+        });
         Object.defineProperty(e, "childElementCount", {
             get: () => e.children.length,
         });
@@ -48,7 +51,8 @@ async function fixture({
         totals: { attempted_milli: 0, completed_milli: 0, gpa_milli: null },
     };
     const metadata = {
-        id: "document",
+        id: documentId,
+        request_id: "request",
         created_at: "2026-08-10",
         prepared_version: 1,
     };
@@ -57,6 +61,15 @@ async function fixture({
     };
     const ui = window.createWorkspaceTranscripts({
         node,
+        preparationRecoveryHelp: "This review expires after 20 minutes.",
+        checkSavedPreparation: "Check saved preparation",
+        savedPreparationUnavailable: "The saved transcript could not be verified.",
+        deliveryRecoveryHelp: "This review expires after 20 minutes.",
+        checkSavedDelivery: "Check saved delivery",
+        savedDeliveryUnavailable: "The saved delivery could not be verified.",
+        deliveryReceiptLabels: {
+            find: 'Find saved delivery', reference: 'Delivery reference', help: 'Keep this reference.',
+        },
         privacyLabels: { unavailable: 'Privacy status is unavailable. Verify with the registrar.' },
         studentPrivacy: {
             active: body => body.isConnected && !body.privacyInvalidated,
@@ -136,7 +149,7 @@ async function fixture({
                     request_id: "request", student_id: "00000000000000000000000001",
                     snapshot, release_policy: { revision: 0, checks: [] },
                     layout: snapshot.presentation, layouts: [snapshot.presentation],
-                    operation_id: "document",
+                    operation_id: documentId,
                     revision: "revision",
                     review_token: "opaque-preparation-proof",
                     delivery: "pickup", ...reviewReply,
@@ -152,16 +165,17 @@ async function fixture({
             if (path.endsWith("/delivery-review/")) {
                 if (deliveryGate) await deliveryGate;
                 return {
-                    operation_id: "delivery",
+                    operation_id: deliveryId,
                     review_token: "opaque-delivery-proof",
-                    delivery: { ...data, request_id: "request", document_id: "document" }, release_policy: { revision: 0, checks: [] },
+                    delivery: { ...data, request_id: "request", document_id: documentId }, release_policy: { revision: 0, checks: [] },
                 };
             }
             if (path.endsWith("/deliver/")) {
                 if (interrupted && ++delivery === 1)
                     throw Error("Fictional interrupted delivery");
                 fulfilled = true;
-                return { status: "fulfilled" };
+                return { request_id: "request", document_id: documentId, operation_id: data.operation_id,
+                    status: "fulfilled", delivered_at: data.delivered_at };
             }
             if (path.includes("/documents/"))
                 return {
@@ -182,7 +196,7 @@ async function fixture({
     const click = async (text) => {
         const e = find(text);
         assert.ok(e, text);
-        await e.attributes.onclick({ currentTarget: e });
+        await (e.events.click ?? e.attributes.onclick)({ currentTarget: e });
     };
     const submit = async () => {
         walk(body)
@@ -220,8 +234,8 @@ test("preparation requires explicit release review and keeps its exact proof for
         f.sent.some((r) => r.path.endsWith("/prepare/")),
         false,
     );
-    await assert.rejects(f.click("Prepare transcript"), /interrupted/);
     await f.click("Prepare transcript");
+    await f.click(recovery.retry);
     const commands = f.sent.filter((r) => r.path.endsWith("/prepare/"));
     assert.deepEqual(commands[0].data, commands[1].data);
     assert.equal(commands[0].data.review_token, "opaque-preparation-proof");
@@ -246,8 +260,8 @@ test("delivery has a distinct review, preserves local fields on revision and rep
     assert.equal(f.field("delivered_at").value, "2026-08-10T12:30");
     assert.equal(f.field("evidence").value, "<img> Fictional private evidence");
     await f.submit();
-    await assert.rejects(f.click("Confirm delivery"), /interrupted/);
     await f.click("Confirm delivery");
+    await f.click(recovery.retry);
     const commands = f.sent.filter((r) => r.path.endsWith("/deliver/"));
     assert.deepEqual(commands[0].data, commands[1].data);
     assert.equal(commands[0].data.review_token, "opaque-delivery-proof");
@@ -435,7 +449,7 @@ test('an access denial invalidates pending preview work even while the old drawe
     check.checked = true; check.events.change();
     const preview = f.click('Preview layout');
     await Promise.resolve();
-    await assert.rejects(f.click('Prepare transcript'), /Privacy status is unavailable/);
+    await f.click('Prepare transcript');
     assert.equal(f.body.isConnected, true);
     assert.equal(f.body.privacyInvalidated, true);
     release();
@@ -464,7 +478,7 @@ for (const changedAt of [3, 4]) {
     });
 }
 
-for (const malformedAt of ['review', 'documents/document', 'fulfillment', 'delivery-review']) {
+for (const malformedAt of ['review', `documents/${documentId}`, 'fulfillment', 'delivery-review']) {
     test(`an empty ${malformedAt} response clears the verified context and prevents further processing`, async () => {
         const f = await fixture({ saved: malformedAt !== 'review', malformedAt });
         let action;

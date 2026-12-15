@@ -957,3 +957,31 @@ test('private editorial sources and repository metadata are excluded from the pu
   for (const privateText of ['managed-hosting-architecture.md', 'sis-hosting-conversation.md',
     'proposed hosting service', 'proposed provisioning lifecycle']) expect(search).not.toContain(privateText);
 });
+
+test("find and follow the missing Person recovery walkthrough with the keyboard", async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await page.goto("/docs/search.html?q=missing_projection&audience=Developers");
+  const result = page.locator('#search-results a[href*="history-verification-and-checkpoints"]');
+  await expect(result.first()).toBeVisible();
+  await result.first().press("Enter");
+  const section = page.locator("main section").filter({
+    has: page.getByRole("heading", { name: "Restore a missing canonical Person", exact: true }),
+  }).last();
+  const steps = section.locator("details.kb-callout-developer");
+  await expect(steps).toHaveCount(4);
+  for (let i = 0; i < 4; ++i) {
+    const step = steps.nth(i);
+    await expect(step.locator("summary")).toContainText("Step " + (i + 1));
+    await step.locator("summary").press("Enter");
+    await expect(step).toHaveAttribute("open", "");
+  }
+  const inspect = "php codex sis:projections:person-profile --person=PERSON_ULID --component=person --json";
+  await expect(section.locator("pre code")).toHaveText([inspect, inspect + " --apply", inspect]);
+  await expect(steps.first()).toContainText("missing_projection");
+  await expect(steps.nth(2)).toContainText("maintenance_required");
+  await expect(steps.last()).toContainText("Expect ready");
+  expect(await section.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+  const selector = "#" + await section.getAttribute("id");
+  expect((await new AxeBuilder({ page }).include(selector)
+    .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze()).violations.map(v => v.id)).toEqual([]);
+});

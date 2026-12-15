@@ -146,11 +146,12 @@ final readonly class AidLedger
         }
     }
 
-    public function history(EntityId $id): array
+    public function history(EntityId $id, string $kind = 'packages'): array
     {
+        $funds = $kind === 'funds';
         $budget = new HistoryReadBudget(
-            maximumEvents: 4,
-            maximumBytes: 262144,
+            maximumEvents: $funds ? 64 : 4,
+            maximumBytes: $funds ? 1048576 : 262144,
             maximumMilliseconds: 1500,
         );
         $cursor = null;
@@ -159,15 +160,19 @@ final readonly class AidLedger
         do {
             $page = $budget->page(
                 $this->history,
-                $this->stream("packages", $id),
+                $this->stream($kind, $id),
                 $cursor,
             );
             foreach ($page->events as $stored) {
-                $r = $this->verified("packages", $id, $stored);
+                $r = $this->verified($kind, $id, $stored);
                 if ($r["version"] !== count($items) + 1) {
                     throw new CorruptHistoryException();
                 }
-                self::transition($prior, $r);
+                if (!$funds) {
+                    self::transition($prior, $r);
+                } elseif ($prior !== null && $prior['definition']['currency'] !== $r['definition']['currency']) {
+                    throw new CorruptHistoryException();
+                }
                 $items[] = $r;
                 $prior = $r;
             }

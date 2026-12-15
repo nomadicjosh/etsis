@@ -7,10 +7,18 @@ window.createSapAppeals = function (ui) {
     const button = (label, run, icon = 'arrow-right') => node('button', { type: 'button', class: 'btn btn-outline-primary',
         onclick: e => task(run, e.currentTarget) }, node('i', { class: `bi bi-${icon} me-2`, 'aria-hidden': 'true' }), label);
     const allowed = p => ui.staff && ui.can(p);
+    function retire(body) {
+        if (!window.privateWorkflowActive(body)) return;
+        body.removeAttribute('data-private-confirmation-pending');
+        ui.invalidate?.(body);
+        const status = node('p', { class: 'alert alert-warning', role: 'alert', tabindex: '-1' }, L.denied_access);
+        body.replaceChildren(status);
+        status.focus();
+    }
     async function call(body, path, data, other = false) {
         try { return await request(other ? path : base + path, data ? 'POST' : 'GET', data); }
         catch (e) {
-            if ([401, 403, 404].includes(e.status) && body.isConnected) body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'status' }, L.denied_access));
+            if ([401, 403, 404].includes(e.status)) retire(body);
             throw e;
         }
     }
@@ -78,7 +86,7 @@ window.createSapAppeals = function (ui) {
     async function form(student, old, back, kind, preset = {}, verify = null) {
         let current = old;
         const a = old.summary.appeal, p = old.summary.plan;
-        const body = ui.open(L[kind]); body.append(button(L.back, () => back(), 'arrow-left'));
+        const body = ui.open(L[kind], student); body.append(button(L.back, () => back(), 'arrow-left'));
         const f = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
         let why, changed, approve, recovery, feasible, terms, finish, goal, message, reference, date, assessment, period, complete, conditions, coverage;
         const versions = new Map();
@@ -118,6 +126,8 @@ window.createSapAppeals = function (ui) {
                     const turn = ++sourceTurn;
                     const result = await call(body, url(assessmentPath, after), undefined, true);
                     if (!body.isConnected || turn !== sourceTurn) return;
+                    if (result?.student_id !== student || !Array.isArray(result.items)
+                        || result.items.some(item => item?.definition?.student_id !== student)) return retire(body);
                     const previousId = assessment.value, previousVersion = versions.get(previousId);
                     if (reset) {
                         versions.clear();
@@ -183,7 +193,7 @@ window.createSapAppeals = function (ui) {
             body.append(status);
             const controls = window.createPrivateDecisionControls({
                 node, task, root: body, status, deniedMessage: L.denied_access,
-                onDenied: () => body.removeAttribute('data-private-confirmation-pending'),
+                onDenied: () => { body.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(body); },
             });
             const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
             const denied = () => Object.assign(new Error(L.denied_access), { status: 403 });

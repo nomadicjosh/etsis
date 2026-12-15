@@ -23,12 +23,12 @@ async function fixture(page,{owner = false,configure = () => {}} = {}) {
         let result;
         if (stage === 'list') result = {student_id:id(1),after:null,items:[{id:state.record.id,title:state.record.definition.template.definition.title,
             term_label:'Fictional August',status:state.record.definition.status}],next_after:null};
-        else if (stage === 'templates') result = {items:[state.publication],next_after:null};
+        else if (stage === 'templates') result = {after:null,items:[state.publication],next_after:null};
         else if (stage === 'terms') result = {items:[{id:id(4),code:'Fictional August'}],next_after:null};
         else if (stage === 'publication') result = state.publication;
         else if (stage === 'record') result = {...state.record,next_action:state.record.definition.status === 'pending'
             ? 'decide' : state.record.definition.status === 'signed' ? 'signed_copy' : 'review_record'};
-        else if (stage === 'review') result = {command:{...data,id:data.id || (data.action === 'publish' ? id(2) : id(5)),
+        else if (stage === 'review') result = {request_hash:'b'.repeat(64),command:{...data,id:data.id || (data.action === 'publish' ? id(2) : id(5)),
             operation:id(100 + state.calls.length),proof:'fictional-bound-proof',source:'a'.repeat(64)},
             comparison:data.action === 'publish' ? data.input : data.action === 'assign' ? state.publication.definition : state.record.definition};
         else {

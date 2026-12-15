@@ -15,7 +15,7 @@ async function fixture(page,options={}) {
         const body=request.method()==='POST'?JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json')):null;
         calls.push({path,body,csrf:request.headers()['x-csrf-token']});
         let data;
-        if(path==='/portal/api/me/') data={students:options.noStudent?[]:[{id:student,primary_program_id:program}]};
+        if(path==='/portal/api/student-links/') data={students:options.noStudent?[]:[{id:student}]};
         else if(path.endsWith('/degree-programs/')) data={items:[{id:body.after?id(44):pursuit,program_code:body.after?'DUAL':'BSCS',program_title:'Computing <script>fictional</script>',term_code:'26/FA',status:'active',catalog_year:'2026-2027'}],next_after:options.morePrograms&&!body.after?pursuit:null};
         else if(path==='/portal/api/notification-preferences/') data={desktop:false,sound:false,sound_file:'',volume:50};
         else if (noticePaths.includes(path)) data={items:[],next_after:null};
@@ -76,6 +76,13 @@ async function fixture(page,options={}) {
                 })),
             };
         }
+        if (options.courseRuleChecks && data.allocation) {
+            data.allocation.groups[0].course_rule_checks = data.records.map((_, index) => ({
+                requirement: 2,
+                record_index: index,
+                outcome: ['matches', 'does_not_match', 'unknown'][index % 3],
+            }));
+        }
         if (options.namedCourseReview && data.allocation) {
             data.allocation.outcome = 'needs_review';
             data.allocation.groups[0].placements = [];
@@ -117,8 +124,9 @@ async function fixture(page,options={}) {
         };
         if (options.combined && data.status === "review") {
             const degree = structuredClone(data), specialization = structuredClone(data);
-            if (options.combinedSubgroup)
-                degree.allocation.groups.push({...structuredClone(degree.allocation.groups[0]), name: "Humanities shared core"});
+            const extraGroups = options.combinedSubgroup ? ["Humanities shared core", "Research methods", "Writing"] : [];
+            for (const name of extraGroups) degree.allocation.groups.push({...structuredClone(degree.allocation.groups[0]), name});
+            const demand = 2 + extraGroups.length;
             specialization.context.name = "Data <b>fictional</b> requirements";
             specialization.context.kind = "specialization";
             if (options.combinedShortage) {
@@ -132,11 +140,11 @@ async function fixture(page,options={}) {
             data = { status: "review", mode: "combined_curriculum", outcome: options.combinedShortage ? "infeasible" : "feasible", sharing: "multiple_components", current_record_count: 21,
                 competition: { conflicts: options.combinedShortage && !options.competitionLimitOnly ? [{
                     groups: [{ component: 0, group: 0 }, { component: 1, group: 0 },
-                        ...(options.combinedSubgroup ? [{component: 0, group: 1}] : [])],
-                    required_credits_milli: options.combinedSubgroup ? 9000 : 6000,
-                    credit_upper_bound_milli: options.combinedSubgroup ? 6000 : 3000, credit_shortfall_milli: 3000,
-                    required_courses: options.combinedSubgroup ? 3 : 2,
-                    course_upper_bound: options.combinedSubgroup ? 2 : 1, course_shortfall: 1,
+                        ...extraGroups.map((_, index) => ({component: 0, group: index + 1}))],
+                    required_credits_milli: demand * 3000,
+                    credit_upper_bound_milli: (demand - 1) * 3000, credit_shortfall_milli: 3000,
+                    required_courses: demand,
+                    course_upper_bound: demand - 1, course_shortfall: 1,
                 }] : [], more_conflicts: false,
                     ...(options.competitionLimited ? {analysis_limited:true} : {}) },
                 components: [{ kind: "degree", label: "Degree", progress: degree },
@@ -259,7 +267,7 @@ test('no student and denied owner reads leave no academic result or browser stor
     let f=await fixture(page,{noStudent:true});
     await expect(page.locator('#campus-service-content')).toContainText('once you have a student record');
     expect(f.calls.filter(call=>!noticePaths.includes(call.path) && call.path!=='/portal/api/notification-preferences/')
-        .map(call=>call.path)).toEqual(['/portal/api/me/']);
+        .map(call=>call.path)).toEqual(['/portal/api/student-links/']);
     await page.unroute('**/portal/api/**');
     f=await fixture(page,{deny:true});
     await page.getByRole('button',{name:'Review progress · BSCS · 26/FA',exact:true}).click();
@@ -286,6 +294,34 @@ test('a slower earlier pursuit response cannot replace the latest selected progr
 });
 
 
+test('saved course rule checks page locally and keep keyboard focus', async ({ page }) => {
+    const f = await fixture(page, { courseRuleChecks: true });
+    await page.getByRole('button', { name: 'Review progress · BSCS · 26/FA', exact: true }).click();
+    await page.getByText('Course-group details', { exact: true }).press('Enter');
+    const toggle = page.getByText('Saved course rule checks', { exact: true });
+    const checks = toggle.locator('..');
+    await expect(checks.getByRole('list')).toHaveCount(0);
+    await toggle.press('Enter');
+    await expect(checks.getByRole('listitem')).toHaveCount(20);
+    await expect(checks).toContainText('Checks 1–20 of 21');
+    await expect(checks).toContainText('Retained work <b>fictional</b>');
+    await expect(checks.locator('b')).toHaveCount(0);
+    await expect(checks).toContainText('Does not match the saved course conditions.');
+    await checks.getByRole('button', { name: 'More course rule checks', exact: true }).press('Enter');
+    await expect(checks.getByRole('status')).toBeFocused();
+    await expect(checks.getByRole('status')).toHaveText('Checks 21–21 of 21');
+    await expect(checks.getByRole('listitem')).toHaveCount(1);
+    await expect(checks).toContainText('LAST.101');
+    await expect(checks).toContainText('Ask the registrar to verify the missing course information.');
+    await page.setViewportSize({ width: 375, height: 812 });
+    await accessible(page);
+    await checks.getByRole('button', { name: 'Previous course rule checks', exact: true }).press('Enter');
+    await expect(checks.getByRole('status')).toBeFocused();
+    await expect(checks.getByRole('status')).toHaveText('Checks 1–20 of 21');
+    expect(f.calls.filter(call => call.path.endsWith('/degree-progress/'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
 test("student requirement checklist is private, lazy, locally paged and keyboard accessible", async ({
     page,
 }) => {
@@ -303,7 +339,7 @@ test("student requirement checklist is private, lazy, locally paged and keyboard
     await group.locator("summary").filter({ hasText: "Requirement checklist" }).focus();
     await page.keyboard.press("Enter");
     await expect(group).toContainText(
-        "0 of 0 required courses covered. 1 course requirement waived; no credit created",
+        "0 of 0 required courses covered. 1 course requirement waived. No credit created",
     );
     await expect(group).toContainText("3 of 3 required credits applied");
     await expect(group.getByRole("article")).toHaveCount(20);
@@ -453,6 +489,7 @@ test("student shared-course shortages open captured group detail without a secon
     const f = await fixture(page, { combined: true, combinedShortage: true, combinedSubgroup: true });
     await page.getByRole("button", { name: "Review progress · BSCS · 26/FA", exact: true }).click();
     const shortage = page.getByRole("region", { name: "Shared-course shortages", exact: true });
+    await expect(shortage.getByRole("button", {name: /^Inspect /})).toHaveCount(5);
     await expect(shortage).toContainText("At least 3 credit contributions more are needed");
     await expect(shortage).toContainText("not a recommended number of new courses");
     await expect(shortage.getByRole("button", {name: "Inspect Degree · Humanities shared core", exact: true})).toBeVisible();
@@ -487,7 +524,7 @@ test("student shared-course shortages disclose unchecked combinations with acces
     await page.getByRole("button", { name: "Review progress · BSCS · 26/FA", exact: true }).click();
     const review = page.getByRole("region", { name: "Shared-course shortages", exact: true });
     await expect(review).toContainText("limit of 512 comparisons");
-    await expect(review).toContainText("Larger or unchecked combinations");
+    await expect(review).toContainText("Unchecked combinations");
     await page.setViewportSize({width: 640, height: 1000});
     await page.evaluate(() => { document.documentElement.style.zoom = "2"; });
     await accessible(page);
@@ -653,6 +690,28 @@ test('portal recorded progress reopens an earlier summary without enabling acade
     expect(f.errors).toEqual([]);
 });
 
+
+for (const mismatch of ['pursuit', 'cursor', 'student']) {
+    test(`recorded progress clears private details on a mismatched ${mismatch}`, async ({ page }) => {
+        const f = await fixture(page);
+        await require('./support/recorded-progress-fixture.cjs').recordedFixture(page, '**/degree-progress-records/**', {
+            alter(path, response) {
+                const listing = path.endsWith('/page/');
+                if (listing && mismatch === 'pursuit') return { ...response, pursuit_id: id(99) };
+                if (listing && mismatch === 'cursor') return { ...response, after: id(61) };
+                if (!listing && mismatch === 'student') return { ...response, student_id: id(99) };
+                return response;
+            },
+        });
+        await page.getByRole('button', { name: 'Recorded reviews · BSCS · 26/FA', exact: true }).click();
+        const open = page.getByRole('button', { name: /^Open review/ });
+        if (mismatch === 'student') await open.click();
+        await expect(page.getByText('These recorded progress details are not available to you.', { exact: true })).toBeFocused();
+        await expect(open).toHaveCount(0);
+        await expect(page.getByRole('region', { name: 'Recorded progress summary' })).toHaveCount(0);
+        expect(f.errors).toEqual([]);
+    });
+}
 
 for (const unknown of [false, true]) test(`student pursuit completion explains ${unknown ? 'unknown recorded dates' : 'the inclusive recorded start'}`, async ({page}) => {
     const f = await fixture(page, {

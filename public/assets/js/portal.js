@@ -26,6 +26,11 @@
     const accountPayments = window.createAccountPayments({ node: el, request, task, labels: config.payment_sharing_labels,
         open: title => { const body = el('div'); dialog(title, body); return body; } });
     const paymentActivity = window.createPaymentActivity({ node: el, request, task, labels: config.payment_activity_labels, receiptLabels: config.payment_sharing_labels,
+        openFeePayment: (fee, version, currency, back) => {
+            const body = el('div');
+            dialog(config.service_fee_labels.payment_link, body);
+            if (body.isConnected) serviceFees.ownerPayment(body, fee, version, currency, back, config.payment_activity_labels.return_activity);
+        },
         prefix: "/portal/api", open: title => { const body = el("div"); dialog(title, body); return body; } });
     const serviceFees = window.createServiceFees({ activity: (kind, id, back = null) => {
         const previous = [...one('#campus-dialog-body').childNodes], heading = one('#campus-dialog-title').textContent;
@@ -48,7 +53,7 @@
         submitted: Object.freeze({ label: 'Submitted', positive: false,
             next: 'Admissions has your application. Check here for a decision or contact admissions with questions.' }),
         accepted: Object.freeze({ label: 'Accepted', positive: true,
-            next: 'Your application was accepted. Open Admission offer to review and respond, or contact admissions about your next steps.' }),
+            next: 'Your application was accepted. Open Admission offer to check your offer and your next steps.' }),
         withdrawn: Object.freeze({ label: 'Withdrawn', positive: false,
             next: 'This application was withdrawn. Contact admissions if you would like it considered again.' }),
         rejected: Object.freeze({ label: 'Not accepted', positive: false,
@@ -96,7 +101,7 @@
         return element;
     }
 
-    async function request(path, method = 'GET', data, signal, notificationSource = false) {
+    async function request(path, method = 'GET', data, signal, notificationSource = false, profilePerson = null) {
         const multipart = typeof FormData !== 'undefined' && data instanceof FormData;
         const token = one('#campus-csrf input')?.value;
         const response = await fetch(path, {
@@ -107,6 +112,7 @@
             redirect: 'error',
             headers: {
                 Accept: 'application/json',
+                ...(profilePerson ? { 'X-Profile-Person': profilePerson } : {}),
                 ...(method === 'GET'
                     ? {}
                     : {
@@ -516,10 +522,27 @@
         return me;
     }
 
-    async function readApplicationContext() {
-        const result = await request('/portal/api/applications/');
+    async function readApplicationContext(owner = null, after = null, selected = null) {
+        const suffix = selected ? '?application=' + encodeURIComponent(selected.id)
+            : after ? '?after=' + encodeURIComponent(after) : '';
+        const result = await profileRequest(owner)('/portal/api/applications/' + suffix);
+        if ((owner && result?.person_id !== owner)
+            || (Array.isArray(result?.items) && result.items.some(item => item?.person_id !== result.person_id))) {
+            throw Object.assign(new Error(window.profileRequestLabels.application_denied), { status: 403 });
+        }
         if (!result || typeof result.person_id !== 'string' || !result.person_id || !Array.isArray(result.items))
             throw new Error('Application status is unavailable. Please reload and try again.');
+        if (selected && (result.items.length !== 1 || result.next_after != null
+            || result.items[0].id !== selected.id
+            || (selected.submission_id && result.items[0].submission_id !== selected.submission_id))) {
+            throw Object.assign(new Error(window.profileRequestLabels.application_denied), { status: 403 });
+        }
+        const ids = result.items.map(row => row.id);
+        if (ids.length > 50 || new Set(ids).size !== ids.length
+            || ids.some(id => typeof id !== 'string' || !id || (after && id >= after))
+            || (result.next_after != null && (ids.length !== 50 || result.next_after !== ids.at(-1)))) {
+            throw new Error(window.profileRequestLabels.page_invalid);
+        }
         return result;
     }
 
@@ -602,21 +625,208 @@
                 ),
             ),
         );
-        const updates = me.news.slice(0, 3);
-        if (updates.length)
-            container.append(
-                surface(
-                    'Your campus is talking.',
-                    updates.map((post) =>
-                        button(post.title, () =>
-                            dialog(
-                                post.title,
-                                window.CampusRichText.article(post, el),
-                            ),
-                        ),
-                    ),
-                ),
-            );
+        const latest = el('div');
+        container.append(latest);
+        updates(latest, true);
+    }
+
+    function profileRequest(owner) {
+        return (path, method, data, signal) => request(path, method, data, signal, false, owner);
+    }
+
+    async function readOwnerContact(owner, read = request) {
+        const result = await read(`/portal/api/contact/${encodeURIComponent(owner)}/`);
+        const contact = result?.contact;
+        if (result?.person_id !== owner || !Number.isSafeInteger(contact?.version) || contact.version < 0
+            || typeof contact.mailing_managed !== 'boolean'
+            || !['preferred_name', 'phone', 'address'].every(key => typeof contact[key] === 'string' && contact[key].length <= 2000)) {
+            throw Object.assign(new Error(), { status: 403 });
+        }
+        return { person: { id: owner }, contact };
+    }
+
+    function contactEditors(container, record, afterContact = null, onDenied = null) {
+        const form = el('form');
+        control(
+            form,
+            'preferred_name',
+            'What would you like us to call you?',
+            'text',
+            {
+                maxlength: 80,
+                value: record.contact.preferred_name,
+                autocomplete: 'given-name',
+            },
+        );
+        control(form, 'phone', 'Phone number', 'tel', {
+            maxlength: 40,
+            value: record.contact.phone,
+            autocomplete: 'tel',
+        });
+        const address = control(
+            form,
+            'address',
+            'Mailing address',
+            'textarea',
+            { maxlength: 500, autocomplete: 'street-address' },
+        );
+        address.value = record.contact.address;
+        address.readOnly = !!record.contact.mailing_managed;
+        const addressHelp = el('p', { class: 'campus-muted', hidden: !record.contact.mailing_managed },
+            'This mailing address comes from dated addresses. Use Manage addresses to change it.');
+        form.append(addressHelp);
+        const saveContact = el('button', { class: 'btn campus-button', type: 'submit' }, 'Save personal information');
+        const compare = el('section', { class: 'mt-3 text-break', hidden: true });
+        const contactLabels = config.contact_recovery_labels;
+        const contactNotice = el('p');
+        const contactFields = ['preferred_name', 'phone', 'address'];
+        const owner = record.person.id;
+        const contactRequest = async (path, method = 'GET', data) => {
+            try {
+                const body = method === 'POST' ? { ...data, person_id: owner } : data;
+                return await request(path, method, body, undefined, false, owner);
+            } catch (error) {
+                if ([401, 403, 404].includes(error.status)) onDenied?.();
+                throw error;
+            }
+        };
+        let conflict = false, comparing = false;
+        const contactActive = () => !pageLeaving && form.isConnected;
+        form.append(saveContact, contactNotice, compare);
+        function contactLayout(current) {
+            address.readOnly = !!current.mailing_managed;
+            addressHelp.hidden = !current.mailing_managed;
+        }
+        function showContactConflict() {
+            conflict = true; saveContact.disabled = true; compare.hidden = false;
+            const feedback = el('p', { role: 'status', tabindex: '-1' }, contactLabels.compare_help);
+            const refresh = el('button', { class: 'btn campus-button-outline text-wrap', type: 'button',
+                onclick: async () => {
+                    if (!contactActive() || comparing || !conflict) return;
+                    comparing = true; refresh.disabled = true;
+                    const fields = contactFields.map(key => form.elements[key]);
+                    fields.forEach(field => { field.readOnly = true; });
+                    feedback.setAttribute('role', 'status'); feedback.textContent = contactLabels.loading; feedback.focus();
+                    try {
+                        const { contact: current } = await readOwnerContact(owner, contactRequest);
+                        if (!contactActive()) return;
+                        if (current.version < record.contact.version) {
+                            throw Object.assign(new Error(), { status: 403 });
+                        }
+                        const baseline = record.contact;
+                        const draft = Object.fromEntries(contactFields.map(key => [key, form.elements[key].value]));
+                        const adopt = keep => {
+                            if (!contactActive() || !conflict || comparing) return;
+                            for (const key of contactFields) {
+                                const edited = keep && draft[key] !== baseline[key] && !(key === 'address' && current.mailing_managed);
+                                form.elements[key].value = edited ? draft[key] : current[key];
+                            }
+                            record.contact = current;
+                            contactWriter.refreshRevision();
+                            fields.forEach(field => { field.readOnly = false; });
+                            contactLayout(current);
+                            conflict = false; saveContact.disabled = false;
+                            compare.replaceChildren(); compare.hidden = true;
+                            contactNotice.textContent = ''; contactNotice.setAttribute('role', 'status');
+                            saveContact.focus();
+                        };
+                        const values = el('dl', { class: 'record-summary record-summary-paired' },
+                            ...contactFields.map(key => el('div', {}, el('dt', {}, contactLabels[key]),
+                                el('dd', {}, current[key] || contactLabels.empty))));
+                        const apply = (label, keep) => el('button', { type: 'button',
+                            class: 'btn campus-button-outline text-wrap', onclick: () => adopt(keep) }, label);
+                        feedback.textContent = contactLabels.ready;
+                        compare.replaceChildren(feedback, values,
+                            ...(current.mailing_managed ? [el('p', {}, contactLabels.managed)] : []),
+                            el('div', { class: 'd-flex flex-wrap gap-2' },
+                                apply(contactLabels.keep, true), apply(contactLabels.use_current, false)));
+                        feedback.focus();
+                    } catch (error) {
+                        if (!contactActive()) return;
+                        if ([401, 403, 404].includes(error.status)) {
+                            feedback.setAttribute('role', 'alert'); feedback.textContent = contactLabels.denied;
+                            form.replaceChildren(feedback);
+                        } else {
+                            fields.forEach(field => { field.readOnly = false; });
+                            contactLayout(record.contact);
+                            refresh.disabled = false;
+                            feedback.setAttribute('role', 'alert'); feedback.textContent = contactLabels.failed;
+                        }
+                        feedback.focus();
+                    } finally { comparing = false; }
+                },
+            }, contactLabels.refresh);
+            compare.replaceChildren(feedback, refresh);
+        }
+        const receipts = { node: el, person: owner, staff: false };
+        const contactWriter = window.createPrivateProfileAction({
+            root: form, request: contactRequest, task, status: contactNotice, onConflict: showContactConflict,
+        });
+        contactWriter.attachReceipts(receipts, 'contact', () => record.contact.version);
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (conflict || !form.reportValidity()) return;
+            contactWriter.submit({ ...Object.fromEntries(new FormData(form)), version: record.contact.version },
+                saveContact, async (original, checking) => {
+                    if (!checking) await contactRequest('/portal/api/contact/', 'POST', original);
+                    try {
+                        const saved = await readOwnerContact(owner, contactRequest);
+                        if (saved?.person?.id !== owner || !Number.isSafeInteger(saved.contact?.version)
+                            || saved.contact.version < original.version + (checking ? 1 : 0)) {
+                            throw Object.assign(new Error(), { status: 403 });
+                        }
+                        return { submitted: original, saved };
+                    } catch (error) {
+                        if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
+                        throw error;
+                    }
+                }, ({ submitted, saved }) => {
+                    if (pageLeaving || !form.isConnected) return;
+                    record.contact = saved.contact;
+                    for (const key of ['preferred_name', 'phone', 'address']) {
+                        if (form.elements[key].value === submitted[key]) form.elements[key].value = record.contact[key];
+                    }
+                    contactLayout(record.contact);
+                    notice(feedbackText('contact_saved', 'Your contact information is up to date.'));
+                });
+        });
+        container.append(surface('Stay connected', form));
+        afterContact?.();
+        const addresses = el('div');
+        addresses.append(el('button', { type: 'button', class: 'btn campus-button', onclick: event => task(() =>
+            window.createPersonAddresses({ node: el, request: contactRequest, task, notify: notice, receipts, labels: config.address_recovery_labels })
+                .open(addresses, '/portal/api/addresses/', saved => {
+                    if (conflict) return;
+                    const revision = saved.contact_revision;
+                    if (revision && revision.preferred_name === record.contact.preferred_name && revision.phone === record.contact.phone) {
+                        record.contact.version = revision.version;
+                        contactWriter.refreshRevision();
+                    }
+                    if (saved.mailing_managed) {
+                        record.contact.address = saved.mailing_address;
+                        record.contact.mailing_managed = true;
+                        address.value = saved.mailing_address;
+                        address.readOnly = true;
+                        addressHelp.hidden = false;
+                    }
+                }), event.currentTarget) }, 'Manage addresses'));
+        container.append(surface('Dated addresses', addresses));
+        const emergency = el('div');
+        emergency.append(el('button', { type: 'button', class: 'btn campus-button', onclick: event => task(() =>
+            window.createPersonEmergencyContacts({ node: el, request: contactRequest, task, notify: notice, receipts,
+                labels: config.emergency_contact_recovery_labels })
+                .open(emergency, '/portal/api/emergency-contacts/'), event.currentTarget) }, 'Manage emergency contacts'));
+        container.append(surface('Emergency contacts', emergency));
+        return area => {
+            if (area === 'contact') form.elements.preferred_name?.focus();
+            else {
+                const host = area === 'addresses' ? addresses : emergency;
+                const editor = host.querySelector('form');
+                if (editor) (editor.querySelector('input:enabled, textarea:enabled, select:enabled, button:enabled')
+                    || editor.querySelector('[role="status"]'))?.focus();
+                else host.querySelector('button')?.click();
+            }
+        };
     }
 
     function profile(container) {
@@ -650,213 +860,57 @@
                 ),
             ),
         );
-        const form = el('form');
-        control(
-            form,
-            'preferred_name',
-            'What would you like us to call you?',
-            'text',
-            {
-                maxlength: 80,
-                value: me.contact.preferred_name,
-                autocomplete: 'given-name',
-            },
-        );
-        control(form, 'phone', 'Phone number', 'tel', {
-            maxlength: 40,
-            value: me.contact.phone,
-            autocomplete: 'tel',
-        });
-        const address = control(
-            form,
-            'address',
-            'Mailing address',
-            'textarea',
-            { maxlength: 500, autocomplete: 'street-address' },
-        );
-        address.value = me.contact.address;
-        address.readOnly = !!me.contact.mailing_managed;
-        const addressHelp = el('p', { class: 'campus-muted', hidden: !me.contact.mailing_managed },
-            'This mailing address comes from dated addresses. Use Manage addresses to change it.');
-        form.append(addressHelp);
-        const saveContact = el('button', { class: 'btn campus-button', type: 'submit' }, 'Save personal information');
-        const compare = el('section', { class: 'mt-3 text-break', hidden: true });
-        const contactLabels = config.contact_recovery_labels;
-        const contactNotice = el('p');
-        const contactFields = ['preferred_name', 'phone', 'address'];
-        const owner = me.person.id;
-        let conflict = false, comparing = false;
-        const contactActive = () => !pageLeaving && form.isConnected;
-        form.append(saveContact, contactNotice, compare);
-        function contactLayout(current) {
-            address.readOnly = !!current.mailing_managed;
-            addressHelp.hidden = !current.mailing_managed;
-        }
-        function showContactConflict() {
-            conflict = true; saveContact.disabled = true; compare.hidden = false;
-            const feedback = el('p', { role: 'status', tabindex: '-1' }, contactLabels.compare_help);
-            const refresh = el('button', { class: 'btn campus-button-outline text-wrap', type: 'button',
-                onclick: async () => {
-                    if (!contactActive() || comparing || !conflict) return;
-                    comparing = true; refresh.disabled = true;
-                    const fields = contactFields.map(key => form.elements[key]);
-                    fields.forEach(field => { field.readOnly = true; });
-                    feedback.setAttribute('role', 'status'); feedback.textContent = contactLabels.loading; feedback.focus();
-                    try {
-                        const result = await request(`/portal/api/contact/${encodeURIComponent(owner)}/`);
-                        if (!contactActive()) return;
-                        const current = result?.contact;
-                        if (result?.person_id !== owner || !Number.isSafeInteger(current?.version)
-                            || current.version < me.contact.version || typeof current.mailing_managed !== 'boolean'
-                            || !contactFields.every(key => typeof current[key] === 'string' && current[key].length <= 2000)) {
-                            throw Object.assign(new Error(), { status: 403 });
-                        }
-                        const baseline = me.contact;
-                        const draft = Object.fromEntries(contactFields.map(key => [key, form.elements[key].value]));
-                        const adopt = keep => {
-                            if (!contactActive() || !conflict || comparing) return;
-                            for (const key of contactFields) {
-                                const edited = keep && draft[key] !== baseline[key] && !(key === 'address' && current.mailing_managed);
-                                form.elements[key].value = edited ? draft[key] : current[key];
-                            }
-                            me.contact = current;
-                            fields.forEach(field => { field.readOnly = false; });
-                            contactLayout(current);
-                            conflict = false; saveContact.disabled = false;
-                            compare.replaceChildren(); compare.hidden = true;
-                            contactNotice.textContent = ''; contactNotice.setAttribute('role', 'status');
-                            saveContact.focus();
-                        };
-                        const values = el('dl', { class: 'record-summary record-summary-paired' },
-                            ...contactFields.map(key => el('div', {}, el('dt', {}, contactLabels[key]),
-                                el('dd', {}, current[key] || contactLabels.empty))));
-                        const apply = (label, keep) => el('button', { type: 'button',
-                            class: 'btn campus-button-outline text-wrap', onclick: () => adopt(keep) }, label);
-                        feedback.textContent = contactLabels.ready;
-                        compare.replaceChildren(feedback, values,
-                            ...(current.mailing_managed ? [el('p', {}, contactLabels.managed)] : []),
-                            el('div', { class: 'd-flex flex-wrap gap-2' },
-                                apply(contactLabels.keep, true), apply(contactLabels.use_current, false)));
-                        feedback.focus();
-                    } catch (error) {
-                        if (!contactActive()) return;
-                        if ([401, 403, 404].includes(error.status)) {
-                            feedback.setAttribute('role', 'alert'); feedback.textContent = contactLabels.denied;
-                            form.replaceChildren(feedback);
-                        } else {
-                            fields.forEach(field => { field.readOnly = false; });
-                            contactLayout(me.contact);
-                            refresh.disabled = false;
-                            feedback.setAttribute('role', 'alert'); feedback.textContent = contactLabels.failed;
-                        }
-                        feedback.focus();
-                    } finally { comparing = false; }
-                },
-            }, contactLabels.refresh);
-            compare.replaceChildren(feedback, refresh);
-        }
-        const contactWriter = window.createPrivateProfileAction({
-            root: form, request, task, status: contactNotice, onConflict: showContactConflict,
-        });
-        form.addEventListener('submit', event => {
-            event.preventDefault();
-            if (conflict || !form.reportValidity()) return;
-            contactWriter.submit({ ...Object.fromEntries(new FormData(form)), version: me.contact.version },
-                saveContact, async original => {
-                    await request('/portal/api/contact/', 'POST', original);
-                    try { return { submitted: original, saved: await request('/portal/api/me/') }; }
-                    catch (error) {
-                        if (![401, 403, 404].includes(error.status)) throw Object.assign(new Error(), { status: 503 });
-                        throw error;
-                    }
-                }, ({ submitted, saved }) => {
-                    if (pageLeaving || !form.isConnected) return;
-                    me = saved;
-                    for (const key of ['preferred_name', 'phone', 'address']) {
-                        if (form.elements[key].value === submitted[key]) form.elements[key].value = me.contact[key];
-                    }
-                    contactLayout(me.contact);
-                    notice(feedbackText('contact_saved', 'Your contact information is up to date.'));
+        const openContact = contactEditors(container, me, () => {
+            if (me.students.length) {
+                const privacy = el('section', { 'aria-label': config.directory_privacy_labels.owner_title });
+                container.append(surface(config.directory_privacy_labels.owner_title, privacy));
+                requestAnimationFrame(() => {
+                    if (pageLeaving || !privacy.isConnected) return;
+                    window.createOwnerDirectoryPrivacy({ node: el, request, active: () => !pageLeaving, labels: config.directory_privacy_labels })
+                        .mount(privacy, me.person.id, me.students.map(student => student.id));
                 });
-        });
-        container.append(surface('Stay connected', form));
-        if (me.students.length) {
-            const privacy = el('section', { 'aria-label': config.directory_privacy_labels.owner_title });
-            container.append(surface(config.directory_privacy_labels.owner_title, privacy));
-            requestAnimationFrame(() => {
-                if (pageLeaving || !privacy.isConnected) return;
-                window.createOwnerDirectoryPrivacy({ node: el, request, active: () => !pageLeaving, labels: config.directory_privacy_labels })
-                    .mount(privacy, me.person.id, me.students.map(student => student.id));
-            });
-        }
+            }
 
-        const verificationLabels = config.email_verification_labels;
-        container.append(surface(verificationLabels.title, el('p', {}, verificationLabels.help),
-            el('a', { class: 'btn campus-button-outline', href: '/portal/verify-email/', target: '_blank', rel: 'noopener' },
-                icon('envelope-check'), verificationLabels.open)));
-        container.append(
-            el(
-                'p',
-                { class: 'campus-muted' },
-                'Your contact information is encrypted and stays attached to your person record.',
-            ),
-        );
-        const addresses = el('div');
-        addresses.append(el('button', { type: 'button', class: 'btn campus-button', onclick: event => task(() =>
-            window.createPersonAddresses({ node: el, request, task, notify: notice, labels: config.address_recovery_labels })
-                .open(addresses, '/portal/api/addresses/', saved => {
-                    if (conflict) return;
-                    const revision = saved.contact_revision;
-                    if (revision && revision.preferred_name === me.contact.preferred_name && revision.phone === me.contact.phone) {
-                        me.contact.version = revision.version;
-                    }
-                    if (saved.mailing_managed) {
-                        me.contact.address = saved.mailing_address;
-                        me.contact.mailing_managed = true;
-                        address.value = saved.mailing_address;
-                        address.readOnly = true;
-                        addressHelp.hidden = false;
-                    }
-                }), event.currentTarget) }, 'Manage addresses'));
-        container.append(surface('Dated addresses', addresses));
-        const emergency = el('div');
-        emergency.append(el('button', { type: 'button', class: 'btn campus-button', onclick: event => task(() =>
-            window.createPersonEmergencyContacts({ node: el, request, task, notify: notice,
-                labels: config.emergency_contact_recovery_labels })
-                .open(emergency, '/portal/api/emergency-contacts/'), event.currentTarget) }, 'Manage emergency contacts'));
-        container.append(surface('Emergency contacts', emergency));
+            const verificationLabels = config.email_verification_labels;
+            container.append(surface(verificationLabels.title, el('p', {}, verificationLabels.help),
+                el('a', { class: 'btn campus-button-outline', href: '/portal/verify-email/', target: '_blank', rel: 'noopener' },
+                    icon('envelope-check'), verificationLabels.open)));
+            container.append(
+                el(
+                    'p',
+                    { class: 'campus-muted' },
+                    'Your contact information is encrypted and stays attached to your person record.',
+                ),
+            );
+        });
         const education = el('div');
         const educationEditor = window.createPersonEducation({ node: el, request, task, notify: notice, labels: config.education_recovery_labels })
-            .mount(education, '/portal/api/education/');
+            .mount(education, '/portal/api/education/', { personId: me?.person?.id });
         const profileRequests = el('section', { 'aria-label': 'Profile update requests' });
         container.append(surface('Requested updates', profileRequests));
-        window.createPersonProfileRequests({ node: el, request, task, notify: notice }).mount(
+        window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice }).mount(
             profileRequests, '/portal/api/profile-update-requests/', { openEditor: area => {
+                if (area === 'photo') return photoEditor.focus();
                 if (area === 'education') return educationEditor.open();
-                if (area === 'contact') form.elements.preferred_name.focus();
-                else {
-                    const host = area === 'addresses' ? addresses : emergency;
-                    const editor = host.querySelector('form');
-                    if (editor) (editor.querySelector('input:enabled, textarea:enabled, select:enabled, button:enabled')
-                        || editor.querySelector('[role="status"]'))?.focus();
-                    else host.querySelector('button')?.click();
-                }
+                return openContact(area);
             } },
         );
         container.append(surface('Educational background', education));
         const photo = el('div'); container.append(photo);
-        window.createPersonPhotos({ node: el, request, labels: photoLabels }).mount(photo, '/portal/api/person/photo/');
+        const photoEditor = window.createPersonPhotos({ node: el, request: profileRequest(me.person.id), labels: photoLabels })
+            .mount(photo, '/portal/api/person/photo/', { owner: me.person.id });
         const notificationPreferences = el('div');
         container.append(surface(notificationLabels.preferences, notificationPreferences));
         void window.createPersonNotificationPreferences({ node: el, request, labels: notificationLabels,
             player: notifications }).mount(notificationPreferences, '/portal/api/notification-preferences/', { expanded: false });
     }
 
-    function submittedApplications(applications, documentGuards = null) {
+    function submittedApplications(applications, documentGuards, denyAccess) {
         const identity = `submitted-answers-${++controlSequence}`;
+        const guidance = new Map();
         const detail = el('section', { id: identity, class: 'campus-application-answers mt-4', hidden: true,
             'aria-labelledby': `${identity}-title` });
-        let serial = 0, opener = null, loading = false, revisionEditor = null;
+        let serial = 0, opener = null, returnTo = null, loading = false, revisionEditor = null;
         const programLabel = application => application.program_title
             ? [application.program_code, application.program_title].filter(Boolean).join(' · ')
             : programName(application.program_id);
@@ -866,12 +920,18 @@
             revisionEditor = null; serial++; loading = false;
             detail.replaceChildren(); detail.hidden = true;
             opener?.setAttribute('aria-expanded', 'false'); opener?.removeAttribute('aria-busy');
-            if (opener?.isConnected) opener.focus();
-            opener = null; return true;
+            if (returnTo?.isConnected) returnTo.focus();
+            else if (opener?.isConnected) opener.focus();
+            opener = returnTo = null; return true;
         }
         const historyArea = el('div');
         const history = window.createApplicantApplicationHistory({ node: el, request, task }).mount(historyArea, { beforeOpen: close });
-        async function view(application, trigger, retry = false) {
+        async function view(application, trigger, retry = false, shortcut = null) {
+            if (opener === trigger && shortcut && !retry) {
+                returnTo = shortcut;
+                detail.querySelector('h3').focus();
+                return;
+            }
             if (opener === trigger && !retry) { close(); return; }
             if (opener === trigger && loading) return;
             if (revisionEditor && !revisionEditor.beforeLeave()) return;
@@ -879,7 +939,7 @@
             revisionEditor = null;
             const ticket = ++serial;
             opener?.setAttribute('aria-expanded', 'false'); opener?.removeAttribute('aria-busy');
-            opener = trigger; loading = true;
+            opener = trigger; returnTo = shortcut; loading = true;
             trigger.setAttribute('aria-expanded', 'true'); trigger.setAttribute('aria-busy', 'true');
             const title = el('h3', { id: `${identity}-title`, tabindex: '-1', class: 'application-review-title' }, 'Submitted answers');
             const status = el('p', { class: 'campus-muted', role: 'status' }, 'Loading your answers…');
@@ -891,27 +951,32 @@
             );
             detail.hidden = false; title.focus();
             try {
-                const record = await request(`/sis/form-submissions/${application.submission_id}/`);
+                const ownerRead = profileRequest(application.person_id);
+                const record = await ownerRead(`/portal/api/applications/${application.id}/answers/`);
                 if (ticket !== serial || pageLeaving || !detail.isConnected) return;
-                if (record.application_id !== application.id) throw new Error('Application reference mismatch.');
+                if (record.application_id !== application.id || record.submission_id !== application.submission_id) {
+                    return denyAccess();
+                }
                 title.textContent = record.form.name;
                 content.replaceChildren();
-                revisionEditor = window.createApplicationRevisions({ node: el, request, task, notify: notice })
-                    .mount(content, application.id, { initiallyOpen: true });
+                revisionEditor = window.createApplicationRevisions({ node: el, request: ownerRead, task, notify: notice })
+                    .mount(content, application.id, { initiallyOpen: true, initialRecord: record, onReadDenied: denyAccess,
+                        onSubmitted: () => guidance.get(application.id)?.refreshNextSteps() });
                 status.className = 'visually-hidden'; status.textContent = 'Your submitted answers are ready.';
-            } catch {
+            } catch (failure) {
                 if (ticket !== serial || pageLeaving || !detail.isConnected) return;
+                if ([401, 403, 404].includes(failure.status)) return denyAccess();
                 const error = el('p', { class: 'alert alert-danger', role: 'alert', tabindex: '-1' },
                     'We couldn’t load these answers. Try again, or contact admissions.');
                 status.textContent = '';
                 content.replaceChildren(error, el('button', { class: 'btn campus-button-outline', type: 'button',
-                    onclick: () => view(application, trigger, true) }, 'Try again'));
+                    onclick: () => view(application, trigger, true, returnTo) }, 'Try again'));
                 error.focus();
             } finally {
                 if (ticket === serial) { loading = false; trigger.removeAttribute('aria-busy'); }
             }
         }
-        documentGuards?.push({ beforeLeave: () => revisionEditor?.beforeLeave() ?? true });
+        documentGuards?.push({ beforeLeave: checking => revisionEditor?.beforeLeave(checking) ?? true });
         const documentArea = el('div');
         const rows = applications.map(application => {
             const answers = application.submission_id ? el('button', { class: 'btn campus-button-outline btn-sm', type: 'button',
@@ -933,16 +998,72 @@
                 uploadLabels: config.document_upload_recovery_labels })
                 .applicant(steps, application.id, `${programLabel(application)} · ${termLabel(application)}`, documentArea, result => {
                     application.status = result.application_status; showProgress(application.status);
-                });
+                }, application.submission_id ? shortcut => view(application, answers, false, shortcut) : null);
             documentGuards?.push(guard);
+            guidance.set(application.id, guard);
             const records = el('div', { class: 'd-flex flex-wrap gap-2' }, answers,
                 history.trigger(application.id, `${programLabel(application)} · ${termLabel(application)}`, () => guard.openNextSteps()));
             return [programLabel(application), termLabel(application), next, steps, records];
         });
-        return surface('Your applications', applications.length === 50
-            ? el('p', { class: 'campus-muted' }, 'Showing up to 50 applications.') : null,
-            table(['Program', 'Entry term', 'Progress', 'Next steps', window.applicationHistoryLabels.records], rows,
+        return surface('Your applications', table(['Program', 'Entry term', 'Progress', 'Next steps', window.applicationHistoryLabels.records], rows,
             'Your admissions applications'), documentArea, detail, historyArea);
+    }
+
+    function takeFeeReference() {
+        const url = new URL(location.href);
+        const feeReference = url.searchParams.get('fee');
+        if (feeReference !== null) {
+            url.searchParams.delete('fee');
+            history.replaceState(history.state, '', url.pathname + url.search + url.hash);
+        }
+        return feeReference;
+    }
+
+    function applicantContactRequests(container, owner) {
+        const labels = window.profileRequestLabels;
+        const panels = el('div');
+        const editors = el('div');
+        const status = el('p', { role: 'status', tabindex: '-1' });
+        let navigate = null, loading = false, revoked = false;
+        const denied = () => {
+            revoked = true;
+            panels.replaceChildren();
+            editors.replaceChildren();
+            navigate = null;
+            status.textContent = config.contact_recovery_labels.denied;
+            status.focus();
+        };
+        const live = () => !revoked && !pageLeaving && editors.isConnected && me?.person?.id === owner;
+        const openEditor = async area => {
+            if (!live() || loading) return;
+            if (navigate) return navigate(area);
+            loading = true;
+            status.textContent = config.contact_recovery_labels.loading;
+            try {
+                const record = await readOwnerContact(owner);
+                if (!live()) return;
+                navigate = contactEditors(editors, record, null, denied);
+                status.textContent = '';
+                navigate(area);
+            } catch (error) {
+                if (!live()) return;
+                if ([401, 403, 404].includes(error.status)) return denied();
+                status.textContent = labels.contact_failed;
+                status.focus();
+            } finally { loading = false; }
+        };
+        for (const [area, name] of Object.entries(labels.contact_requests)) {
+            const panel = el('section', { 'aria-label': name, class: 'mb-3' });
+            panel.append(el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => {
+                if (!live()) return;
+                panel.replaceChildren();
+                window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice }).mount(
+                    panel, '/portal/api/profile-update-requests/', { area, openEditor, showHeading: false, onDenied: denied },
+                );
+            } }, name));
+            panels.append(panel);
+        }
+        container.append(surface(labels.contact_title, panels, status, editors));
     }
 
     function applications(container) {
@@ -953,28 +1074,61 @@
         }
         const saved = el('div'); let documentGuards = [];
         let identityUpdates = null;
-        const refreshApplications = () => {
+        let boundaries = [];
+        const refreshApplications = (selected = false) => {
             documentGuards = [];
-            saved.replaceChildren(...(me?.applications.length ? [submittedApplications(me.applications, documentGuards)] : []));
+            saved.replaceChildren(...(me?.applications.length ? [submittedApplications(me.applications, documentGuards, denyAccess)] : []));
+            if (selected) {
+                saved.append(button(config.application_receipt_labels.latest, () => reloadApplications([])));
+                return;
+            }
+            if (!boundaries.length && !me?.nextAfter) return;
+            const labels = window.profileRequestLabels;
+            const pages = el('nav', { class: 'd-flex flex-wrap gap-2 mb-3', 'aria-label': labels.application_pages });
+            if (boundaries.length) pages.append(button(labels.newer, () => reloadApplications(boundaries.slice(0, -1))));
+            if (me.nextAfter) pages.append(button(labels.older, () => reloadApplications([...boundaries, me.nextAfter])));
+            saved.append(pages);
         };
-        refreshApplications(); container.append(saved);
+        refreshApplications(!!me?.selectedApplication); container.append(saved);
+        const receipts = me?.person?.id && window.applicationReceipts(request, config.application_receipt_labels, me.person.id);
+        if (receipts) container.append(surface(config.application_receipt_labels.reference,
+            receipts.finder(undefined, (receipt, active) => reloadApplications([], receipt, active))));
         if (config.signedIn) {
             const labels = window.profileRequestLabels;
+            if (me?.person?.id) applicantContactRequests(container, me.person.id);
             const identity = el('section', { 'aria-label': labels.identity_requests });
             identity.append(el('p', { class: 'campus-muted' }, labels.application_help),
                 el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => {
                     identity.replaceChildren();
-                    identityUpdates = window.createPersonProfileRequests({ node: el, request, task, notify: notice })
+                    identityUpdates = window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice })
                         .mount(identity, '/portal/api/profile-update-requests/', { area: 'identity', showHeading: false });
                 } }, labels.identity_requests));
             container.append(surface(labels.identity_requests, identity));
+            const photoRequests = el('section', { 'aria-label': labels.photo_requests });
+            const photo = el('div');
+            let photoEditor = null;
+            photoRequests.append(el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => {
+                photoRequests.replaceChildren();
+                window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice }).mount(
+                    photoRequests, '/portal/api/profile-update-requests/', {
+                        area: 'photo', showHeading: false,
+                        onDenied: () => { photoEditor?.dispose(); photoEditor = null; photo.replaceChildren(); },
+                        openEditor: () => {
+                            photoEditor ??= window.createPersonPhotos({ node: el, request: profileRequest(me.person.id), labels: photoLabels })
+                                .mount(photo, '/portal/api/person/photo/', { owner: me.person.id });
+                            photoEditor.focus();
+                        },
+                    },
+                );
+            } }, labels.photo_requests));
+            container.append(surface(labels.photo_requests, photoRequests, photo));
             const education = el('div');
             const editor = window.createPersonEducation({ node: el, request, task, notify: notice, labels: config.education_recovery_labels })
-                .mount(education, '/portal/api/education/');
+                .mount(education, '/portal/api/education/', { personId: me?.person?.id });
             const updates = el('section', { 'aria-label': 'Education update requests' });
             const open = el('button', { type: 'button', class: 'btn campus-button-outline', onclick: () => {
                 updates.replaceChildren();
-                window.createPersonProfileRequests({ node: el, request, task, notify: notice }).mount(
+                window.createPersonProfileRequests({ node: el, request: profileRequest(me?.person?.id), task, notify: notice }).mount(
                     updates, '/portal/api/profile-update-requests/', {
                         area: 'education', openEditor: () => editor.open(),
                     },
@@ -987,28 +1141,59 @@
         }
         let statusRequest = 0;
         const status = el('p', { class: 'campus-muted mb-0', role: 'status', 'aria-atomic': 'true' });
-        async function reloadApplications() {
+        function denyAccess() {
+            if (!container.isConnected || pageLeaving) return;
+            statusRequest++;
+            applicationRequest++;
+            me = null;
+            notifications?.clear();
+            const denied = el('p', { role: 'alert', tabindex: '-1' }, window.profileRequestLabels.application_denied);
+            container.replaceChildren(denied);
+            denied.focus();
+        }
+        async function reloadApplications(target = null, selected = null, active = () => true) {
             if (identityUpdates && !identityUpdates.beforeLeave()) return;
-            if (documentGuards.some(guard => !guard.beforeLeave())) return;
+            if (documentGuards.some(guard => !guard.beforeLeave(true))) return;
             const ticket = ++statusRequest;
             status.textContent = 'Checking your application status…';
             try {
-                const result = await readApplicationContext();
+                const result = await readApplicationContext(me.person.id, target?.at(-1), selected);
                 if (ticket !== statusRequest || pageLeaving || !saved.isConnected || !me) return;
-                if (identityUpdates && !identityUpdates.beforeLeave()) return;
-                if (documentGuards.some(guard => !guard.beforeLeave())) { status.textContent = 'Upload or clear selected documents before refreshing status.'; return; }
-                if (result.person_id !== me.person.id) throw new Error('Application ownership changed.');
+                if (!active()) { status.textContent = ''; return; }
+                if ((identityUpdates && !identityUpdates.beforeLeave()) || documentGuards.some(guard => !guard.beforeLeave())) {
+                    status.textContent = window.profileRequestLabels.page_retained;
+                    return;
+                }
                 me.applications = result.items;
-                refreshApplications();
+                me.nextAfter = result.next_after;
+                me.selectedApplication = selected ? {
+                    id: selected.id, submission_id: selected.submission_id, fromFee: selected.fromFee,
+                } : null;
+                boundaries = target || [];
+                refreshApplications(!!selected);
+                if (target) {
+                    const heading = saved.querySelector('h2') || saved.querySelector('button');
+                    if (heading) { if (heading.tagName === 'H2') heading.tabIndex = -1; heading.focus(); }
+                    status.textContent = selected ? (selected.fromFee ? config.service_fee_labels.application_selected : config.application_receipt_labels.selected)
+                        : window.profileRequestLabels.page_loaded + ' ' + (boundaries.length + 1);
+                    return;
+                }
                 status.textContent = result.items.length ? 'Your application status is up to date.' : 'No applications found.';
-            } catch {
+            } catch (error) {
                 if (ticket !== statusRequest || pageLeaving || !saved.isConnected) return;
+                if (!active()) { status.textContent = ''; return; }
+                if ([401, 403, 404].includes(error.status)) {
+                    return denyAccess();
+                }
                 status.textContent = 'Status could not be refreshed. Your application list is unchanged. Please try again.';
             }
         }
         if (config.signedIn) {
             container.insertBefore(el('div', { class: 'd-flex flex-wrap gap-3 align-items-center mb-3' },
-                button('Refresh status', reloadApplications),
+                button('Refresh status', () => {
+                    const selected = me?.selectedApplication;
+                    return reloadApplications(selected || boundaries.length ? boundaries : null, selected);
+                }),
                 el('a', { class: 'btn campus-button-outline', href: '/portal/admissions-updates/' }, 'Admissions updates'),
                 status), saved);
         }
@@ -1052,14 +1237,35 @@
                 icon('arrow-right'),
             ),
         );
+        let applicationRequest = 0, locked = false, draft = null, selectedFee = null, resumeRequest = 0;
+        function openAppliedApplication(id, current) {
+            if (!locked && current()) return reloadApplications([], { id, fromFee: true }, () => !locked && current());
+        }
+        function changeTarget(programId, termId) {
+            if (!draft || (draft.program === programId && draft.term === termId)) return true;
+            if (locked || (draft.edited && !window.confirm(config.application_receipt_labels.change_intake))) {
+                program.value = draft.program;
+                term.value = draft.term;
+                return false;
+            }
+            draft = null;
+            return true;
+        }
         if (config.signedIn) {
+            const feeReference = takeFeeReference();
             const fees = el('section', { class: 'mt-3', 'aria-label': config.service_fee_labels.title });
             container.append(fees);
-            requestAnimationFrame(() => { if (!fees.isConnected) return; void task(() => serviceFees.ownerList(fees, 'application', async fee => {
+            requestAnimationFrame(() => { if (!fees.isConnected) return; void task(() => serviceFees.ownerList(fees, 'application', async (fee, currentRow) => {
+                if (locked) return;
+                if (draft && draft.program === fee.target.program_id && draft.term === fee.target.term_id) {
+                    next.focus();
+                    return;
+                }
+                const ticket = applicationRequest, resume = ++resumeRequest;
                 let selected = config.programs.find(item => item.id === fee.target.program_id);
                 if (!selected) {
                     const result = await request(`/portal/api/programs/?${new URLSearchParams({ q: fee.target.program_id })}`);
-                    if (!fees.isConnected) return;
+                    if (!currentRow() || locked || ticket !== applicationRequest || resume !== resumeRequest) return;
                     selected = result.items.find(item => item.id === fee.target.program_id);
                     if (!selected) throw new Error(config.service_fee_labels.contact);
                     config.programs.push(selected);
@@ -1071,21 +1277,36 @@
                     config.terms.push({ id: fee.target.term_id, code: fee.labels.term });
                     term.append(el('option', { value: fee.target.term_id }, fee.labels.term));
                 }
+                if (!changeTarget(fee.target.program_id, fee.target.term_id)) return;
+                selectedFee = fee.fee_id;
                 program.value = fee.target.program_id; term.value = fee.target.term_id;
                 form.requestSubmit();
-            }, me.person.id)); });
+            }, me.person.id, openAppliedApplication, feeReference)); });
         }
         const next = el('div', { class: 'mt-4' });
-        const finder = programFinder(program, next);
-        let applicationRequest = 0;
-        const selectionChanged = () => { applicationRequest++; next.replaceChildren(); };
+        const finder = programFinder(program, () => applicationRequest);
+        function onLockChange(value) {
+            locked = value;
+            finder.inert = value;
+            program.disabled = term.disabled = one('[type="submit"]', form).disabled = value;
+        }
+        const selectionChanged = () => {
+            if (!changeTarget(program.value, term.value) || draft) return;
+            applicationRequest++;
+            selectedFee = null;
+            next.replaceChildren();
+        };
         program.addEventListener('change', selectionChanged);
         term.addEventListener('change', selectionChanged);
         form.addEventListener('submit', (event) => {
             event.preventDefault();
             task(
                 async () => {
-                    if (!form.reportValidity()) return;
+                    if (locked || !form.reportValidity() || !changeTarget(program.value, term.value)) return;
+                    if (draft) {
+                        next.focus();
+                        return;
+                    }
                     const selected = config.programs.find(
                         (item) => item.id === program.value,
                     );
@@ -1137,49 +1358,140 @@
                         `/sis/forms/programs/${programId}/active/`,
                     );
                     if (serial !== applicationRequest || programId !== program.value || termId !== term.value) return;
-                    const fee = await request('/portal/api/service-fees/prepare/', 'POST', {
-                        purpose: 'application', program_id: programId, term_id: termId,
+                    const active = () => serial === applicationRequest && !pageLeaving && next.isConnected
+                        && programId === program.value && termId === term.value;
+                    if (!active()) return;
+                    if (!window.applicationFormMatches(schema, programId)) {
+                        throw new Error(config.application_receipt_labels.unavailable_application);
+                    }
+                    const prepare = () => request('/portal/api/service-fees/prepare/', 'POST', {
+                        purpose: 'application', person_id: me.person.id, program_id: programId, term_id: termId,
                     });
-                    if (serial !== applicationRequest || programId !== program.value || termId !== term.value) return;
+                    const labels = config.service_fee_labels;
+                    let fee;
+                    try {
+                        fee = selectedFee ? await request(`/portal/api/service-fees/${selectedFee}/`) : await prepare();
+                    } catch (error) {
+                        if (!active()) return;
+                        if (![401, 403].includes(error.status)) throw error;
+                        const denial = el('p', { role: 'alert', tabindex: '-1' }, labels.owner_denied);
+                        container.replaceChildren(denial);
+                        notifications?.clear();
+                        me = null;
+                        denial.focus();
+                        return;
+                    }
+                    if (!active()) return;
+                    let reference = selectedFee || fee?.fee_id;
+                    const matches = data => window.applicationFeeMatches(data, programId, termId, reference);
+                    if (selectedFee && fee?.fee_id === selectedFee && fee.applied_to && fee.purpose === 'application'
+                        && fee.target?.program_id === programId && fee.target?.term_id === termId) {
+                        const message = el('p', { role: 'status', tabindex: '-1' }, labels.application_used);
+                        next.replaceChildren(message, button(labels.open_application,
+                            () => openAppliedApplication(fee.applied_to, () => active() && message.isConnected)));
+                        message.focus();
+                        return;
+                    }
+                    if (matches(fee)) selectedFee = reference;
                     const mount = async currentFee => {
-                    if (serial !== applicationRequest || !next.isConnected) return;
-                    next.replaceChildren();
-                    const intake = window.createApplicationIntake({
-                        fields: schema.fields, layout: schema.layout || [], run: task,
-                        primaryClass: 'btn campus-button', secondaryClass: 'btn campus-button-outline',
-                        submit: answers => request(`/sis/forms/${schema.id}/submissions/`, 'POST', {
-                            submission_id: currentFee.required ? currentFee.fee_id : schema.submission_id, person_id: me.person.id,
-                            program_id: programId, entry_term_id: termId, answers,
-                        }),
-                        complete: async () => {
-                            next.replaceChildren(
-                                empty(
-                                    'You’re one step closer.',
-                                    `Your application to ${programName(programId)} has been submitted. Admissions will review your next steps.`,
-                                ),
-                            );
-                            await reloadApplications();
-                            if (pageLeaving || !saved.isConnected) return;
-                            notice(
-                                feedbackText('application_submitted', 'Application submitted. Here’s to your next chapter.'),
-                            );
-                        },
-                    });
-                    next.append(
-                        surface(
+                        if (!active()) return;
+                        next.replaceChildren();
+                        async function recheckFee() {
+                            if (!active()) return;
+                            const feedback = el('p', { role: 'status', tabindex: '-1' }, labels.application_checking);
+                            const changed = el('p', { class: 'alert alert-info' }, labels.application_changed);
+                            const gate = el('div', { tabindex: '-1' });
+                            next.replaceChildren(changed, feedback, gate);
+                            feedback.focus();
+                            try {
+                                if (!reference) {
+                                    await readApplicationContext(me.person.id);
+                                    if (!active() || !gate.isConnected) return;
+                                }
+                                const fresh = reference
+                                    ? await request(`/portal/api/service-fees/${reference}/`) : await prepare();
+                                if (!active() || !gate.isConnected) return;
+                                if (!reference) reference = fresh.fee_id;
+                                if (matches(fresh)) selectedFee = reference;
+                                feedback.remove();
+                                await serviceFees.ownerGate(gate, fresh, async checked => {
+                                    if (!active() || !gate.isConnected) return;
+                                    currentFee = checked;
+                                    next.replaceChildren(el('p', { role: 'status' }, labels.application_resumed), editor);
+                                    editor.querySelector('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button')?.focus();
+                                }, checked => {
+                                    if (matches(checked)) return true;
+                                    draft = null;
+                                    changed.remove();
+                                    return false;
+                                });
+                                if (gate.isConnected && gate.getAttribute('role') === 'region') gate.focus();
+                            } catch (error) {
+                                if (!active() || !gate.isConnected) return;
+                                if ([401, 403, 404].includes(error.status)) {
+                                    const denial = el('p', { role: 'alert', tabindex: '-1' }, labels.owner_denied);
+                                    draft = null;
+                                    next.replaceChildren(denial);
+                                    denial.focus();
+                                    return;
+                                }
+                                const retry = el('button', { type: 'button', class: 'btn campus-button-outline',
+                                    onclick: event => task(recheckFee, event.currentTarget) }, labels.application_recheck);
+                                gate.replaceChildren(el('p', { role: 'alert' }, labels.application_unavailable), retry);
+                                feedback.remove();
+                                retry.focus();
+                            }
+                        }
+                        const intake = window.createApplicationIntake({
+                            fields: schema.fields, layout: schema.layout || [], run: task,
+                            primaryClass: 'btn campus-button', secondaryClass: 'btn campus-button-outline',
+                            recheckFee,
+                            onLockChange: (value, finished) => {
+                                if (active() && finished) draft = null;
+                                onLockChange(value);
+                            },
+                            recovery: receipts.recovery(() => currentFee.required ? currentFee.fee_id : schema.submission_id,
+                                schema.id, programId, termId),
+                            submit: answers => request(`/sis/forms/${schema.id}/submissions/`, 'POST', {
+                                submission_id: currentFee.required ? currentFee.fee_id : schema.submission_id, person_id: me.person.id,
+                                program_id: programId, entry_term_id: termId, answers,
+                            }),
+                            complete: async () => {
+                                selectedFee = null;
+                                next.replaceChildren(
+                                    empty(
+                                        'You’re one step closer.',
+                                        `Your application to ${programName(programId)} has been submitted. Admissions will review your next steps.`,
+                                    ),
+                                );
+                                const confirmation = el('p', { class: 'text-break', tabindex: '-1', role: 'status' },
+                                    config.application_receipt_labels.reference + ' · ' + (currentFee.required ? currentFee.fee_id : schema.submission_id));
+                                next.append(confirmation);
+                                confirmation.focus();
+                                await reloadApplications();
+                                if (pageLeaving || !saved.isConnected) return;
+                                notice(
+                                    feedbackText('application_submitted', 'Application submitted. Here’s to your next chapter.'),
+                                );
+                            },
+                        });
+                        const editor = surface(
                             schema.name,
-                            el(
-                                'p',
-                                { class: 'campus-muted' },
-                                `${programName(programId)} · ${termName(termId)}`,
-                            ),
+                            el('p', { class: 'campus-muted' }, `${programName(programId)} · ${termName(termId)}`),
                             intake,
-                        ),
-                    );
-                    next.tabIndex = -1;
-                    next.focus();
+                        );
+                        const currentDraft = { program: programId, term: termId, edited: false };
+                        draft = currentDraft;
+                        const markEdited = () => { currentDraft.edited = true; };
+                        intake.addEventListener('input', markEdited);
+                        intake.addEventListener('change', markEdited);
+                        next.append(editor);
+                        next.tabIndex = -1;
+                        next.focus();
                     };
-                    await serviceFees.ownerGate(next, fee, mount);
+                    const gate = el('div');
+                    next.replaceChildren(gate);
+                    await serviceFees.ownerGate(gate, fee, mount, matches);
                 },
                 one('[type="submit"]', form),
             );
@@ -1201,7 +1513,7 @@
         );
     }
 
-    function programFinder(program, next) {
+    function programFinder(program, generation) {
         const details = el(
             'details',
             { class: 'mb-4' },
@@ -1220,39 +1532,48 @@
             { maxlength: 80 },
         );
         const status = el('p', { class: 'campus-muted mt-3', role: 'status' });
-        let after = '';
+        let after = '', accepted = '', serial = 0, matches = new Set([...program.options].map(option => option.value).filter(Boolean));
         const more = button('Show more programs', () => load(true));
-        more.hidden = config.programs.length < 100;
-        if (!more.hidden)
-            after = config.programs[config.programs.length - 1].id;
+        if (config.programs.length >= 100) after = config.programs[99].id;
+        const updateMore = () => { more.hidden = !after || search.value.trim() !== accepted; };
+        updateMore();
+        search.addEventListener('input', () => { serial++; updateMore(); });
         const load = async (append = false) => {
-            const params = new URLSearchParams({ q: search.value });
-            if (append && after) params.set('after', after);
-            const result = await request(`/portal/api/programs/?${params}`);
-            const known = new Map(
-                config.programs.map((item) => [item.id, item]),
-            );
-            result.items.forEach((item) => known.set(item.id, item));
+            const query = search.value.trim();
+            if (details.inert || (append && (!after || query !== accepted))) return false;
+            const ticket = generation(), operation = ++serial;
+            const params = new URLSearchParams({ q: query });
+            if (append) params.set('after', after);
+            const current = () => operation === serial && !details.inert && ticket === generation() && search.value.trim() === query;
+            let result;
+            try {
+                result = await request(`/portal/api/programs/?${params}`);
+            } catch (error) {
+                if (!current()) return false;
+                throw error;
+            }
+            if (!current()) return false;
+            const known = new Map(config.programs.map(item => [item.id, item]));
+            const selected = program.value;
+            if (!append) matches = new Set();
+            for (const item of result.items) {
+                known.set(item.id, item);
+                matches.add(item.id);
+            }
             config.programs = [...known.values()];
-            if (!append)
-                program.replaceChildren(el('option', { value: '' }, 'Choose…'));
-            const shown = new Set(
-                [...program.options].map((option) => option.value),
-            );
-            result.items.forEach((item) => {
-                if (!shown.has(item.id))
-                    program.append(
-                        el(
-                            'option',
-                            { value: item.id },
-                            `${item.title}${item.form_id ? '' : ' — application not yet available'}`,
-                        ),
-                    );
-            });
+            const choices = [...matches];
+            if (selected && !matches.has(selected)) choices.unshift(selected);
+            program.replaceChildren(el('option', { value: '' }, 'Choose…'));
+            for (const value of choices) {
+                const item = known.get(value);
+                program.append(el('option', { value }, `${item.title}${item.form_id ? '' : ' — application not yet available'}`));
+            }
+            program.value = selected;
+            accepted = query;
             after = result.next_after || '';
-            more.hidden = !after;
-            next.replaceChildren();
-            status.textContent = `${program.options.length - 1} matching programs loaded. Choose one below.`;
+            updateMore();
+            status.textContent = `${matches.size} matching programs loaded. Choose one below.`;
+            return true;
         };
         form.append(
             el(
@@ -1273,8 +1594,7 @@
         ) {
             search.value = requested;
             task(async () => {
-                await load();
-                program.value = requested;
+                if (await load()) program.value = requested;
             });
         }
         return details;
@@ -1288,7 +1608,7 @@
             open.remove();
             container.appointmentEditor = window.createAdvisingAppointments({ node: el, request, labels }).mount(host,
                 `/portal/api/${advisor ? 'advising/' : ''}students/${student}/programs/${pursuit}/appointments/`,
-                { owner: !advisor, portal: true, onDenied });
+                { student, pursuit, owner: !advisor, portal: true, onDenied });
         }, true);
         container.append(open, host);
     }
@@ -1300,7 +1620,7 @@
             if (!container.isConnected) return;
             open.remove();
             container.checkInEditor = window.createAdvisingCheckIns({ node: el, request }).mount(host,
-                `/portal/api/${advisor ? "advising/" : ""}students/${student}/programs/${pursuit}/checkins/`, { owner: !advisor, portal: true, onDenied });
+                `/portal/api/${advisor ? "advising/" : ""}students/${student}/programs/${pursuit}/checkins/`, { student, pursuit, owner: !advisor, portal: true, onDenied });
         }, true);
         container.append(open, host);
     }
@@ -1309,19 +1629,95 @@
         labels: config.graduate_registration_labels, prefix: '/portal/api',
         openDrawer: title => { const body = el('div'); dialog(title, body); return body; } });
 
-    function advising(container) {
+    async function readStudentLinks(owner = null) {
+        const context = await profileRequest(owner)('/portal/api/student-links/');
+        const students = context?.students;
+        if (!Array.isArray(students) || students.length > 20
+            || students.some(item => typeof item?.id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(item.id))
+            || new Set(students.map(item => item.id)).size !== students.length) {
+            throw Object.assign(new Error(), { status: 403 });
+        }
+        return students;
+    }
+
+    function withStudentLinks(container, mount) {
+        const labels = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
+        const message = el('p', { role: 'status', tabindex: '-1' }, labels.student_links_loading);
+        const retry = button(labels.student_links_retry, load);
+        retry.hidden = true;
+        container.append(message, retry);
+        const active = () => !pageLeaving && message.isConnected && container.contains(message);
+        async function load() {
+            if (!active()) return;
+            const returning = !retry.hidden;
+            retry.hidden = true;
+            message.setAttribute('role', 'status');
+            message.textContent = labels.student_links_loading;
+            let students;
+            try {
+                students = await readStudentLinks();
+            } catch (error) {
+                if (!active()) return;
+                const denied = [401, 403, 404].includes(error.status);
+                message.textContent = denied ? labels.denied : labels.student_links_failed;
+                message.setAttribute('role', 'alert');
+                retry.hidden = denied;
+                message.focus();
+                return;
+            }
+            if (!active()) return;
+            container.replaceChildren();
+            mount(container, students);
+            if (returning) {
+                container.tabIndex = -1;
+                container.focus();
+            }
+        }
+        requestAnimationFrame(() => void load());
+    }
+
+    function advising(container, students) {
         const labels = JSON.parse(document.getElementById('advising-workspace-labels').textContent);
         const availabilityLabels = JSON.parse(document.getElementById('advising-availability-labels').textContent);
+        let closePrivacy = null;
+        function privacyCheck(item, current) {
+            const privacyLabels = config.directory_privacy_labels;
+            const noticeHost = el('div');
+            const disclosure = el('details', { class: 'mt-2 mb-3', 'data-advisee-privacy': '' },
+                el('summary', { 'aria-label': privacyLabels.privacy_check.replace('{name}', () => item.name) },
+                    privacyLabels.check), noticeHost);
+            const notice = window.createStudentDirectoryPrivacyNotice({ node: el, labels: privacyLabels,
+                active: () => current() && disclosure.open,
+                request: async () => {
+                    const data = await request(`/portal/api/advising/students/${item.student_id}/programs/${item.pursuit_id}/directory-privacy/`);
+                    if (data?.pursuit_id !== item.pursuit_id) throw Object.assign(new Error(), { status: 403 });
+                    return data;
+                },
+            });
+            function close() {
+                disclosure.open = false;
+                notice.clear();
+                if (closePrivacy === close) closePrivacy = null;
+            }
+            disclosure.addEventListener('toggle', () => {
+                if (!current() || !disclosure.open) { close(); return; }
+                if (closePrivacy && closePrivacy !== close) closePrivacy();
+                closePrivacy = close;
+                notice.mount(noticeHost, item.student_id);
+            });
+            return disclosure;
+        }
         return window.createAdvisingWorkspace({ node: el, request, labels, active: () => !pageLeaving,
-            renderProgress: renderPortalProgress, renderStanding,
+            renderProgress: renderPortalProgress, renderStanding, privacyCheck,
             actions: (host, item, guard) => {
+                host.append(privacyCheck(item, guard.active));
                 checkInAction(host, item.student_id, item.pursuit_id, true, guard.denied);
                 appointmentAction(host, item.student_id, item.pursuit_id, true, guard.denied);
             },
             afterProgress: (host, item, guard) => {
                 window.createEnrollmentLoadReview({ node: el, request, isCurrent: guard.active, onDenied: guard.denied,
                     task: run => run().catch(() => { if (guard.active()) guard.failed?.(); })
-                })(host, `/portal/api/advising/students/${item.student_id}/programs/${item.pursuit_id}/load/`);
+                })(host, `/portal/api/advising/students/${item.student_id}/programs/${item.pursuit_id}/load/`, { canFindDetermination: true });
                 if (graduateRegistration) host.append(button(config.graduate_registration_labels.open_approvals, () => {
                     if (!guard.active()) return;
                     return graduateRegistration.choose(item.student_id, item.pursuit_id, async () => {
@@ -1331,9 +1727,9 @@
             },
             mountAvailability: host => window.createAdvisingAvailability({ node: el, request, labels: availabilityLabels })
                 .manage(host, '/portal/api/advising-availability/', { portal: true }),
-        }).mount(container, { studentLink: me.students.length > 0 });
+        }).mount(container, { studentLink: students.length > 0 });
     }
-    function renderStanding(container, data) {
+    function renderStanding(container, data, owner = null) {
         container.replaceChildren(el("h2", {}, "Academic standing"));
         if (!data || !Array.isArray(data.items)) {
             container.append(el("p", {}, "Standing information is unavailable. Contact the registrar.")); return;
@@ -1348,6 +1744,14 @@
         const other = data.items.filter(row => !current.includes(row));
         if (other.length) container.append(el("details", { class: "mt-3" }, el("summary", {}, "Other recorded periods"), ...other.map(card)));
         container.append(el("p", { class: "campus-muted" }, "Standing is the institution's recorded determination. It does not certify graduation or describe registration holds."));
+        if (owner?.student === data.student_id && owner?.pursuit === data.pursuit_id
+            && window.standingPresentation.valid(data)) {
+            container.append(el('a', {
+                href: `/portal/student/${data.student_id}/programs/${data.pursuit_id}/standing/`,
+                class: 'btn campus-button-outline',
+            }, notificationLabels.standing_open_history));
+        }
+
     }
     function renderAdvisors(container, data) {
         container.replaceChildren(el("h2", {}, "Academic advisors"));
@@ -1362,7 +1766,7 @@
             el("h3", {}, row.name), el("p", {}, row.role === "primary" ? "Primary advisor" : "Additional advisor"),
             el("p", { class: "campus-muted" }, `${row.starts_on} through ${row.ends_on || "open"}`)));
     }
-    function progress(container) {
+    function progress(container, students) {
         const labels = JSON.parse(document.getElementById('student-progress-labels').textContent);
         const scopedRequest = (guard, message, localRecovery = false, missingIsLocal = false) => async (...args) => {
             if (!guard.active()) throw Object.assign(new Error(message), { status: 409 });
@@ -1385,7 +1789,7 @@
             afterProgress: (host, student, pursuit, guard) => {
                 window.createEnrollmentLoadReview({ node: el, request, isCurrent: guard.active, onDenied: guard.denied,
                     task: run => run().catch(() => { if (guard.active()) guard.failed(); })
-                })(host, `/portal/api/students/${student}/programs/${pursuit}/load/`);
+                })(host, `/portal/api/students/${student}/programs/${pursuit}/load/`, { canFindDetermination: true });
             },
             views: {
                 graduation: (host, student, pursuit, guard) => window.createGraduation({ node: el,
@@ -1393,7 +1797,8 @@
                     invalidate: guard.denied, task: run => run().catch(() => { if (guard.active()) guard.failed(); }), buttonClass: 'btn campus-button-outline' })
                     .owner(host, `/portal/api/students/${student}/programs/${pursuit}/graduation/`),
                 records: (host, student, pursuit, guard) => {
-                    const records = window.createRecordedDegreeProgress({ node: el, request: scopedRequest(guard, labels.view_failed, true, true),
+                    const records = window.createRecordedDegreeProgress({ node: el, student, pursuit, request: scopedRequest(guard, labels.view_failed, true, true),
+                        exceptions: config.graduation_labels.evaluation_summary?.exceptions,
                         readLabels: config.recorded_progress_read_labels, buttonClass: 'campus-button-outline' },
                         `/portal/api/students/${student}/programs/${pursuit}/degree-progress-records/`);
                     host.replaceChildren(records.element); return records.start();
@@ -1409,7 +1814,48 @@
                     open: title => { const body = el('div'); dialog(title, body); return body; }
                 }).list(student.id, () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide())));
             },
-        }).mount(container, me.students);
+        }).mount(container, students);
+    }
+
+    function portalCourseRuleChecks(checks, records) {
+        if (!checks?.length) return null;
+        const labels = window.degreeEligibilityLabels;
+        const summary = el('summary', {}, labels.course_rule_checks);
+        const content = el('div', { class: 'mt-2' });
+        const details = el('details', { class: 'mt-3' }, summary,
+            el('p', { class: 'form-text' }, labels.course_rule_help), content);
+        const pageSize = 20;
+        const outcomes = {
+            matches: labels.course_rule_matches,
+            does_not_match: labels.course_rule_does_not_match,
+            unknown: labels.course_rule_unknown,
+        };
+        function show(offset, focus = false) {
+            const count = el('p', { role: 'status', tabindex: '-1' }, labels.course_rule_page
+                .replace('{first}', () => offset + 1)
+                .replace('{last}', () => Math.min(offset + pageSize, checks.length))
+                .replace('{total}', () => checks.length));
+            const list = el('ul', { class: 'text-break' }, ...checks.slice(offset, offset + pageSize).map(check => {
+                const record = records[check.record_index];
+                return el('li', { class: 'mb-2' },
+                    el('strong', {}, [record.course_code, record.course_title,
+                        record.term_label_retained ? record.term_code : null,
+                        record.retained_grade?.code
+                            ? labels.course_rule_grade.replace('{grade}', () => record.retained_grade.code) : null,
+                    ].filter(Boolean).join(' · ')),
+                    el('div', {}, labels.named_card_number.replace('{number}', () => check.requirement)),
+                    el('div', {}, outcomes[check.outcome]));
+            }));
+            content.replaceChildren(count, list, el('div', { class: 'd-flex flex-wrap gap-2' },
+                offset > 0 ? button(labels.course_rule_previous, () => show(offset - pageSize, true)) : null,
+                offset + pageSize < checks.length
+                    ? button(labels.course_rule_more, () => show(offset + pageSize, true)) : null));
+            if (focus) count.focus();
+        }
+        details.addEventListener('toggle', () => {
+            if (details.open && !content.firstChild) show(0);
+        });
+        return details;
     }
 
     function renderPortalProgress(container, data, refresh, selectedGroup = null) {
@@ -1570,6 +2016,7 @@
                     : check.key === "min_overall_gpa_milli"
                       ? data.gpa.overall
                       : null;
+            const residency = window.degreeResidencyNote(el, check, milli);
             cards.append(
                 el(
                     "article",
@@ -1605,6 +2052,7 @@
                               ),
                           ]
                         : []),
+                    ...(residency ? [residency] : []),
                 ),
             );
         });
@@ -1646,52 +2094,8 @@
                     `Group quantity met in this proposed plan: ${milli(coverage.applied_credits_milli)} applied credits · ${coverage.applied_courses} distinct course${coverage.applied_courses === 1 ? "" : "s"}. Group sharing does not create additional earned credit or GPA.`,
                 ),
             );
-            const detail = el("details", {}, el("summary", {}, "Requirement checklist"));
-            box.append(detail);
-            let loaded = false;
-            detail.addEventListener("toggle", () => {
-                if (!detail.open || loaded) return;
-                loaded = true;
-                const list = el("div");
-                detail.append(list);
-                function show(offset = 0, focus = false) {
-                    list.replaceChildren();
-                    const heading = el("h5", { tabindex: "-1" }, "Requirements in this proposed plan");
-                    list.append(heading);
-                    coverage.rules.slice(offset, offset + 20).forEach((rule, i) => {
-                        const label =
-                            rule.mode === "credits"
-                                ? `Met in proposed plan · ${milli(rule.applied_credits_milli)} of ${milli(rule.required_credits_milli)} required credits applied.`
-                                : rule.mode === "pool"
-                                  ? `Eligible pool · No separate minimum on this card.`
-                                  : `Met in proposed plan · ${rule.covered_courses} of ${rule.required_courses} required courses covered.${rule.waived_courses ? ` ${rule.waived_courses} course requirement${rule.waived_courses === 1 ? "" : "s"} waived; no credit created.` : ""}`;
-                        list.append(
-                            el(
-                                "article",
-                                {},
-                                el("h6", {}, `Requirement ${offset + i + 1}`),
-                                el("p", {}, label),
-                                el(
-                                    "p",
-                                    {},
-                                    `${milli(rule.applied_credits_milli)} applied credits · ${rule.applied_courses} distinct course${rule.applied_courses === 1 ? "" : "s"}. Overlapping cards do not create additional group credit.`,
-                                ),
-                            ),
-                        );
-                    });
-                    const controls = el("div", { class: "d-flex flex-wrap gap-2" });
-                    const pageButton = (label, target) => {
-                        const control = el("button", { type: "button", class: "btn btn-outline-primary" }, label);
-                        control.addEventListener("click", () => show(target, true));
-                        controls.append(control);
-                    };
-                    if (offset > 0) pageButton("Previous checklist requirements", offset - 20);
-                    if (offset + 20 < coverage.rules.length) pageButton("More checklist requirements", offset + 20);
-                    list.append(controls);
-                    if (focus) heading.focus();
-                }
-                show();
-            });
+            const checklist = window.createDegreeRequirementChecklist(el, coverage.rules);
+            if (checklist) box.append(checklist);
             return box;
         }
         data.allocation.groups.forEach((group, index) =>
@@ -1700,6 +2104,7 @@
                     "section",
                     { class: "portal-progress-card mb-3", "data-progress-group-index": index },
                     el("h4", { tabindex: "-1" }, group.name),
+                    ...window.degreeGroupReductionNotes(el, group, config.graduation_labels?.evaluation_summary?.exceptions),
                     el("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")),
                     el(
                         "p",
@@ -1721,6 +2126,7 @@
                         heading: "h5",
                     }),
                     groupCoverage(group),
+                    portalCourseRuleChecks(group.course_rule_checks, data.records),
                     window.createDegreeNamedCourseReview(
                         { node: el, button, milli, catalogLinks: true },
                         group.course_review,
@@ -1735,7 +2141,11 @@
                                       el(
                                           "li",
                                           {},
-                                          `${placement.course_code} · ${placement.course_title} · ${milli(placement.credits_milli)} credits${placement.via_substitution ? ` · Approved alternative for ${placement.target_code}` : ""}`,
+                                          `${placement.course_code} · ${placement.course_title} · ${milli(placement.credits_milli)} credits`,
+                                          placement.via_course_publication_acceptance
+                                              ? el("p", {}, config.degree_eligibility_labels.accepted_course_publication
+                                                  .replace("{course}", () => placement.target_code))
+                                              : placement.via_substitution ? ` · Approved alternative for ${placement.target_code}` : "",
                                           window.createDegreeProgressEvidence(
                                               { node: el, button, milli },
                                               placement.evidence_options,
@@ -1826,11 +2236,11 @@
             describe: student => ({ title: programName(student.primary_program_id), term: termName(student.entry_term_id) }),
             openDialog: (title, body) => dialog(title, body),
             neutralDialog: title => { one('#campus-dialog-title').textContent = title; },
-            refreshContext: async () => { await refreshMe(); return { students: me.students, restrictions: me.restrictions }; },
-        }).mount(container, { students: me.students, restrictions: me.restrictions });
+            refreshContext: owner => profileRequest(owner)('/portal/api/grade-context/'),
+        }).mount(container);
     }
 
-    async function changeSection(student, from) {
+    async function changeSection(student, from, enrollment) {
         let generation = portalDialogGeneration;
         const parentActive = registrationParentActive;
         const change = window.createSectionChange({
@@ -1849,6 +2259,7 @@
         await change({
             student,
             from,
+            enrollment,
             baseUrl: '/portal/api/section-changes/',
             readReceipt: id => request(`/portal/api/students/${student}/section-change-receipts/${id}/`),
             onComplete: async receipt => {
@@ -1918,14 +2329,14 @@
         confirmLabel: registrationChangeLabels.owner_drop_confirm, lookupByReference: true,
         reviewPath: () => '/portal/api/drop-review/', commitPath: '/portal/api/drop/',
         receiptPath: operation => `/portal/api/drop-receipts/${operation}/`,
-        authorized: async student => (await request('/portal/api/me/'))?.students?.some(row => row.id === student) === true,
+        authorized: async student => (await readStudentLinks(me.person.id)).some(row => row.id === student),
         linked: (...args) => dropPlans.start(...args),
         done: async (receipt, back) => {
             bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide();
             await back(ownerDropOutcome(receipt));
         },
     });
-    function registration(container, enrollmentReceipt = null) {
+    function registration(container, { refreshedStudent, olderPage, exactEnrollment }, enrollmentReceipt = null) {
         let disposed = false;
         const current = () => !disposed && !pageLeaving && window.privateWorkflowActive(container) && !container.closest('[hidden], [inert]');
         const registrationButton = (label, run, primary = false) => button(label, (...args) => { if (current()) return run(...args); }, primary);
@@ -1952,14 +2363,14 @@
             if (surface.classList.contains('show')) return show();
             surface.addEventListener('shown.bs.modal', show, { once: true });
         }
-        const openCoursework = section => openRegistrationRead(gradeLabels.scores_neutral,
+        const openCoursework = (section, enrollment) => openRegistrationRead(gradeLabels.scores_neutral,
             (host, active) => window.mountStudentSectionCoursework({ node: el, request, table, active, labels: gradeLabels,
                 calculation: window.createGradebookCalculation({ node: el, labels: config.coursework_category_labels }),
-            }, host, section, { navigation: false, focus: true }));
+            }, host, section, { navigation: false, focus: true, enrollment }));
         const openOutcome = (student, enrollment) => openRegistrationRead(notificationLabels.enrollment_dialog,
             (host, active) => enrollmentOutcome(host, { student_id: student, enrollment_id: enrollment },
                 { navigation: false, focus: true, active }));
-        const returnHint = /^#enrollment-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(location.hash);
+        let returnHint = /^#enrollment-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(location.hash);
         const waitlistHint = /^#waitlist-([0-7][0-9A-HJKMNP-TV-Z]{25})-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(location.hash);
         const returnTargets = [];
         let requestHistory = null;
@@ -1971,9 +2382,9 @@
             returnTargets.push(destination);
             return destination;
         }
-        function statusAction(student, item) {
+        function statusAction(student, item, rowButton) {
             if (!hasStatusAction(item)) return null;
-            const control = registrationButton(notificationLabels.enrollment_row_status.replace('{section}', item.section_code),
+            const control = rowButton(notificationLabels.enrollment_row_status.replace('{section}', item.section_code),
                 () => openOutcome(student, item.id));
             if (returnHint?.[1] === item.id) returnTargets.push(control);
             return control;
@@ -1982,6 +2393,8 @@
             const hint = returnHint || waitlistHint;
             if (!hint) return;
             let destination = waitlistHint ? requestHistory : returnTargets.length === 1 ? returnTargets[0] : null;
+            returnHint = null;
+            returnTargets.length = 0;
             if (!destination) {
                 destination = el('p', { class: 'alert alert-info', role: 'status', tabindex: '-1' },
                     waitlistHint ? config.waitlist_labels.return_not_listed : notificationLabels.enrollment_return_missing);
@@ -2112,6 +2525,184 @@
             restoreRegistrationPosition();
             return;
         }
+        function sectionRows(student, rowButton) {
+            return student.enrollments.length
+                ? table(
+                      ['Course', 'Section', ceuLabels.accepted_title || 'Accepted offered CEUs', ceuLabels.earned_title || 'Earned CEUs', 'Status', 'Actions'],
+                      student.enrollments.map((item) => [
+                          courseCell(item),
+                          item.section_code,
+                          el('span', {}, ceuText(item.continuing_education)),
+                          el('span', {}, earnedCeuText(item.earned_ceus)),
+                          chip(
+                              {
+                                  A: 'Registered',
+                                  N: 'Registered',
+                                  D: 'Dropped',
+                                  W: 'Withdrawn',
+                                  C: 'Cancelled',
+                              }[item.status] || item.status,
+                          ),
+                          el('div', { class: 'd-flex flex-wrap gap-2' },
+                              statusAction(student.id, item, rowButton),
+                              ...(['A', 'N'].includes(item.status) ? [
+                                  rowButton(gradeLabels.scores_button.replace('{course}', item.course_code)
+                                    .replace('{section}', item.section_code), () => openCoursework(item.section_id, item.id)),
+                                  item.basis === 'audit' ? null : rowButton('Change section', () => changeSection(student.id, item.section_id, item.id)),
+                                  rowButton('Drop / withdraw', () => individualDrops.start(
+                                      student.id, item.section_id, item.id,
+                                      receipt => current() ? renderService(null, null, receipt) : undefined)),
+                              ] : [])),
+                      ]),
+                      'Your course registrations',
+                  )
+                : empty(
+                      'Let’s build your semester.',
+                      'Find an available section below and review its registration details.',
+                  );
+        }
+        const sectionLists = new Map();
+        const reference = el('input', { type: 'text', id: 'registered-enrollment', class: 'form-control',
+            autocomplete: 'off', spellcheck: 'false', maxlength: 26 });
+        const findNotice = el('p', { tabindex: '-1', role: 'status', id: 'registered-enrollment-result', class: 'form-text' });
+        const find = el('button', { type: 'submit', class: 'btn campus-button-outline' }, registrationLabels.enrollment_submit);
+        const lookup = el('details', { class: 'mb-3' }, el('summary', {}, registrationLabels.find_enrollment),
+            el('form', { onsubmit: event => { event.preventDefault(); if (!find.disabled) void locateSection(); } },
+                el('label', { for: reference.id, class: 'form-label' }, registrationLabels.enrollment_reference),
+                reference, findNotice, find));
+        container.append(lookup);
+        let lookupTurn = 0;
+        function clearLookup() {
+            lookupTurn++;
+            find.disabled = false;
+            reference.removeAttribute('aria-invalid');
+            reference.removeAttribute('aria-describedby');
+            findNotice.textContent = '';
+            findNotice.setAttribute('role', 'status');
+        }
+        reference.addEventListener('input', clearLookup);
+        async function locateSection() {
+            if (!current() || !container.contains(lookup)) return;
+            clearLookup();
+            const id = reference.value.trim().toUpperCase();
+            if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) {
+                reference.setAttribute('aria-invalid', 'true');
+                reference.setAttribute('aria-describedby', findNotice.id);
+                findNotice.setAttribute('role', 'alert');
+                findNotice.textContent = registrationLabels.enrollment_invalid;
+                reference.focus();
+                return;
+            }
+            const turn = lookupTurn;
+            const active = () => turn === lookupTurn && current() && container.contains(lookup);
+            find.disabled = true;
+            findNotice.textContent = registrationLabels.refreshing_sections;
+            findNotice.focus();
+            try {
+                const selected = await exactEnrollment(id);
+                if (!active()) return;
+                if (!selected) {
+                    findNotice.textContent = notificationLabels.enrollment_return_missing;
+                    return;
+                }
+                returnHint = ['#enrollment-' + id, id];
+                sectionLists.get(selected.id)({ ...selected, selected_enrollment_id: id });
+                returnHint = null;
+                const target = returnTargets.shift();
+                if (!target || returnTargets.length) return denyRegistration();
+                findNotice.textContent = registrationLabels.enrollment_found;
+                if (document.activeElement === findNotice) target.focus();
+            } catch (error) {
+                if (!active()) return;
+                if ([401, 403, 404].includes(error.status)) return denyRegistration();
+                findNotice.setAttribute('role', 'alert');
+                findNotice.textContent = registrationLabels.sections_failed;
+            } finally {
+                if (active()) find.disabled = false;
+            }
+        }
+        function followEnrollment() {
+            if (!current()) return;
+            const hint = /^#enrollment-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(location.hash);
+            if (!hint) return;
+            history.replaceState(history.state, '', location.pathname + location.search);
+            lookup.open = true;
+            reference.value = hint[1];
+            void locateSection();
+        }
+        function registeredSections(student) {
+            const owner = me.person.id;
+            const rows = el('div');
+            let revision = 0;
+            const draw = data => {
+                const version = revision + 1;
+                const content = sectionRows(data, (label, run) => registrationButton(label, () => {
+                    if (revision === version && !rows.inert && container.contains(rows)) return run();
+                }));
+                revision = version;
+                rows.replaceChildren(content);
+            };
+            draw(student);
+            const status = el('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite', class: 'form-text' });
+            const refresh = el('button', { type: 'button', class: 'btn campus-button-outline' }, registrationLabels.refresh_sections);
+            const navigation = el('div', { class: 'd-flex gap-2 flex-wrap mb-2' });
+            const host = el('div', { class: 'mt-3' }, refresh, status, navigation, rows);
+            const active = () => current() && container.contains(host) && host.contains(refresh);
+            function controls(data, stack) {
+                navigation.replaceChildren();
+                const add = (label, target) => {
+                    const action = el('button', { type: 'button', class: 'btn campus-button-outline' }, label);
+                    action.addEventListener('click', () => {
+                        if (navigation.contains(action)) void load(target);
+                    });
+                    navigation.append(action);
+                };
+                if (data.selected_enrollment_id || stack.length) add(registrationLabels.latest_sections, []);
+                if (stack.length > 1) add(registrationLabels.newer_sections, stack.slice(0, -1));
+                if (data.next_after) add(registrationLabels.older_sections, [...stack, data.next_after]);
+            }
+            function show(data, stack = []) {
+                draw(data);
+                controls(data, stack);
+                student.enrollments = data.enrollments;
+                student.next_after = data.next_after;
+                delete student.selected_enrollment_id;
+                status.textContent = '';
+                refresh.disabled = rows.inert = navigation.inert = false;
+            }
+            sectionLists.set(student.id, show);
+            async function load(stack) {
+                if (!active() || refresh.disabled) return;
+                clearLookup();
+                const version = revision;
+                refresh.disabled = true;
+                rows.inert = navigation.inert = true;
+                status.setAttribute('role', 'status');
+                status.textContent = registrationLabels.refreshing_sections;
+                status.focus();
+                try {
+                    const after = stack.at(-1);
+                    const updated = after ? await olderPage(student, after)
+                        : refreshedStudent(await profileRequest(owner)('/portal/api/registration-context/'), student);
+                    if (!active() || version !== revision) return;
+                    if (!updated) return denyRegistration();
+                    show(updated, stack);
+                    status.textContent = stack.length
+                        ? registrationLabels.sections_page.replace('{page}', String(stack.length + 1))
+                        : registrationLabels.sections_updated;
+                } catch (error) {
+                    if (!active() || version !== revision) return;
+                    if ([401, 403, 404].includes(error.status)) return denyRegistration();
+                    status.setAttribute('role', 'alert');
+                    status.textContent = error.status === 409 ? registrationLabels.sections_changed : registrationLabels.sections_failed;
+                } finally {
+                    if (version === revision) refresh.disabled = rows.inert = navigation.inert = false;
+                }
+            }
+            controls(student, []);
+            refresh.addEventListener('click', () => void load([]));
+            return host;
+        }
         for (const student of me.students) {
             let requestedEntry = waitlistHint?.[1] === student.id ? waitlistHint[2] : null;
             const waitlistHistory = registrationButton('Your waitlist requests', () => {
@@ -2131,40 +2722,7 @@
                         () => waitlistUi().recover(student.id, changed)),
                     findRegistrationReceipt(student.id, 'registration'), findRegistrationReceipt(student.id, 'schedule'),
                     findRegistrationReceipt(student.id, 'drop'), findRegistrationReceipt(student.id, 'section-change'),
-                    student.enrollments.length
-                        ? table(
-                              ['Course', 'Section', ceuLabels.accepted_title || 'Accepted offered CEUs', ceuLabels.earned_title || 'Earned CEUs', 'Status', 'Actions'],
-                              student.enrollments.map((item) => [
-                                  courseCell(item),
-                                  item.section_code,
-                                  el('span', {}, ceuText(item.continuing_education)),
-                                  el('span', {}, earnedCeuText(item.earned_ceus)),
-                                  chip(
-                                      {
-                                          A: 'Registered',
-                                          N: 'Registered',
-                                          D: 'Dropped',
-                                          W: 'Withdrawn',
-                                          C: 'Cancelled',
-                                      }[item.status] || item.status,
-                                  ),
-                                  el('div', { class: 'd-flex flex-wrap gap-2' },
-                                      statusAction(student.id, item),
-                                      ...(['A', 'N'].includes(item.status) ? [
-                                          registrationButton(gradeLabels.scores_button.replace('{course}', item.course_code)
-                                            .replace('{section}', item.section_code), () => openCoursework(item.section_id)),
-                                          item.basis === 'audit' ? null : registrationButton('Change section', () => changeSection(student.id, item.section_id)),
-                                          registrationButton('Drop / withdraw', () => individualDrops.start(
-                                              student.id, item.section_id,
-                                              receipt => current() ? renderService(null, null, receipt) : undefined)),
-                                      ] : [])),
-                              ]),
-                              'Your course registrations',
-                          )
-                        : empty(
-                              'Let’s build your semester.',
-                              'Find an available section below and review its registration details.',
-                          ),
+                    registeredSections(student),
                 ),
             );
         }
@@ -2235,6 +2793,9 @@
         studentChoice.addEventListener('change', () => { if (current()) pursuitChoices.load(); });
         let generation = 0;
         let planContext = null;
+        const samePlan = () => current() && pursuitChoices.ready() && cart.isConnected
+            && planContext?.student === studentChoice.value && planContext?.assignment === pursuitChoice.value
+            && !pursuitChoice.disabled && planContext.sections === JSON.stringify([...selected.keys()]);
         const reviewSchedule = window.createRegistrationPlanReview({
             node: el,
             request, task,
@@ -2246,9 +2807,7 @@
                 generation = portalDialogGeneration;
                 return body;
             },
-            isCurrent: () => current() && pursuitChoices.ready() && cart.isConnected && generation === portalDialogGeneration
-                && planContext?.student === studentChoice.value && planContext?.assignment === pursuitChoice.value
-                && !pursuitChoice.disabled && planContext.sections === JSON.stringify([...selected.keys()]),
+            isCurrent: () => samePlan() && generation === portalDialogGeneration,
         });
         const reviewScheduleButton = registrationButton(
             registrationLabels.review,
@@ -2264,6 +2823,15 @@
                     sections: [...selected.keys()],
                     reviewUrl: '/portal/api/registration-plan/review/',
                     commitUrl: '/portal/api/registration-plan/commit/',
+                    waitlist: {
+                        label: config.waitlist_labels.plan_options,
+                        open: (row, credits, back) => {
+                            const entry = row.student.waitlist?.entry_id;
+                            return waitlistUi(true).place(row.student.id, row.section,
+                                () => { if (samePlan()) return back(); }, true, credits,
+                                enrollmentReference(entry) ? entry : null, config.waitlist_labels.back_schedule);
+                        },
+                    },
                     recoveryOptions: {
                         labels: registrationChangeLabels,
                         path: id => `/portal/api/students/${planContext.student}/schedule-receipts/${id}/`,
@@ -2299,6 +2867,7 @@
         function stop(denied = false) {
             if (disposed) return;
             const ownsDialog = dialogOpener && container.contains(dialogOpener);
+            window.removeEventListener('hashchange', followEnrollment);
             disposed = true; observer.disconnect(); selected.clear(); pursuitChoices.dispose();
             if (denied) me = null;
             if (addToRegistrationPlan === addToPlan) addToRegistrationPlan = null;
@@ -2312,10 +2881,11 @@
                     one('#campus-dialog-body').append(notice); notice.focus();
                 }
             }
-            if (denied && !ownsDialog) container.querySelector('[role="alert"]')?.focus();
+            if (denied && (!ownsDialog || !one('#campus-dialog').classList.contains('show'))) container.querySelector('[role="alert"]')?.focus();
             window.removeEventListener('pagehide', leaving);
         }
         function denyRegistration() { if (current()) stop(true); }
+        window.addEventListener('hashchange', followEnrollment);
         registrationDenied = denyRegistration;
         const observer = new MutationObserver(() => { if (!current()) stop(); });
         const leaving = () => { one('#campus-dialog-title').textContent = registrationLabels.title; stop(); };
@@ -2325,11 +2895,12 @@
         }); });
     }
 
-    function waitlistUi() {
+    function waitlistUi(returnToSchedule = false, resumeRegistration = null) {
         return window.createSectionWaitlist({ node: el, request, table, button, task, enrollmentOutcome, portal: true,
             context: () => registrationParentActive, onDenied: () => registrationDenied?.(),
-            close: () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
-            register: (student, section) => confirmRegistration({ id: section }, student),
+            close: returnToSchedule || resumeRegistration ? null : () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide(),
+            register: resumeRegistration ?? (returnToSchedule ? null
+                : (student, section, back, entry) => confirmRegistration({ id: section }, student, 'standard', entry)),
             open: title => { const body = el('div', { 'data-section-waitlist': '' }); dialog(title, body); return body; } });
     }
     function waitlistOptions(course) {
@@ -2343,7 +2914,7 @@
         form.addEventListener('submit', event => { event.preventDefault(); if (form.reportValidity()) task(() => waitlistUi().place(student.value, { id: course.id }, renderService, true), submit); });
         body.append(form); dialog('Choose your student program', body);
     }
-    function confirmRegistration(course, presetStudent = null, selectedBasis = 'standard') {
+    function confirmRegistration(course, presetStudent = null, selectedBasis = 'standard', waitlistEntry = null, draft = null) {
         const form = el('form');
         const parentActive = registrationParentActive, parentDenied = registrationDenied;
         const currentForm = () => parentActive() && form.isConnected && !pageLeaving && dialogGeneration === portalDialogGeneration;
@@ -2363,6 +2934,7 @@
         );
         if (presetStudent && me.students.some(item => item.id === presetStudent)) student.value = presetStudent;
         else if (me.students.length === 1) student.value = me.students[0].id;
+        if (waitlistEntry !== null) student.disabled = true;
         const pursuitLabels = window.degreeEligibilityLabels;
         const pursuit = control(form, 'assignment_id', pursuitLabels.pursuit, 'select', { required: true, disabled: true });
         const pursuitNote = el('p', { role: 'status', tabindex: '-1', class: 'form-text' });
@@ -2386,27 +2958,39 @@
         basis.value = course.auditing?.self_service && selectedBasis === 'audit' ? 'audit' : 'standard';
         if (course.auditing?.self_service) form.append(
             el('label', { for: basis.id, class: 'form-label' }, auditLabels.basis), basis);
-        let creditControl = null, creditsMilli = null;
+        let creditControl = null, creditsMilli = draft?.credits ?? null, restoreChecks = false;
         function invalidateReview() {
             serial++; reviewed = null; confirmation.disabled = true;
             schedulePanel.querySelector('[data-registration-reference]')?.remove();
+            schedulePanel.querySelector('[data-registration-waitlist]')?.remove();
         }
         const pursuitChoices = window.createRegistrationPursuitChoices({ node: el, request, labels: registrationLabels,
             eligibility: pursuitLabels, select: pursuit, status: pursuitNote, more: pursuitMore,
-            student: () => student.value, active: currentForm, changed: () => { if (currentForm() && !original) { invalidateReview(); task(checkSchedule); } },
+            student: () => student.value, preferred: draft?.pursuit, active: currentForm,
+            changed: () => { if (currentForm() && !original) { invalidateReview(); task(checkSchedule); } },
             denied: () => {
                 confirmation.disabled = true; reviewed = null; schedulePanel.replaceChildren();
                 if (parentDenied) parentDenied();
                 else { form.replaceChildren(el('p', { role: 'alert', tabindex: '-1' }, registrationLabels.denied)); form.querySelector('[role="alert"]').focus(); }
             },
         });
-        async function checkSchedule() {
+        function denyReview() {
+            pursuitChoices.dispose();
+            if (parentDenied) parentDenied();
+            else {
+                form.replaceChildren(el('p', { role: 'alert', tabindex: '-1' }, registrationLabels.denied));
+                form.querySelector('[role="alert"]').focus();
+            }
+        }
+        async function checkSchedule(refresh = false) {
             if (original || !currentForm() || !window.privateWorkflowActive(form)) return;
             recovery.textContent = ''; recovery.setAttribute('role', 'status');
             if (!pursuitChoices.ready()) {
                 serial++; reviewed = null; confirmation.disabled = true; schedulePanel.replaceChildren(); return;
             }
             if (creditControl) creditsMilli = creditControl.read();
+            const previousChecks = schedulePanel.querySelector('details[data-checks-attention]');
+            restoreChecks = refresh && (previousChecks?.open ?? restoreChecks);
             const turn = ++serial, selected = student.value, selectedPursuit = pursuit.value;
             reviewedStudent = '';
             reviewedPursuit = '';
@@ -2424,26 +3008,50 @@
                 result = await request('/portal/api/registration/review/', 'POST', { student_id: selected, assignment_id: selectedPursuit, section_id: course.id, credits_milli: creditsMilli, basis: basis.value });
             } catch (error) {
                 if (!current()) return;
-                if ([401, 403, 404].includes(error.status)) {
-                    if (parentDenied) parentDenied();
-                    else { pursuitChoices.dispose(); form.replaceChildren(el('p', { role: 'alert', tabindex: '-1' }, registrationLabels.denied)); form.querySelector('[role="alert"]').focus(); }
-                    return;
-                }
-                throw error;
+                if ([401, 403, 404].includes(error.status)) return denyReview();
+                schedulePanel.replaceChildren(...(refresh && creditControl ? [creditControl.card] : []));
+                recovery.textContent = notificationLabels.registration_review_unavailable;
+                recovery.setAttribute('role', 'alert');
+                recovery.focus();
+                return;
             }
             if (!current()) return;
-            if (result.section?.id !== course.id || result.students?.length !== 1 || result.students[0].id !== selected
-                || result.students[0].assignment_id !== selectedPursuit) throw new Error(pursuitLabels.pursuit_review);
+            if (result?.section?.id !== course.id || result.students?.length !== 1 || result.students[0]?.id !== selected
+                || result.students[0].assignment_id !== selectedPursuit) return denyReview();
+            if (waitlistEntry !== null && (selected !== presetStudent || result.students[0].waitlist?.entry_id !== waitlistEntry)) {
+                const alert = el('p', { role: 'alert', tabindex: '-1' }, config.waitlist_labels.request_changed);
+                schedulePanel.replaceChildren(alert);
+                alert.focus();
+                return;
+            }
             reviewedStudent = selected;
             reviewedPursuit = selectedPursuit;
             reviewed = result;
             creditControl = result.students[0]?.enrollment_id ? null : window.createRegistrationCreditInput({ node: el }, result.section,
                 creditsMilli ?? result.students[0]?.credits_milli, invalidateReview);
             schedulePanel.replaceChildren(...[creditControl?.card, presenter.registration(result, amount)].filter(Boolean));
+            const checks = schedulePanel.querySelector('details[data-checks-attention]');
+            if (restoreChecks && checks) checks.open = true;
+            const candidate = result.students[0];
+            const queue = candidate.waitlist;
+            const currentEntry = enrollmentReference(queue?.entry_id) ? queue.entry_id : null;
+            if (basis.value === 'standard' && presenter.canReviewWaitlist(result.section, candidate)) {
+                const reviewWaitlist = button(config.waitlist_labels.options, () => {
+                    if (!current() || reviewed !== result || original) return;
+                    const draft = { pursuit: selectedPursuit, credits: creditsMilli };
+                    const resume = entry => confirmRegistration(course, selected, 'standard', entry, draft);
+                    waitlistUi(false, (student, section, back, entry) => resume(entry)).place(selected, course,
+                        () => resume(waitlistEntry), true, candidate.credits_milli ?? null, currentEntry, config.waitlist_labels.back_registration);
+                });
+                reviewWaitlist.dataset.registrationWaitlist = '';
+                schedulePanel.append(reviewWaitlist);
+            }
             if (graduateRegistration && result.students[0]?.readiness?.some(check => check.code.startsWith('graduate_')))
                 schedulePanel.append(button(config.graduate_registration_labels.open_approvals,
-                    () => graduateRegistration.open(selected, course.id, () => confirmRegistration(course, selected, basis.value), result.students[0].assignment_id)));
+                    () => graduateRegistration.open(selected, course.id, () => confirmRegistration(course, selected, basis.value, waitlistEntry), result.students[0].assignment_id)));
             confirmation.disabled = !presenter.canConfirm(result) || !enrollmentReference(result.operation_id);
+            if (refresh) recovery.textContent = confirmation.disabled
+                ? notificationLabels.registration_review_blocked : notificationLabels.registration_review_ready;
             if (!confirmation.disabled) {
                 const labels = registrationChangeLabels;
                 schedulePanel.append(el('section', { 'aria-label': labels.registration_reference, 'data-registration-reference': '' },
@@ -2461,7 +3069,8 @@
         });
         form.append(
             schedulePanel,
-            el('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: (event) => task(checkSchedule, event.currentTarget) }, 'Refresh review'),
+            el('button', { type: 'button', class: 'btn btn-outline-secondary',
+                onclick: event => task(() => checkSchedule(true), event.currentTarget) }, notificationLabels.registration_refresh_review),
             confirmation, checkSaved,
             recovery,
         );
@@ -2516,9 +3125,9 @@
                     if ([401, 403].includes(error.status)) { denyRegistrationReceipt(); return; }
                     if (error.status === 404) {
                         try {
-                            const current = await request('/portal/api/me/');
+                            const students = await readStudentLinks(me.person.id);
                             if (!currentForm()) return;
-                            if (!current?.students?.some(row => row.id === original.student_id)) {
+                            if (!students.some(row => row.id === original.student_id)) {
                                 denyRegistrationReceipt(); return;
                             }
                         } catch (denial) {
@@ -2579,6 +3188,7 @@
         });
         dialog('A new possibility, on your schedule.', form);
         dialogGeneration = portalDialogGeneration;
+        if (draft) student.focus();
         protection.protect(() => !original);
         one('#campus-dialog').addEventListener('shown.bs.modal', () => {
             if (form.isConnected && !pageLeaving && dialogGeneration === portalDialogGeneration
@@ -2590,6 +3200,14 @@
 
     function transcripts(container, retainedDraft = null) {
         const labels = config.owner_transcript_labels;
+        if (!window.validOwnerTranscriptContext(me)) {
+            me = null;
+            const recovery = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
+            const message = el('p', { role: 'alert', tabindex: '-1' }, recovery.denied);
+            container.replaceChildren(message);
+            message.focus();
+            return;
+        }
         let ownerActions;
         if (!me.students.length) {
             container.append(
@@ -2601,7 +3219,9 @@
             return;
         }
         const copyLabels = config.transcript_design_labels;
+        const owner = me;
         const openRecord = (student, ceu = false) => {
+            if (pageLeaving || !container.isConnected || me !== owner) return;
             const identity = `${me.person.given_name} ${me.person.family_name} · ${me.person.institutional_id}`;
             let turn;
             const viewer = window.createPrivateTranscriptRecord({ node: el, request, labels: copyLabels,
@@ -2696,41 +3316,52 @@
         form.append(feeHost);
         container.append(surface('Request an official transcript', form));
         const feeHistory = el('section', { class: 'mt-4' }); container.append(feeHistory);
-        requestAnimationFrame(() => { if (feeHistory.isConnected) void task(() => serviceFees.ownerList(feeHistory, 'transcript', null, me.person.id)); });
-        if (me.transcript_requests.length)
-            container.append(
-                surface(
-                    'Your requests',
-                    table(
-                        ['Requested', 'Delivery', 'Status', 'Actions'],
-                        me.transcript_requests.map((item) => [
-                            item.requested_at.slice(0, 10),
-                            item.delivery === 'pickup'
-                                ? 'Registrar pickup'
-                                : 'Electronic',
-                            chip(item.status),
-                            item.status === 'pending'
-                                ? (() => {
-                                    const cancel = el('button', { type: 'button', class: 'btn campus-button-outline', 'data-transcript-cancel': '',
-                                        onclick: () => ownerActions.cancel(item, cancel) }, labels.cancel);
-                                    return cancel;
-                                })()
-                                : '—',
-                        ]),
-                        'Your transcript requests',
-                    ),
-                ),
-            );
+        const feeReference = takeFeeReference();
+        requestAnimationFrame(() => {
+            if (feeHistory.isConnected) void task(() =>
+                serviceFees.ownerList(feeHistory, 'transcript', null, owner.person.id, null, feeReference));
+        });
+        const list = el('div');
+        const listPage = (items, recent) => table(
+            ['Requested', 'Delivery', 'Status', 'Actions'],
+            items.map(item => {
+                const href = `/portal/student/transcripts/requests/${encodeURIComponent(item.id)}/`;
+                const action = recent && item.status === 'pending'
+                    ? el('button', { type: 'button', class: 'btn campus-button-outline', 'data-transcript-cancel': '',
+                        onclick: event => ownerActions.cancel(item, event.currentTarget) }, labels.cancel)
+                    : el('a', { href }, labels.open);
+                return [
+                    el('a', { href, class: 'text-break' }, item.requested_at.slice(0, 10), el('br'),
+                        labels.reference + ' · ' + item.id),
+                    item.delivery === 'pickup' ? 'Registrar pickup' : 'Electronic',
+                    chip(item.status), action,
+                ];
+            }),
+            'Your transcript requests',
+        );
+        if (me.transcript_requests.length) {
+            list.append(listPage(me.transcript_requests, true));
+            container.append(surface('Your requests', list));
+        }
         if (retainedDraft && me.students.some(item => item.id === retainedDraft.student_id)) {
             student.value = retainedDraft.student_id; delivery.value = retainedDraft.delivery;
             recipient.value = retainedDraft.recipient; const electronic = delivery.value === 'electronic';
             recipient.closest('.mb-4').hidden = !electronic; recipient.disabled = !electronic; recipient.required = electronic;
         }
         ownerActions = window.createOwnerTranscriptRequests({ node: el, root: container, form, student, delivery, recipient, feeHost,
-            submit: one('[type="submit"]', form), request, labels, person: me.person.id, requestId: me.request_id,
-            active: () => !pageLeaving, ownerGate: (host, fee, accept) => serviceFees.ownerGate(host, fee, accept),
+            submit: one('[type="submit"]', form), request: profileRequest(me.person.id), labels, person: me.person.id,
+            requestId: me.request_id,
+            list, listPage, students: me.students, next: me.transcript_next_after,
+            active: () => !pageLeaving, ownerGate: serviceFees.ownerGate,
             render: (snapshot, draft = null) => renderService(snapshot, draft),
-            denied: () => { portalDialogGeneration++; },
+            denied: () => {
+                if (me !== owner) return;
+                me = null;
+                portalDialogGeneration++;
+                const modal = one('#campus-dialog');
+                one('#campus-dialog-body')?.replaceChildren();
+                if (modal) bootstrap.Modal.getInstance(modal)?.hide();
+            },
             saved: (kind, status) => {
                 if (kind === 'request' && status === 'pending') notice(feedbackText('transcript_requested', 'Your request is with the registrar. Follow its progress below.'));
                 if (kind === 'cancel' && status === 'cancelled') notice(feedbackText('transcript_cancelled', 'Transcript request cancelled.'));
@@ -2745,7 +3376,7 @@
                 && ({ ...account, term_label: termName(account.term_id) })) : value?.accounts });
         const close = () => bootstrap.Modal.getInstance(one('#campus-dialog'))?.hide();
         const changed = async () => { close(); await renderService(); };
-        function renderStatement(statement) {
+        function renderStatement(statement, selectedPayment) {
             const host = el('div'), overview = el('div');
             const detail = el('section', { hidden: true, 'aria-label': labels.payment_source_title });
             host.append(overview, detail);
@@ -2754,6 +3385,11 @@
                 if (typeof entry.operation_id === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(entry.operation_id)) {
                     entries.set(entry.operation_id, entries.has(entry.operation_id) ? null : entry);
                 }
+            }
+            const selected = entries.get(selectedPayment);
+            if (selectedPayment && selected?.type !== 'payment') {
+                overview.append(el('p', { tabindex: '-1', role: 'status', 'data-statement-payment': '' },
+                    labels.statement_payment_missing));
             }
             const status = entry => entry.reversed ? labels.reversed : labels.posted;
             const paymentSource = (refund, link) => {
@@ -2774,6 +3410,9 @@
                             [labels.payment_refund_total, amount(refund.minor, refund.currency)],
                             [labels.payment_refund_status, status(refund)],
                             [labels.payment_refund_share, amount(link.amount_minor, refund.currency)],
+                            ...(payment.linked_refund_minor == null ? [] : [
+                                [labels.payment_linked_refunds, amount(payment.linked_refund_minor, payment.currency)],
+                            ]),
                         ]) facts.append(el('div', {}, el('dt', {}, label), el('dd', {}, value)));
                         const back = el('button', { type: 'button', class: 'btn campus-button-outline text-wrap',
                             onclick: () => {
@@ -2796,10 +3435,18 @@
                             .replace('{credits}', entry.registration_price.credits_milli / 1000)
                             .replace('{rate}', amount(entry.registration_price.rate_minor, entry.currency))),
                         el('small', { class: 'd-block text-secondary' }, entry.charge_source_label || labels.source_unknown))
-                        : entry.type === 'refund' && entry.refund_allocations?.length ? el('span', {}, labels.entry_refund,
-                            ...entry.refund_allocations.map(link => paymentSource(entry, link)))
-                        : el('span', {}, labels[`entry_${entry.type}`], ...(['charge', 'charge_credit'].includes(entry.type)
-                            ? [el('small', { class: 'd-block text-secondary' }, entry.charge_source_label || labels.source_unknown)] : [])),
+                        : entry.type === 'refund' ? el('span', {}, labels.entry_refund,
+                            ...(entry.refund_allocations?.length
+                                ? entry.refund_allocations.map(link => paymentSource(entry, link))
+                                : [el('small', { class: 'd-block text-secondary' }, labels.refund_source_unknown)]))
+                        : el('span', {}, entry === selected && entry.type === 'payment'
+                            ? el('span', { tabindex: '-1', 'data-statement-payment': '' }, labels.entry_payment)
+                            : labels[`entry_${entry.type}`], ...(['charge', 'charge_credit'].includes(entry.type)
+                            ? [el('small', { class: 'd-block text-secondary' }, entry.charge_source_label || labels.source_unknown)] : []),
+                            entry.type === 'payment' && entry.linked_refund_minor > 0
+                                ? el('small', { class: 'd-block text-secondary' }, labels.payment_linked_refunds, ' · ',
+                                    amount(entry.linked_refund_minor, entry.currency))
+                                : null),
                     amount(entry.type === 'charge_credit' ? -entry.minor : entry.minor, entry.currency),
                     status(entry),
                 ]), labels.entries));
@@ -2819,6 +3466,13 @@
                 requestAnimationFrame(() => { if (!pageLeaving && invoices.isConnected) void window.createTuitionInvoices({
                     node: el, request, task, labels: config.tuition_labels, refundLabels: config.tuition_refund_labels, planLabels: config.payment_plan_labels,
                     close, active: body => !pageLeaving && body.isConnected && one('#campus-dialog').classList.contains('show'),
+                    statementFor: (id, currency) => {
+                        const account = context.accounts.find(row => row.id === id && row.currency === currency);
+                        return account && workspace.action(account, (back, host, leave) => {
+                            leave();
+                            workspace.statement(account, back, host, config.tuition_labels.back_invoice);
+                        });
+                    },
                     open: title => { const body = el('div'); dialog(title, body); return body; }
                 }).mount(invoices); });
                 if (!context.accounts.length) { body.append(empty(labels.no_accounts, labels.no_accounts_help)); return; }
@@ -2831,7 +3485,9 @@
                         el('p', { class: 'campus-amount' }, amount(Math.abs(balance), account.currency)),
                         balance < 0 ? el('p', { class: 'campus-muted' }, config.student_account_labels.credit_review) : null,
                         el('div', { class: 'campus-actions mt-3' },
-                            action(config.payment_activity_labels.title, () => paymentActivity.open('account', account.id, changed)),
+                            action(config.payment_activity_labels.title, () => paymentActivity.open('account', account.id, changed,
+                                null, null, null, (back, payment = null) =>
+                                    workspace.statement(account, back, null, labels.back_payment_activity, payment))),
                             action(config.attendance_cost_labels.title, () => window.createAttendanceBudgets({ node: el, request, task,
                                 staff: false, account, labels: config.attendance_cost_labels,
                                 open: title => { const body = el('div'); dialog(title, body); return body; }
@@ -2851,35 +3507,108 @@
         }).mount(container);
     }
 
-    function updates(container) {
-        if (!me.news.length) {
-            container.append(
-                empty(
-                    'Keep a little space for good news.',
-                    'Published campus updates will appear here.',
-                ),
-            );
-            return;
+    function updates(container, preview = false) {
+        const labels = JSON.parse(document.getElementById('workflow-recovery-labels').textContent);
+        const t = labels.updates;
+        const status = el('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' }, t.loading);
+        const list = el('div');
+        const more = button(t.older, load);
+        more.hidden = true;
+        container.append(list, status, more);
+        const active = () => !pageLeaving && list.isConnected && container.contains(list);
+        const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+        const base = '/portal/api/campus-news/';
+        let person = preview ? me.person.id : null, after = null, busy = false;
+        function say(text, alert = false) {
+            status.setAttribute('role', alert ? 'alert' : 'status');
+            status.textContent = text;
+            if (alert) status.focus();
         }
-        const card = post => surface(post.title,
-            el('p', {}, (post.excerpt ?? post.content).slice(0, 180)),
-            button('Read update', () => dialog(post.title, window.CampusRichText.article(post, el))));
-        me.news.forEach(post => container.append(card(post)));
-        let after = me.news.length === 24 ? me.news[23].id : '';
-        const more = button('Older campus updates', async () => {
-            const result = await request(
-                `/portal/api/campus-news/?after=${encodeURIComponent(after)}`,
-            );
-            result.items.forEach(post => more.before(card(post)));
-            after = result.next_after || '';
-            more.hidden = !after;
-        });
-        more.hidden = !after;
-        container.append(more);
+        function deny() {
+            container.replaceChildren(status);
+            one('#campus-dialog-body')?.replaceChildren();
+            say(labels.denied, true);
+        }
+        function validPage(page) {
+            if (!id(page?.person_id) || (person && page.person_id !== person)
+                || !Array.isArray(page.items) || page.items.length > 24) return false;
+            return page.items.every((row, index) => id(row?.id)
+                && (index ? row.id < page.items[index - 1].id : !after || row.id < after)
+                && typeof row.code === 'string' && /^[a-z0-9][a-z0-9-]{0,79}$/.test(row.code)
+                && typeof row.title === 'string' && typeof row.excerpt === 'string')
+                && (page.next_after === null || (page.items.length === 24 && page.next_after === page.items.at(-1).id));
+        }
+        function card(post) {
+            const open = button(preview ? post.title : t.open, async () => {
+                if (!active() || busy || !list.contains(entry)) return;
+                busy = true;
+                const turn = portalDialogGeneration;
+                say(t.opening);
+                try {
+                    const detail = await profileRequest(person)(base + encodeURIComponent(post.code) + '/');
+                    if (!active()) return;
+                    if (detail?.person_id !== person || detail.id !== post.id || detail.code !== post.code
+                        || typeof detail.title !== 'string' || !['html', 'plain'].includes(detail.content_format)
+                        || typeof detail[detail.content_format === 'html' ? 'content_html' : 'content'] !== 'string') {
+                        return deny();
+                    }
+                    say('');
+                    if (turn !== portalDialogGeneration) return;
+                    const body = window.CampusRichText.article(detail, el);
+                    dialog(detail.title, body);
+                    one('#campus-dialog').addEventListener('hidden.bs.modal', () => body.remove(), { once: true });
+                } catch (error) {
+                    if (!active()) return;
+                    if ([401, 403].includes(error.status)) return deny();
+                    if (error.status === 404) {
+                        entry.remove();
+                        say(t.unavailable, true);
+                    } else say(t.failed, true);
+                } finally { busy = false; }
+            });
+            const entry = preview ? open : surface(post.title, el('p', {}, post.excerpt), open);
+            return entry;
+        }
+        async function load() {
+            if (!active() || busy) return;
+            busy = true;
+            say(t.loading);
+            try {
+                const page = await profileRequest(person)(base + (after ? '?after=' + encodeURIComponent(after) : ''));
+                if (!active()) return;
+                if (!validPage(page)) return deny();
+                const focus = !more.hidden;
+                person = page.person_id;
+                const cards = (preview ? page.items.slice(0, 3) : page.items).map(card);
+                if (preview) {
+                    if (cards.length) list.append(surface(t.latest, ...cards));
+                } else {
+                    if (!after && !cards.length) cards.push(empty(t.empty, t.help));
+                    list.append(...cards);
+                }
+                after = preview ? null : page.next_after;
+                more.hidden = !after;
+                more.textContent = t.older;
+                say('');
+                if (focus) {
+                    const heading = cards[0]?.querySelector('h2') ?? status;
+                    heading.tabIndex = -1;
+                    heading.focus();
+                }
+            } catch (error) {
+                if (!active()) return;
+                if ([401, 403, 404].includes(error.status)) return deny();
+                more.hidden = false;
+                more.textContent = t.retry_page;
+                say(t.failed, true);
+            } finally { busy = false; }
+        }
+        requestAnimationFrame(() => void load());
     }
 
     async function enrollmentOutcome(container, target = config.enrollment_outcome_target, options = {}) {
-        const { navigation = true, focus = false, active: show = () => true, originalDecision = null } = options;
+        const { navigation = true, focus = false, active: show = () => true, originalDecision = null,
+            fromWaitlist = false } = options;
         const t = key => notificationLabels[key];
         const root = el('div'), status = el('p', { role: 'status', tabindex: '-1' });
         const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
@@ -2889,6 +3618,63 @@
         const registrationUrl = '/portal/student/registration/';
         const returnLink = navigation ? el('a', { href: registrationUrl }, t('enrollment_go_registration')) : null;
         container.replaceChildren(...(returnLink ? [el('p', {}, returnLink)] : []), root);
+        function closureCharge(data, api) {
+            const summary = el('summary', {}, t('enrollment_closure_charge'));
+            const result = el('div', { class: 'mt-2' });
+            const section = el('details', { class: 'mt-3 mb-2' }, summary, result);
+            const attached = () => active() && section.isConnected;
+            let started = false;
+            async function readCharge(focus = false) {
+                if (!attached()) return;
+                const notice = el('p', { role: 'status', tabindex: '-1' }, t('enrollment_closure_loading'));
+                result.replaceChildren(notice);
+                if (focus) notice.focus();
+                try {
+                    const receipt = await request(api + 'closure-charge/');
+                    if (!attached()) return;
+                    const proposed = receipt?.proposed_tuition_credit;
+                    if (receipt?.student_id !== data.student_id || receipt.enrollment_id !== data.enrollment_id
+                        || !window.validRegistrationDropCharge(receipt)
+                        || proposed != null && (!Number.isSafeInteger(proposed.minor) || proposed.minor < 1
+                            || proposed.minor > 2000000000 || !/^[A-Z]{3}$/.test(proposed.currency ?? ''))) {
+                        throw Object.assign(new Error(), { status: 403 });
+                    }
+                    if (receipt.effective_at !== data.effective_at || receipt.academic_records_removed !== (data.status === 'dropped')) {
+                        throw Object.assign(new Error(), { status: 409 });
+                    }
+                    notice.textContent = window.describeRegistrationDropCharge(receipt, registrationChangeLabels, amount);
+                    if (proposed) {
+                        result.append(el('p', {}, t('enrollment_closure_proposed')
+                            .replace('{amount}', () => amount(proposed.minor, proposed.currency))));
+                    }
+                    result.append(el('p', { class: 'form-text' }, t('enrollment_closure_scope')));
+                } catch (error) {
+                    if (!attached()) return;
+                    if ([401, 403].includes(error.status)) {
+                        if (returnLink) returnLink.href = registrationUrl;
+                        status.setAttribute('role', 'alert');
+                        status.textContent = t('enrollment_denied_status');
+                        root.replaceChildren(status);
+                        status.focus();
+                        return;
+                    }
+                    notice.setAttribute('role', 'alert');
+                    notice.textContent = t(error.status === 404 ? 'enrollment_closure_missing'
+                        : error.status === 409 ? 'enrollment_closure_changed' : 'enrollment_closure_retry');
+                    if (![404, 409].includes(error.status)) {
+                        result.append(button(t('enrollment_closure_retry_button'), () => readCharge(true)));
+                    }
+                    if (focus) notice.focus();
+                }
+            }
+            section.addEventListener('toggle', () => {
+                if (section.open && !started) {
+                    started = true;
+                    void readCharge();
+                }
+            });
+            return section;
+        }
         async function load(focus = false) {
             if (busy || !active()) return;
             busy = true;
@@ -2902,10 +3688,13 @@
             const deny = () => { throw Object.assign(new Error(), { status: 403 }); };
             try {
                 if (!id(target?.student_id) || !id(target?.enrollment_id)) deny();
-                const data = await request(`/portal/api/students/${target.student_id}/enrollment-outcomes/${target.enrollment_id}/`);
+                const api = `/portal/api/students/${target.student_id}/enrollment-outcomes/${target.enrollment_id}/`;
+                const data = await request(api);
                 if (!active()) return;
                 if (data?.student_id !== target.student_id || data.enrollment_id !== target.enrollment_id
                     || !['registered', 'dropped', 'withdrawn', 'reinstated'].includes(data.status)
+                    || !['accepted', 'current_course', 'observed'].includes(data.label_source)
+                    || data.waitlist_entry_id !== undefined && !id(data.waitlist_entry_id)
                     || data.new_registration_section_id !== undefined && (data.status !== 'dropped' || !id(data.new_registration_section_id))
                     || !text(data.course_code, 100) || !text(data.course_title, 300) || !text(data.section_code, 100) || !text(data.term_code, 100)
                     || typeof data.effective_at !== 'string' || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(data.effective_at)
@@ -2915,12 +3704,20 @@
                     `${data.course_code} · ${data.course_title} · ${data.section_code} · ${data.term_code}`);
                 const restoreFocus = focus && document.activeElement === status;
                 root.replaceChildren(title, el('p', {}, t('enrollment_current_help')),
+                    el('p', { class: 'form-text' }, t('enrollment_labels_' + data.label_source)),
                     el('dl', { class: 'record-summary record-summary-paired' },
                         el('div', {}, el('dt', {}, t('enrollment_current_status')), el('dd', {}, t(`enrollment_${data.status}`))),
                         el('div', {}, el('dt', {}, t('enrollment_effective')), el('dd', {}, el('time', { datetime: data.effective_at },
                             new Date(data.effective_at).toLocaleString(undefined, {
                                 year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short',
                             }))))), ...(originalDecision ? [originalDecision()] : []),
+                    ...(!originalDecision && data.label_source !== 'observed' && ['dropped', 'withdrawn'].includes(data.status)
+                        ? [closureCharge(data, api)] : []),
+                    ...(!fromWaitlist && data.waitlist_entry_id ? [el('p', {}, el('a', {
+                        class: 'btn campus-button-outline',
+                        href: `/portal/student/${data.student_id}/waitlists/${data.waitlist_entry_id}/`,
+                        ...(!navigation ? { target: '_blank', rel: 'noopener noreferrer' } : {}),
+                    }, t(navigation ? 'enrollment_original_waitlist' : 'enrollment_original_waitlist_tab')))] : []),
                     ...(data.new_registration_section_id ? [el('section', { class: 'mt-3' },
                         el('p', {}, t('enrollment_new_registration_help')),
                         el('a', { class: 'btn campus-button-outline mb-2',
@@ -2987,7 +3784,7 @@
     }
 
     async function standingHistory(container) {
-        const { id, valid, periods } = window.standingPresentation;
+        const { id, valid, validPeriods, periods } = window.standingPresentation;
         const t = key => notificationLabels[key];
         const target = config.standing_target;
         const root = el('div');
@@ -2999,6 +3796,74 @@
         const current = () => !pageLeaving && root.isConnected && container.contains(root);
         const section = (label, rows, empty) => el('section', {},
             el('h2', { class: 'h5' }, label), rows.length ? periods(el, t, rows) : el('p', {}, empty));
+        const api = `/portal/api/students/${target?.student_id}/programs/${target?.pursuit_id}/standing/`;
+        function findDecision() {
+            if (!current()) return;
+            const input = el('input', { id: 'standing-decision-reference', type: 'text', class: 'form-control',
+                maxlength: 26, autocomplete: 'off', spellcheck: 'false', required: true });
+            const submit = el('button', { type: 'submit', class: 'btn campus-button mt-2' }, t('standing_saved_check'));
+            const back = () => button(t('standing_saved_back'), () => load(true));
+            const form = el('form', { class: 'surface p-3 mb-3' },
+                el('label', { for: input.id, class: 'form-label' }, t('standing_saved_reference')), input, submit);
+            status.setAttribute('role', 'status');
+            status.textContent = '';
+            root.replaceChildren(el('h2', { class: 'h5' }, t('standing_saved_find')),
+                el('p', {}, t('standing_saved_help')), status, form, back());
+            input.focus();
+            form.addEventListener('submit', event => {
+                event.preventDefault();
+                const active = () => current() && form.isConnected;
+                if (!active() || submit.disabled) return;
+                const reference = input.value.trim().toUpperCase();
+                if (!id(reference)) {
+                    status.setAttribute('role', 'alert');
+                    status.textContent = t('standing_saved_invalid');
+                    input.focus();
+                    return;
+                }
+                input.value = reference;
+                input.disabled = true;
+                submit.disabled = true;
+                status.setAttribute('role', 'status');
+                status.textContent = t('standing_reading_periods');
+                void (async () => {
+                    try {
+                        const data = await request(api + 'decisions/' + reference + '/');
+                        if (!active()) return;
+                        if (data?.operation_id !== reference || data.student_id !== target.student_id
+                            || data.pursuit_id !== target.pursuit_id || !validPeriods(data.items)
+                            || data.recorded_at !== undefined && (typeof data.recorded_at !== 'string'
+                                || data.recorded_at.length > 40 || !Number.isFinite(Date.parse(data.recorded_at)))) {
+                            throw Object.assign(new Error(), { status: 403 });
+                        }
+                        const title = el('h2', { class: 'h5', tabindex: '-1' }, t('standing_saved_title'));
+                        root.replaceChildren(el('section', { 'aria-label': t('standing_saved_title') }, title,
+                            el('p', { class: 'text-break' }, t('standing_saved_number').replace('{reference}', () => reference)),
+                            data.recorded_at ? el('p', {}, t('standing_saved_recorded_at').replace('{date}', () =>
+                                new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'long' })
+                                    .format(new Date(data.recorded_at)))) : null,
+                            el('p', {}, t('standing_saved_context')),
+                            data.items.length ? periods(el, t, data.items) : el('p', {}, t('standing_no_periods'))),
+                            back());
+                        title.focus();
+                    } catch (error) {
+                        if (!active()) return;
+                        const denied = [401, 403].includes(error.status);
+                        status.setAttribute('role', 'alert');
+                        status.textContent = denied ? t('standing_periods_unavailable')
+                            : t(error.status === 404 ? 'standing_saved_missing' : 'standing_saved_retry');
+                        if (denied) {
+                            root.replaceChildren(status);
+                            progressLink.href = progressUrl;
+                        }
+                        status.focus();
+                    } finally {
+                        input.disabled = false;
+                        submit.disabled = false;
+                    }
+                })();
+            });
+        }
         let busy = false;
         const load = async (focus = false) => {
             if (busy || !current()) return;
@@ -3013,7 +3878,7 @@
             const deny = () => { throw Object.assign(new Error(), { status: 403 }); };
             try {
                 if (!id(target?.student_id) || !id(target?.pursuit_id)) deny();
-                const data = await request(`/portal/api/students/${target.student_id}/programs/${target.pursuit_id}/standing/`, 'POST', {});
+                const data = await request(api, 'POST', {});
                 if (!current()) return;
                 if (!valid(data) || target.student_id !== data.student_id || target.pursuit_id !== data.pursuit_id) deny();
                 progressLink.href = `${progressUrl}#pursuit-${data.student_id}-${data.pursuit_id}`;
@@ -3033,7 +3898,8 @@
                     if (earlier.length) groups.push(section(t('standing_periods_past'), earlier));
                     if (upcoming.length) groups.push(section(t('standing_periods_future'), upcoming));
                 }
-                root.replaceChildren(program, ...groups, retry);
+                root.replaceChildren(program, ...groups,
+                    el('div', { class: 'd-flex flex-wrap gap-2' }, retry, button(t('standing_saved_find'), findDecision)));
                 if (focus) program.focus();
             } catch (error) {
                 if (!current()) return;
@@ -3051,43 +3917,103 @@
 
     async function transcriptRequestStatus(container) {
         const target = config.transcript_request_target;
-        const t = notificationLabels;
+        const t = notificationLabels, labels = config.owner_transcript_labels;
         const content = el('section', { 'aria-label': t.transcript_status });
         const status = el('p', { role: 'status', tabindex: '-1' });
         container.replaceChildren(el('p', {}, el('a', { href: '/portal/student/transcripts/' }, t.transcript_requests)),
             el('p', { class: 'form-text' }, t.transcript_privacy), content);
         const valid = () => !pageLeaving && content.isConnected && container.contains(content);
         let busy = false;
-        const load = async (focus = false) => {
+        const load = async (focus = false, cancellation = null) => {
             if (!valid() || busy) return;
             busy = true;
             const action = el('button', { type: 'button', class: 'btn campus-button-outline',
                 onclick: () => void load(true) }, t.transcript_check_status);
             status.setAttribute('role', 'status');
-            status.textContent = t.transcript_status_loading;
+            status.textContent = cancellation ? labels.cancelling : t.transcript_status_loading;
             content.replaceChildren(status);
             if (focus) status.focus();
             try {
                 if (typeof target !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(target)) {
                     throw Object.assign(new Error(), { status: 403 });
                 }
+                if (cancellation) {
+                    try {
+                        await request(`/portal/api/transcripts/${target}/status/`, 'POST', {
+                            status: 'cancelled', version: cancellation.version,
+                        });
+                    } catch (error) {
+                        if ([401, 403, 404].includes(error.status)) throw error;
+                        // An interrupted or stale cancellation always returns to a read before another decision.
+                    }
+                    if (!valid()) return;
+                }
                 const record = await request(`/portal/api/transcripts/${target}/owner-status/`);
                 if (!valid()) return;
+                const hasPreparationTime = record != null && Object.hasOwn(record, 'prepared_at');
+                const hasDeliveryTime = record != null && Object.hasOwn(record, 'delivered_at');
+                const validTime = value => typeof value === 'string'
+                    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\+00:00$/.test(value)
+                    && Number.isFinite(Date.parse(value))
+                    && new Date(value).toISOString() === value.replace('+00:00', '.000Z');
                 if (record?.request_id !== target || !['pending', 'ready', 'fulfilled', 'cancelled'].includes(record.status)
+                    || !Number.isSafeInteger(record.version) || record.version < 0
                     || !['pickup', 'electronic'].includes(record.delivery)
+                    || (cancellation && (record.delivery !== cancellation.delivery
+                        || record.requested_at !== cancellation.requested_at || record.version < cancellation.version))
                     || typeof record.requested_at !== 'string' || !/^\d{4}-\d{2}-\d{2}T/.test(record.requested_at)
-                    || !Number.isFinite(Date.parse(record.requested_at))) throw Object.assign(new Error(), { status: 403 });
+                    || !Number.isFinite(Date.parse(record.requested_at))
+                    || (Object.hasOwn(record, 'fee_id') && !validTranscriptReference(record.fee_id))
+                    || (Object.hasOwn(record, 'fee_unverified')
+                        && (record.fee_unverified !== true || Object.hasOwn(record, 'fee_id')))
+                    || (hasPreparationTime && (record.status !== 'ready' || !validTime(record.prepared_at)))
+                    || (hasDeliveryTime && (record.status !== 'fulfilled' || !validTime(record.delivered_at)))) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
                 const fields = [['requested_on', record.requested_at.slice(0, 10)], ['delivery', t[`transcript_${record.delivery}`]],
-                    ['status', record.status === 'cancelled' ? t.transcript_status_cancelled : t[`transcript_${record.status}`]]];
+                    ['status', record.status === 'cancelled' ? t.transcript_status_cancelled
+                        : record.status === 'fulfilled' && !hasDeliveryTime ? t.transcript_status_closed : t[`transcript_${record.status}`]]];
+                if (hasPreparationTime || hasDeliveryTime) {
+                    const field = hasPreparationTime ? 'prepared_at' : 'delivered_at';
+                    const value = record[field];
+                    const timestamp = new Intl.DateTimeFormat(undefined, {
+                        dateStyle: 'medium', timeStyle: 'short',
+                    }).format(new Date(value));
+                    fields.push([field, el('time', { datetime: value }, timestamp)]);
+                }
                 const facts = el('dl', { class: 'record-summary record-summary-paired', tabindex: '-1' },
                     ...fields.map(([key, value]) => el('div', {}, el('dt', {}, t[`transcript_${key}`]), el('dd', {}, value))));
-                content.replaceChildren(facts, action);
+                facts.prepend(el('div', {}, el('dt', {}, labels.reference), el('dd', { class: 'text-break' }, target)));
+                const nextStep = record.status === 'ready' ? `ready_${record.delivery}`
+                    : record.status === 'fulfilled' && !hasDeliveryTime ? 'unverified_delivery' : record.status;
+                content.replaceChildren(facts, el('p', { class: 'form-text' }, t[`transcript_next_${nextStep}`]), action);
+                if (record.fee_id) {
+                    content.append(el('p', { class: 'mt-3' }, el('a', {
+                        href: '/portal/student/transcripts/?fee=' + encodeURIComponent(record.fee_id),
+                    }, labels.open_fee)));
+                } else if (record.fee_unverified) {
+                    content.append(el('p', { class: 'form-text' }, labels.fee_unverified));
+                }
+                if (record.status === 'pending') {
+                    const cancel = el('button', { type: 'button', class: 'btn campus-button-outline' }, labels.cancel);
+                    cancel.addEventListener('click', () => {
+                        if (!valid() || busy || cancel.hidden || !content.contains(cancel)) return;
+                        window.reviewOwnerTranscriptCancellation({
+                            node: el, labels, opener: cancel, requestId: target,
+                            active: () => valid() && !busy && content.contains(cancel),
+                            confirm: () => load(true, record),
+                        });
+                    });
+                    content.append(cancel);
+                    if (cancellation) content.append(el('p', { role: 'alert' }, labels.still_pending));
+                }
                 if (focus) facts.focus();
             } catch (error) {
                 if (!valid()) return;
                 const denied = [401, 403, 404].includes(error.status);
                 status.setAttribute('role', 'alert');
                 status.textContent = denied ? t.transcript_status_unavailable : t.transcript_status_retry;
+                content.replaceChildren(status);
                 if (!denied) content.append(action);
                 status.focus();
             } finally {
@@ -3100,6 +4026,9 @@
     async function renderService(observed = null, transcriptDraft = null, enrollmentReceipt = null) {
         const container = one('#campus-service-content');
         if (!container || pageLeaving) return;
+        const fromUpdate = config.section === 'applications' && location.hash.startsWith('#application-');
+        const selected = fromUpdate ? /^#application-([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(location.hash)?.[1] : null;
+        if (fromUpdate) history.replaceState(history.state, '', location.pathname + location.search);
         if (!config.signedIn) {
             container.replaceChildren();
             applications(container);
@@ -3177,10 +4106,32 @@
             return;
         }
         if (config.section === 'applications') {
-            const context = await readApplicationContext();
+            let context;
+            try {
+                if (fromUpdate && !selected) throw new Error();
+                context = await readApplicationContext(null, null, selected ? { id: selected } : null);
+            } catch (error) {
+                if (!fromUpdate) throw error;
+                if (pageLeaving) return;
+                const labels = config.application_receipt_labels;
+                const message = el('p', { role: 'alert', tabindex: '-1' }, labels.unavailable_application);
+                container.replaceChildren(message,
+                    el('a', { href: '/portal/apply/', class: 'btn campus-button-outline' }, labels.latest));
+                message.focus();
+                return;
+            }
             if (pageLeaving) return;
-            me = { person: { id: context.person_id }, applications: context.items };
-        } else if (!['timetable', 'admissionsupdates', 'accounts', 'registration'].includes(config.section)) {
+            me = { person: { id: context.person_id }, applications: context.items, nextAfter: context.next_after,
+                selectedApplication: selected ? { id: selected } : null };
+        } else if (config.section === 'profile') {
+            const context = await request('/portal/api/profile-context/');
+            if (pageLeaving) return;
+            me = context;
+        } else if (config.section === 'transcripts') {
+            const context = observed ?? await request('/portal/api/transcript-context/');
+            if (pageLeaving) return;
+            me = context;
+        } else if (!['timetable', 'admissionsupdates', 'accounts', 'registration', 'grades', 'progress', 'advising', 'updates'].includes(config.section)) {
             if (observed !== null) me = observed; else await refreshMe();
         }
         const restoreFocus = container.contains(document.activeElement);
@@ -3190,11 +4141,12 @@
             profile,
             applications,
             grades,
-            progress,
-            advising,
-            registration: content => window.createStudentRegistrationContext({ node: el, request, labels: registrationLabels,
+            progress: content => withStudentLinks(content, progress),
+            advising: content => withStudentLinks(content, advising),
+            registration: content => window.createStudentRegistrationContext({ node: el,
+                request: profileRequest(me?.person?.id), person: me?.person?.id, labels: registrationLabels,
                 active: () => !pageLeaving, retain: data => { me = data; }, release: data => { if (data && me === data) me = null; },
-                render: body => registration(body, enrollmentReceipt),
+                render: (body, reads) => registration(body, reads, enrollmentReceipt),
             }).mount(content),
             transcripts: content => transcripts(content, transcriptDraft),
             accounts,
@@ -3233,7 +4185,10 @@
         await actions[config.section](content);
         if (pageLeaving) return;
         container.replaceChildren(content);
-        if (restoreFocus) {
+        if (selected) {
+            const title = content.querySelector('h2');
+            if (title) { title.tabIndex = -1; title.focus(); }
+        } else if (restoreFocus) {
             container.tabIndex = -1;
             container.focus();
         }

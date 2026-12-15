@@ -16,6 +16,7 @@ return [
     'saved_check' => trans('Check saved standing decision'),
     'saved_failed' => trans('Could not read a saved standing decision. Check the reference and try again.'),
     'saved_version' => trans('Recorded standing version {version}'),
+    'saved_recorded_at' => trans('Decision recorded {date}'),
     'saved_help' => trans(
         'These are the original accepted periods. Later changes appear in current academic standing.',
     ),

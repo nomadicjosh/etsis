@@ -4,7 +4,7 @@ async function fixture(page, options = {}) {
     const calls = [], errors = [];
     const state = options.recoveryState || { faults: {}, gates: {} };
     let position = 2, balance = options.charge ? 1000 : -1000 + (options.unlinkedRefundMinor || 0), corrected = false, reviewNumber = 0, interrupt = false, posted = null, sourceReversed = false, acceptedReversal = null;
-    const refundCorrectionReviews = new Map();
+    const refundCorrectionReviews = new Map(), corrections = new Map();
     const postingReviews = new Map(), receiptReviews = new Map(), reversalReviews = new Map(), creditReviews = new Map();
     const credits = [], linkedRefunds = [], refundReviews = new Map();
     const linkedRefundMinor = () => linkedRefunds.filter(r => !r.reversed).reduce((total, r) =>
@@ -52,16 +52,17 @@ async function fixture(page, options = {}) {
         };
         else if (path.endsWith('/correction/review/')) {
             reviewNumber++;
-            result = { review_token: `fictional-correction-${reviewNumber}`, type: 'payment', original_minor: 1000,
+            result = { operation_id: id(5), review_token: `fictional-correction-${reviewNumber}`, type: 'payment', original_minor: 1000,
                 corrected_minor: Number(data.amount_minor), currency, balance_minor: balance,
                 resulting_balance_minor: balance - (Number(data.amount_minor) - 1000), reason: data.reason };
             const refund = linkedRefunds.find(r => path.includes(r.operation_id));
             if (refund) {
-                result = { ...result, type: 'refund', original_minor: refund.minor,
+                result = { ...result, operation_id: id(90), type: 'refund', original_minor: refund.minor,
                     resulting_balance_minor: balance + data.amount_minor - refund.minor,
                     refund_allocations: data.refund_allocations, position, source: refund.operation_id };
                 refundCorrectionReviews.set(result.review_token, result);
             }
+            corrections.set(result.review_token, result);
             if (options.delayReview) await options.delayReview();
         } else if (path.endsWith('/correction/commit/')) {
             if (refundCorrectionReviews.has(data.review_token)) {
@@ -76,7 +77,7 @@ async function fixture(page, options = {}) {
             } else if (interrupt) {
                 interrupt = false; status = 500; result = { error: 'Fictional interrupted response.' };
             } else {
-                corrected = true; position++; balance = -1250;
+                corrected = true; position++; balance = corrections.get(data.review_token).resulting_balance_minor;
                 result = { status: 'corrected', operation_id: id(5), source_operation_id: id(4), balance_minor: balance, position };
             }
         } else if (path === `/sis/accounts/${id(1)}/entries/review/`) {
@@ -86,7 +87,7 @@ async function fixture(page, options = {}) {
                     errors: [{ field: 'amount_minor', message: 'A refund cannot exceed available credit.' }] };
             } else {
                 const next = balance + (data.type === 'payment' ? -data.amount_minor : data.amount_minor);
-                result = { review_token: `fictional-posting-${reviewNumber}`, type: data.type,
+                result = { operation_id: id(6), review_token: `fictional-posting-${reviewNumber}`, type: data.type,
                     amount_minor: data.amount_minor, currency, balance_minor: balance, resulting_balance_minor: next,
                     available_credit_minor: Math.max(0, -balance), remaining_credit_minor: Math.max(0, -next),
                     reason: data.reason, position, refund_allocations: data.refund_allocations, payment_details: data.payment_method || data.payment_reference
@@ -114,7 +115,7 @@ async function fixture(page, options = {}) {
                 status = 422; result = { error: 'Please correct the highlighted fields.', errors: [
                     { field: 'amount_minor', message: 'The refund must fit the remaining payment and available account credit.' }] };
             } else {
-                result = { review_token: `fictional-payment-refund-${reviewNumber}`, type: 'refund', amount_minor: data.amount_minor,
+                result = { operation_id: id(70 + linkedRefunds.length), review_token: `fictional-payment-refund-${reviewNumber}`, type: 'refund', amount_minor: data.amount_minor,
                     currency, payment_minor: 1000, linked_refund_minor: linkedRefundMinor(),
                     refund_allocations: plan, allocation_receipts: plan.map(p => ({ ...p, payment_details: p.payment_operation_id === id(4) ? receiptDetails : null })),
                     unlinked_refund_minor: options.unlinkedRefundMinor || 0,
@@ -150,7 +151,7 @@ async function fixture(page, options = {}) {
                 status = 422; result = { error: 'Please correct the highlighted fields.', errors: [
                     { field: 'amount_minor', message: 'The credit cannot exceed the remaining charge.' }] };
             } else {
-                result = { review_token: `fictional-credit-${reviewNumber}`, type: 'charge_credit', amount_minor: data.amount_minor,
+                result = { operation_id: id(7 + credits.length), review_token: `fictional-credit-${reviewNumber}`, type: 'charge_credit', amount_minor: data.amount_minor,
                     charge_minor: 1000, credited_minor: creditedMinor(), remaining_charge_minor: 1000 - creditedMinor() - data.amount_minor,
                     currency, balance_minor: balance, resulting_balance_minor: balance - data.amount_minor,
                     reason: data.reason, position };
@@ -176,7 +177,7 @@ async function fixture(page, options = {}) {
             }
         } else if (path.endsWith('/reverse/review/')) {
             reviewNumber++;
-            result = { review_token: `fictional-reversal-${reviewNumber}`, type: options.charge ? 'charge' : 'payment', amount_minor: 1000,
+            result = { operation_id: id(4), review_token: `fictional-reversal-${reviewNumber}`, type: options.charge ? 'charge' : 'payment', amount_minor: 1000,
                 reversed_credit_count: options.charge ? credits.filter(c => !c.reversed).length : 0,
                 reversed_credit_minor: options.charge ? creditedMinor() : 0,
                 linked_refund_minor: linkedRefundMinor(), linked_refund_count: linkedRefunds.length,
@@ -205,7 +206,7 @@ async function fixture(page, options = {}) {
             if (options.delayReceipt) await options.delayReceipt();
         } else if (path.endsWith('/receipt/review/')) {
             reviewNumber++;
-            result = { review_token: `fictional-receipt-${reviewNumber}`, type: 'payment', amount_minor: 1000,
+            result = { operation_id: id(9), review_token: `fictional-receipt-${reviewNumber}`, type: 'payment', amount_minor: 1000,
                 currency, balance_minor: balance, resulting_balance_minor: balance, reason: data.reason, position,
                 previous_payment_details: receiptDetails,
                 payment_details: { method: data.payment_method || null, reference: data.payment_reference || null } };
@@ -213,7 +214,7 @@ async function fixture(page, options = {}) {
         } else if (path.endsWith('/receipt/commit/')) {
             const accepted = receiptReviews.get(data.review_token);
             if (position === accepted.position) { receiptDetails = accepted.payment_details; position++; }
-            result = { status: 'receipt_corrected', balance_minor: balance, position };
+            result = { status: 'receipt_corrected', operation_id: id(9), entry_operation_id: id(4), balance_minor: balance, position };
             if (interrupt) {
                 interrupt = false; status = 500; result = { error: 'Fictional interrupted receipt response.' };
             }

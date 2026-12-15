@@ -34,7 +34,12 @@ window.degreeRequirementPoliciesText = function (group) {
         Object.hasOwn(rule, "credit_origin") ? [{ requirement: i + 1, credit_origin: rule.credit_origin }] : []);
     const grades = group?.requirement_grade_floors || (group?.rules || []).flatMap((rule, i) =>
         Object.hasOwn(rule, "min_course_grade_points_milli") ? [{requirement: i + 1, minimum_points_milli: rule.min_course_grade_points_milli}] : []);
-    return [...origins.map(item => `Requirement ${item.requirement}: ${labels[item.credit_origin] || "Review credit origin"}.`),
+    const average = group?.minimum_average_gpa_milli;
+    const averageLabel = window.degreeEligibilityLabels?.group_average_gpa_review;
+    return [...(Number.isSafeInteger(average) && average > 0 && averageLabel
+        ? [averageLabel.replace('{gpa}', new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 }).format(average / 1000))]
+        : []),
+        ...origins.map(item => `Requirement ${item.requirement}: ${labels[item.credit_origin] || "Review credit origin"}.`),
         ...grades.map(item => item.minimum_points_milli == null
             ? `Requirement ${item.requirement}: No additional per-course grade minimum. A passing grade is still required.`
             : `Requirement ${item.requirement}: Per-course minimum ${item.minimum_points_milli / 1000} grade points.`)].join(" ");
@@ -76,6 +81,17 @@ window.programOrganizationText = function (classifications) {
             ? { additional_departments: classifications.additional_departments } : {},
     });
 };
+window.degreeResidencyNote = function (node, check, amount) {
+    if (check.key !== 'min_resident_milli' || !window.degreeEligibilityLabels.residency_basis) return null;
+    const labels = window.degreeEligibilityLabels;
+    const detail = check.status === 'unknown'
+        ? (check.actual_minimum_milli == null || check.actual_maximum_milli == null ? labels.residency_missing : labels.residency_range)
+        : check.status === 'below_minimum'
+            ? labels.residency_shortfall?.replace('{credits}', amount(check.required_milli - check.actual_maximum_milli))
+            : null;
+    return node('p', { class: 'form-text' }, [labels.residency_basis, detail].filter(Boolean).join(' '));
+};
+
 window.degreeEligibilityLabels = JSON.parse(
     document.getElementById('degree-eligibility-labels')?.textContent || '{}',
 );
@@ -347,6 +363,10 @@ window.createDegreeProgressNextSteps = function (node, data) {
             add("Review the recorded pursuit start", "Ask the registrar to review the actual pursuit start selected with degree requirements. Today's date, term starts and anticipated completion cannot replace it. Temporary tests use that same recorded date.");
         if (placementEvidence.has("transfer_institution_unknown"))
             add("Review retained transfer-source evidence", "Ask the registrar to review the award's recorded sending institution. Today's catalog or equivalency labels cannot replace missing retained evidence.");
+        if (placementEvidence.has("rule_facts_unknown")) {
+            const labels = window.degreeEligibilityLabels;
+            add(labels.course_rule_review_title, labels.course_rule_review_help);
+        }
         if (placementEvidence.has("origin_unknown"))
             add("Review coursework origin", "Ask the registrar to verify the recorded institutional or transfer origin before applying this group's restriction.");
         if ((data.work_summary?.awaiting_grade_count || 0) > 0)
@@ -546,6 +566,7 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
         { class: "record-section my-3" },
         node("summary", { class: "h5" }, "Named-course review"),
     );
+    const labels = window.degreeEligibilityLabels;
     const reasons = {
         candidate: "Eligible after this group's publication, grade and coursework eligibility checks.",
         requirement_grade_insufficient: "This retained grade does not meet any applicable requirement card’s minimum.",
@@ -670,7 +691,8 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
                                     ? node(
                                           "p",
                                           {},
-                                          "Reviewed course/publication approval applies to this requirement.",
+                                          attempt.status === 'candidate' ? labels.attempt_approved_alternative
+                                              : labels.attempt_approved_alternative_excluded,
                                       )
                                     : null,
                                 node(
@@ -697,6 +719,17 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
             });
             return box;
         }
+        function courseLinks(row) {
+            const course = ui.catalogLinks
+                ? /^\/portal\/courses\/\?course=([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(row.catalog_url || '')?.[1]
+                : null;
+            if (!course) return null;
+            return node('div', { class: 'mt-2 d-flex flex-wrap gap-2' },
+                node('a', { href: `/portal/student/registration/?course=${course}`, class: 'btn btn-sm campus-button-outline' },
+                    labels.plan_course.replace('{course}', () => row.course_code)),
+                node('a', { href: row.catalog_url, class: 'btn btn-sm campus-button-outline' },
+                    labels.find_sections.replace('{course}', () => row.course_code)));
+        }
         function show(offset = 0, focus = false) {
             const heading = node(
                 "p",
@@ -722,20 +755,18 @@ window.createDegreeNamedCourseReview = function (ui, rows, resolve) {
             );
             const body = node("tbody");
             for (const row of rows.slice(offset, offset + 20)) {
-                const course = ui.catalogLinks
-                    ? /^\/portal\/courses\/\?course=([0-7][0-9A-HJKMNP-TV-Z]{25})$/.exec(row.catalog_url || '')?.[1]
-                    : null;
                 body.append(
                     node(
                         "tr",
                         {},
                         node("th", { scope: "row" }, `${row.course_code} · ${row.course_title}`,
-                            course ? node('div', { class: 'mt-2 d-flex flex-wrap gap-2' },
-                                node('a', { href: `/portal/student/registration/?course=${course}`,
-                                    class: 'btn btn-sm campus-button-outline' },
-                                window.degreeEligibilityLabels.plan_course.replace('{course}', row.course_code)),
-                                node('a', { href: row.catalog_url, class: 'btn btn-sm campus-button-outline' },
-                                    window.degreeEligibilityLabels.find_sections.replace('{course}', row.course_code))) : null),
+                            courseLinks(row),
+                            row.approved_alternative ? node('div', { class: 'mt-2 fw-normal' },
+                                node('p', { class: 'mb-0' }, labels.approved_alternative.replace('{course}', () =>
+                                    `${row.approved_alternative.course_code} · ${row.approved_alternative.course_title}`)),
+                                row.approved_alternative.catalog_url
+                                    ? node('p', { class: 'form-text mb-0' }, labels.approved_alternative_help) : null,
+                                courseLinks(row.approved_alternative)) : null),
                         node(
                             "td",
                             {},
@@ -892,11 +923,14 @@ window.createDegreeGroupSupport = function (ui, group, outcome, options = {}) {
     const { node, button, milli } = ui;
     const heading = options.heading || "h2";
     const gaps = ["feasible", "infeasible"].includes(outcome) ? group.gaps : null;
-    const summary = window.degreeGroupSupportSummary(group, outcome);
+    const labels = window.degreeEligibilityLabels;
+    const summary = options.recorded && gaps
+        ? (gaps.has_shortfall ? labels.recorded_shortfall : labels.recorded_no_simple_shortfall)
+        : window.degreeGroupSupportSummary(group, outcome);
     const section = node(
         "section",
         { class: "border rounded-3 p-3 mb-3", "data-group-support": "" },
-        node(heading, {}, "What current work can support"),
+        node(heading, {}, options.recorded ? labels.recorded_availability_heading : "What current work can support"),
         node("p", {}, summary),
     );
     if (!gaps) return section;
@@ -904,7 +938,8 @@ window.createDegreeGroupSupport = function (ui, group, outcome, options = {}) {
         node(
             "p",
             {},
-            "These are optimistic bounds on eligible completed evidence, not applied credits or a partial placement. Alternatives, target collisions and sharing can reduce what can actually be placed. In-progress, insufficient-grade, dropped and voided work supply no completed contribution.",
+            options.recorded ? labels.recorded_availability_help
+                : "These are optimistic bounds on eligible completed evidence, not applied credits or a partial placement. Alternatives, target collisions and sharing can reduce what can actually be placed. In-progress, insufficient-grade, dropped and voided work supply no completed contribution.",
         ),
     );
     if (group.required_credits_milli > 0)
@@ -931,7 +966,8 @@ window.createDegreeGroupSupport = function (ui, group, outcome, options = {}) {
         ),
     );
     if (options.cards === false || outcome === "feasible" || !gaps.rules?.length) return section;
-    const details = node("details", {}, node("summary", {}, "Requirement availability"));
+    const details = node("details", {}, node("summary", {},
+        options.recorded ? labels.recorded_availability : "Requirement availability"));
     const content = node("div");
     details.append(content);
     section.append(details);
@@ -1148,7 +1184,65 @@ window.createDegreeProgressBlockers = function (ui, data, headingLevel = 2) {
   return section;
 };
 
+window.degreeGroupReductionNotes = function (node, group, labels) {
+    const notes = [];
+    for (const change of group.minimum_reductions || []) {
+        const template = labels?.group_minimums?.[change.key];
+        if (typeof template === "string") {
+            notes.push(node("p", {}, template
+                .replaceAll("{published}", String(change.published_milli / 1000))
+                .replaceAll("{required}", String(change.required_milli / 1000))));
+        }
+    }
+    return notes;
+};
+
 /* Render a curated retained result without fetching or recalculating academic work. */
+window.createDegreeRequirementChecklist = function (node, rules, recorded = false) {
+    if (!rules?.length) return null;
+    const labels = window.degreeEligibilityLabels;
+    const detail = node('details', {}, node('summary', {}, recorded ? labels.recorded_checklist : labels.live_checklist));
+    const format = (template, values) => template.replace(/\{(\w+)\}/g, (_, key) => String(values[key]));
+    const milli = value => value / 1000;
+    const pageSize = 20;
+    detail.addEventListener('toggle', () => {
+        if (!detail.open || detail.children.length > 1) return;
+        const list = node('div');
+        detail.append(list);
+        function show(offset, focus = false) {
+            const heading = node('h5', { tabindex: '-1' }, recorded ? labels.recorded_checklist_heading : labels.live_checklist_heading);
+            list.replaceChildren(heading);
+            rules.slice(offset, offset + pageSize).forEach((rule, i) => {
+                const status = rule.mode === 'pool' ? labels.checklist_pool
+                    : rule.mode === 'credits' ? format(recorded ? labels.recorded_checklist_credits : labels.live_checklist_credits, {
+                        applied: milli(rule.applied_credits_milli), required: milli(rule.required_credits_milli),
+                    }) : format(recorded ? labels.recorded_checklist_courses : labels.live_checklist_courses, {
+                        applied: rule.covered_courses, required: rule.required_courses,
+                    });
+                const waivers = rule.waived_courses === 1 ? labels.checklist_waiver
+                    : format(labels.checklist_waivers, { count: rule.waived_courses });
+                list.append(node('article', {},
+                    node('h6', {}, format(labels.named_card_number, { number: offset + i + 1 })),
+                    node('p', {}, status + (rule.waived_courses ? ' ' + waivers : '')),
+                    node('p', {}, format(rule.applied_courses === 1 ? labels.checklist_total_one : labels.checklist_total, {
+                        credits: milli(rule.applied_credits_milli), courses: rule.applied_courses,
+                    })),
+                ));
+            });
+            const controls = node('div', { class: 'd-flex flex-wrap gap-2' });
+            const pageButton = (title, target) => node('button', {
+                type: 'button', class: 'btn btn-outline-primary', onclick: () => show(target, true),
+            }, title);
+            if (offset > 0) controls.append(pageButton(labels.checklist_previous, offset - pageSize));
+            if (offset + pageSize < rules.length) controls.append(pageButton(labels.checklist_more, offset + pageSize));
+            list.append(controls);
+            if (focus) heading.focus();
+        }
+        show(0);
+    });
+    return detail;
+};
+
 window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
     const t = {
         title: "Recorded progress summary", date: "Review date: {date}. {count} academic records checked.",
@@ -1177,9 +1271,17 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
         for (const check of component.minimums) {
             const actual = check.actual_minimum_milli == null ? t.needs_review :
                 check.actual_minimum_milli === check.actual_maximum_milli ? amount(check.actual_minimum_milli) : `${amount(check.actual_minimum_milli)}–${amount(check.actual_maximum_milli)}`;
-            checks.append(node("li", {}, format(t.check, { name: t[check.key] || t.minimum,
+            const item = node("li", {}, format(t.check, { name: t[check.key] || t.minimum,
                 required: amount(check.required_milli), actual,
-                status: t.statuses?.[check.status] || String(check.status).replaceAll("_", " ") })));
+                status: t.statuses?.[check.status] || String(check.status).replaceAll("_", " ") }));
+            if (check.adjusted && check.published_milli != null && t.exceptions?.minimum) {
+                item.append(" ", format(t.exceptions.minimum, {
+                    published: amount(check.published_milli), required: amount(check.required_milli),
+                }));
+            }
+            const residency = window.degreeResidencyNote(node, check, amount);
+            if (residency) item.append(residency);
+            checks.append(item);
         }
         if (component.input_status === "history_gaps") card.append(node("p", {}, t.history_gaps));
         card.append(checks, node("p", {}, format(t.gpa, {
@@ -1188,6 +1290,28 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
         for (const group of component.groups) {
             if (group.work_eligibility || group.requirement_origins?.length || group.requirement_grade_floors?.length) card.append(node("p", {}, [window.degreeGroupEligibilityText(group.work_eligibility, group.work_eligibility_context, group.work_evaluation_context), window.degreeRequirementPoliciesText(group)].filter(Boolean).join(" ")));
             card.append(node("p", {}, `${group.name}: ${group.requirement_type === "courses" ? format(t.courses, { count: group.required_courses }) : format(t.credits, { count: amount(group.required_credits_milli) })}. ${group.coverage ? format(t.coverage, { courses: group.coverage.applied_courses, credits: amount(group.coverage.applied_credits_milli) }) : t.no_coverage}`));
+            const checklist = window.createDegreeRequirementChecklist(node, group.coverage?.rules, true);
+            if (checklist) card.append(checklist);
+            if (data.outcome === 'infeasible' && group.gaps) {
+                const button = (label, run) => node('button', {
+                    type: 'button', class: 'btn btn-outline-primary', onclick: run,
+                }, label);
+                card.append(window.createDegreeGroupSupport(
+                    { node, button, milli: amount }, group, data.outcome, { heading: 'h5', recorded: true },
+                ));
+            }
+            card.append(...window.degreeGroupReductionNotes(node, group, t.exceptions));
+            if (group.waived_course_count > 0 && t.exceptions?.waivers) {
+                card.append(node("p", {}, format(t.exceptions.waivers, { count: group.waived_course_count })));
+            }
+            if (group.substitution_placement_count > 0 && t.exceptions?.substitutions) {
+                card.append(node("p", {}, format(t.exceptions.substitutions, { count: group.substitution_placement_count })));
+            }
+            if (group.course_publication_acceptance_count > 0 && t.exceptions?.course_publication_acceptances) {
+                card.append(node("p", {}, format(t.exceptions.course_publication_acceptances, {
+                    count: group.course_publication_acceptance_count,
+                })));
+            }
         }
         box.append(card);
     }
@@ -1195,7 +1319,7 @@ window.renderRecordedDegreeProgress = function ({ node, labels = {} }, data) {
 };
 
 /* Shared private, summary-only recorded progress workflow. Drafts and proofs stay in page memory. */
-window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "btn-outline-primary", checkHistory = null, graduation = null, labels = {}, readLabels = {}, decisionLabels = {}, onDecision = () => {} }, base, allowRecording = false) {
+window.createRecordedDegreeProgress = function ({ node, request, student, pursuit, buttonClass = "btn-outline-primary", checkHistory = null, graduation = null, labels = {}, readLabels = {}, exceptions = {}, decisionLabels = {}, onDecision = () => {} }, base, allowRecording = false) {
     const element = node("section", { class: "record-section", "aria-label": "Recorded progress reviews" });
     const notice = node("p", { role: "status", "aria-live": "polite", tabindex: "-1" });
     const content = node("div");
@@ -1231,8 +1355,9 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         finally { if (control?.isConnected) control.disabled = false; }
     }
     const reference = value => node("p", { class: "text-break" }, readLabels.reference, " ", node("code", { class: "text-reset" }, value));
+    const inScope = data => data?.student_id === student && data?.pursuit_id === pursuit;
     function validateRecord(data, key) {
-        if (data?.id !== key || typeof data.recorded_at !== "string" || !Number.isFinite(Date.parse(data.recorded_at))
+        if (!inScope(data) || data?.id !== key || typeof data.recorded_at !== "string" || !Number.isFinite(Date.parse(data.recorded_at))
             || !Array.isArray(data.summary?.components)) {
             throw Object.assign(new Error(), { status: 403 });
         }
@@ -1242,7 +1367,7 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
         if (!id(key)) throw Object.assign(new Error(), { status: 403 });
         return validateRecord(await request(base + key + "/"), key);
     }
-    const summary = data => window.renderRecordedDegreeProgress({ node }, data);
+    const summary = data => window.renderRecordedDegreeProgress({ node, labels: { exceptions } }, data);
     async function read(fetch, render, retry, back = null) {
         const current = ++generation;
         notice.setAttribute("role", "status");
@@ -1268,6 +1393,7 @@ window.createRecordedDegreeProgress = function ({ node, request, buttonClass = "
     async function page(source = first, selected = null, focusLookup = false) {
         const { after, previous } = source;
         return read(() => request(base + "page/", "POST", after ? { after } : {}), data => {
+            if (!inScope(data) || data.after !== after) throw Object.assign(new Error(), { status: 403 });
             if (!Array.isArray(data?.items) || data.items.length > 5 || !data.items.every((item, index) =>
                 id(item?.id) && (index ? item.id < data.items[index - 1].id : !after || item.id < after)
                 && typeof item.as_of_date === "string" && typeof item.recorded_at === "string"

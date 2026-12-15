@@ -11,10 +11,13 @@ use Domain\DegreeAudit\ValueObject\RequirementGradeFloor;
 use InvalidArgumentException;
 use Domain\DegreeAudit\ValueObject\RequirementCreditOrigin;
 
+use function Codefy\Framework\Helpers\trans_html;
+
 /** Pure, bounded candidate inspection using already-verified retained inputs. */
 final readonly class CourseMatchEvaluator
 {
     public const int MATCH_LIMIT = 25;
+    private const int CARD_MATCH_LIMIT = 10;
 
     /**
      * @param list<array<string,mixed>> $work
@@ -27,17 +30,18 @@ final readonly class CourseMatchEvaluator
         if (count($work) > 20) {
             throw new InvalidArgumentException("Inspect at most 20 academic records per page.");
         }
-        $index = $this->index($requirements, $effective);
+        $index = $this->index($requirements, $effective, includeCardReview: true);
         $items = [];
         foreach ($work as $item) {
             $candidates = $index[$item["course_id"]] ?? [];
             $matches = [];
             foreach (array_slice($candidates, 0, self::MATCH_LIMIT) as $candidate) {
+                $preferredGroup = $effective["placements"][$item["course_id"]]["group_id"] ?? null;
                 $status = $this->status(
                     $item,
                     $candidate,
                     $requirements["grade_scale"] ?? null,
-                    $effective["placements"][$item["course_id"]]["group_id"] ?? null,
+                    $preferredGroup,
                     $requirements['identical_grading_publications'] ?? [],
                 );
                 if (in_array($item['course_id'], $effective['excluded_course_ids'] ?? [], true)) {
@@ -46,9 +50,21 @@ final readonly class CourseMatchEvaluator
                 if (isset($candidate['exception_version_ids'][$item['course_version_id'] ?? ''])) {
                     $candidate['via_substitution'] = true;
                 }
+                $cards = $candidate['named_card_review'] ?? [];
+                unset($candidate['named_card_review']);
+                $checks = $this->namedCardChecks(
+                    $item,
+                    $candidate,
+                    $cards,
+                    $requirements,
+                    $preferredGroup,
+                    $status,
+                );
                 $matches[] = $candidate + [
                     "status" => $status->value,
                     "explanation" => $status->explanation(),
+                    'named_card_checks' => $checks,
+                    'more_named_card_checks' => count($cards) > self::CARD_MATCH_LIMIT,
                 ];
             }
             $items[] = array_replace($item, [
@@ -58,6 +74,50 @@ final readonly class CourseMatchEvaluator
             ]);
         }
         return $items;
+    }
+
+    private function namedCardChecks(
+        array $work,
+        array $candidate,
+        array $cards,
+        array $requirements,
+        ?string $preferredGroup,
+        Status $groupStatus,
+    ): array {
+        unset($candidate['card_grade_rules'], $candidate['allowed_credit_origins']);
+        $checks = [];
+        foreach (array_slice($cards, 0, self::CARD_MATCH_LIMIT, true) as $position => $rule) {
+            $origin = RequirementCreditOrigin::fromRule($rule);
+            $scope = $candidate;
+            $scope['waived'] = $scope['waived'] && $rule['mode'] === 'all';
+            $scope['card_grade_rules'] = [$rule];
+            if ($origin !== RequirementCreditOrigin::Any) {
+                $scope['allowed_credit_origins'] = $origin->origins();
+            }
+            $status = $groupStatus === Status::ComponentExcluded ? $groupStatus : $this->status(
+                $work,
+                $scope,
+                $requirements['grade_scale'] ?? null,
+                $preferredGroup,
+                $requirements['identical_grading_publications'] ?? [],
+            );
+            $checks[] = [
+                'requirement' => $position + 1,
+                'credit_origin' => $origin->value,
+                'minimum_points_milli' => RequirementGradeFloor::fromRule($rule)->pointsMilli,
+                'status' => $status->value,
+                'explanation' => match ($status) {
+                    Status::RequirementOriginExcluded => trans_html(
+                        'This requirement card excludes the recorded credit origin.'
+                    ),
+                    Status::RequirementGradeInsufficient => trans_html(
+                        'The recorded grade is below this requirement card’s minimum.'
+                    ),
+                    default => $status->explanation(),
+                },
+            ];
+        }
+        return $checks;
     }
 
     /**
@@ -229,7 +289,7 @@ final readonly class CourseMatchEvaluator
      * @param array<string,mixed> $effective
      * @return array<string,list<array<string,mixed>>>
      */
-    private function index(array $requirements, array $effective): array
+    private function index(array $requirements, array $effective, bool $includeCardReview = false): array
     {
         $index = [];
         foreach ($requirements["group_details"] as $groupId => $group) {
@@ -239,12 +299,16 @@ final readonly class CourseMatchEvaluator
             $restricted = false;
             $cardRules = [];
             $gradeRestricted = false;
-            foreach ($definition["rules"] as $rule) {
+            $namedCards = [];
+            foreach (array_values($definition["rules"]) as $position => $rule) {
                 $origin = RequirementCreditOrigin::fromRule($rule);
                 $restricted = $restricted || $origin !== RequirementCreditOrigin::Any;
                 $gradeRestricted = $gradeRestricted || (RequirementGradeFloor::fromRule($rule)->pointsMilli ?? 0) > 0;
                 foreach ($rule["course_ids"] as $courseId) {
                     $cardRules[$courseId][] = $rule;
+                    if ($includeCardReview && !isset($rule['eligibility'])) {
+                        $namedCards[$courseId][$position] = $rule;
+                    }
                     $modes[$courseId][$rule["mode"]] = true;
                     foreach ($origin->origins() as $type) {
                         $origins[$courseId][$type] = true;
@@ -255,6 +319,8 @@ final readonly class CourseMatchEvaluator
                 $id = $course["course_id"];
                 $candidate = [
                     "group_id" => $groupId,
+                    ...($restricted || $gradeRestricted) && isset($namedCards[$id])
+                        ? ['named_card_review' => $namedCards[$id]] : [],
                     ...$gradeRestricted ? ['card_grade_rules' => $cardRules[$id] ?? []] : [],
                     ...$restricted ? ['allowed_credit_origins' => array_keys($origins[$id] ?? [])] : [],
                     'pursuit_started_on' => $effective['pursuit_started_on'] ?? null,

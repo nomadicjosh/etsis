@@ -94,6 +94,7 @@ final class ReportPopulationTest extends TestCase
             0,
             $action,
         );
+        self::assertSame($id->value, $page['report_id']);
         self::assertCount(2, $page['items']);
         $ids = [$a->id->value, $b->id->value];
         sort($ids, SORT_STRING);

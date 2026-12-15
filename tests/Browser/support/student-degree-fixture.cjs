@@ -375,6 +375,7 @@ async function fixture(page, options = {}) {
                     required_credits_milli: options.allocationCourseCount ? 0 : 63000,
                     required_courses: options.allocationCourseCount ? 4 : 0,
                     minimum_grade_points_milli: 2000,
+                    ...(outcome === "unsupported" ? { minimum_average_gpa_milli: 2750 } : {}),
                     waived_courses: [courseIds[0]],
                     courses: Object.fromEntries(
                         courseIds.map((id, i) => [
@@ -617,6 +618,11 @@ async function fixture(page, options = {}) {
             else if (options.progressLimit) response = { status: "limited" };
             else {
                 const allocation = allocationReview();
+                if (options.progressEvidenceIssues) {
+                    allocation.outcome = 'needs_review';
+                    allocation.issues = options.progressEvidenceIssues;
+                    allocation.groups.forEach(group => { group.placements = []; });
+                }
                 const none = options.progressNoGpa,
                     zero = options.progressZeroGpa;
                 if (none) {
@@ -681,9 +687,9 @@ async function fixture(page, options = {}) {
                             required_milli: 6000,
                             published_milli: 6000,
                             adjusted: false,
-                            actual_minimum_milli: options.progressResidentRange ? 3000 : 6000,
-                            actual_maximum_milli: options.progressResidentRange ? 9000 : 6000,
-                            status: options.progressResidentRange ? "unknown" : "satisfied",
+                            actual_minimum_milli: options.progressResidentMissing ? null : options.progressResidentRange || options.progressResidentBelow ? 3000 : 6000,
+                            actual_maximum_milli: options.progressResidentMissing ? null : options.progressResidentRange ? 9000 : options.progressResidentBelow ? 4500 : 6000,
+                            status: options.progressResidentBelow ? "below_minimum" : options.progressResidentRange || options.progressResidentMissing ? "unknown" : "satisfied",
                         },
                         {
                             key: "min_cumulative_gpa_milli",
@@ -1033,6 +1039,12 @@ async function fixture(page, options = {}) {
                                       required_course_title: "Algebra <b>fictional</b>",
                                       via_substitution: item.credit_type === "transfer",
                                       minimum_grade_points_milli: 2700,
+                                      named_card_checks: options.namedCardChecks && item.id === id(40) ? [
+                                          {requirement: 1, credit_origin: 'transfer', minimum_points_milli: null,
+                                              explanation: 'This requirement card excludes the recorded credit origin.'},
+                                          {requirement: 2, credit_origin: 'any', minimum_points_milli: 3000,
+                                              explanation: 'The recorded grade is below this requirement card’s minimum.'},
+                                      ] : [],
                                       status:
                                           item.status === "V"
                                               ? "voided"
@@ -1219,7 +1231,7 @@ async function fixture(page, options = {}) {
             const previous = activeAdjustments.find((p) => p.adjustment_id === body.adjustment_id);
             response = {
                 action: "revoke",
-                adjustment: { adjustment_id: body.adjustment_id },
+                adjustment: { adjustment_id: body.adjustment_id, decision_id: id(nextAdjustment++) },
                 previous,
                 reason: body.reason,
                 affected_groups: [],

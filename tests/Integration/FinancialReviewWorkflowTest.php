@@ -234,6 +234,7 @@ final class FinancialReviewWorkflowTest extends TestCase
         }
         $page = $service->page("open");
         self::assertCount(50, $page["items"]);
+        self::assertSame([$source->studentId->value], array_unique(array_column($page["items"], "student_id")));
         $next = $service->page("open", new EntityId($page["next_after"]));
         self::assertCount(2, $next["items"]);
         self::assertNull($next["next_after"]);
@@ -242,6 +243,8 @@ final class FinancialReviewWorkflowTest extends TestCase
         }
         $history = $service->history($id);
         self::assertCount(50, $history["items"]);
+        self::assertSame($id->value, $history["review_id"]);
+        self::assertSame($source->studentId->value, $history["student_id"]);
         $nextHistory = $service->history($id, new EntityId($history["next_after"]));
         self::assertCount(3, $nextHistory["items"]);
         self::assertNull($nextHistory["next_after"]);
@@ -336,6 +339,10 @@ final class FinancialReviewWorkflowTest extends TestCase
         );
         self::assertSame($before, $this->facts($f));
         self::assertSame($receipt, $f->sql->one("sis_financial_review_actions", ["id" => $operation->value]));
+        self::assertSame(
+            $completed,
+            $service->receipt($id, $operation, 1, "complete", "Fictional verified outcome.", [$reference]),
+        );
         self::assertSame($snapshot, $service->history($id)["items"][1]["postings"][0]);
         self::assertSame("open", $service->view($id)["status"]);
         $f->access->staff = false;
@@ -344,6 +351,48 @@ final class FinancialReviewWorkflowTest extends TestCase
         self::assertSame([], $service->history($id)["items"][1]["postings"]);
         $this->expectException(AccessDeniedException::class);
         $service->change($id, $operation, 1, "complete", "Fictional verified outcome.", [$reference]);
+    }
+
+    public function testReceiptChecksTheReviewerCaseAndOriginalRequestThroughAudit(): void
+    {
+        $h = new HiatusFixture();
+        $f = $h->sis;
+        [, $id] = $this->claimed($h);
+        $service = $this->service($h);
+        $op = EntityId::generate();
+        $note = 'Fictional completed review.';
+        $service->change($id, $op, 1, 'complete', $note);
+        foreach ([[0, 'complete', $note], [1, 'claim', $note], [1, 'complete', 'Changed.']] as $arguments) {
+            try {
+                $service->receipt($id, $op, ...$arguments);
+                self::fail('A different decision must not receive the outcome.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame(2, $service->view($id)['version']);
+            }
+        }
+        $actor = $f->access->actor;
+        foreach (['case', 'reference', 'actor'] as $wrong) {
+            $f->access->actor = $wrong === 'actor' ? EntityId::generate() : $actor;
+            try {
+                $service->receipt(
+                    $wrong === 'case' ? EntityId::generate() : $id,
+                    $wrong === 'reference' ? EntityId::generate() : $op,
+                    1,
+                    'complete',
+                    $note,
+                );
+                self::fail('An unrelated change must remain unavailable.');
+            } catch (RecordNotFoundException) {
+                self::assertCount(2, $f->sql->rows('sis_financial_review_actions'));
+            }
+        }
+        $f->access->actor = $actor;
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(static function () use ($f): void {
+            $f->access->actor = EntityId::generate();
+        });
+        $this->expectException(AccessDeniedException::class);
+        $this->service($h, $audit)->receipt($id, $op, 1, 'complete', $note);
     }
 
     public function testForeignMissingDuplicateStaleAndExcessPostingReferencesCannotCompleteATask(): void
@@ -523,7 +572,9 @@ final class FinancialReviewWorkflowTest extends TestCase
         self::assertCount(25, $first["items"]);
         self::assertCount(1, $next["items"]);
         self::assertNull($next["next_after"]);
-        self::assertSame(["id", "currency", "term_code"], array_keys($first["items"][0]));
+        self::assertSame($id->value, $first["review_id"]);
+        self::assertSame($source->studentId->value, $next["student_id"]);
+        self::assertSame(["id", "currency", "term_id", "term_code"], array_keys($first["items"][0]));
         self::assertSame(
             [],
             array_intersect(array_column($first["items"], "id"), array_column($next["items"], "id")),

@@ -59,7 +59,8 @@ final readonly class AdmissionOfferService
             if ($mine && $offer !== null && $offer['owner_id'] !== $actor->value) {
                 $offer = null;
             }
-            $result = ['offer' => $offer, 'application_status' => $a->status->value,
+            $result = ['application_id' => $a->id->value, 'channel' => $mine ? 'owner' : 'staff',
+                'offer' => $offer, 'application_status' => $a->status->value,
                 'policy' => $this->policy->offers(), 'entry_review_required' => $entryReviewRequired,
                 'withdrawal_pending' => $withdrawalPending,
                 'response_open' => !$entryReviewRequired && !$withdrawalPending && $offer !== null
@@ -234,8 +235,8 @@ final readonly class AdmissionOfferService
     }
     private function open(#[\SensitiveParameter] array $offer): bool
     {
-        return $offer['status'] === 'pending' && ($offer['respond_by'] === null
-            || new \DateTimeImmutable($offer['respond_by']) >= $this->clock->now());
+        return $offer['status'] === 'pending'
+        && !AdmissionOfferSchema::deadlinePassed($offer, $this->clock->now());
     }
     private function lock(AdmissionApplication $route, EntityId $actor, bool $mine, bool $write): AdmissionApplication
     {

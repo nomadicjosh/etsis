@@ -15,12 +15,19 @@ async function json(page, path, data, headers = staff, status = 200) {
     expect(response.headers()['phpdebugbar-id']).toBeUndefined(); return response.json();
 }
 async function setup(page, paging = false, linkedProgress = false) {
-    const ids = await start(page, '?group_graduation=1' + (paging ? '&conferral_paging=1' : '')); await register(page);
-    const other = await page.context().newPage(); await other.setExtraHTTPHeaders(peer); await register(other);
+    const enrollments = new Map();
+    async function registerCandidate(owner) {
+        const saved = owner.waitForResponse(response => new URL(response.url()).pathname === '/portal/api/register/');
+        await register(owner);
+        const [row] = (await (await saved).json()).registrations;
+        enrollments.set(row.student_id, row.enrollment_id);
+    }
+    const ids = await start(page, '?group_graduation=1' + (paging ? '&conferral_paging=1' : '')); await registerCandidate(page);
+    const other = await page.context().newPage(); await other.setExtraHTTPHeaders(peer); await registerCandidate(other);
     const extra = [], candidatePage = paging ? await page.context().newPage() : null;
     if (paging) for (const [n,candidate] of ids.conferral_candidates.entries()) {
         const headers = {'X-Fictional-Ceremony-Candidate':String(n + 1)};
-        await candidatePage.setExtraHTTPHeaders(headers); await register(candidatePage);
+        await candidatePage.setExtraHTTPHeaders(headers); await registerCandidate(candidatePage);
         extra.push([candidatePage,headers,candidate.student,`Fictional candidate certificate ${n + 1}`]);
     }
     await page.request.post('/fixture/advance/');
@@ -34,7 +41,7 @@ async function setup(page, paging = false, linkedProgress = false) {
             requirements_version_id: ids.requirements_version, pursuit_started_on: '2027-08-10', reason });
         await json(office, programBase + 'degree-requirements/assign/', { review_token: requirements.review_token });
         const gradeBase = `/sis/sections/${ids.section}/`;
-        const choices = await json(office, gradeBase + `students/${student}/grade-choices/`, {});
+        const choices = await json(office, gradeBase + `students/${student}/grade-choices/`, { enrollment_id: enrollments.get(student) });
         const grade = await json(office, gradeBase + 'final-grades/review/', { student_id: student, enrollment_id: choices.enrollment_id,
             grade_id: choices.items.find(row => row.code === 'A').id, version: 0, initial_only: true });
         await json(office, gradeBase + 'final-grades/commit/', { student_id: student, review_token: grade.review_token });
@@ -56,7 +63,7 @@ async function setup(page, paging = false, linkedProgress = false) {
         }
         const review = await json(office, base + 'review/', { action: 'eligibility', request, reason });
         const receipt = await json(office, base + 'confirm/', review);
-        const me = await json(owner, '/portal/api/me/', undefined, headers);
+        const me = await json(owner, '/portal/api/accounts/context/', undefined, headers);
         expect(me.students).toHaveLength(1); expect(me.students[0].id).toBe(student);
         const account = me.accounts[0].id;
         const statement = await json(owner, `/portal/api/accounts/${account}/`, undefined, headers);
@@ -126,6 +133,20 @@ async function artifacts(s, path) {
 test('two owners retain separate credentials and academic accounts through recovered group conferral, wording correction and revocation', async ({ page }) => {
     test.setTimeout(180000); const s = await setup(page, false, true), { office, candidates } = s;
     await group(s); await office.setViewportSize({ width: 320, height: 1000 });
+    const check = body(office).getByRole('button', { name: /^Check directory privacy for / }).first();
+    const read = office.waitForResponse(response => response.url().endsWith('/directory-privacy/'));
+    await check.press('Enter');
+    const response = await read;
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    const current = await response.json();
+    expect(candidates.map(c => c.student)).toContain(current.student_id);
+    expect(response.url()).toContain('/students/' + current.student_id + '/');
+    const notice = body(office).getByRole('region', { name: 'Student directory privacy' });
+    await expect(notice).toContainText(current.name);
+    await expect(notice).toContainText(current.institutional_id);
+    await button(office, 'Close privacy notice').press('Enter');
+    await expect(check).toBeFocused();
     expect((await new AxeBuilder({ page: office }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
     expect(await body(office).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
     const conferred = await recover(s, '/sis/graduation-conferral/confirm/', 'Confer selected group', '/sis/graduation-conferral/page/', true, true);
@@ -145,7 +166,7 @@ test('two owners retain separate credentials and academic accounts through recov
     expect(new Set(awards).size).toBe(2);
     await page.goto('/portal/student/transcripts/'); await page.getByRole('button', { name: 'Request official transcript', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Your transcript requests' })).toContainText('pending');
-    const requestId = (await json(page, '/portal/api/me/', undefined, {})).transcript_requests[0].id;
+    const requestId = (await json(page, '/portal/api/transcript-context/', undefined, {})).transcript_requests[0].id;
     const requestBase = `/sis/transcript-requests/${requestId}/`, review = await json(office, requestBase + 'review/', {});
     const prepare = { operation_id: review.operation_id, revision: review.revision, review_token: review.review_token, layout_code: review.layout.code, release_reviewed: true };
     const document = await json(office, requestBase + 'prepare/', prepare, staff, 201);
@@ -187,6 +208,21 @@ test('two owners retain separate credentials and academic accounts through recov
     for (const candidate of candidates) await expect(body(office)).toContainText(candidate.title);
     await expect(body(office)).not.toContainText('Fictional corrected first certificate');
     await expect(body(office)).not.toContainText(reason);
+    await expect(notice).toHaveCount(0);
+    for (const candidate of candidates) {
+        const checkReceipt = body(office).getByRole('button', {
+            name: new RegExp('^Check directory privacy for ' + candidate.title),
+        });
+        const privacyReply = office.waitForResponse(
+            response => new URL(response.url()).pathname === `/sis/students/${candidate.student}/directory-privacy/`,
+        );
+        await checkReceipt.press('Enter');
+        const privacy = await (await privacyReply).json();
+        expect(privacy.student_id).toBe(candidate.student);
+        await expect(notice).toContainText(privacy.institutional_id);
+        await button(office, 'Close privacy notice').press('Enter');
+        await expect(checkReceipt).toBeFocused();
+    }
     await page.request.post('/fixture/graduation-authority/');
     await json(office, receiptPath, undefined, staff, 403);
     expect(await facts(page)).toEqual(final); expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
@@ -228,7 +264,7 @@ async function recordedEligibilityPages(s) {
 async function prepareOriginal(s,page) {
     await page.goto('/portal/student/transcripts/'); await page.getByRole('button',{name:'Request official transcript',exact:true}).click();
     await expect(page.getByRole('table',{name:'Your transcript requests'})).toContainText('pending');
-    const id = (await json(page,'/portal/api/me/',undefined,{})).transcript_requests[0].id, path = `/sis/transcript-requests/${id}/`;
+    const id = (await json(page,'/portal/api/transcript-context/',undefined,{})).transcript_requests[0].id, path = `/sis/transcript-requests/${id}/`;
     const reviewed = await json(s.office,path + 'review/',{}), command = {operation_id:reviewed.operation_id,revision:reviewed.revision,
         review_token:reviewed.review_token,layout_code:reviewed.layout.code,release_reviewed:true};
     const document = await json(s.office,path + 'prepare/',command,staff,201), base = path + `documents/${document.id}/`;
@@ -325,6 +361,13 @@ test('eleven genuine candidates support cross-page selection exact recovery sele
     await expect(body(office).getByLabel('Reason and supporting evidence',{exact:false})).toHaveValue(raw);
     await button(office,'Retry conferral candidate page').press('Enter'); await expect(body(office).getByRole('checkbox')).toHaveCount(1);
     expect(reads.at(-1)).toEqual(reads.at(-2)); const accepted = reads.at(-1);
+    const shortlisted = body(office).getByRole('region', { name: 'Selected candidates' })
+        .getByRole('button', { name: /^Check directory privacy for / });
+    await shortlisted.press('Enter');
+    await expect(body(office).getByRole('region', { name: 'Student directory privacy' }))
+        .toContainText(first.student_number);
+    await button(office, 'Close privacy notice').press('Enter');
+    await expect(shortlisted).toBeFocused();
     await office.locator(`[data-conferral-candidate="${last.pursuit_id}"]`).check();
     await expect(body(office)).toContainText('Selected for review: 2 of 10');
     await button(office,'Credential details').click(); await expect(button(office,'Back to conferral queue')).toBeVisible();

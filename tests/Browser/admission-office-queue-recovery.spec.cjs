@@ -118,3 +118,53 @@ test('follow-up draft filters stay distinct through exact retry and selected-pag
     await expect(page.getByLabel('Assignment', { exact: true })).toHaveValue('unassigned');
     expect(f.reads.at(-1).scope).toBe('all'); await expect(body(page)).toContainText('Filters changed. Refresh queue');
 });
+
+for (const withdrawal of [false, true]) {
+    test((withdrawal ? 'withdrawal' : 'follow-up') + ' privacy follows one selected application and clears on paging', async ({ page }) => {
+        const f = await fixture(page, withdrawal);
+        await expect(rows(page)).toHaveCount(20);
+        const check = n => b(page, 'Check directory privacy for Fictional Queue Applicant ' + n);
+        const notice = body(page).getByRole('region', { name: 'Student directory privacy' });
+        const id = n => String(n).padStart(26, '0');
+        const first = id(withdrawal ? 2000 : 1000), second = id(withdrawal ? 2001 : 999);
+        let resume, mismatch = false;
+        const held = new Promise(resolve => { resume = resolve; });
+        const calls = [];
+        await page.route('**/sis/applications/*/directory-privacy/', async route => {
+            const application = new URL(route.request().url()).pathname.split('/')[3];
+            calls.push(application);
+            if (application === first) await held;
+            await route.fulfill({ json: {
+                application_id: mismatch ? first : application, student_id: id(777), person_id: id(778),
+                name: application === first || mismatch ? 'Earlier fictional student' : 'Second fictional student',
+                institutional_id: 'S-FICTIONAL', directory_sharing_restricted: false, status: 'restricted',
+                as_of: '2026-11-20', timezone: 'UTC',
+            } });
+        });
+        const path = '**/sis/applications/' + first + '/directory-privacy/';
+        const start = page.waitForRequest(path);
+        await check(1).press('Enter');
+        await start;
+        await check(2).click();
+        await expect(notice).toContainText('Second fictional student');
+        await expect(notice).toContainText('FERPA directory restriction recorded');
+        const done = page.waitForResponse(path);
+        resume();
+        await (await done).finished();
+        await expect(notice).toContainText('Second fictional student');
+        mismatch = true;
+        await notice.locator('[data-directory-privacy-refresh]').click();
+        await expect(notice.locator('[data-directory-privacy-refresh]')).toBeEnabled();
+        await expect(notice).not.toContainText('fictional student');
+        await b(page, 'Close privacy notice').press('Enter');
+        await expect(check(2)).toBeFocused();
+        mismatch = false;
+        await check(2).press('Enter');
+        await expect(notice).toContainText('Second fictional student');
+        await b(page, withdrawal ? 'Next requests' : 'Next').click();
+        await expect(rows(page)).toHaveCount(1);
+        await expect(notice).toHaveCount(0);
+        expect(calls).toEqual([first, second, second, second]);
+        expect(f.errors).toEqual([]);
+    });
+}

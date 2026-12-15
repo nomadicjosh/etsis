@@ -188,7 +188,7 @@ window.createWorkspaceNotifications = function (ui) {
         if (focused) {
             const parent = host();
             const next = [...visible.values()].find(value => value.element.isConnected)?.element.querySelector('button');
-            const previous = item.opener?.isConnected && item.opener !== document.body
+            const previous = item.opener?.isConnected && item.opener !== document.body && item.opener !== parent
                 && !item.opener.disabled && parent.contains(item.opener)
                 ? item.opener : null;
             const target = next || previous || (parent === document.body ? trigger : parent.querySelector('h2, [tabindex="-1"]'));

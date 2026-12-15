@@ -5,6 +5,14 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'Decision reference: {reference}. Use it in hold history to check whether this handoff was recorded.' => trans(
+        'Decision reference: {reference}. Use it in hold history to check whether this handoff was recorded.',
+    ),
+    'Check recorded handoff' => trans('Check recorded handoff'),
+    'Checking the original office handoff…' => trans('Checking the original office handoff…'),
+    'Could not verify this handoff. Check again or retry the original request.' => trans(
+        'Could not verify this handoff. Check again or retry the original request.',
+    ),
     // phpcs:ignore Generic.Files.LineLength -- Keep the translated message together.
     'Resolve the original office handoff before changing or leaving this workflow.' => trans('Resolve the original office handoff before changing or leaving this workflow.'),
     'Refresh handoff review' => trans('Refresh handoff review'),

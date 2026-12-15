@@ -23,11 +23,12 @@ window.createGraduateRegistration = function (ui) {
     ];
     const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
     let session = null, policyEditor = null;
-    function start(title, clear, back) {
+    function start(title, clear, back, student) {
         if (session && !session.beforeLeave()) return null;
         session?.dispose();
-        session = window.createRegistrationChangeSession({ node, request, task: run => task(run), open: () => openDrawer(title, L.eyebrow), clear,
+        session = window.createRegistrationChangeSession({ node, request, task: run => task(run), open: () => openDrawer(title, L.eyebrow, { studentId: student }), clear,
             onDenied: () => {
+                ui.onDenied?.(session.root);
                 session.root.append(node('p', {}, L.denied));
                 if (back) {
                     const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, L.back);
@@ -41,10 +42,40 @@ window.createGraduateRegistration = function (ui) {
     function open(student, section, back = null, pursuit = null, restore = null) {
         if (!id(student) || !id(section) || pursuit !== null && !id(pursuit)) return;
         let source = null, draft = restore || null, accepted = null;
-        const s = start(L.approvals, () => { source = draft = accepted = null; }, back); if (!s) return;
+        const s = start(L.approvals, () => { source = draft = accepted = null; }, back, student); if (!s) return;
         const base = `${ui.prefix || '/sis'}/students/${student}/graduate-courses/${section}/`;
         const button = (turn, label, run) => s.button(label, () => { if (s.current(turn)) return run(); });
         const leave = () => { if (s.beforeLeave()) { s.dispose(); return back?.(); } };
+        async function receipt(operation, current, command = null) {
+            try {
+                const response = await request(base + 'receipt/', 'POST', { operation_id: operation, pursuit_id: pursuit });
+                if (!current()) return;
+                const result = response?.receipt;
+                if (result === null) throw new Error(labels.receipt_missing);
+                if (result?.status !== 'recorded' || result.operation_id !== operation || result.pursuit_id !== pursuit
+                    || result.student_id !== student || result.section_id !== section || !stamp(result.effective_at)
+                    || !integer(result.version) || result.version < 1
+                    || !['advisor_approve', 'advisor_revoke', 'registrar_override', 'registrar_revoke'].includes(result.action)
+                    || (command && (result.action !== command.action || result.version !== command.version + 1
+                        || result.effective_at !== command.effective_at))) {
+                    s.deny(); return;
+                }
+                return result;
+            } catch (error) {
+                if (current() && [401, 403, 404].includes(error.status)) s.deny();
+                throw error;
+            }
+        }
+        function savedDecision(result) {
+            const turn = s.next();
+            if (!result || turn === null || !s.current(turn)) return;
+            const heading = node('h3', { class: 'h5', tabindex: '-1' }, labels.receipt_title);
+            s.root.replaceChildren(s.status, heading, node('p', {}, L[result.action]),
+                node('p', { class: 'text-break' }, labels.receipt_reference + ' · ' + result.operation_id),
+                node('p', {}, labels.receipt_effective + ' · ' + new Date(result.effective_at).toLocaleString()),
+                node('p', {}, labels.receipt_history), button(turn, L.refresh, () => read()));
+            s.announce(''); heading.focus();
+        }
         function checks(value) {
             return node('section', { 'aria-label': T('Current graduate-course eligibility'), class: 'text-break' },
                 ...(!value.required ? [node('p', { role: 'status' }, L.not_required)] : []),
@@ -81,6 +112,10 @@ window.createGraduateRegistration = function (ui) {
                     node('p', { class: 'text-break' }, T('Acknowledged decision: {reference}', { reference: acknowledgement.operation_id })),
                     node('p', {}, source.version === acknowledgement.version ? T('Current history includes this acknowledged decision.')
                         : T('Later decisions exist for this pursuit. The acknowledgement remains the original result.'))] : []), checks(source));
+            if (source.can_advisor || source.can_registrar) s.root.append(window.privateReceiptFinder({
+                node, task, body: s.root, labels, read: operation => receipt(operation, () => s.current(turn)),
+                show: result => { if (s.current(turn)) savedDecision(result); },
+            }));
             if (allowed.length || draft.action || draft.reason) {
                 const action = node('select', { id: 'graduate-approval-action', class: 'form-select', required: true },
                     node('option', { value: '' }, T('Choose an approval action')),
@@ -122,8 +157,11 @@ window.createGraduateRegistration = function (ui) {
         async function reviewDraft() {
             accepted = null;
             const intent = { pursuit_id: pursuit, action: draft.action, reason: draft.reason, version: source.version };
+            let reviewTurn;
             await s.review({ label: L.confirm, returns: [[L.back, () => edit()]], refresh: () => read(),
-                read: () => request(`${base}review/`, 'POST', intent),
+                read: context => { reviewTurn = context.current; return request(base + 'review/', 'POST', intent); },
+                checkReceipt: command => receipt(command.operation_id, reviewTurn, command),
+                checkLabel: labels.receipt_check, checkingLabel: labels.receipt_reading, checkFailed: labels.receipt_missing,
                 valid: value => value && id(value.operation_id) && value.action === intent.action && value.version === intent.version
                     && value.reason === trim(intent.reason) && /^[a-f0-9]{64}$/.test(value.revision) && stamp(value.effective_at)
                     && typeof value.review_token === 'string' && value.review_token.length > 0 && value.review_token.length <= 8192,
@@ -131,6 +169,8 @@ window.createGraduateRegistration = function (ui) {
                 submit: command => request(`${base}confirm/`, 'POST', command),
                 validReceipt: (value, command) => value && value.status === 'recorded' && value.operation_id === command.operation_id && value.version === command.version + 1,
                 present: value => [node('h3', { class: 'h5' }, L.decision_review), node('h4', { class: 'h6' }, L[value.action]),
+                    node('p', { class: 'text-break' }, labels.receipt_reference + ' · ', node('code', { class: 'text-body' }, value.operation_id)),
+                    node('p', { class: 'form-text' }, labels.receipt_help),
                     node('p', { class: 'text-break' }, value.reason), node('p', { class: 'form-text' }, T('This decision applies to this student, section and selected pursuit. New registration still requires current eligibility.'))],
                 done: receipt => { accepted = receipt; draft = null; return read(receipt); },
             });
@@ -140,7 +180,7 @@ window.createGraduateRegistration = function (ui) {
     function choose(student, pursuit = null, back = null, restore = null) {
         if (!id(student) || pursuit !== null && !id(pursuit)) return;
         let query = restore?.query || '', cursor = restore?.cursor || null, rows = restore?.rows || [], failed = false, serial = 0;
-        const s = start(L.approvals, () => { query = ''; cursor = null; rows = []; serial++; }, back); if (!s) return;
+        const s = start(L.approvals, () => { query = ''; cursor = null; rows = []; serial++; }, back, student); if (!s) return;
         const input = node('input', { id: 'graduate-section-search', type: 'search', class: 'form-control', maxLength: 80, value: query });
         const form = node('form', { class: 'record-form' }, node('label', { for: input.id, class: 'form-label' }, L.choose_section), input);
         const list = node('section', { 'aria-label': T('Matching course sections'), class: 'text-break' });

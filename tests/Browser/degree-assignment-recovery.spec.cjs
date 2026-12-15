@@ -315,3 +315,47 @@ test('review and accepted states reflow at phone width and 200 percent with no p
     expect(writes(f)[0].csrf).toBe('fictional-test-token');
     expect(f.errors).toEqual([]);
 });
+
+for (const changed of ['person', 'student', 'pursuit', 'date', 'publication', 'reference', 'missing']) {
+    test(`a ${changed} mismatch cannot settle an uncertain degree assignment`, async ({ page }) => {
+        const f = await fixture(page);
+        await draft(page);
+        await review(page);
+        const operation = await page.getByText('Degree assignment reference', { exact: false })
+            .locator('code').textContent();
+        f.fault('assign', 'lost', true);
+        await b(page, 'Assign reviewed requirements').click();
+        const check = b(page, 'Check saved assignment');
+        await expect(check).toBeEnabled();
+        await page.route('**/degree-requirements/receipt/', async route => {
+            const source = f.source();
+            const receipt = {
+                ...source,
+                operation_id: operation,
+                recorded_at: '2026-08-01T10:30:00Z',
+            };
+            expect(route.request().method()).toBe('POST');
+            expect(route.request().headers()['x-csrf-token']).toBeTruthy();
+            expect(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')))
+                .toEqual({ operation_id: operation });
+            if (changed === 'person') receipt.person_id = id(999);
+            if (changed === 'student') receipt.student_id = id(999);
+            if (changed === 'pursuit') receipt.assignment_id = id(999);
+            if (changed === 'date') receipt.selection.pursuit_started_on = '2026-08-02';
+            if (changed === 'publication') receipt.requirements.version_id = id(999);
+            if (changed === 'reference') receipt.operation_id = id(999);
+            await route.fulfill({ json: { receipt: changed === 'missing' ? null : receipt } });
+        });
+        await check.press('Enter');
+        if (['person', 'student', 'pursuit'].includes(changed)) {
+            await expect(page.getByRole('dialog')).toContainText('Private workflow details have been cleared');
+            await expect(page.getByRole('dialog')).not.toContainText(operation);
+        } else {
+            await expect(page.getByRole('dialog')).toContainText('No assignment could be verified');
+            await expect(b(page, 'Retry original request')).toBeEnabled();
+        }
+        await expect(page.getByRole('region', { name: 'Accepted degree requirement assignment' })).toHaveCount(0);
+        expect(writes(f)).toHaveLength(1);
+        expect(f.errors).toEqual([]);
+    });
+}

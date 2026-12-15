@@ -60,12 +60,16 @@ final readonly class CoRequisiteDropDecision implements \JsonSerializable
     public function summary(): array
     {
         $required = [];
+        $enrollments = [];
         foreach ($this->facts['checks'] as $check) {
             if (!new CoRequisiteDecision($check['assessment'])->isMet()) {
                 $required[] = $check['section_id'];
+                $enrollments[$check['section_id']] = $check['enrollment_id'];
             }
         }
-        return ['blocked' => $required !== [] && $this->facts['policy']['drop_mode'] === 'block',
+        $blocked = $required !== [] && $this->facts['policy']['drop_mode'] === 'block';
+        return ['blocked' => $blocked,
+            ...($blocked ? ['required_enrollments' => $enrollments] : []),
             'warning' => $required !== [], 'required_sections' => $required, 'revision' => $this->revision(),
             'policy_revision' => $this->facts['policy']['revision']];
     }

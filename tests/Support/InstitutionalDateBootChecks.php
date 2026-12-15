@@ -43,7 +43,10 @@ if (
 $report = \Domain\Shared\ValueObject\EntityId::generate()->value;
 $saved = $teachingPost('/sis/report-studio/save/', ['report_id' => $report, 'operation_id' => $report,
     'version' => -1, 'name' => 'Fictional institutional chronology', 'definition' => $definition]);
-$csv = $teachingPost('/sis/report-studio/' . $report . '/export/', ['offset' => 0]);
+$run = $teachingPost('/sis/report-studio/' . $report . '/run/', ['offset' => 0]);
+$review = json_decode((string) $run->getBody(), true, flags: JSON_THROW_ON_ERROR);
+$exportData = ['offset' => 0, 'export_revision' => $review['export_revision']];
+$csv = $teachingPost('/sis/report-studio/' . $report . '/export/', $exportData);
 if (
     $saved->getStatusCode() !== 201 || $csv->getStatusCode() !== 200 ||
     !str_contains((string) $csv->getBody(), '2026-07-15')
@@ -68,7 +71,7 @@ $failedJob = $requestExport();
 $sis->sql->execute('DELETE FROM sis_academic_date_index WHERE id = ?', [$credit]);
 if (
     $teachingPost('/sis/report-studio/preview/', ['definition' => $definition, 'offset' => 0])
-    ->getStatusCode() !== 422 || $teachingPost('/sis/report-studio/' . $report . '/export/', ['offset' => 0])
+    ->getStatusCode() !== 422 || $teachingPost('/sis/report-studio/' . $report . '/export/', $exportData)
     ->getStatusCode() !== 422
 ) {
     throw new RuntimeException('Missing known date coverage returned partial live reports or CSV.');

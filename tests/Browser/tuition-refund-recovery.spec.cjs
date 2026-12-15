@@ -146,7 +146,7 @@ test('owner withdrawal credit continuation retries its bill and cursor and resto
             interrupt = false;
             return route.fulfill({ status: 409, json: { error: 'Fictional private trace' } });
         }
-        return route.fulfill({ json: { items: cursor ? [item(40)] : Array.from({ length: 20 }, (_, n) => item(20 + n)),
+        return route.fulfill({ json: { bill_id: query.get('bill_id'), after: cursor, items: cursor ? [item(40)] : Array.from({ length: 20 }, (_, n) => item(20 + n)),
             next_after: cursor ? null : id(39) } });
     });
     await page.route(`**/portal/api/tuition/refunds/${id(40)}/`, route => route.fulfill({ json: item(40) }));
@@ -176,6 +176,20 @@ test('owner withdrawal credit continuation retries its bill and cursor and resto
     expect(calls).toEqual([null, id(39), id(39), id(39), null].map(cursor => ({ bill: id(2), cursor })));
     expect(state.errors).toEqual([]);
 });
+
+for (const mismatch of [{ bill_id: id(50) }, { after: id(50) }]) {
+    test(`owner withdrawal credits reject an empty page for a different ${Object.keys(mismatch)[0]}`, async ({ page }) => {
+        const state = await ownerFixture(page);
+        state.alter = { list: data => ({ ...data, ...mismatch, items: [] }) };
+        await page.goto('/portal/student/accounts/');
+        await page.getByRole('button', { name: 'Review term bill', exact: true }).click();
+        const dialog = page.locator('#campus-dialog');
+        await dialog.getByRole('button', { name: 'Withdrawal credits', exact: true }).click();
+        await expect(dialog.getByRole('alert')).toContainText('Private workflow details have been cleared');
+        await expect(dialog.getByRole('button', { name: 'View refund credit', exact: true })).toHaveCount(0);
+        expect(state.errors).toEqual([]);
+    });
+}
 
 for (const mismatch of ['bill', 'amount']) test(`owner refund detail rejects a mismatched ${mismatch}`, async ({ page }) => {
     const state = await ownerFixture(page);

@@ -12,6 +12,7 @@ use Domain\Gradebook\Assignment;
 use Domain\Gradebook\ValueObject\CourseworkGradeEvidence;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use EventStoreFixture;
@@ -138,6 +139,34 @@ final class GradeComparisonPolicyTest extends TestCase
             "sis_audit",
         ]);
     }
+    public function testOriginalPolicyReceiptRequiresThePublisherAndBothDutiesAfterLaterChanges(): void
+    {
+        [$f] = $this->fixture();
+        $service = $f->comparisonPolicies();
+        $first = $this->publish($f, $this->rounded());
+        $id = new EntityId($first['publication_id']);
+        $this->publish($f, ['rounding' => 'floor', 'decimal_places' => 2, 'cap_at_hundred' => true]);
+        $before = $this->facts($f);
+        self::assertEquals($first + ['rules' => $this->rounded()], $service->receipt($id));
+        self::assertSame(array_slice($before, 0, -1), array_slice($this->facts($f), 0, -1));
+        $actor = $f->access->actor;
+        $f->access->actor = $f->user();
+        try {
+            $service->receipt($id);
+            self::fail('Another publisher read the original receipt.');
+        } catch (RecordNotFoundException) {
+            self::assertSame(2, $service->view()['version']);
+        }
+        $f->access->actor = $actor;
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(static function () use ($f): void {
+            $f->access->staff = false;
+            $f->access->grants = ['sis:gradebook:calculation-policy:publish'];
+        });
+        $this->expectException(AccessDeniedException::class);
+        $f->comparisonPolicies($audit)->receipt($id);
+    }
+
     public function testDefaultInheritanceAndPublishedRulesUseTheSameProtectedJournal(): void
     {
         [$f, $book, , $section] = $this->fixture();

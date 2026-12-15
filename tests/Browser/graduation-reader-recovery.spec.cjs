@@ -139,6 +139,17 @@ test('credential history has a two hundred page bound under the existing event a
 });
 
 
+test('credential history rejects an eligibility result that conflicts with the selected decision', async ({ page }) => {
+    const state = await setup(page, true);
+    state.alterEvaluation = data => { data.eligible = false; };
+    await b(page, 'Credential decision history').click();
+    await b(page, 'View recorded evaluation').click();
+    await expect(current(page)).toHaveCount(0);
+    await expect(page.locator('main').getByRole('alert')).toContainText('Current program access is unavailable');
+    await expect(page.locator('main')).not.toContainText('Fictional English requirements');
+    expect(state.errors).toEqual([]);
+});
+
 test('direct owner evaluation retries the exact read and rejects a different pursuit', async ({ page }) => {
     const state = await fixture(page, { awarded: true });
     state.evaluationStatus = 409;
@@ -155,7 +166,8 @@ test('direct owner evaluation retries the exact read and rejects a different pur
     expect(attempts.every(attempt => attempt.csrf === 'fictional-test-token')).toBe(true);
     expect(reads(state, '/api/me/')).toHaveLength(0);
     for (const alter of [data => { data.pursuit_id = id(7); }, data => { data.version = 2; },
-        data => { data.channel = 'staff'; }]) {
+        data => { data.channel = 'staff'; }, data => { data.summary.components = []; },
+        data => { data.summary.outcome = 'infeasible'; }]) {
         state.alterEvaluation = alter;
         await page.goto(target);
         await expect(page.locator('main').getByRole('alert')).toContainText('This graduation record is no longer available');

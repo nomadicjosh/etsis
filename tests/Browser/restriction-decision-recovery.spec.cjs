@@ -25,3 +25,37 @@ test('a newer scheduled end preserves the raw proposal for explicit date correct
 test('an ended source retains the draft for inspection and cannot create a new end decision',async({page})=>{const f=await fixture(page,{kind:'end'});await draft(page,'end');f.change({ends_on:'2026-08-09'});await b(page,'Refresh hold source').click();await expect(save(page,'end')).toBeDisabled();await expect(field(page,'end')).toHaveValue(raw);await expect(page.locator('#drawer-body')).toContainText('This hold cannot be ended from this source');expect(writes(f)).toHaveLength(0);});
 test('closing retires held source replies and reattached obsolete inputs cannot edit a new draft',async({page})=>{const f=await fixture(page);await draft(page,'note');await page.evaluate(()=>{window.fictionalRetiredField=document.getElementById('restriction-decision-text');});const gate=f.gate('source');await b(page,'Refresh hold source').click();await gate.requested;await page.locator('#record-drawer [data-bs-dismiss="offcanvas"]').click();gate.release();await expect(page.locator('#record-drawer')).not.toHaveClass(/show/);await page.getByRole('button',{name:'Review hold',exact:true}).click();await b(page,'Add staff note').click();await expect(field(page,'note')).toHaveValue('');await field(page,'note').fill('Fictional new note.');await page.evaluate(()=>{document.getElementById('drawer-body').append(window.fictionalRetiredField);window.fictionalRetiredField.value='Fictional obsolete reason.';window.fictionalRetiredField.dispatchEvent(new Event('input'));window.fictionalRetiredField.remove();delete window.fictionalRetiredField;});await save(page,'note').click();expect(writes(f)[0].data.note).toBe('Fictional new note.');expect(f.errors).toEqual([]);});
 test('end-date draft supports literal text, keyboard saving, phone/zoom reflow and accessible errors',async({page})=>{const f=await fixture(page,{kind:'end'});await draft(page,'end');await page.setViewportSize({width:320,height:900});await expect(page.locator('#drawer-body img,#drawer-body b')).toHaveCount(0);expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);const scan=await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(scan.violations.map(v=>v.id)).toEqual([]);await field(page,'end').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/etsis-hold-decision-recovery-phone.png'});await page.setViewportSize({width:640,height:900});await page.evaluate(()=>{document.body.style.zoom='2';});expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);await save(page,'end').focus();await page.keyboard.press('Enter');await expect(page.getByRole('region',{name:'Acknowledged hold request'})).toBeVisible();expect(f.calls.filter(c=>c.data!==null).every(c=>c.csrf==='fictional-test-token')).toBe(true);expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);expect(f.errors).toEqual([]);});
+
+for (const kind of ['note', 'end']) {
+    const label = kind === 'end' ? 'Check recorded end date' : 'Check recorded note';
+    test(kind + ' checks an interrupted save after later work without another write', async ({ page }) => {
+        const f = await fixture(page, { kind });
+        await draft(page, kind);
+        f.fault('save', 503);
+        await save(page, kind).click();
+        await expect(b(page, label)).toBeVisible();
+        f.change({ ends_on: '2026-08-12' });
+        f.fault('receipt', 503);
+        await b(page, label).press('Enter');
+        await expect(page.locator('#drawer-body')).toContainText('could not be verified');
+        await b(page, label).press('Enter');
+        await expect(page.getByRole('region', { name: 'Acknowledged hold request' })).toContainText(raw.trim());
+        expect(writes(f)).toHaveLength(1);
+        const command = writes(f)[0].data;
+        expect(f.calls.filter(c => c.path.endsWith('/receipt/')).map(c => c.data)).toEqual([command, command]);
+        expect(f.current().ends_on).toBe('2026-08-12');
+    });
+    for (const issue of ['id', 'operation_id', 'action', 'denied']) {
+        test(kind + ' clears an unverified acknowledgement on ' + issue, async ({ page }) => {
+            const f = await fixture(page, { kind });
+            await draft(page, kind);
+            f.fault('save', 503);
+            await save(page, kind).click();
+            if (issue === 'denied') f.fault('receipt', 403);
+            else f.damage('receipt', value => ({ ...value, [issue]: id(999) }));
+            await b(page, label).click();
+            await denied(page);
+            expect(writes(f)).toHaveLength(1);
+        });
+    }
+}

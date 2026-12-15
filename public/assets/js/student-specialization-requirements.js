@@ -876,6 +876,9 @@ window.createStudentSpecializationRequirements = function (ui) {
                     });
                     return [
                         h,
+                        node('p', { class: 'text-break' }, T('receipt_reference'), ' ',
+                            node('code', { class: 'text-reset' }, value.operation_id)),
+                        node('p', { class: 'form-text' }, T('receipt_keep')),
                         recordSummary([
                             [T('Before'), describe(value.before)],
                             [
@@ -906,6 +909,20 @@ window.createStudentSpecializationRequirements = function (ui) {
                     };
                 },
                 submit: (command) => request(path + 'commit/', 'POST', command),
+                checkLabel: T('receipt_check'),
+                checkFailed: T('receipt_missing'),
+                checkReceipt: async (_, proof) => {
+                    const result = await request(base + 'receipt/', 'POST', { operation_id: proof.operation });
+                    const saved = result?.receipt;
+                    if (!saved) throw new Error(T('receipt_missing'));
+                    if (saved.kind !== 'requirements' || saved.specialization?.id !== specialization
+                        || saved.requirements_version_id !== reviewed.version_id
+                        || saved.requirements_version !== reviewed.version
+                        || saved.requirements_name !== reviewed.definition.name
+                        || saved.template_id !== reviewed.template_id
+                        || saved.program_version_id !== reviewed.program_version_id) return null;
+                    return saved;
+                },
                 validReceipt: (value, command, proof) =>
                     bound(value) &&
                     value.operation_id === proof.operation &&

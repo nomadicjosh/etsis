@@ -89,8 +89,22 @@ final class TuitionInvoicingTest extends TestCase
             "2026-08-31",
             "Issue fictional reviewed tuition.",
         );
+        $operation = new EntityId($r['operation_id']);
+        self::assertNull($f->tuition()->billReceipt($id, $operation));
         $result = $f->tuition()->confirm($r["review_token"]);
+        $receipt = $f->tuition()->billReceipt($id, $operation);
+        self::assertSame($result['id'], $receipt['invoice_id']);
+        self::assertSame(31000, $receipt['total_minor']);
+        self::assertSame('invoice', $receipt['action']);
+        self::assertArrayNotHasKey('recipient', $receipt);
+        self::assertArrayNotHasKey('reason', $receipt);
+        self::assertArrayNotHasKey('lines', $receipt);
         $invoice = $f->tuition()->invoice(new EntityId($result["id"]), "owner");
+        $staff = $f->tuition()->invoice(new EntityId($result['id']));
+        self::assertSame($student->id->value, $staff['student_id']);
+        self::assertSame($f->term->value, $staff['term_id']);
+        unset($staff['student_id'], $staff['term_id']);
+        self::assertSame($invoice, $staff);
         self::assertSame(31000, $invoice["total_minor"]);
         $account = $f->accounts->get(new AccountId($invoice["account_id"]));
         self::assertSame(31000, $account->balance()->minor);
@@ -306,7 +320,13 @@ final class TuitionInvoicingTest extends TestCase
             );
         $f->tuition()->confirm($r["review_token"]);
         self::assertSame(60000, $f->tuition()->bill($id)["pending_minor"]);
+        $operation = new EntityId($r['operation_id']);
+        $receipt = $f->tuition()->billReceipt($id, $operation);
+        self::assertSame('reprice', $receipt['action']);
+        self::assertSame($programSchedule->value, $receipt['schedule_id']);
+        self::assertSame($r['definition']['snapshot']['schedule_event_id'], $receipt['schedule_event_id']);
         $this->issue($f, $id);
+        self::assertSame($receipt, $f->tuition()->billReceipt($id, $operation));
         $this->expectException(\DomainException::class);
         $f->tuition()->reviewReprice(
             $id,
@@ -545,11 +565,12 @@ final class TuitionInvoicingTest extends TestCase
             ["course_id" => $a->courseId->value],
             ["id" => $b->id->value],
         );
-        $f->service->register($student->id, $a->id, true);
+        $enrollment = $f->service->register($student->id, $a->id, true);
         $selection = new \Domain\Registration\ValueObject\SectionChangeSelection(
             $student->id,
             $a->id,
             $b->id,
+            $enrollment->id,
         );
         $service = $f->sectionChanges();
         $r = $service->review($selection, true);

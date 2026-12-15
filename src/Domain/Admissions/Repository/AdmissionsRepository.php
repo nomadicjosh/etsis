@@ -45,7 +45,6 @@ interface AdmissionsRepository
         string $search,
         EntityId $exclude,
         ?EntityId $after = null,
-        ?EntityId $sharedForm = null,
     ): array;
 
     /** @return list<array<string,mixed>> */

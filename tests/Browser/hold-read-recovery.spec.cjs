@@ -466,3 +466,49 @@ test('closing a hold clears saved note/history cursors before the next opening',
     await expect(b(page, 'Next history page')).toBeEnabled();
     expect(reads(f, 'history').at(-1).data.cursor).toBe('');
 });
+
+test('handoff reference lookup retires edited replies and retries only the selected read', async ({ page }) => {
+    const f = await fixture(page);
+    await history(page);
+    const finder = page.getByRole('form', { name: 'Your recorded handoffs' });
+    const input = finder.getByLabel('Handoff decision reference');
+    await input.fill('invalid');
+    await input.press('Enter');
+    await expect(input).toHaveAttribute('aria-invalid', 'true');
+    expect(reads(f, 'find')).toHaveLength(0);
+    const gate = f.gate('find');
+    await input.fill(id(51));
+    await input.press('Enter');
+    await gate.requested;
+    await input.fill(id(52));
+    const released = page.waitForResponse(r => r.url().endsWith('/handoff/find/'));
+    gate.release();
+    await released;
+    f.fault('find', 404);
+    await input.press('Enter');
+    await expect(finder).toContainText('No matching handoff');
+    f.fault('find', 503);
+    await input.press('Enter');
+    await expect(finder).toContainText('Try the same reference');
+    await input.press('Enter');
+    await expect(finder).toContainText('Earlier Library');
+    await expect(finder).toContainText(id(52));
+    expect(reads(f, 'find').map(r => r.data.operation_id)).toEqual([id(51), id(52), id(52), id(52)]);
+    await input.fill('');
+    await expect(finder).not.toContainText('Earlier Library');
+});
+
+for (const fault of ['denied', 'different hold', 'different operation']) {
+    test('handoff reference clears private history on ' + fault, async ({ page }) => {
+        const f = await fixture(page);
+        await history(page);
+        if (fault === 'denied') f.fault('find', 403);
+        else f.damage('find', value => ({
+            ...value, [fault === 'different hold' ? 'id' : 'operation_id']: id(91),
+        }));
+        const input = page.getByLabel('Handoff decision reference');
+        await input.fill(id(51));
+        await input.press('Enter');
+        await denied(page);
+    });
+}

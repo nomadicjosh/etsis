@@ -410,6 +410,7 @@ if ($path === '/admin/error-fixture/') {
 }
 if ($path === '/admin/profile/') {
     echo $loader->render('framework::backend/profile', [
+        'photoOwner' => '01K00000000000000000000010',
         'profile' => ['username' => 'alex_example', 'first_name' => 'Alex', 'middle_name' => '',
             'last_name' => 'Example', 'email' => 'alex@example.invalid'],
         'url' => '/admin/profile/update/', 'backUrl' => '/admin/', 'passwordLength' => 26,
@@ -476,6 +477,7 @@ echo $loader->render('framework::backend/workspace/index', [
         '/admin/registration-plan-fixture/' => ['sis:registration:manage', 'sis:student:read'],
         '/admin/removed-attempt-fixture/' => [
             'sis:student:read', 'sis:registration:manage', 'sis:registration:credits:amend', 'sis:gradebook:closed',
+            'sis:gradebook:manage', 'sis:finance:read',
         ],
         '/admin/reinstatement-fixture/' => [
             'sis:student:read', 'sis:registration:manage', 'sis:registration:reinstate', 'sis:gradebook:closed',

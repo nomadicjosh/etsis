@@ -101,13 +101,30 @@ final class SisAdmissionsController extends BaseController
         ]);
     }
 
+    public function institutionalIdReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $data = $this->data($request);
+        if (array_key_exists('submission', $data) && !is_array($data['submission'])) {
+            throw new InvalidArgumentException('Supply the original institutional ID correction.');
+        }
+        return new JsonResponse(['receipt' => $this->service->institutionalIdReceipt(
+            new EntityId($id),
+            FormInput::from($request)->integer('version', 1),
+            $data['submission'] ?? null,
+        )]);
+    }
+
     public function updateInstitutionalId(ServerRequest $request, string $id): ResponseInterface
     {
         $data = $this->data($request);
+        if (!array_key_exists('institutional_id', $data)) {
+            throw new InvalidArgumentException('Supply an institutional ID or explicitly request generation.');
+        }
         $person = $this->service->updateInstitutionalId(
             new EntityId($id),
             $this->optionalInstitutionalId($data),
             FormInput::from($request)->integer("identity_version"),
+            FormInput::from($request)->bodyText('reason'),
         );
 
         return new JsonResponse([

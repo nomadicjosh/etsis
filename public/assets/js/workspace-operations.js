@@ -213,8 +213,12 @@ window.createWorkspaceOperations = function (ui) {
         explanation = "",
         formOptions = {},
     ) {
-        const { backLabel = "Back to record", ...buildOptions } = formOptions;
-        const body = openDrawer(title, "CAMPUS OPERATIONS");
+        const { backLabel = "Back to record", studentId, ...buildOptions } = formOptions;
+        const body = openDrawer(title, "CAMPUS OPERATIONS", studentId ? { studentId } : {});
+        const controls = studentId ? window.createPrivateDecisionControls({
+            node, task, root: body, status: node("p", { role: "status", tabindex: "-1" }),
+            onDenied: () => ui.invalidate(body, { retiredTitle: title }),
+        }) : null;
         if (done) body.append(button(backLabel, done, "btn-link mb-3"));
         if (explanation)
             body.append(node("p", { class: "form-text" }, explanation));
@@ -234,8 +238,9 @@ window.createWorkspaceOperations = function (ui) {
                     ? await transform(formData(form, descriptors))
                     : formData(form, descriptors);
                 if (!form.isConnected) return;
-                const result = await request(path, "POST", data);
-                if (!form.isConnected) return;
+                const send = () => request(path, "POST", data);
+                const result = controls ? await controls.guard(send) : await send();
+                if (!form.isConnected || (controls && !window.privateWorkflowActive(body))) return;
                 await ui.refreshDirectory();
                 if (!form.isConnected) return;
                 form.reset();
@@ -257,20 +262,45 @@ window.createWorkspaceOperations = function (ui) {
         render,
         empty = "There are no records here yet.",
         endpoint = null,
+        studentView = null,
     ) {
-        let after = "";
-        let items = [];
+        let after = "", busy = false;
+        const items = [];
         const content = node("div");
-        const more = button("Load more", load, "btn-outline-secondary mt-3");
+        const more = button(studentView?.labels.enrollments_more || "Load more", load, "btn-outline-secondary mt-3");
+        more.hidden = true;
+        const status = node('p', { role: 'alert', class: 'form-text' });
+        if (studentView) container.append(status);
         container.append(content, more);
+        const current = () => !studentView || studentView.active() && container.isConnected;
         async function load() {
-            const page = await request(
-                endpoint || `/sis/ui/context/${context}/${id}/`,
-                "POST",
-                {
-                    after,
-                },
-            );
+            if (busy || !current()) return;
+            busy = true;
+            let page;
+            try {
+                page = await request(endpoint || `/sis/ui/context/${context}/${id}/`, 'POST', { after });
+            } catch (error) {
+                if (!studentView) throw error;
+                if (!current()) return;
+                if ([401, 403, 404].includes(error.status)) return studentView.denied();
+                status.textContent = studentView.labels.enrollments_failed;
+                more.textContent = studentView.labels.enrollments_retry;
+                more.hidden = false;
+                return;
+            } finally {
+                busy = false;
+            }
+            if (!current()) return;
+            if (studentView) {
+                if (!Array.isArray(page?.items) || page.items.length > 50
+                    || page.items.some(item => !item?.id || !item.section_id || item.student_id !== undefined && item.student_id !== id)
+                    || page.next_after != null && (page.next_after !== page.items.at(-1)?.id || page.next_after === after)
+                    || new Set([...items, ...page.items].map(item => item.id)).size !== items.length + page.items.length) {
+                    return studentView.denied();
+                }
+                more.textContent = studentView.labels.enrollments_more;
+                status.textContent = '';
+            }
             items.push(...page.items);
             after = page.next_after;
             content.replaceChildren(
@@ -282,29 +312,37 @@ window.createWorkspaceOperations = function (ui) {
         }
         await load();
     }
-    async function registration(body, row) {
+    async function registration(body, row, studentView = null) {
         const back = () => openRecord("students", row);
         const actions = section("Registration");
         body.append(actions);
+        const recordAction = (label, run) => {
+            const control = button(label, () => {
+                if (window.privateWorkflowActive(body) && actions.contains(control) && (!studentView || studentView.active())) {
+                    return run();
+                }
+            });
+            return control;
+        };
         if (row.active !== false && row.active !== 0)
             actions.append(
-                button("Register for a section", () =>
+                recordAction("Register for a section", () =>
                     ui.batchRegistration().single(row.id, back),
                 ),
-                button("Plan registration", () => ui.batchRegistration().plan(row.id, back, row)),
+                recordAction("Plan registration", () => ui.batchRegistration().plan(row.id, back, row)),
             );
         if (ui.graduate && (can('sis:registration:graduate-advisor-approve') || can('sis:registration:graduate-override')))
-            actions.append(button(ui.graduateLabels.open_approvals, () => ui.graduate().choose(row.id, null, back)));
+            actions.append(recordAction(ui.graduateLabels.open_approvals, () => ui.graduate().choose(row.id, null, back)));
         const changeLabels = JSON.parse(document.getElementById('registration-change-labels')?.textContent || '{}');
-        if (changeLabels.staff_change_find) actions.append(button(changeLabels.staff_change_find, () => ui.batchRegistration().findSectionChange(row.id, back)));
-        if (changeLabels.staff_registration_find) actions.append(button(changeLabels.staff_registration_find,
+        if (changeLabels.staff_change_find) actions.append(recordAction(changeLabels.staff_change_find, () => ui.batchRegistration().findSectionChange(row.id, back)));
+        if (changeLabels.staff_registration_find) actions.append(recordAction(changeLabels.staff_registration_find,
             () => ui.batchRegistration().findSingle(row.id, back)));
-        if (changeLabels.staff_schedule_find) actions.append(button(changeLabels.staff_schedule_find,
+        if (changeLabels.staff_schedule_find) actions.append(recordAction(changeLabels.staff_schedule_find,
             () => ui.batchRegistration().findSchedule(row.id, back)));
-        if (changeLabels.staff_drop_find) actions.append(button(changeLabels.staff_drop_find, () => ui.courseDrops().findReceipt(row.id, back)));
-        actions.append(button("Drop selected courses", () => ui.courseDrops().plan(row.id, back)));
+        if (changeLabels.staff_drop_find) actions.append(recordAction(changeLabels.staff_drop_find, () => ui.courseDrops().findReceipt(row.id, back)));
+        actions.append(recordAction("Drop selected courses", () => ui.courseDrops().plan(row.id, back)));
         const dropPlanLabels = JSON.parse(document.getElementById('registration-drop-labels')?.textContent || '{}');
-        if (dropPlanLabels.staff_saved_find) actions.append(button(dropPlanLabels.staff_saved_find,
+        if (dropPlanLabels.staff_saved_find) actions.append(recordAction(dropPlanLabels.staff_saved_find,
             () => ui.courseDrops().recoverPlan(row.id, back)));
         await paged(actions, "enrollments", row.id, (rows) =>
             scrollTable(
@@ -315,10 +353,10 @@ window.createWorkspaceOperations = function (ui) {
                     ["A", "N"].includes(item.status)
                         ? node("div", { class: "d-flex flex-wrap gap-2" },
                               item.basis === 'audit' ? null :
-                                  button("Change section", () => ui.batchRegistration().changeSection(row.id, item.section_id, back)),
-                              button("Drop / withdraw", () => ui.courseDrops().review(row.id, item.section_id, back)),
+                                  recordAction("Change section", () => ui.batchRegistration().changeSection(row.id, item.section_id, item.id, back)),
+                              recordAction("Drop / withdraw", () => ui.courseDrops().review(row.id, item.section_id, item.id, back)),
                               ...(item.basis !== 'audit' && can('sis:student:read') && (item.id || item.enrollment_id) ? [
-                                  button(ui.ceuLabels?.earned_title || 'Earned CEUs',
+                                  recordAction(ui.ceuLabels?.earned_title || 'Earned CEUs',
                                       () => window.createEarnedCeus({ node, request, task, openDrawer, invalidate: ui.invalidate, labels: ui.ceuLabels })
                                           .open(row.id, item.section_id, item.enrollment_id || item.id, back)),
                               ] : []),
@@ -327,6 +365,9 @@ window.createWorkspaceOperations = function (ui) {
                 ]),
                 "Student registrations",
             ),
+            undefined,
+            null,
+            studentView,
         );
 
     }
@@ -338,19 +379,27 @@ window.createWorkspaceOperations = function (ui) {
     function accountControls(root) {
         if (!accountViews.has(root)) accountViews.set(root, window.createPrivateDecisionControls({ node, task, root,
             status: node("p", { role: "status", tabindex: "-1", "aria-live": "polite" }),
-            onDenied: () => { root.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(root); },
+            onDenied: () => { root.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(root, { retiredTitle: ui.billingLabels.account_denied }); },
         }));
         return accountViews.get(root);
     }
-    async function openAccount(id, back, backLabel = "Back to finance task", observed = null) {
+    async function openAccount(id, back, backLabel = "Back to finance task", observed = null, expected = {}) {
         const body = openDrawer("Student account", "FINANCE OFFICE");
         body.append(button(backLabel, back, "btn-link"));
-        await account(body, { id }, current => openAccount(id, back, backLabel, current), observed);
+        await account(body, { id, ...expected }, current => openAccount(id, back, backLabel, current, expected), observed);
     }
     async function account(body, row, reopen = null, observed = null) {
-        const data = observed ?? await accountControls(body).guard(() => request(`/sis/accounts/${row.id}/`));
+        const matchesAccount = value => value?.id === row.id
+            && (!row.student_id || row.student_id === value.student_id)
+            && (!row.term_id || row.term_id === value.term_id);
+        const data = await accountControls(body).guard(async () => {
+            const value = observed ?? await request(`/sis/accounts/${row.id}/`);
+            if (!matchesAccount(value)) throw Object.assign(new Error(accountControls(body).labels.denied), { status: 403 });
+            return value;
+        });
         if (!window.privateWorkflowActive(body)) return;
-        const back = reopen || (() => openRecord("accounts", row));
+        if (data.student_id && can("sis:student:read")) ui.setStudentPrivacy(body, data.student_id);
+        const back = reopen || (current => openRecord("accounts", row, {}, current));
         body.append(
             section(
                 "Account statement",
@@ -359,12 +408,13 @@ window.createWorkspaceOperations = function (ui) {
             ),
         );
         if (can('sis:history:verify') && can('sis:audit:read') && can('sis:finance:read') && can('sis:student:read'))
-            body.append(button('Check account history', () => ui.historyChecks().open('account', row.id, back)));
-        body.append(button(ui.paymentActivityLabels.title, () => ui.paymentActivity().open("account", row.id, back)));
+            body.append(button('Check account history', () => ui.historyChecks().open('account', row.id, back, { studentId: data.student_id })));
+        body.append(button(ui.paymentActivityLabels.title, () => ui.paymentActivity().open("account", row.id, back, data.student_id)));
+        const aidScope = { account_id: row.id, student_id: data.student_id, term_id: data.term_id, currency: data.currency };
         if (can('sis:aid:costs:read') && can('sis:finance:read') && can('sis:student:read'))
-            body.append(button(ui.costLabels.title, () => ui.attendanceBudgets().list(row.id, back)));
+            body.append(button(ui.costLabels.title, () => ui.attendanceBudgets().list(row.id, back, null, false, null, aidScope)));
         if (can('sis:aid:read') && can('sis:finance:read') && can('sis:student:read')) {
-            body.append(button(ui.aidLabels.title, () => ui.institutionalAid().list(row.id, back)));
+            body.append(button(ui.aidLabels.title, () => ui.institutionalAid().list(row.id, back, null, aidScope)));
         }
         const paymentMethods = [
             ["cash", "Cash"],
@@ -473,7 +523,7 @@ window.createWorkspaceOperations = function (ui) {
                 copy.introduction =
                     "Correct the refund amount or its payment allocations together. The original decision remains in history. This does not send money.";
             }
-            const entryBody = openDrawer(copy.title, "STUDENT ACCOUNT");
+            const entryBody = openDrawer(copy.title, "STUDENT ACCOUNT", { studentId: data.student_id });
             const recovery = accountControls(entryBody);
             const returnButton = button("Back to account statement", () => { if (!recovery.pending) return back(); }, "btn-link");
             const descriptors = [
@@ -804,7 +854,8 @@ window.createWorkspaceOperations = function (ui) {
             }
             async function currentAccount() {
                 const current = await request(`/sis/accounts/${row.id}/`);
-                if (current.id !== row.id || current.currency !== data.currency)
+                if (!matchesAccount(current) || current.student_id !== data.student_id
+                    || current.term_id !== data.term_id || current.currency !== data.currency)
                     throw Object.assign(new Error(recovery.labels.denied), { status: 403 });
                 return current;
             }
@@ -818,6 +869,7 @@ window.createWorkspaceOperations = function (ui) {
             form.addEventListener("input", clear);
             form.addEventListener("change", clear);
             const base = `/sis/accounts/${row.id}/entries/${copy.path}`;
+            recovery.protect(undefined, { navigation: true });
             form.append(submit);
             form.addEventListener("submit", (event) => {
                 event.preventDefault();
@@ -833,6 +885,12 @@ window.createWorkspaceOperations = function (ui) {
                         position: data.position,
                     }));
                     if (!window.privateWorkflowActive(entryBody) || !form.isConnected || epoch !== revision || signature !== JSON.stringify(values())) return;
+                    if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(result?.operation_id)
+                        || typeof result.review_token !== "string" || !result.review_token
+                        || result.currency !== data.currency || result.balance_minor !== data.balance_minor
+                        || !Number.isSafeInteger(result.resulting_balance_minor)) {
+                        throw new Error(ui.billingLabels.entry_unverified);
+                    }
                     reviewed = result;
                     preview.hidden = false;
                     preview.replaceChildren(
@@ -936,19 +994,60 @@ window.createWorkspaceOperations = function (ui) {
                             node("p", { class: "form-text" }, copy.explanation),
                         ].filter(Boolean),
                     );
-                    recovery.protect();
                     const accepted = reviewed;
+                    const [purpose, status] = {
+                        posting: ["finance.account-posting", "posted"],
+                        refund: ["finance.payment-refund", "posted"],
+                        amount: ["finance.account-correction", "corrected"],
+                        receipt: ["finance.payment-details", "receipt_corrected"],
+                        credit: ["finance.charge-credit", "credited"],
+                        reversal: ["finance.account-reversal", "reversed"],
+                    }[action];
+                    let receipt = null;
+                    const L = ui.billingLabels;
+                    async function resolve(check) {
+                        if (!receipt) {
+                            const payload = { review_token: accepted.review_token };
+                            const saved = check
+                                ? await request(`/sis/accounts/${row.id}/entries/decision-receipt/`, "POST", {
+                                    ...payload, purpose, ...(item ? { source_operation_id: item.operation_id } : {}),
+                                })
+                                : await request(`${base}commit/`, "POST", payload);
+                            if (!window.privateWorkflowActive(entryBody)) return null;
+                            if (saved?.status !== status || saved.operation_id !== accepted.operation_id
+                                || saved.balance_minor !== accepted.resulting_balance_minor
+                                || saved.position !== data.position + 1
+                                || (crediting || action === "amount") && saved.source_operation_id !== item.operation_id
+                                || receiptOnly && saved.entry_operation_id !== item.operation_id) {
+                                throw new Error(L.entry_unverified);
+                            }
+                            receipt = saved;
+                        }
+                        try {
+                            const latest = await currentAccount();
+                            if (!Number.isSafeInteger(latest.position) || latest.position < receipt.position
+                                || latest.position === receipt.position && latest.balance_minor !== receipt.balance_minor) {
+                                throw new Error(L.entry_unverified);
+                            }
+                            return latest;
+                        } catch (error) {
+                            if (![401, 403, 404].includes(error.status)) error.status = 503;
+                            throw error;
+                        }
+                    }
                     confirmationButton = recovery.mount(preview, {
+                        readRecovery: () => receipt ? { label: L.entry_reload, message: L.entry_saved } : null,
+                        checkSaved: {
+                            label: L.entry_check, failed: L.entry_unverified,
+                            available: () => !receipt, read: () => resolve(true),
+                        },
                         label: copy.confirm, revise: [returnButton, refresh],
                         beforeConfirm: () => !refreshing,
                         commit: () => recovery.guard(async () => {
                             confirming = true; lock(true);
                             entryBody.setAttribute('data-private-confirmation-pending', '');
                             try {
-                                await request(`${base}commit/`, "POST", { review_token: accepted.review_token });
-                                if (!window.privateWorkflowActive(entryBody)) return null;
-                                try { return await currentAccount(); }
-                                catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                                return await resolve(false);
                             } catch (error) {
                                 if ([400, 401, 403, 404, 409, 410, 422].includes(error.status)) {
                                     confirming = false; entryBody.removeAttribute('data-private-confirmation-pending');
@@ -1007,7 +1106,7 @@ window.createWorkspaceOperations = function (ui) {
         const actions = section("Transactions");
         body.append(actions);
         async function entryHistory(operation, after = 0, through = null, stack = []) {
-            const historyBody = openDrawer("Entry history", "PRIVATE FINANCE HISTORY");
+            const historyBody = openDrawer("Entry history", "PRIVATE FINANCE HISTORY", { studentId: data.student_id });
             const panel = node("div", {}, node("p", { role: "status" }, "Loading entry history…"));
             historyBody.append(
                 button("Back to account statement", back, "btn-link"),
@@ -1158,7 +1257,7 @@ window.createWorkspaceOperations = function (ui) {
             const canRead = can("sis:finance:read"), canPost = can("sis:finance:post");
             if (!canRead) return "—";
             const aid = item.aid_package_id && can('sis:aid:read') && can('sis:student:read')
-                ? button(ui.aidLabels.view, () => ui.institutionalAid().show(item.aid_package_id, back, ui.aidLabels.back_account)) : null;
+                ? button(ui.aidLabels.view, () => ui.institutionalAid().show(item.aid_package_id, back, ui.aidLabels.back_account, null, aidScope)) : null;
             if (!canPost) return aid || "—";
             const history = button("History", () => entryHistory(item.operation_id));
             history.setAttribute("aria-label", `View ${item.operation_id.slice(-8)} entry history`);
@@ -1448,9 +1547,21 @@ window.createWorkspaceOperations = function (ui) {
         });
         body.append(form);
     }
+    function billingRuleForm(body, form, fields, id, rule = null) {
+        window.mountBillingRuleForm(ui, body, form, fields, id, saved => {
+            const result = openDrawer(saved.name, datasets.billing.title);
+            showBillingRule(result, { id }, saved);
+        }, rule);
+    }
     async function billing(body, row) {
-        const rule = await request(`/sis/billing-rules/${row.id}/`);
-        if (!body.isConnected) return;
+        const rule = await accountControls(body).guard(async () => {
+            const value = await request(`/sis/billing-rules/${row.id}/`);
+            if (value?.id !== row.id) throw Object.assign(new Error(ui.billingLabels.rule_unavailable), { status: 403 });
+            return value;
+        });
+        if (window.privateWorkflowActive(body)) showBillingRule(body, row, rule);
+    }
+    function showBillingRule(body, row, rule) {
         body.append(
             section(
                 rule.name,
@@ -1465,20 +1576,18 @@ window.createWorkspaceOperations = function (ui) {
                     : "Charged once per student billing account. Earlier postings and retired definitions remain in history."),
             ),
         );
-        if (!rule.retired && can("sis:finance:post"))
-            body.append(
-                button("Retire billing rule", () =>
-                    flow(
-                        "Confirm rule retirement",
-                        [["reason", "Reason for rule retirement", "textarea"]],
-                        `/sis/billing-rules/${row.id}/retire/`,
-                        (values) => ({ ...values, position: rule.position }),
-                        () => openRecord("billing", row),
-                        {},
-                        "Existing charges remain unchanged. New billing will skip this rule.",
-                    ),
-                ),
-            );
+        if (rule.retired || !can("sis:finance:post")) return;
+        const L = ui.billingLabels;
+        body.append(button(L.retire_action, async () => {
+            if (!window.privateWorkflowActive(body)) return;
+            const editor = openDrawer(L.retire, datasets.billing.title);
+            const fields = [["reason", L.retire_reason, "textarea"]];
+            const form = await buildForm(fields);
+            if (!window.privateWorkflowActive(editor)) return;
+            editor.append(button(L.back, () => openRecord("billing", row), "btn-link"),
+                node("p", {}, rule.name), node("p", { class: "form-text" }, L.retire_help));
+            billingRuleForm(editor, form, fields, row.id, rule);
+        }));
     }
     async function billingBatch(presetStudents = [], back = null) {
         if (presetStudents.length > 25) throw new Error("Select no more than 25 students.");
@@ -1492,7 +1601,11 @@ window.createWorkspaceOperations = function (ui) {
         const body = openDrawer("Review student bills", "TERM BILLING");
         body.append(node("p", { class: "form-text" },
             "Choose up to 25 students. Review current flat fees, earlier postings and resulting balances before confirming."));
-        if (back) body.append(button("Back to report selection", back));
+        const recovery = window.createBillingBatchRecovery(ui, body, chosen, billingBatch);
+        const privacy = window.createStudentPrivacyChecks(ui, body, recovery.editing);
+        if (back) body.append(button("Back to report selection", () => {
+            if (recovery.editing()) return back();
+        }));
         const form = await buildForm(descriptors);
         if (!body.isConnected) return;
         form.elements.reason.maxLength = 2000;
@@ -1504,18 +1617,25 @@ window.createWorkspaceOperations = function (ui) {
         let revision = 0;
         const reviewButton = node("button", { type: "submit", class: "btn btn-primary" }, "Review selected bills");
         function invalidate() {
+            if (!recovery.editing()) return;
+            privacy?.clear();
+            recovery.clearStatus();
             revision++;
             reviewArea.replaceChildren();
         }
         function renderSelection() {
             selected.replaceChildren(node("h3", {}, `${chosen.size} selected students`),
-                ...[...chosen].map(([id, label]) => node("p", {}, label, " ", button(`Remove ${label}`, () => {
-                    chosen.delete(id);
-                    invalidate();
-                    renderSelection();
-                }, "btn-link"))));
+                ...[...chosen].map(([id, label]) => node("p", {}, label, " ", privacy?.button(id, label),
+                    button(`Remove ${label}`, () => {
+                        if (!recovery.editing()) return;
+                        chosen.delete(id);
+                        invalidate();
+                        renderSelection();
+                        add.focus();
+                    }, "btn-link"))));
         }
         const add = button("Add student to batch", () => {
+            if (!recovery.editing()) return;
             const control = form.elements.student_id;
             if (!control.value) return;
             if (!chosen.has(control.value) && chosen.size >= 25) throw new Error("A review supports up to 25 students.");
@@ -1532,14 +1652,24 @@ window.createWorkspaceOperations = function (ui) {
         form.addEventListener("submit", event => {
             event.preventDefault();
             task(async () => {
-                if (!form.reportValidity()) return;
+                if (!recovery.editing() || !form.reportValidity()) return;
                 if (!chosen.size) throw new Error("Add at least one student before reviewing.");
-                const epoch = revision;
-                const response = await request("/sis/billing-batches/review/", "POST", {
-                    term_id: form.elements.term_id.value, reason: form.elements.reason.value,
-                    students: [...chosen.keys()].map(student_id => ({ student_id })),
-                });
-                if (!form.isConnected || epoch !== revision) return;
+                invalidate();
+                const epoch = revision, term = form.elements.term_id.value;
+                let response;
+                try {
+                    response = await request("/sis/billing-batches/review/", "POST", {
+                        term_id: term, reason: form.elements.reason.value,
+                        students: [...chosen.keys()].map(student_id => ({ student_id })),
+                    });
+                } catch (error) {
+                    if (!recovery.editing()) return;
+                    if ([401, 403].includes(error.status)) return recovery.retire();
+                    if (epoch === revision) throw error;
+                    return;
+                }
+                if (!recovery.editing() || epoch !== revision) return;
+                if (!recovery.validReview(response, term)) return recovery.retire();
                 showReview(response);
             }, reviewButton);
         });
@@ -1584,36 +1714,17 @@ window.createWorkspaceOperations = function (ui) {
                 page.prepend(node("nav", { class: "inline-actions mb-3", "aria-label": "Reviewed billing students" }, previous, next));
             }
             renderPage();
-            const confirm = button("Confirm reviewed charges", async () => {
-                editor.disabled = true;
-                reviewButton.disabled = true;
-                try {
-                    const result = await request("/sis/billing-batches/", "POST", { review_token: review.review_token });
-                    if (!body.isConnected || !form.isConnected) return;
-                    await ui.refreshDirectory();
-                    if (!body.isConnected || !form.isConnected) return;
-                    body.replaceChildren(section("Billing completed",
-                        node("p", { role: "status" }, `${result.posted} charge${result.posted === 1 ? "" : "s"} posted. ${result.accounts_created} account${result.accounts_created === 1 ? "" : "s"} opened.`),
-                        ...result.totals.map(total => node("p", {}, `${money(total.minor, total.currency)} in new charges`)),
-                        node("p", {}, "The original confirmation can be retried without billing these fees again."),
-                        ...result.students.filter(item => item.account_id).map(item => button(
-                            `Open account for ${chosen.get(item.student_id) || "selected student"}`,
-                            () => openRecord("accounts", { id: item.account_id }))),
-                        button("Start another review", billingBatch)));
-                } finally {
-                    editor.disabled = false;
-                    reviewButton.disabled = false;
-                }
-            }, "btn-primary");
-            confirm.disabled = Boolean(review.blocked) || review.new_charges === 0;
             panel.append(page, node("p", { class: "form-text" },
-                "This review is valid for 20 minutes. Changing the selection or reason clears it. Changed fees, programs or account activity require a fresh review."), confirm);
+                "This review is valid for 20 minutes. Changing the selection or reason clears it. Changed fees, programs or account activity require a fresh review."));
+            if (!review.blocked && review.new_charges > 0) {
+                recovery.mount(panel, review, editor, reviewButton, invalidate, privacy);
+            }
             reviewArea.append(panel);
             status.tabIndex = -1;
             status.focus();
         }
         renderSelection();
-        body.append(form, reviewArea);
+        body.append(form, privacy?.panel, reviewArea);
     }
     async function campaignRecipients(row, draft, back, presetRecipients = [], origin = null) {
         if (presetRecipients.length > 500) throw new Error("Choose no more than 500 recipients.");
@@ -2335,7 +2446,7 @@ window.createWorkspaceOperations = function (ui) {
             ),
         );
     }
-    async function enhance(sectionName, row, body, origin = null) {
+    async function enhance(sectionName, row, body, origin = null, observed = null) {
         const tasks = node("div", { class: "record-task-grid" });
         const actions = node("div", {
             class: "inline-actions",
@@ -2559,7 +2670,7 @@ window.createWorkspaceOperations = function (ui) {
                     );
                 }),
             );
-        if (sectionName === "accounts") await account(body, row);
+        if (sectionName === "accounts") await account(body, row, null, observed);
         if (["accounts", "journals", "ledger"].includes(sectionName) && can("sis:finance:ledger")) {
             body.append(button(ui.ledgerLabels.title, () => ui.ledger().open(row.currency || "USD")));
         }
@@ -2606,6 +2717,7 @@ window.createWorkspaceOperations = function (ui) {
         enhance,
         createJournal,
         billingBatch,
+        billingRuleForm,
         openAccount,
         campaignTemplates,
         textMessagingSettings: () => smsSettings?.open(),

@@ -15,7 +15,7 @@ async function fixture(page, dense = false) {
     });
     f.release = release;
     f.tasks = Array.from({ length: dense ? 20 : 2 }, (_, n) => ({
-        id: id(n + 1),
+        id: id(n + 1), student_id: id(10),
         given_name: dense ? "Fictional".repeat(16) : "Fictional",
         family_name: n ? "Second reviewer case" : "First reviewer case",
         institutional_id: `S-FICTIONAL-${n}`,
@@ -53,7 +53,7 @@ async function fixture(page, dense = false) {
             const item = f.tasks.find((row) => path.includes(row.id));
             result = {
                 ...item,
-                student: { id: id(10), ...item },
+                student: { ...item, id: id(10) },
                 source: { id: id(11), starts_on: "2026-11-01", ends_on: null, voided: false },
                 assigned: true,
                 assigned_to_me: true,
@@ -62,6 +62,7 @@ async function fixture(page, dense = false) {
             };
         } else if (path.endsWith("/history/"))
             result = {
+                review_id: path.split("/")[3], student_id: id(10),
                 items: [
                     {
                         previous_status: "open",
@@ -76,9 +77,10 @@ async function fixture(page, dense = false) {
             };
         else if (path.endsWith("/accounts/"))
             result = {
+                review_id: path.split("/")[3], student_id: id(10),
                 items: [
                     {
-                        id: id(data.after ? 41 : 40),
+                        id: id(data.after ? 41 : 40), term_id: id(data.after ? 51 : 50),
                         term_code: data.after ? "27/SP" : "26/FA",
                         currency: "USD",
                     },
@@ -87,7 +89,7 @@ async function fixture(page, dense = false) {
             };
         else if (/\/accounts\/[A-Z0-9]{26}\/$/.test(path))
             result = {
-                id: id(41),
+                id: path.split("/")[3], term_id: path.includes(id(41)) ? id(51) : id(50),
                 student_id: id(10),
                 institutional_id: "S-FICTIONAL",
                 currency: "USD",
@@ -95,7 +97,9 @@ async function fixture(page, dense = false) {
                 position: 2,
                 entries: [],
             };
-        else if (path.endsWith("/change/")) result = { ok: true };
+        else if (path.endsWith("/change/")) result = {
+            id: path.split("/")[3], operation_id: data.operation_id, status: "in_review",
+        };
         await route.fulfill({ json: result, headers: { "Cache-Control": "private, no-store" } });
     });
     await page.goto("/admin/");

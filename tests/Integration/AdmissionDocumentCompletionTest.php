@@ -77,6 +77,41 @@ final class AdmissionDocumentCompletionTest extends TestCase
         return [$f, $documents, $repo, $storage, $policy, $id, $worker];
     }
 
+    public function testUploadReceiptWithholdsTheResultIfVisibilityChangesDuringAudit(): void
+    {
+        [$f, , $repo, $storage, $policy, $id] = $this->fixture();
+        $audit = $this->createStub(AuditTrail::class);
+        $audit->method('record')->willReturnCallback(
+            static function (
+                EntityId $actor,
+                string $action,
+                EntityId $subject,
+            ) use (
+                $f,
+                $repo,
+                $storage,
+                $policy,
+            ): void {
+                $f->campus->sis->audit->record($actor, $action, $subject);
+                self::assertSame('admissions.upload_receipt_read', $action);
+                $f->documents($storage, $policy)->retain(
+                    $f->application,
+                    $subject,
+                    (int) $repo->find($subject)['version'],
+                    false,
+                    visible: false,
+                );
+            }
+        );
+        $before = $this->facts($f);
+        try {
+            $f->documents($storage, $policy, $audit)->uploadReceipt($f->application, $id, false);
+            self::fail('An upload receipt escaped after the file became private.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, $this->facts($f));
+        }
+    }
+
     public static function downloadChanges(): iterable
     {
         yield 'owner access restricted by actual staff decision' => ['restrict', false];

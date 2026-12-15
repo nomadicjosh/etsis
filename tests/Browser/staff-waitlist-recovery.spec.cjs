@@ -87,6 +87,9 @@ for (const kind of ['queue', 'policy', 'history']) for (const status of [401, 40
 
 const badSources = {
     queue_section: data => { data.section_id = id(300); }, queue_duplicate: data => { data.items.push({ ...data.items[0] }); },
+    queue_page: data => { data.after = 3; }, queue_rank: data => { data.items[0].rank = 2; },
+    queue_missing: data => { data.next_after = null; }, queue_skipped: data => { data.active_before_page = 1; },
+    history_section: data => { data.section_id = id(5); }, history_page: data => { data.before = 90; },
     queue_cursor: data => { data.next_after = 0; }, queue_count: data => { data.waiting_count = null; },
     policy_flag: data => { data.policy.enabled = 'false'; }, policy_version: data => { data.version = null; },
     history_boundary: data => { data.through = 3000; }, history_position: data => { data.items[0].accepted_position = 101; },
@@ -206,11 +209,12 @@ for (const kind of ['queue', 'history']) test(`${kind} paging stops at fifty man
         if (kind === 'queue') {
             const position = Number(query.get('after') || 0) + 1;
             return route.fulfill({ json: { section_id: section, section_code: 'HIST 101.A', policy: defaults(), waiting_count: 100,
-                seats_remaining: 0, next_after: position, items: [{ entry_id: id(position + 100), student_id: id(position + 300),
-                    current_name: 'Fictional bounded request', current_institutional_id: 'FICTIONAL', accepted_position: position, rank: 1 }] } });
+                after: position - 1, active_before_page: position - 1, seats_remaining: 0, next_after: position, items: [{ entry_id: id(position + 100), student_id: id(position + 300),
+                    current_name: 'Fictional bounded request', current_institutional_id: 'FICTIONAL', accepted_position: position, rank: position }] } });
         }
         const position = Number(query.get('before') || 1601) - 1;
-        return route.fulfill({ json: { section_code: 'HIST 101.A', through: 1800, next_before: position,
+        return route.fulfill({ json: { section_id: section, before: Number(query.get('before')) || null,
+            section_code: 'HIST 101.A', through: 1800, next_before: position,
             items: [{ operation_id: id(position + 100), entry_id: entry, student_id: id(2), actor_id: id(30), enrollment_id: id(99),
                 current_name: 'Fictional bounded history', current_institutional_id: 'FICTIONAL', reason: 'Fictional reason',
                 effective_at: '2026-12-06T12:00:00Z', earlier_requests: 1, accepted_position: position }] } });
@@ -316,5 +320,36 @@ test('a policy receipt with different original settings cannot resolve a pending
     await button(page, 'Check saved waitlist policy').press('Enter');
     await denied(page);
     await expect(page.getByRole('region', { name: 'Original waitlist policy decision' })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+test('a full queue keeps accepted positions when earlier requests leave during a failed last-page read', async ({ page }) => {
+    const f = await staffFixture(page);
+    let removed = 0;
+    const cursors = [];
+    await page.route(url => url.pathname === paths.queue, route => {
+        const after = Number(new URL(route.request().url()).searchParams.get('after'));
+        cursors.push(after);
+        if (after === 81 && !removed) {
+            removed = 3;
+            return route.fulfill({ status: 503, json: {} });
+        }
+        const start = Math.max(removed, after - 1);
+        const items = Array.from({ length: Math.min(20, 100 - start) }, (_, i) => {
+            const index = start + i;
+            return { entry_id: id(100 + index), student_id: id(300 + index), current_name: 'Fictional student ' + index,
+                current_institutional_id: 'F-' + index, accepted_position: index + 2, rank: index + 1 - removed };
+        });
+        return route.fulfill({ json: { section_id: section, section_code: 'HIST 101.A',
+            policy: { ...defaults(), maximum_active: 100 }, waiting_count: 100 - removed, seats_remaining: 1,
+            after, active_before_page: start - removed, items, next_after: start < 80 ? items.at(-1).accepted_position : null } });
+    });
+    await open(page, 'queue');
+    for (let i = 0; i < 4; i++) await button(page, 'Next waitlist page').click();
+    await button(page, 'Retry waitlist page').press('Enter');
+    const last = body(page).getByRole('row').filter({ hasText: 'Fictional student 99' });
+    await expect(last.getByRole('cell', { name: '97', exact: true })).toBeVisible();
+    await expect(button(page, 'Next waitlist page')).toHaveCount(0);
+    expect(cursors).toEqual([0, 21, 41, 61, 81, 81]);
     expect(f.errors).toEqual([]);
 });

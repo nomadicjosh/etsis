@@ -158,6 +158,22 @@ final readonly class SisRequirementAdjustmentController
             ),
         );
     }
+    public function receipt(
+        ServerRequest $request,
+        string $student,
+        string $assignment,
+        ?string $specialization = null,
+    ): ResponseInterface {
+        return new JsonResponse([
+            'receipt' => $this->service->receipt(
+                new EntityId($student),
+                new EntityId($assignment),
+                FormInput::from($request)->id('operation_id'),
+                $specialization === null ? null : new EntityId($specialization),
+            ),
+        ]);
+    }
+
     public function history(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         return new JsonResponse(

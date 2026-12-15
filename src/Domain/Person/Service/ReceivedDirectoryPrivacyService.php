@@ -59,6 +59,7 @@ final readonly class ReceivedDirectoryPrivacyService
                 'revision' => $state['revision'], 'operation_id' => EntityId::generate()->value,
                 'today' => $state['on']->format('Y-m-d'),
                 'online_status' => $state['root']->online()?->event->payload()['action'] ?? 'none_recorded',
+                'legacy_review_required' => $state['legacy']['review_required'],
                 'legacy_status' => $state['legacy']['status'],
                 'external' => $input === null ? null : array_intersect_key($input, array_flip([
                     'operation_id', 'action', 'received_on', 'method',

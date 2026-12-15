@@ -29,3 +29,59 @@ test('genuine stale renewal preserves expiry and reason, retries an acknowledged
     await draft(state,'Private fictional next renewal.','2026-08-26T17:00');let release,arrive;const gate=new Promise(r=>{release=r;}),requested=new Promise(r=>{arrive=r;});let count=0;await office.route('**/prerequisite-exceptions/**/history/',async route=>{if(++count===1){const response=await route.fetch();expect(response.status()).toBe(200);arrive();await gate;return route.fulfill({response});}await route.continue();});await button(office,'History').click();await requested;await button(office,'Back to exception').click();await page.request.post('/fixture/prerequisite-exception-authority/');await button(office,'History').click();await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');release();await expect(office.locator('#drawer-body textarea')).toHaveCount(0);expect(await facts(page)).toEqual(before);
     await page.request.post('/fixture/prerequisite-exception-authority/?restore=1');await open(state);await expect(office.getByLabel('Reason',{exact:true})).toHaveValue('');expect((await json(office,base+'view/',{})).state.position).toBe(3);expect(await facts(page)).toEqual(before);
 });
+
+test('an expired prerequisite approval remains in history and requires a fresh registration review', async ({ page }) => {
+    const state = await setup(page);
+    const { office, base } = state;
+    const approval = await decision(state, '2026-08-20T17:00:00Z', 'Fictional short prerequisite approval.');
+    await button(page, 'Review & register').click();
+    const confirm = button(page, 'Confirm registration');
+    await expect(confirm).toBeEnabled();
+    const before = await facts(page);
+    expect((await page.request.post('/fixture/advance/?phase=withdrawal')).status()).toBe(200);
+    const refused = page.waitForResponse('**/portal/api/register/');
+    await confirm.click();
+    expect((await refused).status()).toBe(409);
+    expect(await facts(page)).toEqual(before);
+
+    await open(state);
+    const current = office.getByRole('region', { name: 'Current exception' });
+    await expect(current).toContainText('The recorded approval no longer applies to registration');
+    const receiptPath = base + 'receipts/' + approval.command.operation_id + '/';
+    const receipt = await office.request.get(receiptPath, { headers: { ...staff, Accept: 'application/json' } });
+    expect(receipt.status()).toBe(200);
+    expect(await receipt.json()).toMatchObject({ status: 'approved', approval: approval.command.approval });
+
+    await page.reload();
+    await button(page, 'Review & register').click();
+    await expect(confirm).toBeDisabled();
+    await decision(state, '2026-08-25T17:00:00Z', 'Fictional approval after expiry.');
+    await register(page);
+    expect(await facts(page)).toMatchObject({ balance_minor: 10000, student_credits: 1 });
+});
+
+test('prerequisite review clears the selected restriction, private draft and navigation after authority ends', async ({ page }) => {
+    test.setTimeout(90000);
+    const state = await setup(page);
+    const { office } = state;
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice' });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    const before = await facts(page);
+    await open(state);
+    const drawer = office.locator('#drawer-body');
+    const privacy = drawer.getByRole('region', { name: 'Student directory privacy' });
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
+    await draft(state, 'Fictional private exception for this pursuit.');
+    await page.request.post('/fixture/prerequisite-exception-authority/');
+    await button(office, 'History').click();
+    await expect(drawer).toContainText('Private workflow details have been cleared');
+    await expect(drawer).not.toContainText('FERPA directory restriction recorded');
+    await expect(drawer).not.toContainText('Fictional Browser Student');
+    await expect(drawer.locator('textarea, input')).toHaveCount(0);
+    await expect(drawer.getByRole('button', { name: /Back to/ })).toHaveCount(0);
+    expect(await facts(page)).toEqual(before);
+});

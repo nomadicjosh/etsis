@@ -41,6 +41,8 @@ return [
     'previous' => trans('Previous waitlist page'),
     'next' => trans('Next waitlist page'),
     'back_section' => trans('Back to section'),
+    'back_history' => trans('Back to bypass history'),
+    'check_privacy' => trans('Check directory privacy'),
     'back_queue' => trans('Back to queue'),
     'current_queue' => trans('View current waitlist'),
     'page_limit' => trans(

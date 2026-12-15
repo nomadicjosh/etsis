@@ -62,6 +62,49 @@ final class PersonEducationTest extends TestCase
         );
     }
 
+    public function testReceiptsVerifyOriginalEducationUpdatesAndReviewsWithoutRestoringEarlierFacts(): void
+    {
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $person = $f->student()->personId;
+        $owner = $f->access->actor;
+        $first = $this->entry();
+        $submission = ['entries' => [$first], 'reason' => '', 'entry_key' => '', 'action' => 'details_updated'];
+        self::assertNull($c->education->receipt(null, 1, $submission));
+        $c->education->save([$first], 0, '');
+        $staff = $f->user();
+        $f->access->actor = $staff;
+        $review = [
+            'entries' => [], 'reason' => 'Fictional feedback.',
+            'entry_key' => 'college_one', 'action' => 'changes_requested',
+        ];
+        $c->education->review($person, 'college_one', 'changes_requested', 1, $review['reason']);
+        self::assertNull($c->education->receipt($person, 1));
+        $f->access->actor = $owner;
+        $first['major'] = 'Music';
+        $c->education->save([$first], 2, 'Fictional change.');
+        $events = $f->sql->rows('sis_history_events');
+        $saved = $c->education->receipt(null, 1, $submission);
+        self::assertSame('details_updated', $saved['action']);
+        self::assertSame(1, $saved['version']);
+        self::assertSame($saved, $c->education->receipt(null, 1));
+        self::assertNull($c->education->receipt($person, 1));
+        self::assertNull($c->education->receipt(null, 2));
+        self::assertNull($c->education->receipt(null, 1, ['entries' => [$first]] + $submission));
+        $f->access->actor = $staff;
+        $receipt = $c->education->receipt($person, 2, $review);
+        self::assertSame('changes_requested', $receipt['action']);
+        self::assertSame($receipt, $c->education->receipt($person, 2));
+        self::assertNull($c->education->receipt($person, 2, ['reason' => 'Changed.'] + $review));
+        self::assertDoesNotMatchRegularExpression('/Fictional|intent|actor|feedback|entries/', json_encode($receipt));
+        self::assertSame('Music', $c->education->staffView($person)['entries'][0]['major']);
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        $f->access->staff = false;
+        $f->access->grants = ['sis:person:manage'];
+        $this->expectException(AccessDeniedException::class);
+        $c->education->receipt($person, 2);
+    }
+
     public function testOwnerCorrectionCycleRetainsOriginalFactsAndOnlyChangedEntriesNeedReviewAgain(): void
     {
         $c = new CampusFixture();

@@ -127,6 +127,16 @@ return [
         'Review available sections and your registration readiness. '
         . 'Holds, prerequisites, section availability, course limits and fees still apply.'
     ),
+    'publication_reference' => trans_html('Policy publication reference'),
+    'publication_revision' => trans_html('Revision'),
+    'publication_find' => trans_html('Find saved publication'),
+    'publication_check' => trans_html('Check saved publication'),
+    'publication_clear' => trans_html('Clear publication receipt'),
+    'publication_refresh' => trans_html('Open current policy'),
+    'publication_saved' => trans_html('Saved policy publication'),
+    'publication_original' => trans_html('These are the original published terms. The current policy may differ.'),
+    'publication_keep' => trans_html('Keep this reference to look up the receipt after closing this tab.'),
+    'publication_missing' => trans_html('Could not verify this publication. Check the reference and try again.'),
     'window_policy_help' => trans_html(
         'A verified published window appears automatically in active students’ notifications while it is open. '
         . 'This does not send email, reserve a seat or bypass registration eligibility.'
@@ -139,6 +149,15 @@ return [
     'enrollment_dropped' => trans_html('Course dropped'),
     'enrollment_withdrawn' => trans_html('Course withdrawal recorded'),
     'enrollment_reinstated' => trans_html('Course registration reinstated'),
+    'enrollment_labels_accepted' => trans_html('Course, section and term details are from this registration.'),
+    'enrollment_labels_current_course' => trans_html(
+        'Section and term codes are from registration. The original course details are unavailable, '
+        . 'so the course code and title are current.'
+    ),
+    'enrollment_labels_observed' => trans_html(
+        'The original registration is unavailable. Section and term codes are from the first recorded update. '
+        . 'The course code and title are current.'
+    ),
     'enrollment_current_help' => trans_html(
         'This status is for this enrollment only. A later registration is separate.',
     ),
@@ -147,6 +166,16 @@ return [
         'The earlier enrollment stays dropped. Any new registration requires a fresh review '
         . 'of eligibility, seats and charges.'
     ),
+    'enrollment_closure_charge' => trans_html('Original drop or withdrawal charge outcome'),
+    'enrollment_closure_loading' => trans_html('Reading the original charge outcome…'),
+    'enrollment_closure_proposed' => trans_html('Tuition credit proposed at withdrawal: {amount}.'),
+    'enrollment_closure_scope' => trans_html('Open Student accounts for your current balance and posted activity.'),
+    'enrollment_closure_missing' => trans_html('A saved charge outcome is unavailable for this enrollment.'),
+    'enrollment_closure_changed' => trans_html('The enrollment changed. Refresh enrollment status and check again.'),
+    'enrollment_closure_retry' => trans_html('The saved charge outcome could not be read. Try again.'),
+    'enrollment_closure_retry_button' => trans_html('Retry original charge outcome'),
+    'enrollment_original_waitlist' => trans_html('View original waitlist request'),
+    'enrollment_original_waitlist_tab' => trans_html('View original waitlist request in a new tab'),
     'enrollment_current_status' => trans_html('Current status'),
     'enrollment_effective' => trans_html('Status effective'),
     'enrollment_go_registration' => trans_html('Back to registration'),
@@ -250,6 +279,20 @@ return [
     'standing_not_eligibility' => trans_html(
         'Recorded standing does not determine registration or graduation eligibility.',
     ),
+    'standing_saved_find' => trans_html('Find a saved standing decision'),
+    'standing_saved_help' => trans_html(
+        'Enter the reference from your standing notification or provided by your registrar.'
+    ),
+    'standing_saved_reference' => trans_html('Standing decision reference'),
+    'standing_saved_check' => trans_html('Check saved standing decision'),
+    'standing_saved_invalid' => trans_html('Enter a valid 26-character standing decision reference.'),
+    'standing_saved_title' => trans_html('Original academic standing decision'),
+    'standing_saved_number' => trans_html('Standing decision reference: {reference}'),
+    'standing_saved_context' => trans_html('These periods show the standing accepted in that decision.'),
+    'standing_saved_recorded_at' => trans_html('Decision recorded {date}'),
+    'standing_saved_missing' => trans_html('No saved standing decision was found for this pursuit and reference.'),
+    'standing_saved_retry' => trans_html('The saved decision could not be read. Check the same reference again.'),
+    'standing_saved_back' => trans_html('Return to current academic standing'),
     'standing_no_periods' => trans_html('No academic standing periods are recorded.'),
     "transcript_updates" => trans_html("Transcript updates"),
     "transcript_loading" => trans_html("Loading transcript updates…"),
@@ -284,12 +327,30 @@ return [
     "transcript_status_retry" => trans_html("The transcript request could not be loaded. Check its status again."),
     "transcript_pending" => trans_html("Pending"),
     "transcript_status_cancelled" => trans_html("Cancelled"),
+    'transcript_status_closed' => trans_html('Request closed'),
+    'transcript_delivered_at' => trans_html('Recorded delivery time (your local time)'),
+    'transcript_prepared_at' => trans_html('Recorded preparation time (your local time)'),
+    "transcript_next_pending" => trans_html("Check this page for updates while your request is pending."),
+    "transcript_next_ready_pickup" => trans_html(
+        "Your transcript is prepared. Contact the registrar for pickup instructions."
+    ),
+    "transcript_next_ready_electronic" => trans_html(
+        "Your transcript is prepared. Check this page for a delivery update."
+    ),
+    "transcript_next_fulfilled" => trans_html(
+        "Contact the registrar if you have questions about the recorded delivery."
+    ),
+    'transcript_next_unverified_delivery' => trans_html(
+        'The delivery time could not be verified. Contact the registrar for the delivery details.'
+    ),
+    "transcript_next_cancelled" => trans_html(
+        "Open transcript requests if you need to make a new request."
+    ),
     "transcript_requests" => trans_html("Open transcript requests"),
     "transcript_pickup" => trans_html("Registrar pickup"),
     "transcript_electronic" => trans_html("Electronic"),
     "transcript_privacy" => trans_html(
-        "Preparation is separate from delivery. The registrar controls document release; "
-        . "this update provides status only."
+        "Preparation is separate from delivery. The registrar controls document release."
     ),
 
     'notifications_retry' => trans_html('These notifications are unavailable. Reopen this section to try again.'),
@@ -315,8 +376,28 @@ return [
     'academic_back' => trans_html('Back to academic updates'),
     'academic_marked' => trans_html('Academic update marked as read.'),
     'academic_deleted' => trans_html('Academic update deleted.'),
+    'academic_average' => trans_html('Coursework average at posting'),
+    'academic_comparison' => trans_html('Percentage used for grade comparison'),
+    'academic_rounding' => trans_html('Rounding at posting'),
+    'academic_rounding_none' => trans_html('No rounding'),
+    'academic_rounding_half_up' => trans_html('Nearest value, with ties rounded up'),
+    'academic_rounding_half_even' => trans_html('Nearest value, with ties rounded to the even digit'),
+    'academic_rounding_floor' => trans_html('Round down'),
+    'academic_rounding_ceiling' => trans_html('Round up'),
+    'academic_places' => trans_html('Decimal places'),
+    'academic_cap' => trans_html('Limit before rounding'),
+    'academic_method' => trans_html('Calculation method'),
+    'academic_method_points' => trans_html('Total points'),
+    'academic_method_weighted' => trans_html('Weighted assignments'),
+    'academic_method_category' => trans_html('Weighted categories'),
+    'academic_assignments' => trans_html('Assignments in the saved record'),
+    'academic_posting' => trans_html('Why averages can differ'),
+    'academic_posting_help' => trans_html(
+        'Later assignment edits can change your working average. These values reflect the posted grade.',
+    ),
     'academic_grade' => trans_html('Current final grade'),
-    'academic_term' => trans_html('Academic term'),
+    'academic_term' => trans_html('Academic term at posting'),
+    'academic_term_current' => trans_html('Academic term (current label)'),
     'academic_credits' => trans_html('Completed academic credits'),
     'academic_ungraded' => trans_html('No current final grade'),
     'academic_open_exact' => trans_html('Open this academic record'),
@@ -478,6 +559,14 @@ return [
     'sections_registered' => trans_html('{count} course sections registered together.'),
     'registered' => trans_html('You’re registered. Your semester is taking shape.'),
     'registration_confirm' => trans_html('Confirm registration'),
+    'registration_refresh_review' => trans_html('Refresh review'),
+    'registration_review_blocked' => trans_html('Review refreshed. Registration still needs attention.'),
+    'registration_review_unavailable' => trans_html(
+        'The eligibility review could not be loaded. Choose Refresh review to try again.'
+    ),
+    'registration_review_ready' => trans_html(
+        'Review refreshed. Check the updated details before confirming registration.'
+    ),
     'registration_uncertain' => trans_html('The registration result is uncertain. Retry the original request.'),
     'transcript_requested' => trans_html('Your request is with the registrar. Follow its progress below.'),
     'transcript_cancelled' => trans_html('Transcript request cancelled.'),

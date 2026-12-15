@@ -31,6 +31,8 @@ async function fixture(page,options={}) {
             const change=damage.get(phase);if(change){damage.delete(phase);result=change(result);}
         }else if(path.endsWith('/publication/page/'))result={items:[],next_cursor:null,through_version:0};
         else if(path.endsWith('/publication/setup/'))result={section:{id:id(1),code:state.section_code},term:{starts_on:'2026-08-01',ends_on:'2026-12-01'},course_definition:null,latest:null,selected_offering:null,has_student_records:false};
+        if (path.includes('/context/roster/')) result.roster_scope = { section_id: path.split('/').at(-2),
+            after: data?.after || null, search: data?.search || '', grade_status: data?.grade_status || 'all' };
         await route.fulfill({json:result,headers:{'Cache-Control':'private, no-store'}});
     });
     await page.goto(options.readOnly?'/admin/workspace/teaching/':'/admin/workspace/sections/');await page.getByRole('button',{name:state.section_code,exact:true}).click();

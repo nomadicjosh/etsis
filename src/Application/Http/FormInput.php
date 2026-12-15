@@ -26,6 +26,15 @@ final readonly class FormInput
         return new self($body);
     }
 
+    public static function profileOwner(ServerRequest $request): ?EntityId
+    {
+        if (!$request->hasHeader('X-Profile-Person')) {
+            return null;
+        }
+
+        return new EntityId($request->getHeaderLine('X-Profile-Person'));
+    }
+
     public function has(string $key): bool
     {
         return array_key_exists($key, $this->data);

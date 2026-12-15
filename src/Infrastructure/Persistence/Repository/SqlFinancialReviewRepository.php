@@ -163,7 +163,8 @@ final readonly class SqlFinancialReviewRepository implements FinancialReviewRepo
     public function accounts(EntityId $student, ?EntityId $after): array
     {
         $q = $this->sql->quote(...);
-        $query = 'SELECT a.' . $q('id') . ', a.' . $q('currency') . ', t.' . $q('code') . ' AS ' . $q('term_code')
+        $query = 'SELECT a.' . $q('id') . ', a.' . $q('currency') . ', a.' . $q('term_id')
+        . ', t.' . $q('code') . ' AS ' . $q('term_code')
         . ' FROM ' . $q('sis_student_accounts') . ' a JOIN ' . $q('sis_terms')
         . ' t ON t.' . $q('id') . ' = a.' . $q('term_id')
         . ' WHERE a.' . $q('student_id') . ' = ?';

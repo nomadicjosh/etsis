@@ -7,6 +7,7 @@ namespace Domain\Admissions\Service;
 use Domain\Admissions\ApplicationForm;
 use Domain\Admissions\Repository\ApplicationFormRepository;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -179,13 +180,26 @@ final readonly class ApplicationFormService
     {
         $actor = $this->access->requirePermission("sis:admissions:manage");
         $review = $this->admissions->review($application);
-        $submission = $this->repository->submissionForApplication($application);
-        $review["labels"] = $this->repository->applicationLabels($application);
-        $review["submission"] =
-        $submission === null ? null : $this->submission(new EntityId($submission["id"]));
-        $this->audit->record($actor, "admissions.answers_reviewed", $application);
-
+        $submission = $this->repository->submissionId($application);
+        $review['labels'] = $this->repository->applicationLabels($application);
+        $review['submission'] = $submission === null ? null : ['id' => $submission->value];
+        $this->audit->record($actor, 'admissions.application_reviewed', $application);
+        $student = $this->admissions->linkedStudentForReview($application, $review['person']->id);
+        if ($this->access->requirePermission('sis:admissions:manage')->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        if ($student !== null) {
+            $review['linked_student_id'] = $student->value;
+        }
         return $review;
+    }
+
+    public function receipt(
+        EntityId $submission,
+        EntityId $person,
+        #[\SensitiveParameter] ?array $expected = null,
+    ): array {
+        return $this->submissions->receipt($submission, $person, $expected);
     }
 
     /** @return array<string, mixed> */

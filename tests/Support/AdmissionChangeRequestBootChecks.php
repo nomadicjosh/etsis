@@ -31,7 +31,7 @@ $sis->access->actor = $changeOwner;
 $sis->access->staff = false;
 $sis->access->grants = [];
 $changePage = $changeCheck($changeGet($changeOwnerBase), 200);
-if ($changePage['areas'] !== ['program', 'entry_term']) {
+if ($changePage['areas'] !== ['program', 'entry_term', 'checklist', 'documents']) {
     throw new RuntimeException('Direct applications offered an answer correction follow-up.');
 }
 $changeCheck($teachingPost($changeOwnerBase . 'request/', [
@@ -107,7 +107,7 @@ $sis->access->actor = $changeOwner;
 $sis->access->staff = false;
 $sis->access->grants = [];
 $changeFormPage = $changeCheck($changeGet($changeFormBase), 200);
-if ($changeFormPage['areas'] !== ['program', 'entry_term', 'answers']) {
+if ($changeFormPage['areas'] !== ['program', 'entry_term', 'checklist', 'documents', 'answers']) {
     throw new RuntimeException('A verified form submission did not offer answer follow-up.');
 }
 $changeAnswerBody = ['request_id' => $changeFormPage['new_id'], 'area' => 'answers',

@@ -20,6 +20,14 @@ final readonly class SisStudentCatalogController
     {
         return new JsonResponse($this->service->view(new EntityId($student), new EntityId($assignment)));
     }
+
+    public function receipt(ServerRequest $request, string $student, string $assignment): ResponseInterface
+    {
+        $operation = FormInput::from($request)->id('operation_id');
+        $saved = $this->service->receipt(new EntityId($student), new EntityId($assignment), $operation);
+        return new JsonResponse(['receipt' => $saved], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function choices(ServerRequest $request, string $student, string $assignment): ResponseInterface
     {
         return new JsonResponse(

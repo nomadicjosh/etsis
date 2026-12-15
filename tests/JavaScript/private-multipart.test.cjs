@@ -11,7 +11,7 @@ function transport(file, status = 200) {
     const calls = [], redirects = [];
     const context = { window: { location: { assign: url => redirects.push(url) } }, FormData: Multipart, URLSearchParams,
         csrf: () => 'fictional-csrf', one: () => ({ value: 'fictional-csrf' }),
-        config: { login_url: '/custom-login/', loginUrl: '/custom-login/' }, signInPending: false, pageLeaving: false,
+        config: { login_url: '/custom-login/', loginUrl: '/custom-login/' }, notifications: { clear() {} }, signInPending: false, pageLeaving: false,
         fetch: async (...args) => { calls.push(args); return { status, ok: status === 200, json: async () => ({ ok: true }) }; } };
     vm.runInNewContext(source.slice(start, end) + `\nwindow.transport = ${file === 'workspace' ? 'send' : 'request'};`, context, { timeout: 500 });
     return { request: context.window.transport, calls, redirects };

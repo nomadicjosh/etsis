@@ -38,6 +38,9 @@ return static function (Psr7Router $router): void {
         ->post('/sis/accounts/{id}/entries/commit/', [SisFinanceController::class, 'commitPosting'])
         ->name('sis.accounts.posting.commit');
     $router
+        ->post('/sis/accounts/{id}/entries/decision-receipt/', [SisFinanceController::class, 'decisionReceipt'])
+        ->name('sis.accounts.decision.receipt');
+    $router
         ->post('/sis/accounts/{id}/entries/{operation}/correction/review/', [
             SisFinanceController::class, 'reviewCorrection',
         ])
@@ -102,6 +105,7 @@ return static function (Psr7Router $router): void {
     $router->map(['GET'], '/sis/applications/{id}/answers/', [$revisions, 'current']);
     $router->map(['POST'], '/sis/applications/{id}/answers/review/', [$revisions, 'review']);
     $router->map(['POST'], '/sis/applications/{id}/answers/commit/', [$revisions, 'commit']);
+    $router->map(['POST'], '/sis/applications/{id}/answers/receipt/', [$revisions, 'receipt']);
     $programCorrection = \Application\Http\Controller\AdmissionProgramCorrectionController::class;
     $router->map(['GET'], '/sis/applications/{id}/program/', [$programCorrection, 'current']);
     $router->map(['GET'], '/sis/applications/{id}/program/choices/', [$programCorrection, 'choices']);
@@ -190,6 +194,12 @@ return static function (Psr7Router $router): void {
             "updateInstitutionalId",
         ])
         ->name("sis.persons.update_institutional_id");
+    $router
+        ->map(['POST'], '/sis/persons/{id}/institutional-id/receipt/', [
+            SisAdmissionsController::class,
+            'institutionalIdReceipt',
+        ])
+        ->name('sis.persons.institutional_id_receipt');
     $router
         ->map(["POST"], "/sis/persons/lookup/", [SisAdmissionsController::class, "lookupPerson"])
         ->name("sis.persons.lookup");

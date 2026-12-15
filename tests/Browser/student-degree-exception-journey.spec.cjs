@@ -24,7 +24,7 @@ async function setup(page) {
         requirements_version_id: ids.requirements_version, pursuit_started_on: '2027-08-20', reason: 'Fictional retained degree assignment.' });
     await json(office, base + 'degree-requirements/assign/', { review_token: assigned.review_token });
     await register(page); const registered = await facts(page), gradeBase = `/sis/sections/${ids.section}/`;
-    const choices = await json(office, gradeBase + `students/${ids.student}/grade-choices/`, {});
+    const choices = await json(office, gradeBase + `students/${ids.student}/grade-choices/`, { enrollment_id: registered.enrollment_id });
     const graded = await json(office, gradeBase + 'final-grades/review/', { student_id: ids.student,
         enrollment_id: registered.enrollment_id, grade_id: choices.items.find(item => item.code === 'A').id, version: 0, initial_only: true });
     await json(office, gradeBase + 'final-grades/commit/', { student_id: ids.student, review_token: graded.review_token });
@@ -76,13 +76,15 @@ async function recover(page, path, label, loseRead = null, checkSaved = null) {
     await recovery.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
     expect(attempts).toBe(checkSaved ? 1 : 2); await page.unroute(path); if (loseRead) await page.unroute(loseRead); return original;
 }
-async function reduceMinimum(state) {
+async function reduceMinimum(state, group = false) {
     const { office } = state;
     await studio(office).getByRole('button', { name: 'Approve an exception', exact: true }).click();
     await studio(office).getByRole('button', { name: 'Requirement minimum', exact: true }).click();
-    await studio(office).getByRole('button', { name: /Required credits · 6$/ }).click();
-    await studio(office).getByLabel('New required minimum', { exact: true }).fill('3');
-    await studio(office).getByLabel('Reason for student exception', { exact: true }).fill('Fictional confidential independent total-credit minimum decision.');
+    await studio(office).getByRole('button', { name: group ? /Fictional introductory requirement · Required credits · 3$/ : /Required credits · 6$/ }).click();
+    await studio(office).getByLabel('New required minimum', { exact: true }).fill(group ? '2' : '3');
+    await studio(office).getByLabel('Reason for student exception', { exact: true }).fill(group
+        ? 'Fictional confidential separate group minimum decision.'
+        : 'Fictional confidential independent total-credit minimum decision.');
     await studio(office).getByRole('button', { name: 'Review exception', exact: true }).click();
 }
 async function recordProgress(state) {
@@ -103,7 +105,11 @@ test('separate waiver and minimum decisions reach current progress and retained 
     const before = await facts(page), initial = await json(office, base + 'degree-requirements/combined/', {});
     expect(initial.outcome).toBe('infeasible');
     await reviewWaiver(state);
-    const waiver = await recover(office, '**/degree-adjustments/commit/', 'Approve reviewed exception');
+    const decisionCode = () => studio(office).getByText('Exception decision reference', { exact: false })
+        .locator('code').textContent();
+    const approvalId = await decisionCode();
+    const waiver = await recover(office, '**/degree-adjustments/commit/', 'Approve reviewed exception',
+        null, 'Check saved exception decision');
     const waived = await json(office, adjustments);
     expect(waived.effective_minimums.degree.min_credits_milli).toBe(6000);
     expect(waived.effective_minimums.waived_course_ids).toContain(state.ids.required_course);
@@ -111,8 +117,20 @@ test('separate waiver and minimum decisions reach current progress and retained 
     expect(minimum.components[0].progress.minimums.find(item => item.key === 'min_credits_milli')).toMatchObject({ status: 'below_minimum' });
     await reduceMinimum(state);
     const reduced = await recover(office, '**/degree-adjustments/commit/', 'Approve reviewed exception', '**/degree-adjustments/');
+    await reduceMinimum(state, true);
+    const groupId = await decisionCode();
+    const groupMinimum = await recover(office, '**/degree-adjustments/commit/', 'Approve reviewed exception',
+        null, 'Check saved exception decision');
     const ready = await json(office, base + 'degree-requirements/combined/', {}); expect(ready.outcome).toBe('feasible');
-    expect(preserved(await facts(page))).toEqual(preserved(before)); await ownerProgress(page, state);
+    expect(preserved(await facts(page))).toEqual(preserved(before));
+    const live = await ownerProgress(page, state);
+    expect(live.allocation.groups[0].minimum_reductions).toEqual([
+        { key: 'min_credits_milli', published_milli: 3000, required_milli: 2000 },
+    ]);
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: /^Review progress ·/ }).click();
+    await page.locator('summary').filter({ hasText: 'Course-group details' }).click();
+    await expect(page.getByText('Group credit minimum reduced from 3 to 2.')).toBeVisible();
     await recordProgress(state);
     await office.setViewportSize({ width: 320, height: 950 }); await office.addStyleTag({ content: 'html { font-size: 200%; }' });
     expect((await new AxeBuilder({ page: office }).include('dialog.degree-audit-studio').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
@@ -127,6 +145,9 @@ test('separate waiver and minimum decisions reach current progress and retained 
     await studio(office).getByLabel('Recorded progress reference', { exact: true }).fill(reference.toLowerCase());
     await studio(office).getByRole('button', { name: 'Check saved progress review', exact: true }).press('Enter');
     await expect(studio(office)).toContainText(reference);
+    await expect(studio(office)).toContainText('Courses waived in this group: 1.');
+    await expect(studio(office)).toContainText('Group credit minimum reduced from 3 to 2.');
+    await expect(studio(office)).toContainText('The approved reduction changed the published minimum from 6 to 3.');
     await expect(studio(office)).not.toContainText('Fictional confidential retained progress basis');
     const useReview = studio(office).getByRole('button', { name: 'Use this review for graduation eligibility', exact: true });
     await useReview.press('Enter');
@@ -162,7 +183,34 @@ test('separate waiver and minimum decisions reach current progress and retained 
     await studio(office).getByRole('article').filter({ hasText: 'Course waiver' }).getByRole('button', { name: 'Review revocation', exact: true }).click();
     await studio(office).getByLabel('Reason for revocation', { exact: true }).fill('Fictional confidential withdrawal of the waiver approval.');
     await studio(office).getByRole('button', { name: 'Prepare revocation', exact: true }).click();
-    await recover(office, '**/degree-adjustments/commit/', 'Revoke reviewed exception');
+    const revokeId = await decisionCode();
+    expect(revokeId).not.toBe(approvalId);
+    await recover(office, '**/degree-adjustments/commit/', 'Revoke reviewed exception',
+        '**/degree-adjustments/', 'Check saved exception decision');
+    expect(approvalId).toBe(course.adjustment_id);
+    for (const [operation, title] of [[approvalId, 'Approval recorded'], [revokeId, 'Revocation recorded'], [groupId, 'Approval recorded']]) {
+        await exceptions(state);
+        await studio(office).locator('summary').filter({ hasText: 'Find an exception receipt' }).press('Enter');
+        await studio(office).getByLabel('Exception decision reference', { exact: true }).fill(operation.toLowerCase());
+        await studio(office).getByRole('button', { name: 'Find an exception receipt', exact: true }).press('Enter');
+        await expect(studio(office).getByRole('heading', { name: title, exact: true })).toBeFocused();
+        await expect(studio(office)).toContainText(operation);
+        if (operation === groupId) {
+            await expect(studio(office)).toContainText('Fictional introductory requirement');
+            await expect(studio(office)).toContainText('Published minimum 3 reduced to 2.');
+            await expect(studio(office)).toContainText('The approval is still on file.');
+        } else {
+            await expect(studio(office)).toContainText(approvalId);
+            await expect(studio(office)).toContainText('The approval has been replaced or revoked.');
+        }
+        await expect(studio(office)).not.toContainText('confidential');
+    }
+    const receipt = { operation_id: revokeId };
+    expect((await post(page, adjustments + 'receipt/', receipt)).status()).toBe(403);
+    expect((await post(office, adjustments + 'receipt/', receipt, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    const observed = await json(office, adjustments + 'receipt/', receipt);
+    expect(observed.receipt).toMatchObject({ action: 'revoke', adjustment_id: approvalId, active: false });
+    expect(JSON.stringify(observed)).not.toMatch(/confidential|review_token|actor_id/);
     const current = await facts(page); expect(preserved(current)).toEqual(preserved(before));
     expect((await json(office, base + 'degree-requirements/combined/', {})).outcome).toBe('infeasible');
     expect(await json(office, records + recorded.operation_id + '/')).toEqual(saved);
@@ -176,16 +224,39 @@ test('separate waiver and minimum decisions reach current progress and retained 
     await page.getByRole('button', { name: /^Recorded reviews ·/ }).click();
     await page.getByRole('button', { name: /^Open review ·/ }).click();
     await expect(page.getByRole('region', { name: 'Recorded progress summary', exact: true })).toContainText('A complete course-group placement was found.');
+    await expect(page.getByRole('region', { name: 'Recorded progress summary', exact: true })).toContainText('Courses waived in this group: 1.');
+    const savedChecklist = page.getByRole('region', { name: 'Recorded progress summary', exact: true })
+        .getByText('Recorded requirement checklist', { exact: true });
+    await savedChecklist.press('Enter');
+    await expect(savedChecklist.locator('..')).toContainText('1 course requirement waived. No credit created.');
+    await expect(savedChecklist.locator('..')).toContainText('3 applied credits · 1 distinct course.');
     await expect(page.getByRole('button', { name: 'Use this review for graduation eligibility' })).toHaveCount(0);
     expect(await page.locator('main').innerText()).not.toContain('confidential');
     const originalEvaluation = await json(page, `/portal/api/students/${state.ids.student}/programs/${state.pursuit}/graduation/evaluation/`, { version: 1 }, {});
+    expect(originalEvaluation.summary.components[0].groups).toContainEqual(expect.objectContaining({ waived_course_count: 1 }));
+    await expect(page.getByRole('region', { name: 'Recorded progress summary', exact: true }))
+        .toContainText('The approved reduction changed the published minimum from 6 to 3.');
     expect(originalEvaluation.eligible).toBe(true);
+    await page.goto('/portal/student/progress/');
+    await page.getByRole('button', { name: 'Graduation & credentials', exact: true }).click();
+    await page.getByRole('button', { name: 'Credential decision history', exact: true }).click();
+    await page.getByRole('button', { name: 'View recorded evaluation', exact: true }).click();
+    const historical = page.getByRole('region', { name: 'Retained academic evaluation', exact: true });
+    await expect(historical).toContainText('Courses waived in this group: 1.');
+    await expect(historical).toContainText('Group credit minimum reduced from 3 to 2.');
+    const eligibilityChecklist = historical.getByText('Recorded requirement checklist', { exact: true });
+    await eligibilityChecklist.press('Enter');
+    await expect(eligibilityChecklist.locator('..')).toContainText('1 course requirement waived. No credit created.');
+    await expect(eligibilityChecklist.locator('..')).toContainText('3 applied credits · 1 distinct course.');
+    await expect(historical).toContainText('The approved reduction changed the published minimum from 6 to 3.');
+    await expect(historical).not.toContainText('confidential');
     expect(originalEvaluation).not.toHaveProperty('progress_reference');
     expect(JSON.stringify(originalEvaluation)).not.toContain('confidential');
     const refused = await post(office, base + 'graduation/review/', { action: 'confer', request: {},
         reason: 'Fictional changed-source conferral must be refused.' }, staff);
     expect(refused.status()).toBe(422);
     expect(await refused.text()).toContain('Record a new eligibility decision');
+    await json(office, adjustments + 'commit/', groupMinimum);
     await json(office, adjustments + 'commit/', waiver); await json(office, adjustments + 'commit/', reduced); await json(office, records + 'confirm/', recorded);
     expect(await facts(page)).toEqual(current);
     const history = await json(office, adjustments + 'history/', {});

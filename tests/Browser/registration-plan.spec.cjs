@@ -16,12 +16,15 @@ function review(options = {}) {
                 credits_milli: 3000,
                 ...(options.variable ? { student_selectable_credits: true, credit_policy: { minimum_milli: 1000, maximum_milli: 6000, increment_milli: 500 } } : {}),
                 seats_remaining: 12,
+                term_id: id(4),
+                registration_window: { course_limit: options.courseLimit ?? 5 },
                 term_starts_on: "2026-08-01",
                 term_ends_on: "2026-12-18",
                 active: true,
                 prerequisite_courses: [],
             },
             student: {
+                id: student,
                 assignment_id: options.assignment || id(7),
                 issues: [],
                 readiness: [],
@@ -42,9 +45,13 @@ function review(options = {}) {
             blocked: !!options.blocked,
             conflicts: options.blocked ? [{ section_code: "SEC.1", other_section_code: "SEC.2" }] : [],
         },
+        term_course_limits: [{
+            term_id: id(4), registered_courses: 1, selected_courses: 2,
+            projected_courses: options.wrongCourseCount ? 2 : 3, course_limit: options.courseLimit ?? 5,
+        }],
         totals: { USD: 2000 },
         issues: options.blocked ? ["Selected sections overlap."] : [],
-        can_confirm: !options.blocked,
+        can_confirm: !options.blocked && (options.courseLimit ?? 5) >= 3,
         operation_id: id(9),
         revision: "a".repeat(64),
         review_token: "fictional-plan-proof",
@@ -79,7 +86,7 @@ async function mock(page, options = {}) {
             : null;
         if (data) calls.push({ path, data, csrf: req.headers()["x-csrf-token"] });
         let result = { items: [], next_after: null };
-        if (path === "/portal/api/me/")
+        if (["/portal/api/student-links/", "/portal/api/registration-context/"].includes(path))
             result = {
                 person: { id: id(5), given_name: "Alex", family_name: "Example" },
                 students: [{ id: student, primary_program_id: id(6), active: 1, enrollments: [] }],
@@ -277,6 +284,26 @@ test("blocked proposed meetings disable confirmation and stale reviews retain th
     expect(f.calls.some((c) => c.path.endsWith("/commit/"))).toBe(false);
 });
 
+test("a multi-section schedule explains a term course limit and preserves the selection", async ({ page }) => {
+    const f = await staffPlan(page, { courseLimit: 2 });
+    await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
+    const limits = page.getByRole('region', { name: 'Term course limits', exact: true });
+    await expect(limits).toContainText('1 registered + 2 selected = 3 of 2 allowed.');
+    await expect(limits).toContainText('Reduce this term’s selection by at least 1.');
+    await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toBeDisabled();
+    await page.getByRole('button', { name: 'Revise selection', exact: true }).click();
+    await expect(page.locator('#drawer-body')).toContainText('2 of 10 sections selected');
+    expect(f.calls.some(c => c.path.endsWith('/commit/'))).toBe(false);
+});
+
+test("a mismatched term count clears the review before allowing confirmation", async ({ page }) => {
+    const f = await staffPlan(page, { wrongCourseCount: true });
+    await page.getByRole('button', { name: 'Review schedule', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Term course limits', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Confirm schedule', exact: true })).toHaveCount(0);
+    expect(f.calls.some(c => c.path.endsWith('/commit/'))).toBe(false);
+});
+
 test("a stale review leaves a path back to the unchanged selection without confirming", async ({ page }) => {
     const f = await staffPlan(page, { stale: true });
     await page.getByRole("button", { name: "Review schedule", exact: true }).click();
@@ -414,3 +441,255 @@ test('a pursuit beyond the first page remains selectable without assuming the fi
     expect(f.calls.filter(call => call.path.endsWith('/degree-programs/')).map(call => call.data.after)).toEqual([null, id(7)]);
     expect(f.errors).toEqual([]);
 });
+
+for (const mismatch of ['student', 'row owner', 'duplicate section', 'different section', 'revoked access']) {
+    test('staff schedule clears private details after ' + mismatch, async ({ page }) => {
+        const f = await staffPlan(page, { commitFailure: mismatch === 'revoked access' ? 403 : null });
+        const drawer = page.locator('#drawer-body');
+        const button = name => drawer.getByRole('button', { name, exact: true });
+        if (mismatch !== 'revoked access') {
+            const data = review();
+            if (mismatch === 'student') data.student_id = id(98);
+            if (mismatch === 'row owner') data.sections[1].student.id = id(98);
+            if (mismatch === 'duplicate section') data.sections[1].section.id = a;
+            if (mismatch === 'different section') data.sections[1].section.id = id(99);
+            await page.route('**/registration-plans/review/', route => route.fulfill({ json: data }));
+        }
+        await button('Review schedule').click();
+        if (mismatch === 'revoked access') {
+            await expect(button('Confirm schedule')).toBeEnabled();
+            await button('Refresh schedule review').evaluate(element => { window.oldRefresh = element; });
+            await button('Revise selection').evaluate(element => { window.oldRevise = element; });
+            await button('Confirm schedule').click();
+        }
+        const alert = drawer.getByRole('alert').filter({ hasText: 'Private schedule details have been cleared' });
+        await expect(alert).toBeFocused();
+        if (mismatch === 'revoked access') await page.evaluate(() => {
+            window.oldRefresh.click();
+            window.oldRevise.click();
+        });
+        await expect(alert).toBeVisible();
+        await expect(drawer).not.toContainText(/Alex Example|SEC\.[12]|20\.00|FICTIONAL/);
+        await expect(button('Revise selection')).toHaveCount(0);
+        await expect(button('Confirm schedule')).toHaveCount(0);
+        expect(f.calls.filter(call => call.path.endsWith('/commit/'))).toHaveLength(mismatch === 'revoked access' ? 1 : 0);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const [title, path, label] of [
+    ['course registration', 'registration', 'Registration reference'],
+    ['schedule', 'schedule', 'Schedule reference'],
+    ['section change', 'section-change', 'Section change reference'],
+    ['course drop or withdrawal', 'drop', 'Drop or withdrawal reference'],
+]) {
+    test('staff ' + path + ' lookup retries a missing reference and retires a mismatched receipt', async ({ page }) => {
+        const f = await mock(page);
+        await page.goto('/admin/registration-plan-fixture/');
+        await page.locator('.workspace-nav-link[data-workspace="students"]').click();
+        await page.locator('#directory-search').fill('Alex');
+        await page.locator('#directory-search').press('Enter');
+        await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
+        const drawer = page.locator('#drawer-body');
+        await drawer.getByRole('button', { name: 'Find saved ' + title, exact: true }).click();
+        const field = drawer.getByLabel(label, { exact: true });
+        await field.evaluate(input => { window.previousReference = input; });
+        await drawer.getByRole('button', { name: 'Back to student', exact: true })
+            .evaluate(button => { window.previousBack = button; });
+        let reads = 0;
+        await page.route('**/students/' + student + '/' + path + '-receipts/*/', route => {
+            reads++;
+            if (reads === 1) return route.fulfill({ status: 404, json: {} });
+            return route.fulfill({ json: { student_id: id(22), operation_id: id(8), change_id: id(8),
+                plan_id: id(8), batch_id: id(8), grade_code: 'Foreign evidence' } });
+        });
+        await field.fill(id(7));
+        await field.press('Enter');
+        await expect(drawer.getByRole('alert')).toBeFocused();
+        await expect(field).toHaveValue(id(7));
+        await field.fill(id(8));
+        await field.press('Enter');
+        await expect(field).toHaveCount(0);
+        await page.evaluate(() => {
+            window.previousBack.click();
+            window.previousReference.form.requestSubmit();
+        });
+        await expect(drawer.getByRole('alert')).toBeFocused();
+        await expect(drawer).not.toContainText(/Alex Example|Foreign evidence|FICTIONAL/);
+        await expect(drawer.getByRole('button', { name: 'Back to student', exact: true })).toHaveCount(0);
+        expect(await page.evaluate(() => window.previousReference.value)).toBe('');
+        expect(reads).toBe(2);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+test('a student refreshes registrations after an interruption while keeping a planned section and pursuit', async ({ page }) => {
+    const f = await mock(page);
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).first().click();
+    const review = page.getByRole('button', { name: 'Review schedule', exact: true });
+    await expect(review).toBeEnabled();
+    const draft = page.locator('[data-planned-section]');
+    await expect(draft).toHaveCount(1);
+    const pursuit = page.getByLabel('Program pursuit for this schedule', { exact: true });
+    const chosen = await pursuit.inputValue();
+    const refresh = page.getByRole('button', { name: 'Refresh registered sections', exact: true });
+    let reads = 0;
+    await page.route('**/portal/api/registration-context/', route => {
+        expect(route.request().headers()['x-profile-person']).toBe(id(5));
+        if (++reads === 1) return route.abort('failed');
+        const record = { id: id(13), section_id: b, section_code: 'SEC.2', course_code: 'COURSE.2', status: reads === 2 ? 'A' : 'W' };
+        return route.fulfill({ json: { person: { id: id(5) },
+            students: [{ id: student, primary_program_id: id(6), enrollments: [record] }] } });
+    });
+    await refresh.press('Enter');
+    await expect(page.getByRole('alert').filter({ hasText: 'Could not update your sections' })).toBeFocused();
+    await expect(review).toBeEnabled();
+    await refresh.press('Enter');
+    const old = page.getByRole('button', { name: 'Drop / withdraw', exact: true });
+    await expect(old).toBeVisible();
+    const detached = await old.elementHandle();
+    await refresh.press('Enter');
+    await expect(page.getByRole('table', { name: 'Your course registrations' })).toContainText('Withdrawn');
+    await expect(old).toHaveCount(0);
+    await detached.evaluate(element => { document.body.append(element); element.click(); element.remove(); });
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(pursuit).toHaveValue(chosen);
+    await expect(draft).toHaveCount(1);
+    await expect(review).toBeEnabled();
+    expect(f.calls.filter(call => /drop-review|registration-plan/.test(call.path))).toEqual([]);
+    expect(f.errors).toEqual([]);
+});
+
+for (const problem of ['person', 'student', 'duplicate', 'denied']) {
+    test('a changed registration context clears planned sections on refresh — ' + problem, async ({ page }) => {
+        const f = await mock(page);
+        await page.goto('/portal/student/registration/');
+        await page.getByRole('button', { name: 'Add to schedule', exact: true }).first().click();
+        await expect(page.locator('[data-planned-section]')).toHaveCount(1);
+        const record = { id: id(13), section_id: b, section_code: 'Private section', course_code: 'COURSE.2', status: 'W' };
+        await page.route('**/portal/api/registration-context/', route => route.fulfill({
+            status: problem === 'denied' ? 403 : 200, json: {
+                person: { id: problem === 'person' ? id(8) : id(5) },
+                students: [{ id: problem === 'student' ? id(9) : student, primary_program_id: id(6),
+                    enrollments: problem === 'duplicate' ? [record, record] : [record] }],
+            },
+        }));
+        await page.getByRole('button', { name: 'Refresh registered sections', exact: true }).press('Enter');
+        await expect(page.getByRole('alert').filter({ hasText: 'Private registration details' })).toBeFocused();
+        await expect(page.locator('[data-planned-section]')).toHaveCount(0);
+        await expect(page.locator('body')).not.toContainText('Private section');
+        expect(f.errors).toEqual([]);
+    });
+}
+
+function registrations(first, count = 100) {
+    const enrollments = Array.from({ length: count }, (_, i) => ({
+        id: id(first - i), section_id: id(1000 + first - i), section_code: 'SEC.' + (first - i),
+        course_code: 'HISTORY.' + (first - i), status: 'C',
+    }));
+    return { enrollments, next_after: count === 100 ? enrollments.at(-1).id : null };
+}
+
+async function registrationPages(page) {
+    const fixture = await mock(page);
+    await page.route('**/portal/api/registration-context/', route => route.fulfill({ json: {
+        person: { id: id(5) }, students: [{ id: student, primary_program_id: id(6), ...registrations(500) }],
+    } }));
+    return fixture;
+}
+
+test('registered sections page back and forth without losing the schedule', async ({ page }) => {
+    const f = await registrationPages(page);
+    const cursors = [];
+    await page.route('**/portal/api/registered-sections/', route => {
+        const { after } = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        cursors.push(after);
+        return route.fulfill({ json: { person_id: id(5), student_id: student, enrollment_id: null, after,
+            ...(after === id(401) ? registrations(400) : registrations(300, 1)) } });
+    });
+    await page.goto('/portal/student/registration/');
+    const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+    await page.getByRole('button', { name: 'Add to schedule', exact: true }).first().click();
+    const pursuit = page.getByLabel('Program pursuit for this schedule', { exact: true });
+    const chosen = await pursuit.inputValue();
+    const list = page.getByRole('table', { name: 'Your course registrations' });
+    for (const [label, first] of [['Older', 400], ['Older', 300], ['Newer', 400], ['Return to latest', 500]]) {
+        await press(label + ' registered sections');
+        await expect(list).toContainText('HISTORY.' + first);
+        await expect(pursuit).toHaveValue(chosen);
+        await expect(page.locator('[data-planned-section]')).toHaveCount(1);
+    }
+    expect(cursors).toEqual([id(401), id(301), id(401)]);
+    expect(f.errors).toEqual([]);
+});
+
+for (const problem of ['owner', 'cursor', 'student', 'order']) {
+    test('registered sections reject mismatched pages — ' + problem, async ({ page }) => {
+        const f = await registrationPages(page);
+        await page.route('**/portal/api/registered-sections/', route => route.fulfill({ json: {
+            person_id: problem === 'owner' ? id(9) : id(5), student_id: problem === 'student' ? id(7) : student,
+            after: problem === 'cursor' ? id(402) : id(401), enrollment_id: null,
+            ...registrations(problem === 'order' ? 402 : 400, 1),
+        } }));
+        await page.goto('/portal/student/registration/');
+        await page.getByRole('button', { name: 'Older registered sections' }).press('Enter');
+        await expect(page.getByRole('alert').filter({ hasText: 'Private registration details' })).toBeFocused();
+        await expect(page.locator('body')).not.toContainText('HISTORY.');
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const fault of ['retry', 'mismatch', 'late']) {
+    test('lookup by enrollment reference protects the current plan — ' + fault, async ({ page }) => {
+        const f = await mock(page);
+        let resolve, arrive, reads = 0;
+        const pending = new Promise(done => { resolve = done; });
+        const started = new Promise(done => { arrive = done; });
+        await page.route('**/portal/api/registered-sections/', async route => {
+            const { enrollment_id } = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+            if (++reads === 1) {
+                arrive();
+                if (fault === 'retry') return route.abort();
+                if (fault === 'late') await pending;
+            }
+            return route.fulfill({ json: { person_id: id(5), student_id: student, enrollment_id, after: null,
+                ...registrations(fault === 'mismatch' ? 402 : Number(enrollment_id), 1) } });
+        });
+        await page.goto('/portal/student/registration/');
+        await page.getByRole('button', { name: 'Add to schedule', exact: true }).first().click();
+        await page.getByText('Find a registered section by enrollment reference', { exact: true }).click();
+        const field = page.getByLabel('Enrollment reference', { exact: true });
+        await field.fill('bad');
+        await field.press('Enter');
+        await expect(field).toHaveAttribute('aria-invalid', 'true');
+        await field.fill(id(400));
+        await field.press('Enter');
+        await started;
+        if (fault === 'mismatch') {
+            await expect(page.getByRole('alert').filter({ hasText: 'Private registration details' })).toBeFocused();
+            await expect(page.locator('[data-planned-section]')).toHaveCount(0);
+            await expect(page.locator('body')).not.toContainText('HISTORY.');
+        } else {
+            if (fault === 'retry') {
+                await expect(page.getByRole('alert').filter({ hasText: 'Could not update your sections' })).toBeFocused();
+                await field.press('Enter');
+            } else {
+                await page.evaluate(ref => { location.hash = 'enrollment-' + ref; }, id(401));
+            }
+            const list = page.getByRole('table', { name: 'Your course registrations' });
+            const chosen = fault === 'late' ? 'HISTORY.401' : 'HISTORY.400';
+            await expect(list.getByText(chosen, { exact: true })).toBeFocused();
+            if (fault === 'late') {
+                const finished = page.waitForResponse('**/portal/api/registered-sections/');
+                resolve();
+                await finished;
+                await page.evaluate(() => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done))));
+                await expect(list).not.toContainText('HISTORY.400');
+            }
+            await expect(list).toContainText(chosen);
+            await expect(page.locator('[data-planned-section]')).toHaveCount(1);
+        }
+        expect(f.errors).toEqual([]);
+    });
+}

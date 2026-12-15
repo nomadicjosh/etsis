@@ -8,6 +8,7 @@ use Application\Http\FormInput;
 use Domain\Portal\Repository\CampusRepository;
 use Domain\ServiceFee\Service\ServiceFeeCheckout;
 use Domain\ServiceFee\Service\ServiceFeeService;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
@@ -46,30 +47,50 @@ final readonly class SisServiceFeeController
         ServerRequest $request,
         string $person,
     ): ResponseInterface {
+        $input = FormInput::from($request);
         return new JsonResponse(
             $this->fees->page(
                 new EntityId($person),
                 "staff",
-                FormInput::from($request)->optionalId("after"),
+                $input->optionalId('after'),
+                fee: $input->optionalId('fee_id'),
             ),
         );
     }
     public function ownerPage(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse(
-            $this->fees->page(
-                $this->person(),
-                "owner",
-                FormInput::from($request)->optionalId("after"),
-            ),
-        );
+        $input = FormInput::from($request);
+        $person = $this->person();
+        if ($input->id('person_id')->value !== $person->value) {
+            throw new AccessDeniedException();
+        }
+        return new JsonResponse($this->fees->page(
+            $person,
+            'owner',
+            $input->optionalId('after'),
+            $input->text('purpose', 20),
+            $input->optionalId('fee_id'),
+        ));
     }
+
     public function prepare(
         ServerRequest $request,
         string $person,
     ): ResponseInterface {
         return $this->assess($request, new EntityId($person), "staff");
     }
+
+    public function applicationClearance(ServerRequest $request, string $person): ResponseInterface
+    {
+        $input = FormInput::from($request);
+        return new JsonResponse($this->fees->applicationClearance(
+            new EntityId($person),
+            $input->id('fee_id'),
+            $input->id('program_id'),
+            $input->id('term_id'),
+        ));
+    }
+
     public function ownerPrepare(ServerRequest $request): ResponseInterface
     {
         return $this->assess($request, $this->person(), "owner");
@@ -84,9 +105,11 @@ final readonly class SisServiceFeeController
     }
     public function checkout(ServerRequest $request, string $fee): ResponseInterface
     {
+        $input = FormInput::from($request);
         return new JsonResponse($this->checkout->checkout(
             new EntityId($fee),
-            FormInput::from($request)->optionalText('collection', 8)
+            $input->optionalText('collection', 8),
+            $input->optionalInteger('policy_revision'),
         ));
     }
     public function history(
@@ -119,9 +142,35 @@ final readonly class SisServiceFeeController
         ServerRequest $request,
         string $fee,
     ): ResponseInterface {
+        return $this->decision($request, $fee, $this->fees->confirm(...));
+    }
+
+    public function findPersonReceipt(ServerRequest $request, string $person): ResponseInterface
+    {
+        return new JsonResponse($this->fees->findPersonReceipt(
+            new EntityId($person),
+            FormInput::from($request)->id('operation_id'),
+        ));
+    }
+
+    public function findReceipt(ServerRequest $request, string $fee): ResponseInterface
+    {
+        return new JsonResponse($this->fees->findReceipt(
+            new EntityId($fee),
+            FormInput::from($request)->id('operation_id'),
+        ));
+    }
+
+    public function receipt(ServerRequest $request, string $fee): ResponseInterface
+    {
+        return $this->decision($request, $fee, $this->fees->receipt(...));
+    }
+
+    private function decision(ServerRequest $request, string $fee, callable $handle): ResponseInterface
+    {
         $i = FormInput::from($request);
         return new JsonResponse(
-            $this->fees->confirm(
+            $handle(
                 new EntityId($fee),
                 $i->id("operation_id"),
                 $i->text("action", 12),
@@ -139,6 +188,9 @@ final readonly class SisServiceFeeController
     ): ResponseInterface {
         $i = FormInput::from($request);
         $purpose = $i->text("purpose", 16);
+        if ($channel === 'owner' && $purpose === 'application' && $i->id('person_id')->value !== $person->value) {
+            throw new AccessDeniedException();
+        }
         $target =
         $purpose === "application"
         ? [
@@ -161,6 +213,7 @@ final readonly class SisServiceFeeController
                 new EntityId($fee),
                 $channel,
                 $i->optionalInteger("before") ?? 201,
+                $i->optionalInteger("payment_version"),
             ),
         );
     }

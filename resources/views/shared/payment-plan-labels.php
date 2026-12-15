@@ -5,6 +5,20 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Payment plan reference'),
+    'receipt_title' => trans('Payment plan receipt'),
+    'receipt_help' => trans('Save this reference to check the receipt later from Payment plan on the term bill.'),
+    'receipt_check' => trans('Check saved payment plan receipt'),
+    'receipt_find' => trans('Find payment plan receipt'),
+    'receipt_reading' => trans('Checking the payment plan reference…'),
+    'receipt_missing' => trans('The payment plan receipt could not be confirmed. Check the reference or try again.'),
+    'receipt_submitted' => trans('Request submission confirmed'),
+    'receipt_declined' => trans('Request decline confirmed'),
+    'receipt_active' => trans('Arrangement recorded'),
+    'receipt_cancelled' => trans('Cancellation recorded'),
+    'receipt_history' => trans('This receipt shows the original action. Return to Payment plan for current details.'),
+    'receipt_back' => trans('Back to payment plan'),
+
     'refresh' => trans('Refresh payment plan details'),
     'retry_read' => trans('Retry payment plan details'),
     'unavailable' => trans('Payment plan details could not be read. Keep your draft and retry.'),
@@ -39,8 +53,17 @@ return [
     "pay_help" => trans(
         "To pay an installment, return to Student accounts and enter its outstanding amount through Pay bill.",
     ),
+    "cancelled_help" => trans(
+        "This installment schedule has ended. Review the term bill and use Pay bill in Student accounts for any"
+        . " outstanding balance."
+    ),
+    "no_installments_help" => trans(
+        "To make a payment on an outstanding balance, use Pay bill in Student accounts."
+    ),
+    "back_bill" => trans("Back to term bill"),
     "back" => trans("Back"),
     "more" => trans("Next page"),
+    "previous_page" => trans("Previous page"),
     "review" => trans("Review payment plan decision"),
     "confirm" => trans("Confirm payment plan decision"),
     "review_title" => trans("Review before confirming"),
@@ -76,6 +99,7 @@ return [
     "load" => trans("Load current eligible charges"),
     "loading" => trans("Loading the current arrangement…"),
     "scheduled" => trans("Accepted scheduled amount"),
+    "cancelled_scheduled" => trans("Scheduled amount before cancellation"),
     "remaining" => trans("Current outstanding eligible balance"),
     "covered" => trans("Covered by account activity"),
     "outstanding" => trans("Outstanding"),
@@ -94,6 +118,7 @@ return [
     "open_invoice" => trans("Open original invoice"),
     "back_plan" => trans("Back to payment plan"),
     "invoice_sources" => trans("Charges included in the payment plan"),
+    "cancelled_invoice_sources" => trans("Charges in the cancelled plan"),
     "invoice_source_help" => trans(
         "These are amounts included in the plan. The original invoice may show different amounts and due dates.",
     ),

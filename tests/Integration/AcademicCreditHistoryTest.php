@@ -11,6 +11,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlAcademicCreditRepository;
@@ -145,6 +146,63 @@ final class AcademicCreditHistoryTest extends TestCase
         self::assertSame($events, $f->sql->rows("sis_history_events"));
         self::assertSame($receipts, $f->sql->rows("sis_history_operations"));
         self::assertSame(3, $this->replay($f, $id)->playhead());
+    }
+
+    public function testFinalGradeLookupKeepsTheOriginalDecisionAndChecksCurrentActorAndDuties(): void
+    {
+        foreach ([false, true] as $legacy) {
+            [$f, $student, $section, $enrollment, $credit, $a, $b] = $this->setupCredit($legacy);
+            $ledger = $f->academicCredits();
+            $first = $ledger->review($student, $section, $enrollment, $a, 0);
+            $ledger->commit($student, $section, $first['review_token']);
+            $later = $ledger->review(
+                $student,
+                $section,
+                $enrollment,
+                $b,
+                1,
+                reason: 'Fictional private credit correction',
+                attemptedMilli: 1500,
+            );
+            $ledger->commit($student, $section, $later['review_token']);
+            $before = $f->sql->rows('sis_history_events');
+            $notifications = $f->sql->rows('sis_academic_updates');
+            $read = fn(string $key): array => $ledger->finalGradeReceipt(
+                $student,
+                $section,
+                $enrollment,
+                new EntityId($key),
+            );
+            $original = $read($first['operation_id']);
+            self::assertSame($first['grade']['code'], $original['grade_code']);
+            self::assertSame('posted', $original['action']);
+            self::assertSame($credit->value, $original['credit_id']);
+            self::assertNull($original['credit_unit_correction']);
+            $corrected = $read($later['operation_id']);
+            self::assertSame('corrected', $corrected['action']);
+            self::assertSame(1500, $corrected['credit_unit_correction']['attempted_milli']);
+            self::assertSame($later['grade']['code'], $corrected['grade_code']);
+            self::assertArrayNotHasKey('reason', $corrected);
+            self::assertArrayNotHasKey('actor_id', $corrected);
+            self::assertSame($before, $f->sql->rows('sis_history_events'));
+            self::assertSame($notifications, $f->sql->rows('sis_academic_updates'));
+            $actor = $f->access->actor;
+            $f->access->actor = $f->user();
+            try {
+                $read($first['operation_id']);
+                self::fail('Another actor read the grade receipt.');
+            } catch (RecordNotFoundException) {
+                $f->access->actor = $actor;
+            }
+            $f->access->staff = false;
+            $f->access->grants = ['sis:gradebook:amend', 'sis:student:read'];
+            try {
+                $read($later['operation_id']);
+                self::fail('Lost unit correction authority was ignored.');
+            } catch (AccessDeniedException) {
+                self::assertSame($original, $read($first['operation_id']));
+            }
+        }
     }
 
     public function testExpiredGradeReviewsRollBackObservedAndTrackedFactsAndCanBeReviewedAgain(): void
@@ -569,16 +627,22 @@ final class AcademicCreditHistoryTest extends TestCase
             $f->comparisonPolicies(),
         );
         $f->access->staff = false;
-        self::assertCount(1, $book->gradeHistory($student, $section)["items"]);
+        try {
+            $book->gradeHistory($student, $section, EntityId::generate());
+            self::fail("History followed a different registration.");
+        } catch (ConcurrentModificationException) {
+            self::assertTrue(true);
+        }
+        self::assertCount(1, $book->gradeHistory($student, $section, $enrollment)["items"]);
         $f->access->actor = $f->user();
         try {
-            $book->gradeHistory($student, $section);
+            $book->gradeHistory($student, $section, $enrollment);
             self::fail("Unrelated user read academic history.");
         } catch (AccessDeniedException) {
             self::assertTrue(true);
         }
         $f->access->grants = ["sis:student:read"];
-        self::assertCount(1, $book->gradeHistory($student, $section)["items"]);
+        self::assertCount(1, $book->gradeHistory($student, $section, $enrollment)["items"]);
     }
     public function testCorrectionPermissionIsProtectedIndependentAndMigrationRetryPreservesHistory(): void
     {

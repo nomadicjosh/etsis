@@ -35,6 +35,7 @@ final readonly class ApplicationRevisionService
         private AdmissionsRepository $applications,
         private ApplicationFormRepository $forms,
         private ApplicationRevisionRepository $revisions,
+        private \Domain\Person\Repository\PersonAccountRepository $people,
         private AdmissionPolicyRepository $policy,
         private AdmissionWithdrawalRepository $withdrawals,
         private AdmissionUpdatesRepository $updates,
@@ -55,8 +56,12 @@ final readonly class ApplicationRevisionService
         bool $mine,
         ?EntityId $revision = null,
         bool $original = false,
+        ?EntityId $expectedOwner = null,
     ): array {
         $route = $this->applications->application($id);
+        if ($expectedOwner !== null && $route->personId->value !== $expectedOwner->value) {
+            throw new AccessDeniedException();
+        }
         $actor = $this->actor($route, $mine, false);
         return $this->transactions->run(function () use (
             $route,
@@ -82,6 +87,7 @@ final readonly class ApplicationRevisionService
                 $pending !== null &&
                 (!$mine || $pending["owner_user_id"] === $owner);
             $result = $material + [
+                'application_id' => $a->id->value,
                 "application_status" => $a->status->value,
                 "request" => $visible
                     ? [
@@ -100,6 +106,9 @@ final readonly class ApplicationRevisionService
                 "revision_limit_reached" => count($state['revisions']) >= 20,
                 "policy" => $this->policy->answers(),
             ];
+            if (!$mine) {
+                $this->audit->record($actor, 'admissions.answers_reviewed', $a->id);
+            }
             $this->sameActor($a, $actor, $mine, false);
             return $result;
         });
@@ -152,12 +161,79 @@ final readonly class ApplicationRevisionService
                     $pending["instructions"] ?? ($intent["instructions"] ?? ""),
                 "answers" => $intent["answers"] ?? null,
                 "reason" => $intent["reason"] ?? "",
+                'reference' => $id . '.' . $p['operation'],
                 "review_token" => $this->cipher->seal(
                     json_encode(
                         $p,
                         JSON_THROW_ON_ERROR | JSON_UNESCAPED_UNICODE,
                     ),
                 ),
+            ];
+        });
+    }
+
+    public function findReceipt(EntityId $id, string $reference, bool $mine): ?array
+    {
+        $route = $this->applications->application($id);
+        $actor = $this->actor($route, $mine, true);
+        $parts = explode('.', strtoupper(trim($reference)));
+        if (count($parts) !== 2) {
+            $this->invalid('Enter the full answer change reference.');
+        }
+        $revision = new EntityId($parts[0]);
+        $operation = new EntityId($parts[1]);
+        return $this->transactions->run(function () use ($route, $actor, $mine, $revision, $operation): ?array {
+            $a = $this->lock($route, $actor, $mine, true);
+            $row = $this->revisions->find($revision);
+            if ($row === null || $row['application_id'] !== $a->id->value) {
+                return null;
+            }
+            if (!$mine && ($row['request_receipt']['operation'] ?? null) === $operation->value) {
+                if ($row['requested_by'] !== $actor->value || $row['request_receipt']['actor'] !== $actor->value) {
+                    return null;
+                }
+                $status = 'requested';
+                $at = $row['requested_at'];
+            } elseif (!$mine && ($row['cancellation']['operation'] ?? null) === $operation->value) {
+                if ($row['cancellation']['actor'] !== $actor->value) {
+                    return null;
+                }
+                $status = 'cancelled';
+                $at = $row['cancellation']['at'];
+            } elseif (
+                $row['status'] === 'submitted' && $row['artifact']['submitted_by'] === $actor->value
+                && $row['artifact']['channel'] === ($mine ? 'owner' : 'admissions_staff')
+                && (!$mine || $row['artifact']['owner_user_id'] === $actor->value)
+            ) {
+                $accepted = $this->ledger->answerReceipt($a, $revision, $operation, $actor);
+                if ($accepted === null) {
+                    return null;
+                }
+                $status = 'submitted';
+                $at = $accepted['submitted_at'];
+            } else {
+                return null;
+            }
+            if ($status !== 'submitted') {
+                $receipt = $status === 'requested' ? $row['request_receipt'] : $row['cancellation'];
+                $result = $receipt['result'] ?? null;
+                if (
+                    ($result['application_id'] ?? null) !== $a->id->value
+                    || ($result['revision_id'] ?? null) !== $revision->value
+                    || ($result['status'] ?? null) !== $status
+                    || ($result['action'] ?? null) !== ($status === 'requested' ? 'request' : 'cancel')
+                    || !is_string($at)
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $this->ledger->verify($a);
+            }
+            $this->sameActor($a, $actor, $mine, true);
+            return [
+                'application_id' => $a->id->value,
+                'reference' => $revision->value . '.' . $operation->value,
+                'status' => $status,
+                'at' => $at,
             ];
         });
     }
@@ -500,6 +576,7 @@ final readonly class ApplicationRevisionService
                 throw new CorruptHistoryException();
             }
             return [
+                'submission_id' => $row['id'],
                 "form" => $this->forms->get(new EntityId($row["form_id"])),
                 "answers" => $answers,
                 "revision_id" => null,
@@ -555,6 +632,7 @@ final readonly class ApplicationRevisionService
             $answers = $this->context->verifyRevision($a, $selected)["answers"];
         }
         return [
+            'submission_id' => $birth['source']['submission']['id'],
             "form" => $form,
             "answers" => $answers,
             "revision_id" => $selected["id"] ?? null,
@@ -596,10 +674,12 @@ final readonly class ApplicationRevisionService
     ): EntityId {
         if ($mine) {
             $actor = $this->access->authenticatedUserId();
-            if (
-                $this->applications->person($a->personId)->ownerUserId
-                    ?->value !== $actor->value
-            ) {
+            try {
+                $linked = $this->people->findByUser($actor);
+            } catch (\DomainException) {
+                throw new AccessDeniedException();
+            }
+            if ($linked?->id->value !== $a->personId->value || $linked->ownerUserId?->value !== $actor->value) {
                 throw new AccessDeniedException(
                     "This application belongs to another account.",
                 );

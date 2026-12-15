@@ -183,6 +183,43 @@ final readonly class AgreementLedger
             'source_hash' => LedgerSchema::hash($definition)], $expected);
     }
 
+    public function recordedDecision(
+        EntityId $operation,
+        EntityId $actor,
+        bool $template,
+        ?string $expected = null,
+    ): ?array {
+        $events = $this->evidence->operationEvents($operation);
+        $stored = $events[0] ?? null;
+        $class = $template ? AgreementTemplateWasRecorded::class : StudentAgreementWasRecorded::class;
+        if (
+            $stored === null || count($events) !== 1 || !$stored->event instanceof $class
+            || $stored->context->actor?->value !== $actor->value
+        ) {
+            return null;
+        }
+        $p = $stored->event->payload();
+        AgreementSchema::event($p, $template);
+        if (
+            $stored->operation?->value !== $operation->value || $p['operation_id'] !== $operation->value
+            || $stored->context->correlation?->value !== $operation->value || $stored->context->origin !== 'command'
+            || $p['intent'] !== LedgerSchema::hash([$p['action'], $p['definition'], $stored->context->reason])
+        ) {
+            throw new CorruptHistoryException();
+        }
+        if ($expected !== null && !hash_equals($p['request_hash'], $expected)) {
+            return null;
+        }
+        return [
+            'id' => (string) $stored->event->aggregateId(),
+            'version' => $stored->event->playhead(),
+            'action' => $p['action'],
+            'operation_id' => $operation->value,
+            'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+            'definition' => $p['definition'],
+        ];
+    }
+
     public function receipt(bool $template, EntityId $id, EntityId $operation, EntityId $actor, string $hash): ?array
     {
         $events = $this->evidence->operationEvents($operation);

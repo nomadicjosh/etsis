@@ -36,11 +36,12 @@ final readonly class ServiceFeePosting
                 }
                 return $d;
             }
-            $book = $this->control->book($d['policy']['currency']);
-            $map = $book['definition']['service_fees'] ?? null;
-            $d['accounting'] = $map === null ? null : [
-                'configuration_event_id' => $book['event_id'], 'definition' => $map,
-            ];
+            $d['accounting'] = $this->accounting($d['policy']['currency']);
+        } elseif ($action === 'reassess' && !array_key_exists('accounting', $d)) {
+            $assessment = $root->state();
+            $d['accounting'] = $assessment['payments'] === []
+            ? $this->accounting($d['policy']['currency'])
+            : ($assessment['assessment']['accounting'] ?? null);
         } elseif ($action === 'payment' && ($root->state()['assessment']['accounting'] ?? null) !== null) {
             $s = $root->state();
             $asset = $d['channel'] === 'provider'
@@ -52,6 +53,14 @@ final readonly class ServiceFeePosting
             $d['asset'] = array_intersect_key($asset, array_flip(['id', 'code', 'title']));
         }
         return $d;
+    }
+
+    private function accounting(string $currency): ?array
+    {
+        $book = $this->control->book($currency);
+        $map = $book['definition']['service_fees'] ?? null;
+
+        return $map === null ? null : ['configuration_event_id' => $book['event_id'], 'definition' => $map];
     }
 
     public function advance(array $before, ServiceFee $root, StoredEvent $stored, EventContext $context): void

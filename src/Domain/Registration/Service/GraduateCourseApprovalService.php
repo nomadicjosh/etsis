@@ -15,6 +15,7 @@ use Domain\Registration\Repository\GraduateApprovalState;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Registration\ValueObject\GraduateCourseScope;
 use Domain\Registration\ValueObject\GraduateRegistrationRules;
+use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
@@ -77,6 +78,51 @@ final readonly class GraduateCourseApprovalService
                 "can_registrar" => $this->can($student, $selection->id, "registrar_override"),
                 "advisor_recorded" => $current["advisor"] !== null,
                 "registrar_recorded" => $current["registrar"] !== null,
+            ];
+        });
+    }
+
+    public function receipt(
+        EntityId $student,
+        EntityId $section,
+        EntityId $pursuit,
+        EntityId $operation,
+    ): ?array {
+        $actor = $this->authorizeRead($student, $pursuit);
+        return $this->transactions->run(function () use ($student, $section, $pursuit, $operation, $actor): ?array {
+            $this->lock($student, $section);
+            $this->roles->lock();
+            $this->pursuits->activeSelection($student, $pursuit);
+            if (
+                !$this->can($student, $pursuit, 'advisor_approve')
+                && !$this->can($student, $pursuit, 'registrar_override')
+            ) {
+                throw new AccessDeniedException();
+            }
+            $record = $this->ledger->read($pursuit, self::budget())->record($operation);
+            if (
+                $record === null || $record['actor_id'] !== $actor->value
+                || $record['scope']['student_id'] !== $student->value
+                || $record['scope']['section_id'] !== $section->value
+                || $record['scope']['pursuit_id'] !== $pursuit->value
+            ) {
+                return null;
+            }
+            $this->authorize($student, $pursuit, $record['action'], $actor);
+            if ($this->history->verifyOperation($operation) !== 1) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'registration.graduate_receipt_read', $student);
+            $this->authorize($student, $pursuit, $record['action'], $actor);
+            return [
+                'status' => 'recorded',
+                'operation_id' => $operation->value,
+                'student_id' => $student->value,
+                'section_id' => $section->value,
+                'pursuit_id' => $pursuit->value,
+                'version' => $record['position'],
+                'action' => $record['action'],
+                'effective_at' => $record['effective_at'],
             ];
         });
     }

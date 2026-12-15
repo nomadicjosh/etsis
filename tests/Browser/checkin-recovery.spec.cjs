@@ -143,3 +143,36 @@ test('a mismatched check-in receipt cannot confirm or restore private follow-up'
     expect(await calls(page, 'write')).toHaveLength(1);
     expect(f.errors).toEqual([]);
 });
+
+for (const field of ['foreignStudent', 'foreignPursuit']) {
+    test('check-in list refuses a different context before displaying private details ' + field, async ({ page }) => {
+        const f = await fixture(page, 'respond', true, true);
+        await page.evaluate(key => { window.checkinState[key] = true; }, field);
+        await button(page, 'Refresh check-ins').click();
+        await expect(region(page).getByRole('alert')).toContainText('details have been cleared');
+        await expect(region(page).getByRole('textbox')).toHaveCount(0);
+        expect(await calls(page, 'write')).toEqual([]);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const [field, value] of [['id', 'other'], ['version', 2], ['status', 'closed']]) {
+    test('student response with an unexpected ' + field + ' keeps the original check-in guarded', async ({ page }) => {
+        const f = await fixture(page, 'respond', true);
+        await page.evaluate(([key, replacement]) => {
+            checkinState.replyOverride = { [key]: replacement };
+        }, [field, value]);
+        await button(page, 'Send response').press('Enter');
+        const retry = button(page, 'Retry original request');
+        await expect(retry).toBeEnabled();
+        await expect(button(page, 'Refresh check-ins')).toBeDisabled();
+        await page.evaluate(() => { delete checkinState.replyOverride; });
+        await retry.press('Enter');
+        await expect(retry).toBeHidden();
+        const writes = await calls(page, 'write');
+        expect(writes).toHaveLength(2);
+        expect(writes[1].body).toEqual(writes[0].body);
+        expect(await page.evaluate(() => Object.keys(checkinState.receipts))).toHaveLength(1);
+        expect(f.errors).toEqual([]);
+    });
+}

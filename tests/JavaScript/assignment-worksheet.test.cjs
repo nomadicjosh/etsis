@@ -83,7 +83,7 @@ test("unsaved navigation is guarded, and discard restores both the mark and excu
     await f.click("Back to section");
     assert.equal(f.backs(), 1);
 });
-for (const status of [409, 403, undefined]) {
+for (const status of [409, undefined]) {
     test(`a ${status || "transport"} failure stops later rows and requires refresh without resending saved work`, async () => {
         const f = await fixture([student("one"), student("two"), student("three")]);
         for (const id of ["one", "two", "three"]) f.change(`worksheet-${id}-mark`, "10");
@@ -167,3 +167,17 @@ test("closing a worksheet during a save stops further score requests", async () 
     assert.equal(f.writes.length, 1);
     assert.equal(f.module.canLeave(), true);
 });
+
+for (const status of [401, 403, 404]) {
+    test(`assignment save clears the worksheet on ${status} and stops at the denied row`, async () => {
+        const f = await fixture([student("one"), student("two"), student("three")]);
+        for (const id of ["one", "two", "three"]) f.change(`worksheet-${id}-mark`, "10");
+        f.fail(2, status);
+        await f.submit();
+        assert.equal(f.writes.length, 2);
+        assert.match(f.body().textContent, /cleared.*1 of 3/);
+        assert.doesNotMatch(f.body().textContent, /Fictional|TEST-|Private fixture/);
+        assert.equal(f.control("Save changes"), undefined);
+        assert.equal(f.module.canLeave(), true);
+    });
+}

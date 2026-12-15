@@ -26,11 +26,18 @@ final readonly class AdvisingAppointmentExport
     ) {
     }
 
-    public function prepare(?string $date = null, string $view = 'week', bool $includeCancelled = false): string
-    {
+    public function prepare(
+        string $revision,
+        ?string $date = null,
+        string $view = 'week',
+        bool $includeCancelled = false,
+    ): string {
         $owner = $this->access->authenticatedUserId();
-        return $this->transactions->run(function () use ($owner, $date, $view, $includeCancelled): string {
+        return $this->transactions->run(function () use ($revision, $owner, $date, $view, $includeCancelled): string {
             $snapshot = $this->appointments->calendarExport($date, $view, $includeCancelled);
+            if (!hash_equals($snapshot['revision'], $revision)) {
+                throw new ConcurrentModificationException(trans('Appointments changed. Refresh the calendar.'));
+            }
             $body = $this->calendar->render($owner, $snapshot);
             $this->audit->record($owner, 'advising.appointment_calendar_prepared', $owner);
             if ($owner->value !== $this->access->authenticatedUserId()->value) {

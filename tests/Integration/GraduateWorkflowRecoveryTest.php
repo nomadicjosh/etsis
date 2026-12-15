@@ -190,8 +190,18 @@ final class GraduateWorkflowRecoveryTest extends TestCase
         $before = $this->recovery->facts();
         self::assertSame($receipt, $this->commands->publish($command));
         self::assertSame($before, $this->recovery->facts());
+        $saved = $policies->receipt(new EntityId($receipt['publication_id']));
+        self::assertSame($receipt['version'], $saved['version']);
+        self::assertSame(3000, $saved['rules']['minimum_graduate_grade_milli']);
+        self::assertArrayNotHasKey('actor_id', $saved);
+        self::assertArrayNotHasKey('intent', $saved);
+        self::assertNull($policies->receipt(EntityId::generate()));
+        self::assertSame($before, $this->recovery->facts());
         self::assertSame(4000, $policies->view()['rules']['minimum_graduate_grade_milli']);
         self::assertSame('verified', $s->graduateVerifier()->policy()->status);
+        $s->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$receipt['publication_id']]);
+        $this->expectException(\Domain\Shared\EventSourcing\CorruptHistoryException::class);
+        $policies->receipt(new EntityId($receipt['publication_id']));
     }
 
     public static function approvalActions(): array

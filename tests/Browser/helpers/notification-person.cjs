@@ -24,8 +24,8 @@ module.exports = async function notificationPerson(page, options = {}) {
         else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, ownerUserId: { value: user },
             givenName: 'Fictional', familyName: 'Person', institutionalId: { value: 'S-FICTIONAL' } },
         students: [], employees: [], accounts: [], applications: [] };
-        else if (path === '/portal/api/me/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL' },
-            contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], programs: [], applications: [], holds: [], accounts: [], transcript: [], registrations: [], transcript_requests: [] };
+        else if (['/portal/api/me/', '/portal/api/profile-context/', '/portal/api/transcript-context/'].includes(path)) result = { person: { id: person, given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL' },
+            contact: { preferred_name: '', phone: '', address: '', version: 0 }, students: [], programs: [], applications: [], holds: [], accounts: [], transcript: [], registrations: [], transcript_requests: [], request_id: '01K00000000000000000000012' };
         else if (path.endsWith('/notification-preferences/sms/')) {
             if (data) {
                 smsPosts.push({ path, data, csrf: req.headers()['x-csrf-token'] });

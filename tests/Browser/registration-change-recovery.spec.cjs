@@ -38,7 +38,7 @@ async function fixture(page, kind, owner, options = {}) {
             choices++;
             if (options.choiceGate && data.search === 'old') { await options.choiceGate.pending; return fail(403); }
             if (options.pageFail && data.after && choices === 2) return fail(409);
-            result = { from_code: registered.section_code, grace_ends_on: '2026-08-15', next_after: data.after ? null : id(10),
+            result = { from_enrollment_id: enrollment, from_code: registered.section_code, grace_ends_on: '2026-08-15', next_after: data.after ? null : id(10),
                 items: [{ id: data.after ? id(6) : to, code: data.after ? 'MATH.101.C' : 'MATH.101.B', capacity: 20, fee_minor: 1500, currency: 'USD',
                     student_selectable_credits: true, credits_milli: 3000, credit_policy: { minimum_milli: 1000, maximum_milli: 6000, increment_milli: 500 } }] };
             if (options.long) result.next_after = id(100 + choices);
@@ -59,7 +59,7 @@ async function fixture(page, kind, owner, options = {}) {
             if (options.receiptDeny) return fail(options.receiptDeny);
             result = saved.get(path.split('/').at(-2));
             if (!result) return fail(404);
-        } else if (path === '/portal/api/me/') {
+        } else if (['/portal/api/student-links/', '/portal/api/registration-context/'].includes(path)) {
             checks++;
             if (options.accessDenied && checks > 1) return fail(404);
             result = { person: { id: id(5), given_name: 'Alex', family_name: 'Example' },
@@ -121,6 +121,10 @@ for (const kind of ['drop', 'change']) for (const owner of [false, true]) {
         const f = await fixture(page, kind, owner, source === 'review' ? { reviewFail: 403 } : source === 'commit' ? { refusal: 403 } : { badReview: true });
         await f.openReview(); if (source === 'commit') await f.confirm.click();
         await expect(denied(page)).toBeVisible(); await expect(page.locator(owner ? '#campus-dialog-body' : '#drawer-body')).not.toContainText('Alex Example'); await expect(f.confirm).toHaveCount(0);
+        if (!owner) {
+            await expect(page.locator('#drawer-title')).toHaveText('Registration record unavailable');
+            await expect(page.locator('#drawer-body .record-task-navigation')).toHaveCount(0);
+        }
         expect(f.commands()).toHaveLength(source === 'commit' ? 1 : 0); expect(f.errors).toEqual([]);
     });
 }

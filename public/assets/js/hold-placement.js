@@ -147,6 +147,10 @@ window.createHoldPlacement = function (ui) {
                     sent = { operation_id: operation, person_id: person, office_id: draft.office_id, code: trim(draft.code), severity: Number(draft.severity),
                         starts_on: draft.starts_on, ends_on: draft.ends_on || null, blocks_staff: draft.blocks_staff, note: draft.note }; return sent; },
                 submit: command => request('/sis/restrictions/', 'POST', command),
+                checkReceipt: command => request('/sis/restrictions/placement/receipt/', 'POST', command),
+                checkLabel: T('Check recorded placement'),
+                checkingLabel: T('Checking the original hold placement…'),
+                checkFailed: T('The placement could not be verified. Check again or retry the original request.'),
                 validReceipt: (value, command) => value && value.id === command.operation_id,
                 done: () => { acknowledgement = structuredClone(sent); draft = null; controls = null; return readAccepted(); },
             });

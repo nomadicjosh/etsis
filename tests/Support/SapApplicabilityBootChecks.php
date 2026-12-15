@@ -24,6 +24,7 @@ if ($cohorts['items'][0]['code'] !== $applicabilityCohort['code']) {
 }
 $loads = $decode($read('load-choices/', $context));
 if (
+    ($loads['scope'] ?? null) !== $context ||
     $loads['items'][0]['id'] !== $applicabilityLoad->value ||
     str_contains(json_encode($loads, JSON_THROW_ON_ERROR), 'sources')
 ) {

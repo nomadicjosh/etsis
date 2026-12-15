@@ -22,6 +22,7 @@ use Domain\AcademicRecord\ValueObject\RegisteredCreditCorrection;
 use Domain\AcademicRecord\ValueObject\GradeSnapshot;
 use Domain\AcademicRecord\ValueObject\WithdrawnCreditQuantities;
 use Domain\Gradebook\ValueObject\CourseworkGradeEvidence;
+use Domain\Gradebook\ValueObject\CourseworkGradePolicy;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 
 final class AcademicCredit extends EventSourcedAggregate
@@ -35,6 +36,7 @@ final class AcademicCredit extends EventSourcedAggregate
     private ?string $latestCeuDecision = null;
     /** @var array<string,mixed>|null */
     private ?array $grade = null;
+    private ?CourseworkGradeEvidence $gradeCalculation = null;
     /** @var list<array<string,mixed>> */
     private array $policies = [];
     private ?string $section = null;
@@ -135,6 +137,7 @@ final class AcademicCredit extends EventSourcedAggregate
         $this->registrationTermId = $p["credit"]["term_id"];
         $this->originalCourseVersion = $p["credit"]["course_version_id"];
         $this->registrationCourseId = $p["credit"]["course_id"];
+        $this->gradeCalculation = null;
         $this->grade = $p["grade"];
         $this->section = $p["section_id"];
         $this->policies = $p["policies"];
@@ -181,10 +184,34 @@ final class AcademicCredit extends EventSourcedAggregate
         }
         $units = $this->unitCorrection($event->metaParam("credit_unit_correction", null));
         $this->decideGrade($p["grade"], $p["decision_id"], $units);
+        $this->gradeCalculation = $evidence ?? null;
     }
+
+    /** @return array<string,mixed>|null */
+    public function currentCoursework(): ?array
+    {
+        if ($this->gradeCalculation === null) {
+            return null;
+        }
+        $this->gradeCalculation->verifyCalculation();
+        $summary = $this->gradeCalculation->summary();
+        $policy = $summary['grade_policy'] ?? CourseworkGradePolicy::DEFAULT;
+
+        return [
+            'rounding' => $policy['rounding'],
+            'decimal_places' => $policy['decimal_places'],
+            'cap_at_hundred' => $policy['cap_at_hundred'],
+            'mode' => $summary['mode'],
+            'assignment_count' => $summary['assignment_count'],
+            'score_display' => $summary['score_display'],
+            'grading_display' => $summary['grading_display'] ?? $summary['score_display'],
+        ];
+    }
+
     private function decideGrade(array $grade, string $decision, ?CreditUnitCorrection $units = null): void
     {
         $this->recordedAwardedUnitCorrection = $this->recordedAwardedUnitCorrection || $units !== null;
+        $this->gradeCalculation = null;
         $this->grade = $grade;
         $this->credit["grade_id"] = $grade["id"];
         $this->credit = array_replace(
@@ -586,6 +613,7 @@ final class AcademicCredit extends EventSourcedAggregate
         $this->credit["grade_points_milli"] = $o["counts_gpa"]
         ? intdiv($this->credit["attempted_milli"] * $o["points_milli"], 1000)
         : 0;
+        $this->gradeCalculation = null;
         $this->grade = $p["grade"];
         ++$this->credit["version"];
         new CreditSnapshot($this->credit);
@@ -616,6 +644,7 @@ final class AcademicCredit extends EventSourcedAggregate
         }
         $version = $this->credit["version"] + 1;
         $this->credit = array_replace($this->withdrawalBase, ["version" => $version]);
+        $this->gradeCalculation = null;
         $this->grade = null;
         $this->decision = $p["decision_id"];
         $this->withdrawalBase = null;
@@ -649,6 +678,11 @@ final class AcademicCredit extends EventSourcedAggregate
             "registered_milli" => $this->registeredCredits["attempted_milli"],
             "correction_count" => count($this->registeredCreditCorrections),
         ])->facts;
+    }
+
+    public function withdrawalDecision(): ?string
+    {
+        return $this->withdrawalDecision;
     }
 
     public function reinstatementCeus(): ?array

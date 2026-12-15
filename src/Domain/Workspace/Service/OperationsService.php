@@ -87,6 +87,18 @@ final readonly class OperationsService
         if ($this->access->requirePermission("admin:dashboard")->value !== $actor->value) {
             throw new \Domain\Shared\Exception\AccessDeniedException("The workspace account changed.");
         }
+        if (
+            $context === 'enrollments' &&
+            $this->access->requirePermission('sis:registration:manage')->value !== $actor->value
+        ) {
+            throw new \Domain\Shared\Exception\AccessDeniedException('Registration access changed.');
+        }
+        if ($context === "assignments") {
+            $owner = $this->registration->section($id)->facultyUserId;
+            if ($this->access->requireOwnerOrPermission($owner, "sis:gradebook:manage")->value !== $actor->value) {
+                throw new \Domain\Shared\Exception\AccessDeniedException("Teaching access changed.");
+            }
+        }
         if ($context === "roster") {
             $current = $this->registration->section($id);
             $stillGrades =
@@ -100,12 +112,6 @@ final readonly class OperationsService
                     "Grading access changed. Reload the roster.",
                 );
             }
-        }
-        if ($context === "roster") {
-            $section = $this->registration->section($id);
-            $canGrade =
-            $section->facultyUserId?->value === $actor->value ||
-            $this->permissions->allows($actor->value, "sis:gradebook:manage");
             if (!$canGrade) {
                 foreach ($result["items"] as &$row) {
                     unset($row["grade_code"], $row["grade_version"]);
@@ -113,6 +119,22 @@ final readonly class OperationsService
                 unset($row);
             }
             $result["can_grade"] = $canGrade;
+            $result["roster_scope"] = [
+                "section_id" => $id->value,
+                "after" => $after?->value,
+                "search" => $search,
+                "grade_status" => $gradeStatus,
+            ];
+            // Compare only the authorized page, including enrollment IDs even for identical visible names.
+            $result["export_revision"] = hash("sha256", json_encode([
+                $actor->value,
+                $id->value,
+                $after?->value,
+                $search,
+                $gradeStatus,
+                $canGrade,
+                $result["items"],
+            ], JSON_THROW_ON_ERROR));
         }
 
         return $result;

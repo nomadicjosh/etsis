@@ -201,6 +201,17 @@ final readonly class SisTranscriptFulfillmentController
             ),
         );
     }
+    public function deliveryReceipt(
+        ServerRequest $request,
+        string $id,
+        string $document,
+        string $operation,
+    ): ResponseInterface {
+        return new JsonResponse(
+            $this->service->deliveryReceipt(new EntityId($id), new EntityId($document), new EntityId($operation)),
+        );
+    }
+
     private function assignments(ServerRequest $request, bool $query = false): array
     {
         $data = $query ? $request->getQueryParams() : $request->getParsedBody();

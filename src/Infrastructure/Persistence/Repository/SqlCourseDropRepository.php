@@ -36,7 +36,7 @@ final readonly class SqlCourseDropRepository implements CourseDropRepository
         }
         return $this->sql->fetch('SELECT s.' . $q('id') . ', s.' . $q('code') . ', c.' . $q('course_code') .
             ', c.' . $q('course_title') . ', t.' . $q('code') . ' AS ' . $q('term_code') . ', e.' . $q('id') .
-            ' AS ' . $q('cursor') . ' FROM ' . $q('sis_enrollments') . ' e JOIN ' . $q('sis_sections') .
+            ' AS ' . $q('enrollment_id') . ' FROM ' . $q('sis_enrollments') . ' e JOIN ' . $q('sis_sections') .
             ' s ON s.' . $q('id') . ' = e.' . $q('section_id') . ' JOIN ' . $q('sis_academic_credits') .
             ' c ON c.' . $q('source_id') . ' = e.' . $q('id') . ' AND c.' . $q('student_id') . ' = e.' .
             $q('student_id') . ' JOIN ' . $q('sis_terms') . ' t ON t.' . $q('id') . ' = e.' . $q('term_id') .

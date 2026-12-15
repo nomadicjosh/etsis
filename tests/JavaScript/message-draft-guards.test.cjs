@@ -15,7 +15,7 @@ async function fixture(module, record) {
     vm.runInNewContext(fs.readFileSync('public/assets/js/private-profile-actions.js', 'utf8'), context, { timeout: 500 });
     vm.runInNewContext(fs.readFileSync(`public/assets/js/${module}.js`, 'utf8'), context, { timeout: 500 });
     const root = new Element('root');
-    const api = { node, request: async () => record, notify() {}, task: callback => {
+    const api = { node, labels: require('./support/workflows.cjs').messages('education-recovery-labels'), request: async () => record, notify() {}, task: callback => {
         const pending = Promise.resolve().then(callback); tasks.push(pending); return pending;
     } };
     const controller = module === 'admission-casework' ? window.createAdmissionCasework(api) : window.createPersonEducation(api);
@@ -66,5 +66,9 @@ test('unfinished institution details and staff review feedback both remain avail
     assert.equal(f.guard.beforeLeave(), false);
     assert.equal(review.value, 'Fictional unfinished review feedback.');
     assert.equal(review.focused, true);
-    assert.ok(walk(f.root).filter(element => element.tag === 'details').every(element => element.open));
+    const disclosures = walk(f.root).filter(element => element.tag === 'details');
+    const editing = disclosures.filter(element => walk(element).includes(review));
+    assert.equal(editing.length, 2);
+    assert.ok(editing.every(element => element.open));
+    assert.ok(disclosures.filter(element => !editing.includes(element)).every(element => !element.open));
 });

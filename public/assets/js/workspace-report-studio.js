@@ -2867,45 +2867,70 @@ window.createWorkspaceReportStudio = function (ui) {
         if (columnNote) panel.append(columnNote);
         const labelNote = customLabelNote(result.labelled_columns);
         if (labelNote) panel.append(labelNote);
+        // Only untransformed source columns identify a record. A custom label can look like a valid reference.
+        const columns = applicationAction?.definition?.columns;
+        const direct = field => !result.grouped && result.lifecycle?.mode !== 'static' && Array.isArray(columns)
+            && columns.length === result.columns.length && columns.every(c => c.aggregate === 'none')
+            ? columns.findIndex(c => c.field === field && !c.label_mapping && !c.calculation && !c.date_bucket && !c.conditions)
+            : -1;
+        const studentIndex = direct('student_id');
+        const applicationIndex = applicationAction?.definition?.dataset === 'applications' && can('sis:admissions:manage')
+            ? direct('application_id') : -1;
+        const accountIndex = ["accounts", "postings", "historical_accounts", "historical_postings"]
+            .includes(applicationAction?.definition?.dataset) && can("sis:finance:read") ? direct('account_id') : -1;
+        const reference = (row, index) => {
+            const value = row['c' + index];
+            return index >= 0 && typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value)
+                ? value : null;
+        };
+        const studentOf = row => reference(row, studentIndex);
+        const applicationOf = row => reference(row, applicationIndex);
+        const accountOf = row => studentIndex >= 0 && !studentOf(row) ? null : reference(row, accountIndex);
+        const privacyReference = row => accountIndex >= 0 ? accountOf(row) : applicationOf(row) || studentOf(row);
         if (!result.items.length) panel.append(node("p", {}, result.lifecycle?.mode === "static"
             ? "This static report captured no matching records."
             : "No records match yet. Try refining your conditions."));
-        else
-            panel.append(
-                grid(
-                    result.columns,
-                    result.items.map((row) =>
-                        Object.values(row).map((value) =>
-                            value === null ? "—" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value),
-                        ),
-                    ),
-                    "Relational report results",
-                ),
-            );
-        if (applicationAction && !result.grouped && result.lifecycle?.mode !== "static" && can("sis:admissions:manage")) {
-            const { definition, back } = applicationAction;
-            const index = definition?.dataset === "applications" && definition.columns.every(c => c.aggregate === "none")
-                ? definition.columns.findIndex(c => c.field === "application_id") : -1;
-            if (index >= 0 && result.items.length) {
-                const cases = node("details", { class: "my-3" }, node("summary", {}, "Open an application from these results"));
-                const choices = node("div", { class: "d-flex flex-wrap gap-2 my-2" });
-                result.items.forEach((row, offset) => {
-                    const id = row[`c${index}`];
-                    if (typeof id !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) return;
-                    choices.append(button(`Open application · row ${offset + 1}`, async () => {
-                        if (!panel.isConnected) return;
-                        await ui.openApplication?.(id, back);
-                    }));
-                });
-                cases.append(node("p", {}, "Opens the current application with a fresh access check. Return here to refresh the saved report."), choices);
-                panel.append(cases);
+        else {
+            const headers = [...result.columns];
+            const privacy = result.items.some(privacyReference)
+                ? window.createStudentPrivacyChecks(ui, panel, window.privateWorkflowActive) : null;
+            if (privacy) {
+                headers.push(ui.gradeDecisionLabels.privacy);
+                panel.append(privacy.panel);
             }
+            const rows = result.items.map((row, offset) => {
+                const cells = result.columns.map((_, index) => {
+                    const value = row['c' + index];
+                    return value == null ? "—" : typeof value === "boolean" ? (value ? "Yes" : "No") : String(value);
+                });
+                const referenceId = privacyReference(row);
+                if (privacy) cells.push(referenceId ? privacy.button(referenceId,
+                    ui.privacyLabels.report_row.replace('{row}', String(result.offset + offset + 1)),
+                    { application: applicationIndex >= 0 && Boolean(applicationOf(row)), account: accountIndex >= 0,
+                        expectedStudent: studentOf(row) }) : '—');
+                return cells;
+            });
+            panel.append(grid(headers, rows, "Relational report results"));
+        }
+        if (applicationIndex >= 0 && result.items.length) {
+            const { back } = applicationAction;
+            const cases = node("details", { class: "my-3" }, node("summary", {}, "Open an application from these results"));
+            const choices = node("div", { class: "d-flex flex-wrap gap-2 my-2" });
+            result.items.forEach((row, offset) => {
+                const id = applicationOf(row);
+                if (id === null) return;
+                choices.append(button(`Open application · row ${offset + 1}`, async () => {
+                    if (!panel.isConnected) return;
+                    await ui.openApplication?.(id, back);
+                }));
+            });
+            cases.append(node("p", {}, "Opens the current application with a fresh access check. Return here to refresh the saved report."), choices);
+            panel.append(cases);
         }
         if (applicationAction && ui.openCurriculum && !result.grouped && result.lifecycle?.mode !== "static" && can("sis:student:read")) {
             const { definition, back } = applicationAction;
             if (definition?.dataset === "selected_components" && definition.columns.every(c => c.aggregate === "none")) {
-                const studentIndex = definition.columns.findIndex(c => c.field === "student_id");
-                const pursuitIndex = definition.columns.findIndex(c => c.field === "pursuit_id");
+                const pursuitIndex = direct("pursuit_id");
                 if (studentIndex >= 0 && pursuitIndex >= 0 && result.items.length) {
                     const actions = node("details", { class: "my-3" }, node("summary", {}, "Open a student's selected curriculum"));
                     const choices = node("div", { class: "d-flex flex-wrap gap-2 my-2" });
@@ -2926,15 +2951,17 @@ window.createWorkspaceReportStudio = function (ui) {
             const { definition, back } = applicationAction;
             if (["accounts", "postings", "historical_accounts", "historical_postings"].includes(definition?.dataset)
                 && definition.columns.every(c => c.aggregate === "none")) {
-                const index = definition.columns.findIndex(c => c.field === "account_id");
+                const index = direct("account_id");
                 if (index >= 0 && result.items.length) {
                     const actions = node("details", { class: "my-3" }, node("summary", {}, "Open a student's current account"));
                     const choices = node("div", { class: "d-flex flex-wrap gap-2 my-2" });
                     result.items.forEach((row, offset) => {
                         const id = row[`c${index}`];
                         if (typeof id !== "string" || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(id)) return;
+                        const student = studentOf(row);
+                        if (studentIndex >= 0 && !student) return;
                         choices.append(button(`Open current account · row ${offset + 1}`, async () => {
-                            if (panel.isConnected) await ui.openAccount(id, back);
+                            if (panel.isConnected) await ui.openAccount(id, back, student);
                         }));
                     });
                     actions.append(node("p", {}, "Opens today's account statement with a fresh access check. Its current balance can differ from this report's cutoff. Return here to refresh the saved report; financial changes require their own authority and review."), choices);
@@ -3017,7 +3044,24 @@ window.createWorkspaceReportStudio = function (ui) {
         const status = node("p", { role: "status", "aria-live": "polite" });
         const results = node("div"), navigation = node("div", { class: "inline-actions" });
         let loading = false, requestNumber = 0, checks = new Map(), next = null;
+        const privacy = window.createStudentPrivacyChecks(ui, body, window.privateWorkflowActive);
+        const validate = (page, offset, selection = false) => {
+            if (page?.report_id !== id || page.action !== action || page.offset !== offset
+                || !Number.isSafeInteger(page.report_version) || page.report_version < 0
+                || page.next_offset !== null && page.next_offset !== offset + 50
+                || !Array.isArray(page.items) || page.items.length > 50
+                || page.items.some(student => typeof student?.id !== "string"
+                    || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(student.id)
+                    || typeof student.name !== "string" || typeof student.active !== "boolean")
+                || new Set(page.items.map(student => student.id)).size !== page.items.length
+                || selection && (page.report_version !== state.version || page.next_offset !== null
+                    || page.items.length !== state.selected.size
+                    || page.items.some(student => !state.selected.has(student.id)))) {
+                throw Object.assign(new Error(ui.privacyLabels.denied), { status: 403 });
+            }
+        };
         const forget = () => {
+            privacy?.clear();
             state.selected.clear();
             state.version = null;
             checks.clear();
@@ -3028,6 +3072,7 @@ window.createWorkspaceReportStudio = function (ui) {
         };
         const continueButton = button(`Review selected students for ${action}`, async () => {
             if (loading) return;
+            privacy?.clear();
             loading = true;
             renderSelected();
             const attempt = ++requestNumber;
@@ -3035,11 +3080,12 @@ window.createWorkspaceReportStudio = function (ui) {
                 const result = await request(`/sis/report-studio/${id}/population/select/`, "POST", {
                     student_ids: [...state.selected.keys()], report_version: state.version, action,
                 });
-                if (!body.isConnected || attempt !== requestNumber) return;
+                if (!window.privateWorkflowActive(body) || attempt !== requestNumber) return;
+                validate(result, 0, true);
                 await workflow.open(result.items, () => population(id, action, state));
             } catch (error) {
-                if (!body.isConnected || attempt !== requestNumber) return;
-                if ([403, 404, 409].includes(error.status)) {
+                if (!window.privateWorkflowActive(body) || attempt !== requestNumber) return;
+                if ([401, 403, 404, 409].includes(error.status)) {
                     forget();
                     status.textContent = error.status === 409
                         ? "The report or matching students changed. Refresh the student population and choose again."
@@ -3052,9 +3098,11 @@ window.createWorkspaceReportStudio = function (ui) {
             }
         }, "btn-primary", () => { if (body.isConnected) renderSelected(); });
         function renderSelected() {
+            privacy?.clear();
             selected.replaceChildren(node("h2", { class: "h5" }, `${state.selected.size} of 25 students selected`),
                 ...[...state.selected.values()].map(student => node("p", {},
                     `${student.institutional_id || "ID not assigned"} · ${student.name} `,
+                    ...(privacy ? [privacy.button(student.id, student.institutional_id || student.name)] : []),
                     button(`Remove ${student.institutional_id || student.name} from selection`, async () => {
                         if (loading) return;
                         state.selected.delete(student.id);
@@ -3064,12 +3112,14 @@ window.createWorkspaceReportStudio = function (ui) {
                         selected.focus();
                     }, "btn-outline-primary"))));
             selected.querySelectorAll("button").forEach(control => { control.disabled = loading; });
+            results.querySelectorAll("button").forEach(control => { control.disabled = loading; });
             for (const control of checks.values()) control.disabled = loading;
             navigation.querySelectorAll("button").forEach(control => { control.disabled = loading; });
             continueButton.disabled = loading || !state.selected.size;
         }
         async function load(offset) {
             if (loading) return;
+            privacy?.clear();
             loading = true;
             const attempt = ++requestNumber;
             renderSelected();
@@ -3077,7 +3127,8 @@ window.createWorkspaceReportStudio = function (ui) {
             status.textContent = "Loading matching students…";
             try {
                 const page = await request(`/sis/report-studio/${id}/population/`, "POST", { offset, action });
-                if (!body.isConnected || attempt !== requestNumber) return;
+                if (!window.privateWorkflowActive(body) || attempt !== requestNumber) return;
+                validate(page, offset);
                 const changed = state.version !== null && state.version !== page.report_version;
                 if (changed) state.selected.clear();
                 state.version = page.report_version;
@@ -3103,18 +3154,19 @@ window.createWorkspaceReportStudio = function (ui) {
                     return [node("div", { class: "form-check" }, check,
                         node("label", { for: check.id, class: "form-check-label" },
                             `Select ${student.institutional_id || "student"} · ${student.name}`)),
-                        student.active ? "Active" : "Inactive"];
+                        student.active ? "Active" : "Inactive",
+                        ...(privacy ? [privacy.button(student.id, student.institutional_id || student.name)] : [])];
                 });
                 results.replaceChildren(rows.length ? node("div", { class: "table-responsive", tabindex: "0",
                     role: "region", "aria-label": "Matching report students" },
-                    table(["Student", "Activity"], rows, "Distinct students matching the saved report"))
+                    table(["Student", "Activity", ...(privacy ? [ui.gradeDecisionLabels.privacy] : [])], rows, "Distinct students matching the saved report"))
                     : node("p", {}, "No students currently match this report."));
                 status.textContent = `${changed ? "The report definition changed; the previous selection was cleared. " : ""}Page ${offset / 50 + 1} · ${page.items.length} students. ${next === null ? "End of population." : "More students are available."}`;
                 if (offset) navigation.append(button("Previous population page", () => load(offset - 50)));
                 if (next !== null) navigation.append(button("Next population page", () => load(next)));
             } catch (error) {
-                if (!body.isConnected || attempt !== requestNumber) return;
-                if ([403, 404].includes(error.status)) forget();
+                if (!window.privateWorkflowActive(body) || attempt !== requestNumber) return;
+                if ([401, 403, 404].includes(error.status)) forget();
                 status.textContent = "The student population could not be loaded. Review access or refresh it.";
                 throw error;
             } finally {
@@ -3122,6 +3174,7 @@ window.createWorkspaceReportStudio = function (ui) {
                 if (body.isConnected) renderSelected();
             }
         }
+        if (privacy) body.append(privacy.panel);
         body.append(selected, continueButton,
             button("Refresh student population", () => load(0)), status, results, navigation,
             button("Back to saved report", () => record(id)));
@@ -3265,6 +3318,7 @@ window.createWorkspaceReportStudio = function (ui) {
         const exportActions = node("div", { class: "inline-actions" });
         exports.append(node("h3", { class: "h5" }, "Complete export"),
             node("p", { class: "form-text" }, "Prepare all results in the background, up to 25,000 rows or 16 MiB. You can leave this screen and return. Downloads expire after 24 hours."),
+            node("p", { class: "form-text" }, ui.privacyLabels.report_export_help),
             exportStatus, exportProgress, exportActions);
         body.insertBefore(exports, panel);
         let exportJob = null, exportBusy = false, exportOperation = null, exportGeneration = 0;
@@ -3324,12 +3378,19 @@ window.createWorkspaceReportStudio = function (ui) {
             }
         });
         const downloadExport = button("Download CSV", async () => {
+            const job = exportJob;
+            const attempt = exportGeneration;
+            const active = () => window.privateWorkflowActive(exports) && attempt === exportGeneration
+                && !exportBusy && exportJob?.id === job?.id
+                && exportJob?.status === "ready";
+            if (!active()) return;
             try {
-                await requestFile(`/sis/report-studio/${id}/exports/${exportJob.id}/download/`, {}, "report-results.csv",
-                    { maximum: 16 * 1024 * 1024 });
+                await requestFile(`/sis/report-studio/${id}/exports/${job.id}/download/`, {}, "report-results.csv",
+                    { maximum: 16 * 1024 * 1024, active });
             } catch (error) {
-                if (!exports.isConnected) return;
+                if (!active()) return;
                 if ([401, 403, 404].includes(error.status)) {
+                    exportGeneration++;
                     downloadExport.hidden = cancelExport.hidden = true;
                     exportStatus.textContent = "This export is no longer available. Reload the report to check access.";
                 }
@@ -3394,6 +3455,14 @@ window.createWorkspaceReportStudio = function (ui) {
         await checkExport();
         if (!panel.isConnected) return;
         let resultGeneration = 0;
+        const changed = () => {
+            resultGeneration++;
+            chart?.destroy();
+            chart = null;
+            const message = node("p", { role: "alert", tabindex: "-1" }, ui.calculationLabels.page_changed);
+            panel.replaceChildren(message, button(ui.calculationLabels.reopen, () => record(id)));
+            message.focus();
+        };
         const load = async (offset) => {
             const attempt = ++resultGeneration;
             chart?.destroy();
@@ -3406,14 +3475,20 @@ window.createWorkspaceReportStudio = function (ui) {
                 if (!panel.isConnected || attempt !== resultGeneration) return;
                 throw error;
             }
-            if (!panel.isConnected || attempt !== resultGeneration) return;
+            const active = () => window.privateWorkflowActive(panel) && attempt === resultGeneration;
+            if (!active()) return;
+            if (result.report_version !== saved.version || result.offset !== offset
+                || !/^[a-f0-9]{64}$/.test(result.export_revision ?? "")) return changed();
             renderResults(panel, result, load, async (cursor) => {
+                if (!active()) return;
                 try {
-                    await requestFile(`/sis/report-studio/${id}/export/`, { offset: cursor }, "report-studio-page.csv",
-                        { maximum: frozen ? 10 * 1024 * 1024 : 262144 });
+                    await requestFile(`/sis/report-studio/${id}/export/`,
+                        { offset: cursor, export_revision: result.export_revision }, "report-studio-page.csv",
+                        { maximum: frozen ? 10 * 1024 * 1024 : 262144, active });
                 } catch (error) {
-                    if (!panel.isConnected) return;
-                    if ([403, 404].includes(error.status)) {
+                    if (!active()) return;
+                    if (error.status === 409) return changed();
+                    if ([401, 403, 404].includes(error.status)) {
                         resultGeneration++;
                         chart?.destroy();
                         chart = null;

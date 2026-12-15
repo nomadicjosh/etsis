@@ -17,7 +17,7 @@ function row(n) {
 function detail(item) {
     return {
         id: item.id, version: 1, channel: 'owner', next_action: 'decide', history: [],
-        definition: { student_id: id(1), recipient: 'Fictional Student', term_label: item.term_label,
+        definition: { student_id: id(1), term_id: id(3), recipient: 'Fictional Student', term_label: item.term_label,
             status: 'pending', deadline: null, signature: null, template: {
                 id: id(2), version: 1, definition: { title: item.title, body: 'Fictional private terms.',
                     consent: 'Fictional disclosure.', paper_instructions: 'Fictional paper option.', active: true },
@@ -55,6 +55,20 @@ test('agreement discovery retries the same cursor and returns from detail with s
     await button(page, 'Previous agreement page').press('Enter');
     await expect(button(page, /^Review agreement and respond/)).toHaveCount(20);
     expect(cursors).toEqual([null, first.at(-1).id, first.at(-1).id, first.at(-1).id, null]);
+});
+
+test('an agreement continuation cannot repeat an earlier record under the correct cursor', async ({ page }) => {
+    await page.route('**/portal/api/agreements/**', route => {
+        const after = new URL(route.request().url()).searchParams.get('after');
+        return route.fulfill({ json: { student_id: id(1), after,
+            items: after ? [first[0], final] : first, next_after: after ? null : first.at(-1).id } });
+    });
+    await page.goto(agreementPage);
+    await expect(button(page, /^Review agreement and respond/)).toHaveCount(20);
+    await button(page, 'Next agreement page').press('Enter');
+    await expect(reader(page).getByRole('alert')).toBeVisible();
+    await expect(button(page, /^Review agreement and respond/)).toHaveCount(0);
+    await expect(reader(page)).not.toContainText('Fictional agreement 30');
 });
 
 test('a retired denial cannot erase newer owner context or revive old controls', async ({ page }) => {

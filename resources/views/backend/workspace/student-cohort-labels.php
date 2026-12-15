@@ -5,6 +5,12 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Cohort decision reference'),
+    'receipt_check' => trans('Check saved cohort decision'),
+    'receipt_reading' => trans('Checking the recorded cohort decision…'),
+    'receipt_find' => trans('Find cohort decision receipt'),
+    'receipt_help' => trans('Save this reference to check the decision later from Matriculation cohort.'),
+    'receipt_missing' => trans('The cohort decision could not be confirmed. Check the reference or try again.'),
     '{year} · revision {revision}' => trans('{year} · revision {revision}'),
     'No cohort assigned' => trans('No cohort assigned'),
     // phpcs:ignore Generic.Files.LineLength -- Keep the translated message together.

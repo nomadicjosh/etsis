@@ -75,6 +75,74 @@ final class ServiceFeeAccountingTest extends TestCase
         return $facts;
     }
 
+    public function testReassessingAnUnusedMappedFeePostsNoJournalAndKeepsMappingPrivate(): void
+    {
+        [$g, $liability] = $this->configured();
+        [$student, $fee] = $this->assess($g);
+        $fees = $g->sis->fees();
+        $fees->savePolicy('transcript', 1, 1200, 'USD', false);
+        $review = $fees->review($fee, 'reassess', [], 'Apply newer transcript policy.');
+        self::assertArrayNotHasKey('accounting', $review['details']);
+        self::assertStringNotContainsString($liability->value, json_encode($review));
+        $receipt = $this->confirm($g, $review);
+        self::assertSame([], $g->sis->sql->rows('sis_journals'));
+        $this->pay($g, $fee, 1200);
+        self::assertSame($this->expected([$g->bank->value => 1200, $liability->value => -1200]), $this->last($g));
+        $g->campus->service->requestTranscript($fee, $student->id, 'pickup', '');
+        self::assertSame($this->expected([$liability->value => 1200, $g->income->value => -1200]), $this->last($g));
+        $journals = $g->sis->sql->rows('sis_journals');
+        self::assertSame($receipt, $this->confirm($g, $review));
+        self::assertSame($receipt, $fees->receipt(
+            $fee,
+            new EntityId($review['operation_id']),
+            $review['action'],
+            $review['details'],
+            $review['reason'],
+            $review['revision'],
+            $review['review_token'],
+        ));
+        self::assertSame($journals, $g->sis->sql->rows('sis_journals'));
+    }
+
+    public function testReassessmentReclassifiesReceivedIncomeAndKeepsCashRefundSeparate(): void
+    {
+        [$g, $liability] = $this->configured('receipt');
+        [$student, $fee] = $this->assess($g);
+        $fees = $g->sis->fees();
+        $payment = $this->pay($g, $fee);
+        $received = $g->sis->sql->rows('sis_journals');
+        self::assertSame($this->expected([$g->bank->value => 2500, $g->income->value => -2500]), $this->last($g));
+        $fees->savePolicy('transcript', 1, 1500, 'USD', true);
+        $review = $fees->review($fee, 'reassess', [], 'Use the new amount and preserve the payment.');
+        $accepted = $this->confirm($g, $review);
+        self::assertSame($this->expected([$liability->value => -1000, $g->income->value => 1000]), $this->last($g));
+        self::assertSame($received[0], $g->sis->sql->rows('sis_journals')[0]);
+        self::assertSame(2500, $fees->show($fee, 'staff')['net_minor']);
+        self::assertSame([], $fees->show($fee, 'staff')['refunds']);
+        $g->campus->service->requestTranscript($fee, $student->id, 'pickup', '');
+        $refund = $fees->review($fee, 'refund', [
+            'payment_id' => $payment['operation_id'], 'minor' => 1000, 'reference' => 'Fictional excess refund',
+        ], 'Record the completed excess refund separately.');
+        $this->confirm($g, $refund);
+        self::assertSame($this->expected([$g->bank->value => -1000, $liability->value => 1000]), $this->last($g));
+        self::assertSame(1500, $fees->show($fee, 'staff')['net_minor']);
+        self::assertSame(2500, $fees->findReceipt($fee, new EntityId($payment['operation_id']))['minor']);
+        $journals = $g->sis->sql->rows('sis_journals');
+        self::assertSame($accepted, $this->confirm($g, $review));
+        self::assertSame($journals, $g->sis->sql->rows('sis_journals'));
+        $period = $g->sis->studentLedger()->overview('USD')['periods'][0];
+        $scan = $g->sis->studentLedger()->reconcile(new EntityId($period['id']));
+        self::assertTrue($scan['done']);
+        self::assertSame(3, $scan['checked']);
+        self::assertSame('0', $scan['ar_net_minor']);
+        $fees->savePolicy('transcript', 2, 500, 'USD', false);
+        $current = $fees->show($fee, 'staff');
+        self::assertArrayNotHasKey('can_reassess', $current);
+        self::assertSame('applied', $current['reassessment_block']);
+        $this->expectException(\Domain\Shared\Exception\ValidationException::class);
+        $fees->review($fee, 'reassess', [], 'An accepted request keeps its applied quote.');
+    }
+
     public function testDeferredReceiptAcceptanceAndRefundAreBalancedAndPeriodVerified(): void
     {
         [$g, $liability] = $this->configured();
@@ -88,6 +156,21 @@ final class ServiceFeeAccountingTest extends TestCase
             'minor' => 1000, 'reference' => 'Fictional completed refund'], 'Fictional refunded fee.');
         $this->confirm($g, $refund);
         self::assertSame($this->expected([$g->income->value => 1000, $g->bank->value => -1000]), $this->last($g));
+        $journals = $g->sis->sql->rows('sis_journals');
+        foreach ([$payment, $refund] as $review) {
+            $saved = $g->sis->fees()->receipt(
+                $fee,
+                new EntityId($review['operation_id']),
+                $review['action'],
+                $review['details'],
+                $review['reason'],
+                $review['revision'],
+                $review['review_token'],
+            );
+            self::assertSame($review['operation_id'], $saved['operation_id']);
+            self::assertSame($review['action'], $saved['action']);
+            self::assertSame($journals, $g->sis->sql->rows('sis_journals'));
+        }
         $period = $g->sis->studentLedger()->overview('USD')['periods'][0];
         $scan = $g->sis->studentLedger()->reconcile(new EntityId($period['id']));
         self::assertTrue($scan['done']);
@@ -129,6 +212,32 @@ final class ServiceFeeAccountingTest extends TestCase
         self::assertCount(1, $g->sis->sql->rows('sis_journals'));
         self::assertSame([], $g->sis->sql->rows('sis_service_fees'));
         self::assertSame([], $g->sis->sql->rows('sis_account_entries'));
+    }
+
+    public function testCorrectingAnUnusedWaiverCreatesNoCashMovementOrRecognition(): void
+    {
+        foreach (['acceptance', 'receipt'] as $timing) {
+            [$g] = $this->configured($timing);
+            [$student, $fee] = $this->assess($g);
+            $this->pay($g, $fee, 1000);
+            $journals = $g->sis->sql->rows('sis_journals');
+            $service = $g->sis->fees();
+            $waiver = $service->review($fee, 'waive', [], 'Fictional partial waiver.');
+            $this->confirm($g, $waiver);
+            $review = $service->review(
+                $fee,
+                'void_waiver',
+                ['waiver_id' => $waiver['operation_id'], 'minor' => 1500],
+                'Fictional authorization entered in error.'
+            );
+            $this->confirm($g, $review);
+            self::assertSame($journals, $g->sis->sql->rows('sis_journals'));
+            self::assertFalse($service->show($fee, 'staff')['cleared']);
+            $this->pay($g, $fee, 1500);
+            $g->campus->service->requestTranscript($fee, $student->id, 'pickup', '');
+            self::assertCount($timing === 'acceptance' ? 3 : 2, $g->sis->sql->rows('sis_journals'));
+            self::assertSame(2500, $service->show($fee, 'staff')['net_minor']);
+        }
     }
 
     public function testPartialWaiverRecognizesOnlyActualMoneyWhenTheRequestIsAccepted(): void

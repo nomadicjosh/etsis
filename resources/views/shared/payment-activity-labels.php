@@ -17,6 +17,11 @@ return [
         . 'A verified bank return preserves the original receipt and records its reversal.'
     ),
     'title' => trans('Payment activity'),
+    'statement' => trans('View account statement'),
+    'view_posting' => trans('View posted payment in statement'),
+    'view_fee_payment' => trans('View recorded fee payment'),
+    'return_activity' => trans('Back to payment activity'),
+    'posting_absent' => trans('That payment is unavailable on this activity page.'),
     'back' => trans('Back to record'),
     'intro' => trans(
         'Online payments are recorded only after server verification. Cards use authorization and capture; '

@@ -5,6 +5,18 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'Check recorded end date' => trans(
+        'Check recorded end date',
+    ),
+    'Check recorded note' => trans(
+        'Check recorded note',
+    ),
+    'Checking the original hold request…' => trans(
+        'Checking the original hold request…',
+    ),
+    'The original hold request could not be verified. Check again or retry the original request.' => trans(
+        'The original hold request could not be verified. Check again or retry the original request.',
+    ),
     'scheduled' => trans('scheduled'),
     'active' => trans('active'),
     'ended' => trans('ended'),

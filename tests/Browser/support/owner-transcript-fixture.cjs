@@ -12,7 +12,7 @@ async function fixture(page, options = {}) {
     await page.route('**/portal/api/**', async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
         const data = req.postData() ? JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')) : {};
-        const stage = path === '/portal/api/me/' ? 'me' : path.endsWith('/service-fees/prepare/') ? 'prepare'
+        const stage = path === '/portal/api/transcript-context/' ? 'me' : path.endsWith('/service-fees/prepare/') ? 'prepare'
             : path === `/portal/api/service-fees/${feeId}/` ? 'fee' : path === '/portal/api/transcripts/' ? 'request'
                 : path.includes('/transcripts/') && path.endsWith('/status/') ? 'cancel' : 'other';
         s.calls.push({ stage, path, data, csrf: req.headers()['x-csrf-token'] });
@@ -22,8 +22,8 @@ async function fixture(page, options = {}) {
         if (stage === 'me') result = { person: { id: person, given_name: 'Fictional', family_name: 'Student', institutional_id: 'FICT.001' },
             students: [{ id: student, primary_program_id: '01K00000000000000000000001' }], applications: [], contact: {}, restrictions: [], accounts: [], news: [],
             request_id: id(100 + ++s.reads), transcript_requests: s.requests.map(({ recipient, ...row }) => row) };
-        else if (path.endsWith('/service-fees/page/')) result = { items: s.paid ? [fee()] : [], next_after: null, person_id: person, after: data.after ?? null };
-        else if (stage === 'prepare') result = s.paid ? fee() : { required: false, fee_id: null };
+        else if (path.endsWith('/service-fees/page/')) result = { purpose: 'transcript', items: s.paid ? [fee()] : [], next_after: null, person_id: person, after: data.after ?? null };
+        else if (stage === 'prepare') result = s.paid ? fee() : { required: false, fee_id: null, cleared: true };
         else if (stage === 'fee') result = fee();
         else if (stage === 'request') {
             const old = s.requests.find(row => row.id === data.request_id);

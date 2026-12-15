@@ -24,6 +24,14 @@ function copiedGraph(base, aliases) {
     }
     return graph;
 }
+async function previewDefinition(scope, fixture) {
+    const start = fixture.calls.length;
+    const submitted = () => fixture.calls.slice(start).find(call => call.path.endsWith('/preview/'));
+    await scope.getByRole('button', { name: 'Preview', exact: true }).click();
+    await expect.poll(() => Boolean(submitted())).toBe(true);
+    return submitted().data.definition;
+}
+
 async function accessible(page) {
     const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(scan.violations.map(item => ({ id: item.id, targets: item.nodes.map(node => node.target) }))).toEqual([]);
@@ -322,7 +330,7 @@ async function fixture(page, options = {}) {
         let result = {};
         if (path === `/sis/accounts/${id(15)}/`) {
             if (options.denyAccount) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
-            result = { balance_minor: 99999, currency: 'USD', institutional_id: 'S-FICTIONAL', entries: [] };
+            result = { id: id(15), student_id: id(91), term_id: id(94), balance_minor: 99999, currency: 'USD', institutional_id: 'S-FICTIONAL', entries: [] };
         }
         else if (path === `/sis/students/${id(91)}/programs/${id(92)}/specializations/`) {
             if (options.denyCurriculum) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
@@ -332,6 +340,17 @@ async function fixture(page, options = {}) {
         else if (path === '/sis/ui/operation-id/') result = { id: id(operation++) };
         else if (path.startsWith('/sis/ui/data/')) result = { items: options.recipient ? [{ id: id(71), name }] : [], next_after: null };
         else if (path === `/sis/reports/${id(71)}/`) result = { id: id(71), name, relational: true };
+        else if (path === `/sis/accounts/${id(15)}/directory-privacy/`) result = {
+            account_id: id(16), person_id: id(96), student_id: id(91),
+            name: 'Fictional other account holder', institutional_id: 'S-FICTIONAL',
+            directory_sharing_restricted: false, status: 'restricted', as_of: '2026-08-10', timezone: 'UTC',
+        };
+        else if (path === `/sis/applications/${id(80)}/directory-privacy/`) result = {
+            application_id: id(options.wrongPrivacyApplication ? 82 : 80), person_id: id(81),
+            student_id: options.linkedApplicant ? id(91) : null,
+            name: 'Fictional linked student', institutional_id: 'S-FICTIONAL', directory_sharing_restricted: false,
+            status: 'restricted', as_of: '2026-08-10', timezone: 'UTC',
+        };
         else if (path === `/sis/applications/${id(80)}/review/`) {
             if (options.denyApplication) return route.fulfill({status:403,json:{error:'Access denied.'}});
             result = {application:{id:{value:id(80)},status:'submitted',version:0},
@@ -341,9 +360,10 @@ async function fixture(page, options = {}) {
         else if (path === `/sis/applications/${id(80)}/casework/`) result = {case:{application_id:id(80),version:0,office:'',work_status:'open',follow_up_on:'',private_notes:'',next_step:'',items:[]},assignee_name:'Unassigned',program_id:id(82)};
         else if ((options.attendance || options.followups) && path.endsWith('/population/')) result = {
             items: [{ id: id(91), institutional_id: 'S-FICTIONAL', name: 'Alex Example', active: true }],
-            offset: 0, next_offset: null, report_version: version, action: 'messaging',
+            report_id: path.split('/')[3], offset: 0, next_offset: null, report_version: version, action: 'messaging',
         };
         else if ((options.attendance || options.followups) && path.endsWith('/population/select/')) result = {
+            report_id: path.split('/')[3], offset: 0, next_offset: null, action: 'messaging',
             items: [{ id: id(91), institutional_id: 'S-FICTIONAL', name: 'Alex Example', active: true }], report_version: version,
         };
         else if ((options.attendance || options.followups) && path === '/sis/campaigns/recipients/students/') result = {
@@ -351,7 +371,15 @@ async function fixture(page, options = {}) {
         };
         else if (path === '/sis/report-studio/catalog/') result = { datasets: [dataset] };
         else if (path === '/sis/report-studio/graph/') result = { dataset: copiedGraph(dataset, data.aliases) };
-        else if (path === '/sis/report-studio/save/') { definition = data.definition; name = data.name; version = data.version + 1; result = { id: data.report_id }; }
+        else if (path === '/sis/report-studio/save/') {
+            definition = data.definition;
+            if (options.mappedIdentity) {
+                const source = definition.columns.find(column => column.field === options.mappedIdentity);
+                source.label_mapping = { branches: [{ label: id(88), when: { condition: 'AND', rules: [
+                    { id: options.mappedIdentity, operator: 'is_null' },
+                ] } }], otherwise: id(89) };
+            }
+            name = data.name; version = data.version + 1; result = { id: data.report_id }; }
         else if (path.endsWith('/preview/') || path.endsWith('/run/')) {
             const query = data.definition || definition;
             if (options.previewGate) await options.previewGate;
@@ -365,11 +393,12 @@ async function fixture(page, options = {}) {
                 academic_credit_id: id(96), recorded_transfer_completed_on: '2026-06-12',
                 original_recorded_transfer_completed_on: '2026-05-01' };
             Object.assign(values, options.previewValues || {});
+            if (options.mappedIdentity) values[options.mappedIdentity] = id(89);
             const rows = options.dataset || options.curriculum || options.followups || options.attendance || options.load || options.postings || options.scheduling || options.students || options.applications || options.accounts ? [Object.fromEntries(query.columns.map((column, i) => [`c${i}`, column.date_bucket && values[column.field] != null
                     ? String(values[column.field]).slice(0, { day: 10, month: 7, year: 4 }[column.date_bucket])
                     : (options.attendance || options.followups) && column.aggregate.startsWith('count') ? 1 : values[column.field] ?? null]))]
                 : data.offset ? [{ c0: 'CHEM.101.A', c1: '26/FA', c2: 5 }] : [{ c0: 'MATH.101.A', c1: '26/FA', c2: 8 }, { c0: 'ENG.101.A', c1: '26/FA', c2: 0 }];
-            result = { conditional_columns: query.columns.filter(column => column.conditions).map(column => column.label), row_selection: selectionSummary(query), financial_as_of: query.financial_as_of || null, columns: query.columns.map(column => column.label), items: rows, offset: data.offset,
+            result = { report_version: version, export_revision: 'a'.repeat(64), conditional_columns: query.columns.filter(column => column.conditions).map(column => column.label), row_selection: selectionSummary(query), financial_as_of: query.financial_as_of || null, columns: query.columns.map(column => column.label), items: rows, offset: data.offset,
                 next_offset: options.dataset || options.curriculum || options.followups || options.attendance || options.load || options.postings || options.scheduling || options.students || options.applications || options.accounts || data.offset ? null : 50, limit: 50,
                 grouped: options.dataset || options.curriculum || options.followups || options.attendance || options.load || options.casework || options.postings || options.scheduling || options.accounts ? query.columns.some(column => column.aggregate !== 'none') : !options.students && !options.applications };
         } else if (path.endsWith('/export/')) { await route.fulfill({ body: 'Section,Term,Students\nMATH.101.A,26/FA,8\n', contentType: 'text/csv' }); return; }
@@ -387,8 +416,7 @@ test('financial posting templates keep reversed originals explicit and summarize
     const f = await fixture(page, { postings: true });
     await page.getByRole('button', { name: 'Payments by billing term', exact: true }).click();
     await page.getByLabel('Report name', { exact: true }).fill('Fictional payment summary');
-    await page.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(page, f);
     expect(query.columns.map(column => [column.field, column.aggregate])).toEqual([
         ['term_code', 'none'], ['currency', 'none'], ['posting_amount', 'sum'],
     ]);
@@ -411,8 +439,7 @@ for (const missing of [false, true]) test(`payment-method template ${missing ? '
     await page.getByRole('button', { name: missing ? 'Missing payment methods' : 'Payments by method', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Preview', exact: true })).toBeEnabled();
     await page.getByLabel('Report name', { exact: true }).fill('Fictional payment method review');
-    await page.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(page, f);
     expect(query.filters.rules).toEqual([
         { id: 'posting_reversed', operator: 'equal', value: false },
         { id: 'posting_type', operator: 'equal', value: 'payment' },
@@ -440,8 +467,7 @@ test('latest account payments retain candidate filters and explicit timestamp ti
     const f = await fixture(page, { accounts: true, postingLinks: true });
     await page.getByRole('button', { name: 'Latest payment postings', exact: true }).click();
     await page.getByLabel('Report name', { exact: true }).fill('Fictional latest payments');
-    await page.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(page, f);
     expect(query.record_selection.entry).toEqual({ date_field: 'posting_recorded_at', direction: 'latest', ties: 'all' });
     expect(query.join_filters.entry.rules).toEqual([
         { id: 'posting_type', operator: 'equal', value: 'payment' },
@@ -465,8 +491,7 @@ test('conditional summaries edit independently and retain their rules through sa
     const conditions = page.getByRole('group', { name: 'Column conditions', exact: true });
     await conditions.getByLabel('Column conditions: comparison', { exact: true }).selectOption('equal');
     await conditions.getByLabel('Column conditions: value', { exact: true }).fill('A');
-    await page.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(page, f);
     expect(query.columns[1].conditions.rules[0]).toMatchObject({ id: 'enrollment_status', operator: 'equal', value: 'A' });
     expect(query.columns[2].conditions.rules[0]).toMatchObject({ id: 'enrollment_status', operator: 'equal', value: 'W' });
     await expect(page.getByRole('complementary', { name: 'Conditional summaries' })).toContainText('Active · Withdrawn');
@@ -492,8 +517,7 @@ test('duplicating a conditional column preserves its settings and clearing one d
     await page.getByRole('button', { name: 'Edit column conditions', exact: true }).click();
     await page.getByRole('button', { name: 'Clear column conditions', exact: true }).click();
     await expect(page.locator('[data-report-column-editor] h3')).toBeFocused();
-    await page.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(page, f);
     expect(query.columns).toHaveLength(4);
     expect(query.columns[1].conditions.rules[0].value).toEqual(['A', 'N']);
     expect(query.columns[2].aggregate).toBe('count_distinct');
@@ -512,8 +536,7 @@ test('removing a source removes dependent conditional columns instead of widenin
     await conditions.getByLabel('Column conditions: value', { exact: true }).fill('26/FA');
     await page.getByRole('tab', { name: 'Fields', exact: true }).click();
     await page.getByRole('button', { name: 'Remove Term and its fields', exact: true }).click();
-    await page.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(page, f);
     expect(query.columns.map(column => column.field)).toEqual(['section_code']);
     expect(f.errors).toEqual([]);
 });
@@ -1319,8 +1342,7 @@ test('transfer completion dates keep corrected and original chronology through s
     const periods = studio.getByRole('group', { name: 'Calendar grouping', exact: true });
     await periods.getByRole('button', { name: 'Month', exact: true }).click();
     await studio.getByRole('button', { name: 'Done', exact: true }).click();
-    await studio.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(studio, f);
     expect(query.record_selection.academic_credit).toEqual({ date_field: 'recorded_transfer_completed_on', direction: 'latest', ties: 'all' });
     expect(query.columns.find(column => column.field === 'recorded_transfer_completed_on')).toMatchObject({ date_bucket: 'month' });
     expect(query.columns.find(column => column.field === 'original_recorded_transfer_completed_on')).not.toHaveProperty('date_bucket');
@@ -1354,8 +1376,7 @@ test('institutional recorded dates keep explicit chronology through selection an
     const periods = studio.getByRole('group', { name: 'Calendar grouping', exact: true });
     await periods.getByRole('button', { name: 'Month', exact: true }).click();
     await studio.getByRole('button', { name: 'Done', exact: true }).click();
-    await studio.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(studio, f);
     expect(query.record_selection.academic_credit).toEqual({ date_field: 'recorded_institutional_completed_on', direction: 'latest', ties: 'all' });
     expect(query.columns.find(column => column.field === 'recorded_institutional_completed_on')).toMatchObject({ date_bucket: 'month' });
     expect(query.columns.find(column => column.field === 'recorded_institutional_academic_on')).not.toHaveProperty('date_bucket');
@@ -1442,8 +1463,7 @@ for (const [name, options, dateField] of [
     await expect(periods.getByRole('button', { name: 'Year', exact: true })).toBeFocused();
     await expect(periods.getByRole('button', { name: 'Year', exact: true })).toHaveAttribute('aria-pressed', 'true');
     await studio.getByRole('button', { name: 'Done', exact: true }).click();
-    await studio.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(studio, f);
     expect(query.columns[0]).toMatchObject({ field: dateField, date_bucket: 'year' });
     if (options.postings) {
         expect(query.columns[1]).toMatchObject({ field: 'currency', aggregate: 'none' });
@@ -1548,12 +1568,42 @@ test('denied report-to-application navigation restores the saved report without 
     expect(f.errors).toEqual([]);
 });
 
+test('admissions results verify the selected application before showing current directory privacy', async ({ page }) => {
+    const options = { applications: true, casework: true };
+    const f = await fixture(page, options);
+    await page.getByRole('button', { name: 'Admissions follow-up', exact: true }).click();
+    const studio = page.locator('dialog.report-studio');
+    await studio.getByLabel('Report name', { exact: true }).fill('Fictional admissions privacy report');
+    await studio.getByRole('button', { name: 'Save', exact: true }).click();
+    const privacyPath = `/sis/applications/${id(80)}/directory-privacy/`;
+    const row = studio.getByRole('button', { name: 'Check directory privacy for report row 1', exact: true });
+    const notice = studio.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(row).toBeVisible();
+    expect(f.visited).not.toContain(privacyPath);
+    await row.press('Enter');
+    await expect(notice).toContainText('No student record is linked to this applicant.');
+    await expect(notice).not.toContainText('Fictional linked student');
+    await studio.getByRole('button', { name: 'Close privacy notice', exact: true }).press('Enter');
+    await expect(row).toBeFocused();
+
+    options.linkedApplicant = true;
+    await row.press('Enter');
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    await expect(notice).toContainText('Fictional linked student · S-FICTIONAL');
+    await studio.getByRole('button', { name: 'Refresh results', exact: true }).click();
+    await expect(notice).toHaveCount(0);
+    options.wrongPrivacyApplication = true;
+    await row.press('Enter');
+    await expect(notice).toContainText('Privacy status is unavailable.');
+    await expect(notice).not.toContainText('Fictional linked student');
+    expect(f.visited.filter(path => path.endsWith('/directory-privacy/'))).toEqual(Array(3).fill(privacyPath));
+});
+
 for (const missing of [false, true]) test(`charge-source template ${missing ? 'finds unknown charges' : 'nets credits by retained category'}`, async ({ page }) => {
     const f = await fixture(page, { postings: true });
     await page.getByRole('button', { name: missing ? 'Charges without source details' : 'Net charges by source', exact: true }).click();
     await page.getByLabel('Report name', { exact: true }).fill('Fictional charge sources');
-    await page.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(page, f);
     expect(query.filters.rules).toEqual([
         { id: 'posting_reversed', operator: 'equal', value: false },
         { id: 'posting_type', operator: missing ? 'equal' : 'in', value: missing ? 'charge' : ['charge', 'charge_credit'] },
@@ -1724,7 +1774,7 @@ for (const denied of [false, true]) test(`saved curriculum report opens the exac
     await page.getByRole('button', { name: 'Back to report', exact: true }).click();
     await expect(page.locator('dialog.report-studio')).toContainText('Fictional selected curriculum');
     expect(f.visited.filter(path => path === `/sis/students/${id(91)}/programs/${id(92)}/specializations/`)).toHaveLength(1);
-    expect(f.calls.filter(c => c.path.endsWith('/run/')).length).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => f.calls.filter(c => c.path.endsWith('/run/')).length).toBeGreaterThanOrEqual(2);
     expect(f.calls.some(c => c.path.includes('/specializations/') && c.data)).toBe(false);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);
@@ -1771,6 +1821,12 @@ for (const denied of [false, true]) test(`historical student balances preserve c
     await expect(studio).toContainText('Unsaved changes. Preview to see the updated report.');
     await studio.getByRole('button', { name: 'Save', exact: true }).click();
     await studio.getByText("Open a student's current account", { exact: true }).click();
+    if (!denied) {
+        await studio.getByRole('button', { name: 'Check directory privacy for report row 1', exact: true }).press('Enter');
+        const notice = studio.getByRole('region', { name: 'Student directory privacy', exact: true });
+        await expect(notice).toContainText('Privacy status is unavailable.');
+        await expect(notice).not.toContainText('Fictional other account holder');
+    }
     await studio.getByRole('button', { name: 'Open current account · row 1', exact: true }).click();
     if (denied) await expect(page.locator('dialog.report-studio .report-local-error')).toBeVisible();
     else {
@@ -1783,7 +1839,7 @@ for (const denied of [false, true]) test(`historical student balances preserve c
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await accessible(page);
     expect(f.visited.filter(path => path === `/sis/accounts/${id(15)}/`)).toHaveLength(1);
-    expect(f.calls.filter(c => c.path.endsWith('/run/')).length).toBeGreaterThanOrEqual(2);
+    await expect.poll(() => f.calls.filter(c => c.path.endsWith('/run/')).length).toBeGreaterThanOrEqual(2);
     expect(f.calls.some(c => c.path.startsWith(`/sis/accounts/${id(15)}/`) && c.data)).toBe(false);
     expect(f.calls.every(call => call.csrf === 'fictional-test-token')).toBe(true);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
@@ -2139,8 +2195,7 @@ for (const width of [1440, 320]) test(`scheduled elapsed minutes keep numeric au
     await rows.getByLabel('Row conditions: field', { exact: true }).first().selectOption('elapsed_minutes');
     await rows.getByLabel('Row conditions: comparison', { exact: true }).first().selectOption('greater_or_equal');
     await rows.getByLabel('Row conditions: value', { exact: true }).first().fill('50.5');
-    await studio.getByRole('button', { name: 'Preview', exact: true }).click();
-    const query = f.calls.filter(call => call.path.endsWith('/preview/')).at(-1).data.definition;
+    const query = await previewDefinition(studio, f);
     expect(query.columns.find(c => c.field === 'elapsed_minutes')).toMatchObject({ aggregate: 'sum' });
     expect(query.filters.rules[0]).toMatchObject({ id: 'elapsed_minutes', value: 50.5 });
     await expect(studio.getByRole('table', { name: 'Relational report results', exact: true })).toContainText('50.5');
@@ -2332,5 +2387,49 @@ test('closing a graduation report before preview returns discards its private re
     await page.waitForLoadState('networkidle');
     await expect(page.locator('dialog.report-studio')).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Relational report results', exact: true })).toHaveCount(0);
+    expect(f.errors).toEqual([]);
+});
+
+
+test('a changed saved page clears the table and chart until the reader reopens the report', async ({ page }) => {
+    const f = await fixture(page, { recipient: true });
+    const action = name => page.getByRole('button', { name, exact: true });
+    let downloads = 0;
+    page.on('download', () => downloads++);
+    await page.route('**/sis/report-studio/*/export/', route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        expect(data).toEqual({ offset: 0, export_revision: 'a'.repeat(64) });
+        return route.fulfill({ status: 409, json: { error: 'Changed' } });
+    });
+    await action('Export page').press('Enter');
+    const viewer = page.locator('.report-workbench');
+    await expect(viewer.getByText(/^The report changed/)).toBeFocused();
+    await expect(viewer.locator('table, canvas')).toHaveCount(0);
+    await expect(action('Export page')).toHaveCount(0);
+    await action('Reopen report').click();
+    await expect(viewer).toContainText('MATH.101.A');
+    expect(downloads).toBe(0);
+    expect(f.errors).toEqual([]);
+});
+
+for (const [field, options, template, command] of [
+    ['student_id', { curriculum: 'selected' }, 'Selected student curriculum', 'Open curriculum · row 1'],
+    ['pursuit_id', { curriculum: 'selected' }, 'Selected student curriculum', 'Open curriculum · row 1'],
+    ['application_id', { applications: true, casework: true }, 'Admissions follow-up', 'Open application · row 1'],
+    ['account_id', { historical: true }, 'Student balances at a cutoff', 'Open current account · row 1'],
+]) test('a custom ' + field + ' label cannot act as a record reference', async ({ page }) => {
+    const f = await fixture(page, { ...options, mappedIdentity: field });
+    await page.getByRole('button', { name: template, exact: true }).click();
+    const studio = page.locator('dialog.report-studio');
+    await studio.getByLabel('Report name', { exact: true }).fill('Fictional labelled reference');
+    if (options.historical) {
+        await studio.getByLabel('Recorded activity through (UTC, inclusive second)', { exact: true }).fill('2026-08-02T10:00:00');
+    }
+    await studio.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(studio.getByRole('table', { name: 'Relational report results' })).toContainText(id(89));
+    await expect(studio.getByText(command, { exact: true })).toHaveCount(0);
+    if (field === 'student_id' || field === 'application_id') {
+        await expect(studio.getByText('Check directory privacy', { exact: true })).toHaveCount(0);
+    }
     expect(f.errors).toEqual([]);
 });

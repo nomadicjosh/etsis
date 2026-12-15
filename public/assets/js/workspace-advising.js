@@ -6,7 +6,7 @@ window.createWorkspaceAdvising = function (ui) {
         type: "button", class: `btn ${style}`, onclick: event => task(run, event.currentTarget),
     }, label);
     function open(student, pursuit, back, retained = null) {
-        const t = ui.assignmentLabels, body = openDrawer(t.title, t.context);
+        const t = ui.assignmentLabels, body = openDrawer(t.title, t.context, { studentId: student });
         const root = node('section', { class: 'advising-assignments', 'aria-label': t.title }), content = node('div');
         const status = node('p', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'true', tabindex: '-1', class: 'form-text text-break' });
         const base = `/sis/students/${student}/programs/${pursuit}/advisors/`;
@@ -76,7 +76,7 @@ window.createWorkspaceAdvising = function (ui) {
         function deny() {
             retained = null; receipt = null; lookupReference = '';
             denied = true; generation++; busy = null; saved = null; proposal = null; pending = null; draft = { rows: [], reason: '' }; readRetry = null; candidatePage = null; historyPage = null; form = null;
-            root.replaceChildren(status); root.removeAttribute('data-private-confirmation-pending'); announce(t.denied, true); ui.invalidate?.(body);
+            root.replaceChildren(status); root.removeAttribute('data-private-confirmation-pending'); announce(t.denied, true); ui.invalidate?.(body, { retiredTitle: t.title });
         }
         const id = value => typeof value === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/i.test(value);
         const text = value => typeof value === 'string' && value.length <= 12000;
@@ -316,7 +316,7 @@ window.createWorkspaceAdvising = function (ui) {
                 child = ui.historyChecks().open('advisors', pursuit, () => {
                     if (!returningAllowed || !child || !window.privateWorkflowActive(child)) return;
                     const returning = handoff; cleanup(); open(student, pursuit, back, returning);
-                }, { onDenied: () => { handoff = null; ui.invalidate?.(child); } });
+                }, { onDenied: () => { handoff = null; } });
                 watcher = new MutationObserver(() => { if (!child.isConnected || !window.privateWorkflowActive(child)) cleanup(); });
                 watcher.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['class', 'open'] });
                 window.addEventListener('pagehide', cleanup);
@@ -325,7 +325,13 @@ window.createWorkspaceAdvising = function (ui) {
         const surface = root.closest('dialog, #record-drawer, .modal');
         const hiding = event => { if (live() && !beforeLeave()) event.preventDefault(); };
         const cancel = event => { if (pending && live()) { event.preventDefault(); event.stopImmediatePropagation(); announce(t.pending, true); } };
-        const navigationGuard = event => { if (event.target.closest?.('[data-bs-dismiss], .btn-close')) return; if (live() && event.target.closest?.('button, a[href], input, select') && !root.contains(event.target) && !beforeLeave()) { event.preventDefault(); event.stopImmediatePropagation(); } };
+        const navigationGuard = event => {
+            if (event.target.closest?.('[data-bs-dismiss], .btn-close, [data-directory-privacy-refresh]')) return;
+            if (live() && event.target.closest?.('button, a[href], input, select') && !root.contains(event.target) && !beforeLeave()) {
+                event.preventDefault();
+                event.stopImmediatePropagation();
+            }
+        };
         const unloading = event => { if (live() && (pending || dirty())) { event.preventDefault(); event.returnValue = ''; } };
         function exit() {
             if (disposed) return;
@@ -340,23 +346,30 @@ window.createWorkspaceAdvising = function (ui) {
         document.addEventListener('click', navigationGuard, true); window.addEventListener('beforeunload', unloading); window.addEventListener('pagehide', exit);
         sync(); void currentRead(false); return { beforeLeave };
     }
+    function followUp(student, pursuit, back, labels, editor, path) {
+        const body = openDrawer(labels.title, labels.context, { studentId: student });
+        const host = node('section');
+        let mounted = null;
+        const leave = button(labels.back_programs ?? labels.back, () => {
+            if (ui.active(body) && mounted?.beforeLeave()) return back();
+        }, 'btn-link');
+        if (back) body.append(leave);
+        body.append(host);
+        mounted = editor.mount(host, `/sis/students/${student}/programs/${pursuit}/${path}/`, {
+            student, pursuit,
+            onDenied() {
+                leave.remove();
+                ui.invalidate?.(body, { retiredTitle: labels.title });
+            },
+        });
+    }
     function checkins(student, pursuit, back) {
         const labels = JSON.parse(document.getElementById('advising-checkin-labels').textContent);
-        const body = openDrawer(labels.title, labels.context);
-        let editor = null;
-        if (back) body.append(button(labels.back_programs, () => (editor?.beforeLeave() ?? true) && back(), "btn-link"));
-        editor = window.createAdvisingCheckIns({ node, request }).mount(body,
-            `/sis/students/${student}/programs/${pursuit}/checkins/`);
+        followUp(student, pursuit, back, labels, window.createAdvisingCheckIns({ node, request }), 'checkins');
     }
     function appointments(student, pursuit, back) {
         const labels = JSON.parse(document.getElementById('advising-appointment-labels').textContent);
-        const body = openDrawer(labels.title, labels.context);
-        let editor = null;
-        if (back) body.append(button(labels.back, () => (editor?.beforeLeave() ?? true) && back(), "btn-link"));
-        const host = node('section');
-        body.append(host);
-        editor = window.createAdvisingAppointments({ node, request, labels }).mount(host,
-            `/sis/students/${student}/programs/${pursuit}/appointments/`);
+        followUp(student, pursuit, back, labels, window.createAdvisingAppointments({ node, request, labels }), 'appointments');
     }
     async function availability(search = '', after = null, stack = []) {
         const t = JSON.parse(document.getElementById('advising-availability-labels').textContent);

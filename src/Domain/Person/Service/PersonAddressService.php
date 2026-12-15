@@ -57,11 +57,15 @@ final readonly class PersonAddressService
             'purposes' => AddressBook::PURPOSES, 'countries' => $countries];
     }
     /** @param array<mixed> $input */
-    public function save(#[\SensitiveParameter] array $input, int $version, ?EntityId $staffPerson = null): void
-    {
+    public function save(
+        #[\SensitiveParameter] array $input,
+        int $version,
+        ?EntityId $staffPerson = null,
+        ?EntityId $expectedOwner = null,
+    ): void {
         $actor = $this->authorization->actor();
         $staff = $staffPerson !== null;
-        $person = $this->authorization->person($actor, $staffPerson, $staff);
+        $person = $this->authorization->person($actor, $staffPerson ?? $expectedOwner, $staff);
         if ($version < 0 || $version === PHP_INT_MAX) {
             throw new ValidationException([['field' => 'version', 'message' => 'Reload the addresses.']]);
         }

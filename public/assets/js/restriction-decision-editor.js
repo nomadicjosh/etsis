@@ -19,7 +19,7 @@ window.createRestrictionDecisionEditor = function (ui) {
     const states = { scheduled: T('scheduled'), active: T('active'), ended: T('ended') };
     const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
     let session = null;
-    function open(kind, hold, person, back) {
+    function open(kind, hold, person, back, studentId = null) {
         if (!['note', 'end'].includes(kind) || !id(hold) || !id(person) || session && !session.beforeLeave()) return;
         session?.dispose();
         const ending = kind === 'end', title = ending ? T('Save restriction end date') : T('Save staff note');
@@ -33,9 +33,10 @@ window.createRestrictionDecisionEditor = function (ui) {
                 saved: T('The original hold request was accepted. Its acknowledgement is retained.'),
                 return: T('Read current hold'), return_failed: T('The request was accepted. Read the current hold again.'),
             },
-            open: () => openDrawer(title, T('HOLD DECISION')),
+            open: () => openDrawer(title, T('HOLD DECISION'), { studentId }),
             clear: () => { source = draft = sent = acknowledged = formControls = operation = null; },
-            onDenied: () => {
+            onDenied: root => {
+                ui.invalidate?.(root);
                 const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, T('Back to restriction'));
                 exit.addEventListener('click', () => { if (exit.isConnected && window.privateWorkflowActive(exit)) task(back); });
                 session.root.append(exit);
@@ -137,7 +138,12 @@ window.createRestrictionDecisionEditor = function (ui) {
                     return sent;
                 },
                 submit: command => request(base + (ending ? 'end/' : 'notes/append/'), 'POST', command),
-                validReceipt: value => value && value.status === 'saved',
+                checkReceipt: command => request(base + (ending ? 'end/receipt/' : 'notes/receipt/'), 'POST', command),
+                checkLabel: ending ? T('Check recorded end date') : T('Check recorded note'),
+                checkingLabel: T('Checking the original hold request…'),
+                checkFailed: T('The original hold request could not be verified. Check again or retry the original request.'),
+                validReceipt: (value, command) => value?.status === 'saved' && value.id === hold
+                    && value.operation_id === command.operation_id && value.action === kind,
                 done: () => { acknowledged = structuredClone(sent); draft = null; formControls = null; return readAccepted(); },
             });
         }

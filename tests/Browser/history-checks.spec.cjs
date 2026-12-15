@@ -21,14 +21,19 @@ async function fixture(page, kind, { denied = false, delay = null, outcome = nul
             : path.includes('/applications/') ? [{ id: application, given_name: 'Fictional', family_name: 'Person', status: 'submitted' }]
             : [{ id: account, name: 'Fictional account', currency: 'USD' }], next_after: null };
         else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person }, ownerUserId: { value: owner }, givenName: 'Fictional', familyName: 'Person', institutionalId: { value: 'S-FICTIONAL' } }, students: [], employees: [], accounts: [], applications: [] };
-        else if (path === `/sis/students/${student}/`) result = { id: student, person_id: person, given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
+        else if (path === `/sis/students/${student}/record/`) result = { id: student, person_id: person, given_name: 'Fictional', family_name: 'Person', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
+        else if (path === `/sis/students/${student}/directory-privacy/`) result = {
+            student_id: student, name: 'Fictional Person', institutional_id: 'S-FICTIONAL', status: 'none_recorded',
+            directory_sharing_restricted: false, as_of: '2026-08-10', timezone: 'UTC',
+        };
         else if (path === `/sis/students/${student}/programs/`) result = { items: [{ id: id(8), program_code: 'ARTS-UG', program_title: 'Arts', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
         else if (path.endsWith('/advisors/')) result = {rows: [], revision: 'a'.repeat(64), editable: true,
             known_history: false, program: {id: program, code: 'ARTS-UG', title: 'Arts'}, status: 'active'};
         else if (path.endsWith('/degree-requirements/')) result = {selection: null, cohort_changed: false,
-            scope: {status: 'active'}, requirements: null};
+            assignment_id: id(8), student_id: student, person_id: person, version: 0, anticipated_completion_on: null,
+            scope: {status: 'active', student_id: student, program_id: program}, requirements: null};
         else if (path.endsWith('/load/terms/')) result = { items: [{ id: term, code: '26/FA', starts_on: '2026-08-01', ends_on: '2026-12-15' }], next_after: null };
-        else if (path.endsWith('/load/determinations/')) result = { items: [{ term: { code: '26/FA' }, id: data.after ? id(12) : id(11), as_of_date: '2026-08-10', credits_milli: 3000, enrollment_count: 1,
+        else if (path.endsWith('/load/determinations/')) result = { student_id: student, pursuit_id: id(8), term_id: data.term_id, after: data.after ?? null, items: [{ term: { code: '26/FA' }, id: data.after ? id(12) : id(11), as_of_date: '2026-08-10', credits_milli: 3000, enrollment_count: 1,
             classification: { label: 'Fictional full time' }, program: { code: 'ARTS-UG', title: 'Arts' }, recorded_at: '2026-08-10T17:00:00Z',
             policy: { source: 'global', definition: { bands: [{ label: 'Fictional full time', min_credits_milli: 0 }] } } }], next_after: data.after ? null : id(90) };
         else if (path === `/sis/accounts/${account}/`) result = { id: account, institutional_id: 'S-FICTIONAL', balance_minor: 1000, currency: 'USD', position: 1, entries: [], active_charge_total_minor: 1000 };
@@ -255,10 +260,12 @@ test('load support clears earlier results when its independent authority is lost
     await openDecisionCheck(page, 'load');
     await page.getByRole('button', { name: 'Run history check', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toContainText('Verified within this check');
+    await expect(page.locator('#record-drawer')).toContainText('S-FICTIONAL');
     await page.route('**/history-checks/load/**', route => route.fulfill({ status: 403, json: { error: 'Current load support duty is required.' } }));
     await page.getByRole('button', { name: 'Refresh previous checks', exact: true }).click();
     await expect(page.getByRole('region', { name: 'Current check result', exact: true })).toHaveCount(0);
     await expect(page.getByRole('region', { name: 'Previous history checks', exact: true })).toHaveCount(0);
+    await expect(page.locator('#record-drawer')).not.toContainText(/Fictional Person|S-FICTIONAL/);
     expect(errors).toEqual([]);
 });
 

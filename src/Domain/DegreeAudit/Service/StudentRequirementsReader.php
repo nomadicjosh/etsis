@@ -22,8 +22,11 @@ final readonly class StudentRequirementsReader
     ) {
     }
 
-    public function read(EntityId $pursuit, HistoryReadBudget $budget): StudentRequirements
-    {
+    public function read(
+        EntityId $pursuit,
+        HistoryReadBudget $budget,
+        ?\Closure $observe = null,
+    ): StudentRequirements {
         $stream = new StreamReference(new StudentRequirementsId($pursuit->value), 'student_degree_requirements');
         $state = StudentRequirements::root($stream->aggregateId);
         $cursor = null;
@@ -31,6 +34,7 @@ final readonly class StudentRequirementsReader
             $page = $budget->page($this->history, $stream, $cursor);
             foreach ($page->events as $stored) {
                 $state->acceptHistorical($stored->event);
+                $observe?->__invoke($stored);
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);

@@ -74,11 +74,31 @@ if (
 ) {
     throw new RuntimeException("Fee authority was implied by ownership.");
 }
+$prepare = '/portal/api/service-fees/prepare/';
+$target = ['purpose' => 'application', 'program_id' => $sis->program->value, 'term_id' => $sis->term->value];
+if (
+    $teachingPost($prepare, $target)->getStatusCode() !== 422
+    || $teachingPost($prepare, $target + ['person_id' => $student->id->value])->getStatusCode() !== 403
+) {
+    throw new RuntimeException('Application fee preparation did not check the person on the open page.');
+}
 $ownerBase = "/portal/api/service-fees/" . $fee["fee_id"] . "/";
 if (!$decodeFee($readFee($ownerBase))["cleared"]) {
     throw new RuntimeException("Owner did not see fee clearance.");
 }
-$page = $decodeFee($teachingPost("/portal/api/service-fees/page/", []));
+$list = '/portal/api/service-fees/page/';
+$scope = ['person_id' => $person, 'purpose' => 'transcript'];
+if (
+    $teachingPost($list, [])->getStatusCode() !== 422
+    || $teachingPost($list, ['person_id' => $student->id->value] + $scope)->getStatusCode() !== 403
+) {
+    throw new RuntimeException('Owner fee list accepted an absent or different owner.');
+}
+$page = $decodeFee($teachingPost($list, $scope));
+$lookup = $decodeFee($teachingPost($list, $scope + ['fee_id' => $fee['fee_id']]));
+if ($lookup['items'] !== $page['items'] || $lookup['fee_id'] !== $fee['fee_id']) {
+    throw new RuntimeException('Owner fee reference did not return the original assessment.');
+}
 if (count($page["items"]) !== 1) {
     throw new RuntimeException("Owner fee list lost scope.");
 }

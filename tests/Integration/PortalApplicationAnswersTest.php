@@ -39,8 +39,49 @@ final class PortalApplicationAnswersTest extends TestCase
         $person = $f->legacyPerson($f->access->actor, 'Fictional', 'First application');
         $f->access->staff = false;
 
-        self::assertSame(['person_id' => $person->id->value, 'items' => []], $c->service->applications());
+        self::assertSame(
+            ['person_id' => $person->id->value, 'items' => [], 'next_after' => null],
+            $c->service->applications(),
+        );
         self::assertSame([], $f->sql->rows('sis_history_events'));
+    }
+
+    public function testAnAmbiguousAccountCannotBrowseEitherApplicationHistory(): void
+    {
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $owner = $f->access->actor;
+        $person = $f->legacyPerson($owner, 'Fictional', 'Applicant');
+        $f->legacyApplication($person->id, $f->program, $f->term);
+        $other = $f->legacyPerson($f->user(), 'Fictional', 'Conflicting link');
+        // Simulate a legacy conflict that ordinary person creation already prevents.
+        $f->sql->update('sis_persons', ['owner_user_id' => $owner->value], ['id' => $other->id->value]);
+        $this->expectException(AccessDeniedException::class);
+        $c->service->applications($person->id);
+    }
+
+    public function testOlderApplicationsRequireAnOwnedBoundaryAndExcludeLaterSubmissions(): void
+    {
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $person = $f->legacyPerson($f->access->actor, 'Fictional', 'Returning applicant');
+        $other = $f->legacyPerson($f->user(), 'Fictional', 'Other applicant');
+        $ids = [];
+        for ($i = 0; $i < 51; $i++) {
+            $ids[] = $f->legacyApplication($person->id, $f->program, $f->term)->id->value;
+        }
+        rsort($ids, SORT_STRING);
+        $first = $c->service->applications($person->id);
+        self::assertSame(array_slice($ids, 0, 50), array_column($first['items'], 'id'));
+        self::assertSame($ids[49], $first['next_after']);
+        $f->legacyApplication($person->id, $f->program, $f->term);
+        $last = $c->service->applications($person->id, new EntityId($first['next_after']));
+        self::assertSame([$ids[50]], array_column($last['items'], 'id'));
+        self::assertNull($last['next_after']);
+        self::assertSame($last, $c->service->applications($person->id, application: new EntityId($ids[50])));
+        $foreign = $f->legacyApplication($other->id, $f->program, $f->term);
+        $this->expectException(AccessDeniedException::class);
+        $c->service->applications($person->id, $foreign->id);
     }
 
     public function testOwnerDiscoversStaffEnteredAnswersWithoutLoadingThemIntoTheOverview(): void
@@ -71,9 +112,10 @@ final class PortalApplicationAnswersTest extends TestCase
 
         $overview = $c->service->me();
         self::assertSame($person->id->value, $c->service->applications()['person_id']);
-        self::assertSame($overview['applications'], $c->service->applications()['items']);
-        self::assertCount(1, $overview['applications']);
-        $row = $overview['applications'][0];
+        self::assertArrayNotHasKey('applications', $overview);
+        $applications = $c->service->applications()['items'];
+        self::assertCount(1, $applications);
+        $row = $applications[0];
         self::assertSame($application->value, $row['id']);
         self::assertSame($receipt->value, $row['submission_id']);
         self::assertSame('Current renamed program', $row['program_title']);
@@ -116,9 +158,9 @@ final class PortalApplicationAnswersTest extends TestCase
         $f->access->actor = $other;
         $f->access->staff = false;
         $f->access->grants = ['sis:person:manage', 'sis:student:read'];
-        self::assertSame([$otherApplication->id->value], array_column($c->service->me()['applications'], 'id'));
         self::assertSame([$otherApplication->id->value], array_column($c->service->applications()['items'], 'id'));
-        self::assertNull($c->service->me()['applications'][0]['submission_id']);
+        self::assertSame([$otherApplication->id->value], array_column($c->service->applications()['items'], 'id'));
+        self::assertNull($c->service->applications()['items'][0]['submission_id']);
         try {
             $forms->submission($receipt);
             self::fail('Directory/student authority exposed another person\'s answers.');
@@ -126,15 +168,21 @@ final class PortalApplicationAnswersTest extends TestCase
             self::assertTrue(true);
         }
         $f->access->staff = true;
-        self::assertSame([$otherApplication->id->value], array_column($c->service->me()['applications'], 'id'));
         self::assertSame([$otherApplication->id->value], array_column($c->service->applications()['items'], 'id'));
+        self::assertSame([$otherApplication->id->value], array_column($c->service->applications()['items'], 'id'));
+        try {
+            $c->service->applications($person->id);
+            self::fail('Staff access allowed an applicant page to change owners.');
+        } catch (AccessDeniedException) {
+            self::assertSame($otherPerson->id->value, $c->service->applications($otherPerson->id)['person_id']);
+        }
         $replacementOwner = $f->user();
         $f->sql->update('sis_persons', ['owner_user_id' => $replacementOwner->value], ['id' => $person->id->value]);
         $f->access->staff = false;
         $f->access->grants = [];
         $f->access->actor = $replacementOwner;
         self::assertSame($person->id->value, $c->service->applications()['person_id']);
-        self::assertSame([$application->value], array_column($c->service->me()['applications'], 'id'));
+        self::assertSame([$application->value], array_column($c->service->applications()['items'], 'id'));
         self::assertSame([$application->value], array_column($c->service->applications()['items'], 'id'));
         self::assertSame($application->value, $forms->submission($receipt)['application_id']);
         $f->access->actor = $owner;
@@ -154,7 +202,7 @@ final class PortalApplicationAnswersTest extends TestCase
             $f->legacyApplication($other->id, $f->program, $f->term);
         }
         rsort($ids, SORT_STRING);
-        $rows = $c->repository->overview($f->access->actor)['applications'];
+        $rows = $c->repository->applications($f->access->actor)['items'];
         self::assertSame($rows, $c->service->applications()['items']);
         self::assertCount(50, $rows);
         self::assertSame(array_slice($ids, 0, 50), array_column($rows, 'id'));

@@ -31,10 +31,14 @@ test('load bands review, preserve a draft, publish and review selected student r
             const publication = { version_id: id(23), publication_version: data.cursor ? 21 : 1, published_at: '2026-08-01T12:00:00+00:00', definition };
             result = { source: data.source, items: data.source === 'program' ? [{ ...publication, definition: null }] : [publication], next_cursor: data.source === 'global' && !data.cursor ? 'fictional-protected-cursor' : null };
         }
-        else if (path.endsWith('/load/record-review/')) { if (++reviews === 1) await new Promise(resolve => { releaseReview = resolve; }); result = { operation_id: id(25), revision: 'c'.repeat(64), reason: data.reason, policy_selection: data.policy_selection, review_token: 'fictional-record-proof', result: { term: { code: '26/FA' }, as_of_date: '2026-11-21', credits_milli: 6250, classification: { label: 'Full time' }, enrollment_count: 1, policy: { source: 'global', definition, basis: data.policy_selection ? 'selected_publication' : 'current_policy', publication_version: 1, published_at: '2026-08-01T12:00:00+00:00' }, items: [{ course_code: 'MATH.101', course_title: 'Fictional <b>Algebra</b>', credits_milli: 6250 }] } }; }
+        else if (path.endsWith('/load/record-review/')) { if (++reviews === 1) await new Promise(resolve => { releaseReview = resolve; }); result = { operation_id: id(25), revision: 'c'.repeat(64), reason: data.reason, policy_selection: data.policy_selection, review_token: 'fictional-record-proof', result: { term: { id: term, code: '26/FA' }, as_of_date: '2026-11-21', credits_milli: 6250, classification: { label: 'Full time' }, enrollment_count: 1, policy: { source: 'global', version_id: id(23), definition, basis: data.policy_selection ? 'selected_publication' : 'current_policy', publication_version: 1, published_at: '2026-08-01T12:00:00+00:00' }, items: [{ course_code: 'MATH.101', course_title: 'Fictional <b>Algebra</b>', credits_milli: 6250 }] } }; }
         else if (path.endsWith('/load/record-confirm/')) { confirmations++; if (confirmations === 1) return route.fulfill({ status: 409, json: { error: 'Fictional stale evidence. Review again.' } }); if (confirmations === 2) await new Promise(resolve => { releaseConfirm = resolve; }); recorded = true; result = { status: 'recorded', operation_id: data.operation_id }; }
-        else if (path.endsWith('/load/determinations/')) result = { items: recorded ? [{ term: { code: '26/FA' }, program: { code: 'BS.CS', title: 'Fictional computing' }, as_of_date: '2026-11-21', recorded_at: '2026-11-21T12:00:00Z', credits_milli: 6250, classification: { label: 'Full time' }, enrollment_count: 1, policy: { source: 'global', definition } }] : [], next_after: null };
-        else if (path.endsWith('/load/review/')) result = { status: 'ready', term: { code: '26/FA' }, term_timing: 'current', program: { code: 'BS.CS', title: 'Fictional computing' }, credits_milli: 6250, classification: { label: 'Full time' }, policy: { source: 'global' }, items: [{ course_code: 'MATH.101', course_title: 'Fictional <b>Algebra</b>', credits_milli: 6250 }] };
+        else if (path.endsWith('/load/determinations/')) result = { student_id: id(1), pursuit_id: id(3), term_id: data.term_id, after: data.after ?? null, items: recorded ? [{ term: { code: '26/FA' }, program: { code: 'BS.CS', title: 'Fictional computing' }, as_of_date: '2026-11-21', recorded_at: '2026-11-21T12:00:00Z', credits_milli: 6250, classification: { label: 'Full time' }, enrollment_count: 1, policy: { source: 'global', definition } }] : [], next_after: null };
+        else if (path.endsWith('/load/review/')) result = { status: 'ready', student_id: student, pursuit_id: pursuit,
+            term: { id: term, code: '26/FA', starts_on: '2026-08-24', ends_on: '2026-12-18' }, term_timing: 'current',
+            reviewed_on: '2026-11-21', reviewed_at: '2026-11-21T12:00:00Z', basis: 'active_registered_credits', official: false,
+            program: { code: 'BS.CS', title: 'Fictional computing' }, credits_milli: 6250, classification: { label: 'Full time' },
+            policy: { source: 'global' }, items: [{ course_code: 'MATH.101', course_title: 'Fictional <b>Algebra</b>', credits_milli: 6250 }] };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/');
@@ -147,11 +151,15 @@ test('assigned advisor opens load only on request, withholds a total on incomple
         calls.push({ path, data, csrf: route.request().headers()['x-csrf-token'] });
         let result = { students: [] };
         if (path === '/portal/api/advising/') result = { items: [{ student_id: id(1), pursuit_id: id(3), name: 'Fictional Learner', institutional_id: 'S-FICTIONAL', program: { code: 'BS.CS', title: 'Computing' }, entry_term: { code: '26/FA' } }], next_after: null };
-        else if (path.endsWith('/standing/')) result = { items: [], as_of: '2026-08-10' };
-        else if (path.endsWith('/progress/')) result = { status: 'needs_selection' };
+        else if (path.endsWith('/standing/')) result = { student_id: id(1), pursuit_id: id(3), items: [], as_of: '2026-08-10' };
+        else if (path.endsWith('/progress/')) result = { student_id: id(1), pursuit_id: id(3), status: 'needs_selection' };
         else if (path.endsWith('/load/terms/')) result = { items: [{ id: id(5), code: '26/FA', starts_on: '2026-08-24', ends_on: '2026-12-18' }], next_after: null };
-        else if (path.endsWith('/load/determinations/')) result = { items: [{ term: { code: '26/FA' }, program: { code: 'BS.CS', title: 'Computing' }, as_of_date: '2026-08-10', recorded_at: '2026-08-10T12:00:00Z', credits_milli: 3000, classification: { label: 'Part time' }, enrollment_count: 1, policy: { source: 'global', basis: 'selected_publication', publication_version: 2, published_at: '2026-08-01T12:00:00+00:00', definition: { bands: [{ label: 'Part time', min_credits_milli: 0 }] } } }], next_after: null };
-        else if (path.endsWith('/load/review/')) result = { status: 'needs_review', term: { code: '26/FA' }, program: { code: 'BS.CS', title: 'Computing' }, credits_milli: null, classification: null, items: [] };
+        else if (path.endsWith('/load/determinations/')) result = { student_id: id(1), pursuit_id: id(3), term_id: data.term_id, after: data.after ?? null, items: [{ term: { code: '26/FA' }, program: { code: 'BS.CS', title: 'Computing' }, as_of_date: '2026-08-10', recorded_at: '2026-08-10T12:00:00Z', credits_milli: 3000, classification: { label: 'Part time' }, enrollment_count: 1, policy: { source: 'global', basis: 'selected_publication', publication_version: 2, published_at: '2026-08-01T12:00:00+00:00', definition: { bands: [{ label: 'Part time', min_credits_milli: 0 }] } } }], next_after: null };
+        else if (path.endsWith('/load/review/')) result = { status: 'needs_review', student_id: id(1), pursuit_id: id(3),
+            term: { id: id(5), code: '26/FA', starts_on: '2026-08-24', ends_on: '2026-12-18' },
+            reviewed_on: '2026-11-21', reviewed_at: '2026-11-21T12:00:00Z', term_timing: 'current',
+            basis: 'active_registered_credits', official: false,
+            program: { code: 'BS.CS', title: 'Computing' }, credits_milli: null, classification: null, items: [] };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/portal/student/advising/');

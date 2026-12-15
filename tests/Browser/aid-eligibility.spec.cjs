@@ -208,8 +208,8 @@ async function fixture(page, owner = false, seeded = false, pellSeed = false, co
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') result.items = [student];
-        if (path === `/sis/students/${student.id}/record/`) result = { ...student, primary_program: program, entry_term: period };
-        if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
+        if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(10), primary_program: program, entry_term: period };
+        if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/pell-overpayments/')) {
             const gross = s.ovOriginal ?? 3000, returned = s.ovReturned ?? 0;
             const source = { reviewed_on: '2027-01-06', case_ids: [id(20), id(6)], inventory: [], members: [

@@ -32,7 +32,7 @@ async function fixture(page, mode, options = {}) {
             json = { application: { id: { value: id(1) }, status },
                 person: { id: { value: id(2) }, givenName: 'Fictional', familyName: 'Applicant', institutionalId: { value: 'F-123' } },
                 labels: { program_code: 'FICT', program_title: 'Fictional program', term_code: '26/FA' } };
-        } else if (path.endsWith('/documents/')) json = { items: [{ id: id(9), name: 'Fictional evidence.pdf', version: 3, can_select_evidence: true, can_download: true }] };
+        } else if (path.endsWith('/documents/')) json = { application_id: id(1), channel: 'staff', items: [{ id: id(9), name: 'Fictional evidence.pdf', version: 3, can_select_evidence: true, can_download: true }] };
         else if (path.includes('/decision/') && path.endsWith('/review/')) {
             if (options.delay === 'review') await held;
             if (options.denyReview) return route.fulfill({ status: 403, json: { message: 'Fictional review denial.' } });
@@ -133,7 +133,7 @@ test('refreshing evidence removes only missing selections and keeps the unchange
     const missing = { id: id(9), name: 'Fictional evidence.pdf', version: 3, can_select_evidence: true, can_download: true };
     const kept = { id: id(10), name: 'Fictional independent evidence.pdf', version: 2, can_select_evidence: true, can_download: true };
     let list = [missing, kept];
-    await page.route(files, route => route.fulfill({ json: { items: list } }));
+    await page.route(files, route => route.fulfill({ json: { application_id: id(1), channel: 'staff', items: list } }));
     const refresh = page.getByRole('button', { name: 'Refresh evidence choices', exact: true });
     await refresh.click();
     await page.getByLabel(kept.name, { exact: true }).check();

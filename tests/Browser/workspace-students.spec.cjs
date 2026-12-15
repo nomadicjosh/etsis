@@ -38,10 +38,11 @@ test('registrars manage programs and student activity in one accessible record',
                 is_primary: row.program_id === primary && row.status === 'active', revision: (row.status === 'active' ? 'a' : 'b').repeat(64) })),
             next_after: data.after ? null : programs[49].id,
         };
-        else if (path.endsWith('/programs/assign/review/')) result = { source: { program_code: 'BA.ART', program_title: 'Fictional <b>Arts</b>',
+        else if (path.endsWith('/programs/assign/review/')) result = { operation_id: id(999), assignment_id: id(999),
+            student_id: student, program_id: added, entry_term_id: term, source: { program_code: 'BA.ART', program_title: 'Fictional <b>Arts</b>',
             entry_term_code: '26/FA', cohort: assignmentReviews++ === 0 ? null : { year_code: '2026-2027', revision: 1, catalog_id: null } }, effective_on: '2026-08-10', review_token: 'fictional-assignment-token' };
         else if (path.endsWith('/programs/assign/commit/')) { programs.unshift({ id: id(999), program_id: added, program_code: 'BA.ART',
-            program_title: 'Fictional <b>Arts</b>', entry_term_id: term, term_code: '26/FA', status: 'active', statusVersion: 1 }); result = { id: id(999) }; }
+            program_title: 'Fictional <b>Arts</b>', entry_term_id: term, term_code: '26/FA', status: 'active', statusVersion: 1 }); result = { assignment_id: id(999), operation_id: id(999), status: 'active' }; }
         else if (path.endsWith('/primary-program/review/')) {
             const row = programs.find(row => row.id === data.assignment_id);
             primaryDecision = { ...envelope, assignment_id: row.id, operation_id: id(701), version: 1, target_version: row.statusVersion,
@@ -87,10 +88,32 @@ test('registrars manage programs and student activity in one accessible record',
     await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
     const programSection = page.locator('section[aria-label="Student programs"]');
     await expect(programSection.getByRole('article')).toHaveCount(50);
-    await page.getByRole('button', { name: 'Next program page' }).click();
-    await expect(programSection.getByRole('article')).toHaveCount(1);
-    await page.getByRole('button', { name: 'Previous program page' }).click();
+    const failed = [];
+    const failOnce = () => page.route('**/students/*/programs/', route => {
+        failed.push(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')));
+        return route.fulfill({ status: 503, json: { error: 'Private upstream details' } });
+    }, { times: 1 });
+    const retry = programSection.getByRole('button', { name: 'Retry program page' });
+    const previous = programSection.getByRole('button', { name: 'Previous program page' });
+    const next = programSection.getByRole('button', { name: 'Next program page' });
+    await failOnce();
+    await next.click();
+    await expect(retry).toBeFocused();
+    await expect(previous).toBeDisabled();
     await expect(programSection.getByRole('article')).toHaveCount(50);
+    await retry.press('Enter');
+    await expect(programSection.getByRole('article')).toHaveCount(1);
+    await expect(next).toBeDisabled();
+    await failOnce();
+    await previous.click();
+    await expect(retry).toBeFocused();
+    await expect(programSection.getByRole('article')).toHaveCount(1);
+    await expect(next).toBeDisabled();
+    await retry.press('Enter');
+    await expect(programSection.getByRole('article')).toHaveCount(50);
+    await expect(previous).toBeDisabled();
+    expect(failed).toEqual([{ after: programs[49].id }, { after: '' }]);
+    expect(calls.filter(call => call.path.endsWith('/programs/')).slice(-2).map(call => call.data)).toEqual(failed);
     await page.getByRole('button', { name: 'Assign an additional program' }).click();
     await page.locator('#drawer-body').getByLabel('Academic program').selectOption(added);
     await page.locator('#drawer-body').getByLabel('Program entry term').selectOption(term);

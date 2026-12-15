@@ -47,6 +47,16 @@ $handler = new \Qubus\Routing\Handlers\CallableRequestHandler(
     static fn () => new \Laminas\Diactoros\Response\JsonResponse(['accepted' => true]),
 );
 for ($attempt = 0; $attempt < 20; $attempt++) {
+    // Reserve six requests for a contention-free check of the shared five-request allowance.
+    if ($worker === 'one' && $attempt === 14) {
+        $deadline = hrtime(true) + 3_000_000_000;
+        while (!is_file($directory . '/finished-two')) {
+            if (hrtime(true) >= $deadline) {
+                throw new RuntimeException('The concurrent registration phase did not finish in time.');
+            }
+            usleep(10000);
+        }
+    }
     if ($mode === 'global') {
         $request = new \Qubus\Http\ServerRequest(['REMOTE_ADDR' => '192.0.2.' .
             (($worker === 'one' ? 1 : 21) + $attempt)], [], '/create/', 'POST')
@@ -58,5 +68,8 @@ for ($attempt = 0; $attempt < 20; $attempt++) {
             ]);
     }
     $statuses[] = $middleware->process($request, $handler)->getStatusCode();
+}
+if ($worker === 'two') {
+    file_put_contents($directory . '/finished-two', 'done');
 }
 echo json_encode($statuses, JSON_THROW_ON_ERROR);

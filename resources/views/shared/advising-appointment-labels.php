@@ -16,6 +16,9 @@ return [
     ),
     'receipt_verified' => trans_html('Saved appointment action verified.'),
     'receipt_missing' => trans_html('No saved appointment action was found for those references.'),
+    'receipt_conflict' => trans_html(
+        'The saved action could not be verified against this request. Check the original details before retrying.'
+    ),
     'receipt_failed' => trans_html('The saved appointment action could not be checked. Try checking again.'),
     'policy' => trans_html('Current booking limits'),
     'applied_policy' => trans_html('Booking limits used for this change'),
@@ -45,6 +48,9 @@ return [
     'finished' => trans_html('Finished appointments'),
     'previous' => trans_html('Previous appointments'),
     'more' => trans_html('More appointments'),
+    'retry_page' => trans_html('Retry appointment page'),
+    'page_failed' => trans_html('This appointment page could not be loaded. The previous page is still available.'),
+    'page_loaded' => trans_html('Appointment page loaded.'),
     'empty' => trans_html('No appointments on this page.'),
     'unavailable' => trans_html('Scheduling needs an active primary program and an eligible assigned advisor.'),
     'host' => trans_html('Assigned advisor'),
@@ -79,6 +85,7 @@ return [
     'download_preparing' => trans_html('Preparing your advising calendar…'),
     'download_started' => trans_html('Calendar download started.'),
     'download_failed' => trans_html('The advising calendar could not be prepared. Refresh the calendar and try again.'),
+    'download_changed' => trans_html('Appointments changed. Refresh the calendar before downloading.'),
     'calendar_empty' => trans_html('No advising appointments in this period.'),
     'calendar_help' => trans_html('Dates and times use the institution timezone. '
         . 'Program names are current labels. Class meetings and advising appointments have separate calendars.'),

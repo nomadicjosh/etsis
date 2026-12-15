@@ -55,7 +55,7 @@
     let nextAfter = null;
     let intakeChart = null;
     let generation = 0;
-    let directoryRequest = 0;
+    let directoryRequest = 0, directoryChecks = null;
     let directoryQuery = '';
     let dirty = false;
     let formSerial = 0;
@@ -148,11 +148,12 @@
         if (file.size > 1024 * 1024) throw new Error('The document preview exceeded its permitted size.');
         return file.text();
     }
-    async function requestFile(path, data, filename = 'section-roster.csv', { type = 'text/csv', maximum = 262144 } = {}) {
+    async function requestFile(path, data, filename = 'section-roster.csv', { type = 'text/csv', maximum = 262144, active = () => true } = {}) {
         const response = await send(path, 'POST', data, type);
         if (!response.ok) return jsonResponse(response);
         if (!response.headers.get('Content-Type')?.startsWith(type)) throw new Error('The download could not be prepared.');
         const file = await response.blob();
+        if (!active()) return;
         if (file.size > maximum) throw new Error('The download exceeded the permitted page size.');
         const url = URL.createObjectURL(file);
         const link = node('a', { href: url, download: filename, hidden: true });
@@ -310,7 +311,7 @@
         portal: { title: 'Campus content', description: 'A useful, welcoming home for campus news and information.', icon: 'window', action: 'Create content', endpoint: '/sis/portal/editor/', permission: 'sis:portal:manage', fields: [['kind', 'Content type', 'choice', [{ value: 'news', label: 'News update' }, { value: 'page', label: 'Text page' }, { value: 'link', label: 'Website link' }]], ['code', 'Unique code'], ['title', 'Title'], ['content', 'Content', 'textarea'], ['audience', 'Audience', 'choice', [{ value: 'campus', label: 'Signed-in campus' }, { value: 'public', label: 'Public website' }]]], columns: [['Title', 'title'], ['Type', 'kind'], ['Status', 'status']] },
     };
     datasets.transcripts = { title: 'Transcript requests', description: 'Review a request, prepare the official record, and record delivery after it is complete.', icon: 'file-earmark-text', permission: 'sis:transcript:manage', columns: [['Request', 'short_id'], ['Delivery', 'delivery'], ['Status', 'status'], ['Requested', 'requested_at']] };
-    const historyChecks = window.createWorkspaceHistoryChecks({ node, request, task, openDrawer, labels: config.history_check_labels });
+    const historyChecks = window.createWorkspaceHistoryChecks({ invalidate: invalidateStudentPrivacy, node, request, task, openDrawer, labels: config.history_check_labels });
     const isirIntake = window.createIsirIntake({ node, request, task, can, labels: config.isir_labels, open: title => openDrawer(title) });
     const federalExchanges = window.createFederalExchanges({ node, request, requestFile, can, openDrawer,
         labels: config.federal_exchange_labels });
@@ -328,18 +329,31 @@
         pellPosting: (student, year, back) => pellPosting.open(student, year, back),
         pellCash: (student, year, back) => pellPosting.openCash(student, year, back) });
     const sapAssessments = window.createSapAssessments({ node, request, task, can, staff: true,
-        labels: config.sap_labels, open: title => openDrawer(title) });
+        labels: config.sap_labels, setStudentPrivacy, active: studentPrivacyActive,
+        invalidate: body => invalidateStudentPrivacy(body, { retiredTitle: config.directory_privacy_labels.record_unavailable }),
+        open: (title, studentId) => openDrawer(title, undefined, { studentId, skipPrivacy: !studentId }) });
     const attendanceBudgets = window.createAttendanceBudgets({ node, request, task, can, staff: true,
-        labels: config.attendance_cost_labels, open: title => openDrawer(title) });
+        labels: config.attendance_cost_labels, setStudentPrivacy, active: studentPrivacyActive,
+        invalidate: body => invalidateStudentPrivacy(body, { retiredTitle: config.directory_privacy_labels.record_unavailable }),
+        open: title => openDrawer(title, undefined, { skipPrivacy: true }) });
     const institutionalAid = window.createInstitutionalAid({ node, request, task, can, staff: true,
-        labels: config.aid_labels, open: title => openDrawer(title) });
-    const paymentPlans = window.createPaymentPlans({ node, request, task, can, buildForm, formData, notify,
-        staff: true, active: studentPrivacyActive, labels: config.payment_plan_labels, open: title => openDrawer(title),
-        openInvoice: (id, back) => tuition.invoice(id, back, config.payment_plan_labels.back_plan) });
-    const tuitionRefunds = window.createTuitionRefunds({ node, request, task, can, buildForm, formData, notify,
-        staff: true, labels: config.tuition_refund_labels, openBill: (id, back) => tuition.bill(id, back),
-        openInvoice: (id, back) => tuition.invoice(id, back, config.tuition_refund_labels.back_credit), open: title => openDrawer(title) });
-    const tuition = window.createWorkspaceTuition({ plans: () => paymentPlans, planLabels: config.payment_plan_labels, refunds: () => tuitionRefunds, refundLabels: config.tuition_refund_labels, labels: config.tuition_labels,
+        labels: config.aid_labels, setStudentPrivacy,
+        invalidate: body => invalidateStudentPrivacy(body, { retiredTitle: config.directory_privacy_labels.record_unavailable }),
+        open: title => openDrawer(title, undefined, { skipPrivacy: true }) });
+    const billingPrivacy = {
+        privacyLabels: config.directory_privacy_labels, setStudentPrivacy,
+        invalidate: body => invalidateStudentPrivacy(body, { retiredTitle: config.directory_privacy_labels.record_unavailable }),
+        open: (title, studentId) => openDrawer(title, undefined, { studentId, skipPrivacy: !studentId }),
+    };
+    const paymentPlans = window.createPaymentPlans({ ...billingPrivacy, node, request, task, can, buildForm, formData, notify,
+        staff: true, active: studentPrivacyActive, labels: config.payment_plan_labels,
+        openInvoice: (id, back, bill) => tuition.invoice(id, back, config.payment_plan_labels.back_plan, null, bill) });
+    const tuitionRefunds = window.createTuitionRefunds({ ...billingPrivacy, node, request, task, can, buildForm, formData, notify,
+        staff: true, labels: config.tuition_refund_labels,
+        openBill: (id, back, scope) => tuition.bill(id, back, null, null, scope),
+        openInvoice: (id, back, bill) => tuition.invoice(id, back, config.tuition_refund_labels.back_credit, null, bill) });
+    const tuition = window.createWorkspaceTuition({ ...billingPrivacy,
+        plans: () => paymentPlans, planLabels: config.payment_plan_labels, refunds: () => tuitionRefunds, refundLabels: config.tuition_refund_labels, labels: config.tuition_labels,
         node, request, task, can, buildForm, formData, openDrawer, openRecord, notify });
     const studentLedger = window.createWorkspaceStudentLedger({ labels: config.accounting_labels,
         node, request, task, can, table, buildForm, formData, openDrawer, openRecord, actionMenu, notify });
@@ -351,36 +365,59 @@
         labels: config.payment_gateway_labels });
     const paymentActivity = window.createPaymentActivity({ node, request, task, labels: config.payment_activity_labels,
         receiptLabels: config.payment_sharing_labels, canResend: () => can("sis:finance:post") && can("sis:student:read"),
-        prefix: "/sis", open: title => openDrawer(title, config.payment_activity_labels.title, { record: null }) });
-    const operations = window.createWorkspaceOperations({ invalidate: invalidateStudentPrivacy, attendanceBudgets: () => attendanceBudgets, costLabels: config.attendance_cost_labels, institutionalAid: () => institutionalAid, aidLabels: config.aid_labels, settlements: () => settlements, settlementLabels: config.settlement_labels, serviceFees: () => serviceFees, paymentActivity: () => paymentActivity, paymentActivityLabels: config.payment_activity_labels, paymentGateways: () => paymentGateways, gatewayLabels: config.payment_gateway_labels, ledger: () => studentLedger, ledgerLabels: config.accounting_labels, graduate: () => graduateRegistration, graduateLabels: config.graduate_registration_labels, discoveryLabels: config.program_discovery_labels, ceuLabels: config.ceu_labels, creditLabels: config.credit_policy_labels, notificationLabels: config.notification_labels, auditingLabels: config.course_auditing_labels, programEligibilityLabels: config.section_program_labels, reportingLabels: config.section_reporting_labels, waitlists: () => waitlistStudio, historyChecks: () => historyChecks, node, request, task, can, table, badge, money, moneyInput, recordSummary, actionMenu, disposeActionMenus, buildForm, formData, openDrawer, notify, openRecord, createRecord, navigate, datasets, courseDrops: () => courseDropStudio, catalog: () => catalogStudio, classifications: () => classificationStudio, prerequisites: () => prerequisiteStudio, programs: () => programStudio, degreeAudit: () => degreeAuditStudio, calendar: () => academicCalendarStudio, batchRegistration: () => batchRegistration, teaching: () => teachingStudio, restrictions: () => restrictionStudio, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
-    const courseDropStudio = window.createWorkspaceCourseDrops({ refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money,
+        prefix: "/sis", invalidate: invalidateStudentPrivacy, setStudentPrivacy, clearStudentPrivacy,
+        open: title => openDrawer(title, config.payment_activity_labels.title, { record: null }) });
+    const operations = window.createWorkspaceOperations({ setStudentPrivacy, billingLabels: config.billing_batch_labels, privacyLabels: config.directory_privacy_labels, invalidate: invalidateStudentPrivacy, attendanceBudgets: () => attendanceBudgets, costLabels: config.attendance_cost_labels, institutionalAid: () => institutionalAid, aidLabels: config.aid_labels, settlements: () => settlements, settlementLabels: config.settlement_labels, serviceFees: () => serviceFees, paymentActivity: () => paymentActivity, paymentActivityLabels: config.payment_activity_labels, paymentGateways: () => paymentGateways, gatewayLabels: config.payment_gateway_labels, ledger: () => studentLedger, ledgerLabels: config.accounting_labels, graduate: () => graduateRegistration, graduateLabels: config.graduate_registration_labels, discoveryLabels: config.program_discovery_labels, ceuLabels: config.ceu_labels, creditLabels: config.credit_policy_labels, notificationLabels: config.notification_labels, auditingLabels: config.course_auditing_labels, programEligibilityLabels: config.section_program_labels, reportingLabels: config.section_reporting_labels, waitlists: () => waitlistStudio, historyChecks: () => historyChecks, node, request, task, can, table, badge, money, moneyInput, recordSummary, actionMenu, disposeActionMenus, buildForm, formData, openDrawer, notify, openRecord, createRecord, navigate, datasets, courseDrops: () => courseDropStudio, catalog: () => catalogStudio, classifications: () => classificationStudio, prerequisites: () => prerequisiteStudio, programs: () => programStudio, degreeAudit: () => degreeAuditStudio, calendar: () => academicCalendarStudio, batchRegistration: () => batchRegistration, teaching: () => teachingStudio, restrictions: () => restrictionStudio, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    const courseDropStudio = window.createWorkspaceCourseDrops({ onDenied: retireRegistration, refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money,
         ceuLabels: config.ceu_labels, node, request, task, openDrawer, notify, buildForm, formData,
         openHistory: (student, enrollment, back, inline = null) =>
             batchRegistration.history(student, back, '', [], enrollment, enrollment, inline) });
     const academicCalendarStudio = window.createWorkspaceAcademicCalendar({ invalidate: invalidateStudentPrivacy, node, request, task, buildForm, formData, openDrawer, table, badge, notify, recordSummary, refreshTerms: async () => { drawer.hide(); if (datasets[current]) await loadDirectory(); } });
-    const degreeAuditStudio = window.createWorkspaceDegreeAudit({ recoveryLabels, graduationFromProgress: (...args) => studentStudio.graduationFromProgress(...args), directoryPrivacyLabels: config.directory_privacy_labels, exceptionLabels: config.degree_exception_labels, recordedProgressReadLabels: config.recorded_progress_read_labels, academicWorkLabels: config.academic_work_labels, graduationLabels: config.graduation_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, taskNavigation: surfaces.taskNavigation, node, request, task, can, closeDrawer: () => drawer.hide() });
+    const degreeAuditStudio = window.createWorkspaceDegreeAudit({ scaleLabels: config.grade_decision_labels, recoveryLabels, graduationFromProgress: (...args) => studentStudio.graduationFromProgress(...args), directoryPrivacyLabels: config.directory_privacy_labels, exceptionLabels: config.degree_exception_labels, recordedProgressReadLabels: config.recorded_progress_read_labels, academicWorkLabels: config.academic_work_labels, graduationLabels: config.graduation_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, taskNavigation: surfaces.taskNavigation, node, request, task, can, closeDrawer: () => drawer.hide() });
     const courseRuleStudio = window.createWorkspaceCourseRules({ node, request, task, can, openDrawer, closeDrawer: () => drawer.hide(), table });
     const catalogStudio = window.createWorkspaceCatalog({ auditingLabels: config.course_auditing_labels, programEligibilityLabels: config.section_program_labels, can, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, prerequisiteOriginLabels: config.prerequisite_origin_labels, ceuLabels: config.ceu_labels, creditLabels: config.credit_policy_labels, reportingLabels: config.section_reporting_labels, prerequisites: () => prerequisiteStudio, templates: () => offeringTemplates, deliveryModes, node, request, task, buildForm, formData, openDrawer, table, money, moneyInput, openRecord, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const prerequisiteStudio = window.createWorkspacePrerequisites({ prerequisiteOriginLabels: config.prerequisite_origin_labels, node, request, task, openDrawer, catalog: () => catalogStudio });
     const classificationStudio = window.createWorkspaceClassifications({ reportingLabels: config.section_reporting_labels, node, request, task, buildForm, formData, openDrawer, actionMenu, badge, publications: course => catalogStudio.publications(course), sectionPublications: section => catalogStudio.sectionPublications(section) });
     const programStudio = window.createWorkspacePrograms({ historyChecks: () => historyChecks, can, discoveryLabels: config.program_discovery_labels, node, request, task, buildForm, formData, openDrawer, degreeAudit: () => degreeAuditStudio, references: () => classificationStudio, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const offeringTemplates = window.createWorkspaceOfferingTemplates({ node, request, task, table, badge, money, actionMenu, buildForm, formData, openDrawer, notify, catalog: () => catalogStudio });
-    const waitlistStudio = window.createSectionWaitlist({ historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, allocationLabels: config.waitlist_allocation_labels, bypassLabels: config.waitlist_bypass_labels, node, request, task, table, money, can, openDrawer,
-        register: (student, section, back) => batchRegistration.single(student, back, { section_id: section }),
+    const waitlistStudio = window.createSectionWaitlist({
+        onDenied: retireRegistration,
+        bindPrivacy: setStudentPrivacy,
+        privacyLabels: config.directory_privacy_labels,
+        historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, allocationLabels: config.waitlist_allocation_labels, bypassLabels: config.waitlist_bypass_labels, node, request, task, table, money, can, openDrawer,
+        register: (student, section, back, entry, sectionCode) => batchRegistration.single(student, back, {
+            section_id: section, waitlist_entry_id: entry, waitlist_section_code: sectionCode,
+        }),
         registerGroup: (section, students, back, label) => batchRegistration.start(section, students, back, label) });
-    const graduateRegistration = window.createGraduateRegistration({ node, request, task, openDrawer, buildForm, can, historyChecks: () => historyChecks,
+    const graduateRegistration = window.createGraduateRegistration({ node, request, task, openDrawer, onDenied: retireRegistration, buildForm, can, historyChecks: () => historyChecks,
         labels: config.graduate_registration_labels });
-    const batchRegistration = window.createWorkspaceRegistration({ reinstatementLabels: config.reinstatement_labels, ceuLabels: config.ceu_labels, graduate: graduateRegistration, graduateLabels: config.graduate_registration_labels, allocationLabels: config.waitlist_allocation_labels, node, request, task, can, table, money, recordSummary, buildForm, openDrawer, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+    function retireRegistration(root) {
+        invalidateStudentPrivacy(root.closest('.record-task-content'), {
+            retiredTitle: config.reinstatement_labels.unavailable,
+        });
+    }
+    const batchRegistration = window.createWorkspaceRegistration({ privacyLabels: config.directory_privacy_labels, onDenied: retireRegistration, reinstatementLabels: config.reinstatement_labels, ceuLabels: config.ceu_labels, graduate: graduateRegistration, graduateLabels: config.graduate_registration_labels, allocationLabels: config.waitlist_allocation_labels, node, request, task, can, table, money, recordSummary, buildForm, openDrawer, closeDrawer: () => drawer.hide(), refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const moodleGrades = window.createMoodleGradeImports({ node, request, task, openDrawer, buildForm, formData,
+        can, active: studentPrivacyActive, bindPrivacy: setStudentPrivacy, clearPrivacy: clearStudentPrivacy,
+        privacyLabels: config.directory_privacy_labels,
         notify, labels: config.moodle_grade_labels,
         openGradeChange: (id, back) => teachingStudio.gradeChangeRecord(id, back) });
     const moodleStudio = window.createWorkspaceMoodle({ node, request, task, can,
         gradeLabels: config.moodle_grade_labels, openGrades: id => moodleGrades.open(id, () => openRecord('sections', { id })) });
     const moodlePeople = window.createWorkspaceMoodlePeople({ node, request, task, can, openDrawer, openPerson });
-    const moodleRequests = window.createWorkspaceMoodleRequests({ node, request, task, can, openDrawer, openPerson });
+    const moodleRequests = window.createWorkspaceMoodleRequests({
+        node, request, task, can, openDrawer, openPerson, setStudentPrivacy,
+        invalidate: body => invalidateStudentPrivacy(body, { retiredTitle: config.directory_privacy_labels.record_unavailable }),
+        unavailable: config.directory_privacy_labels.record_unavailable,
+    });
     const accessStudio = window.createWorkspaceAccess({ node, request, task, openDrawer, badge, notify, definitionActions, offices: () => restrictionStudio.officeSetup({ label: 'Back to roles & access', run: async () => { drawer.hide(); await loadAccess(); } }) });
-    const serviceFees = window.createServiceFees({ invalidate: invalidateStudentPrivacy, activity: (kind, id, back) => paymentActivity.open(kind, id, back), node, request, task, openDrawer, buildForm, formData, notify, labels: config.service_fee_labels });
-    const peopleStudio = window.createWorkspacePeople({ admissionEvidenceLabels: config.admission_evidence_labels, documentUploadRecoveryLabels: config.document_upload_recovery_labels, educationRecoveryLabels: config.education_recovery_labels, addressRecoveryLabels: config.address_recovery_labels, emergencyContactRecoveryLabels: config.emergency_contact_recovery_labels, admissionDecisionLabels: config.admission_decision_labels, admissionProgramLabels: config.admission_program_labels, admissionEntryLabels: config.admission_entry_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, documentHoldLabels: config.document_hold_labels, documentRetentionLabels: config.document_retention_labels, closeDrawer: () => drawer.hide(), node, request, task, openDrawer, buildForm, formData, notify, can, openPerson, badge, recordSummary, actionMenu, historyPanel, messageRecord: operations.messageRecord, flow: operations.flow, loginUrl: config.login_url || '/login/' });
+    const serviceFees = window.createServiceFees({
+        invalidate: invalidateStudentPrivacy, can, setStudentPrivacy, privacyLabels: config.directory_privacy_labels,
+        activity: paymentActivity.open, node, request, task, openDrawer, buildForm, formData, notify,
+        labels: config.service_fee_labels,
+    });
+    const peopleStudio = window.createWorkspacePeople({ privacyLabels: config.directory_privacy_labels, invalidate: invalidateStudentPrivacy,
+        photoLabels: config.photo_labels, admissionEvidenceLabels: config.admission_evidence_labels, documentUploadRecoveryLabels: config.document_upload_recovery_labels, educationRecoveryLabels: config.education_recovery_labels, addressRecoveryLabels: config.address_recovery_labels, emergencyContactRecoveryLabels: config.emergency_contact_recovery_labels, admissionDecisionLabels: config.admission_decision_labels, admissionProgramLabels: config.admission_program_labels, admissionEntryLabels: config.admission_entry_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, documentHoldLabels: config.document_hold_labels, documentRetentionLabels: config.document_retention_labels, closeDrawer: () => drawer.hide(), node, request, task, openDrawer, buildForm, formData, notify, can, openPerson, badge, recordSummary, actionMenu, historyPanel, messageRecord: operations.messageRecord, flow: operations.flow, loginUrl: config.login_url || '/login/' });
     const teachingStudio = window.createWorkspaceTeaching({ gradeDecisionLabels: config.grade_decision_labels, categoryRuleLabels: config.coursework_category_labels,
         privacyLabels: config.directory_privacy_labels,
         studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy },
@@ -394,7 +431,9 @@
     const hrSetup = window.createWorkspaceHrSetup({ node, request, task, openDrawer, badge, notify, actionMenu });
     const positionStudio = window.createWorkspacePositions({ active: studentPrivacyActive, scheduleLabels: config.primary_schedule_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, node, request, task, can, openDrawer, recordSummary, actionMenu, badge,
         flow: operations.flow, amounts: hrSetup.amounts, openEmployee: id => employmentStudio.employee(id), notify });
-    const restrictionStudio = window.createWorkspaceRestrictions({ studentActive: studentPrivacyActive,
+    const restrictionStudio = window.createWorkspaceRestrictions({
+        studentActive: studentPrivacyActive, privacyLabels: config.directory_privacy_labels,
+        setStudentPrivacy, invalidate: invalidateStudentPrivacy,
         denyStudent: (content, status, title, eyebrow) => {
             if (!studentPrivacyActive(content)) return;
             invalidateStudentPrivacy(content);
@@ -408,7 +447,8 @@
     const importStudio = window.createWorkspaceImports({ photoImports, jobs: importJobs, labels: config.import_labels, node, table, request, notify, number, task, can, recordSummary, subjects: () => catalogStudio.subjects(), classifications: kind => classificationStudio.library(kind) });
     const transcriptWorklist = window.createTranscriptWorklist({ node, request, labels: config.transcript_worklist_labels,
         changed: () => current === 'transcripts' ? transcriptDirectory.refresh() : Promise.resolve() });
-    const transcriptDirectory = window.createTranscriptRequestDirectory({ node, request, table, badge,
+    const transcriptDirectory = window.createTranscriptRequestDirectory({ node, request, table, badge, can,
+        privacyLabels: config.directory_privacy_labels,
         labels: config.transcript_worklist_labels, host: $one('#directory-results'), count: $one('#record-count'),
         search: $one('#directory-search'), active: () => current === 'transcripts', run: task,
         open: row => openRecord('transcripts', row), deny: () => {
@@ -421,6 +461,14 @@
     const transcriptCalculations = window.createTranscriptCalculationPolicies({ node, request, task, openDrawer, notify, labels: config.transcript_calculation_labels });
     const transcriptDesigner = window.createTranscriptDesigner({ node, request, task, openDrawer, labels: config.transcript_design_labels });
     const transcriptStudio = window.createWorkspaceTranscripts({ gpaLabels: config.transcript_gpa_labels,
+        preparationRecoveryHelp: config.transcript_preparation_recovery_help,
+        checkSavedPreparation: config.transcript_preparation_check_saved,
+        savedPreparationUnavailable: config.transcript_preparation_check_failed,
+        deliveryRecoveryHelp: config.transcript_delivery_recovery_help,
+        checkSavedDelivery: config.transcript_delivery_check_saved,
+        savedDeliveryUnavailable: config.transcript_delivery_check_failed,
+        deliveryReceiptLabels: config.transcript_delivery_receipt,
+        deliveryReviewChanged: config.transcript_delivery_review_changed,
         calculationLabels: config.transcript_calculation_labels, worklist: transcriptWorklist, ceuLabels: config.ceu_labels,
         standingLabels: config.transcript_standing_labels, privacyLabels: config.directory_privacy_labels,
         studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy,
@@ -429,32 +477,37 @@
         refreshDirectory: () => current === 'transcripts' ? transcriptDirectory.refresh()
             : datasets[current] ? loadDirectory() : Promise.resolve() });
     const financeReviewStudio = window.createWorkspaceFinanceReviews({ node, request, task, table, badge, money, recordSummary, actionMenu,
-        buildForm, formData, openDrawer, account: (id, back, label) => operations.openAccount(id, back, label) });
-    const hiatusStudio = window.createWorkspaceHiatus({ academicWorkLabels: config.academic_work_labels, recoveryLabels: config.hiatus_recovery_labels, invalidate: invalidateStudentPrivacy, refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
+        buildForm, formData, openDrawer, can, setStudentPrivacy, invalidate: invalidateStudentPrivacy,
+        privacyLabels: config.directory_privacy_labels, labels: config.billing_batch_labels,
+        account: (id, back, label, expected) => operations.openAccount(id, back, label, null, expected) });
+    const hiatusStudio = window.createWorkspaceHiatus({ privacyLabels: config.directory_privacy_labels, academicWorkLabels: config.academic_work_labels, recoveryLabels: config.hiatus_recovery_labels, invalidate: invalidateStudentPrivacy, refundLabels: config.tuition_refund_labels, creditLabels: config.withdrawal_credit_labels, money, node, request, task, table, badge, buildForm, formData, openDrawer, financeReviews: () => financeReviewStudio, flow: operations.flow, refreshDirectory: () => datasets[current] ? loadDirectory() : Promise.resolve() });
     const transferAwardStudio = window.createWorkspaceTransferAwards({ recoveryLabels: config.transfer_recovery_labels,
         privacyLabels: config.directory_privacy_labels,
         studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy },
         internalTransfers: () => internalTransfers, openStudent: id => openRecord('students', { id }), historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, can, node, request, task, table, recordSummary, actionMenu, buildForm, formData, openDrawer, back: id => transferStudio.record('equivalencies', id) });
-    const prerequisitePermissions = window.createWorkspacePrerequisitePermissions({ node, request, task, can, openDrawer });
+    const prerequisitePermissions = window.createWorkspacePrerequisitePermissions({ onDenied: retireRegistration, node, request, task, can, openDrawer });
     const contentAudience = window.createCampusContentAudience({ node, request, task, labels: config.campus_audience_labels });
     const contentPublication = window.createCampusContentPublication({ audience: contentAudience, audienceLabels: config.campus_audience_labels, node, request, task, openDrawer, recordSummary, badge,
         edit: editCampusContent, saved: async action => {
             notify({ approve: 'Publication approved.', submit: 'Draft submitted for review.', return: 'Draft returned to its author.', archive: 'Content archived.' }[action]);
             drawer.hide(); await loadDirectory();
         } });
-    const enrollmentLoad = window.createWorkspaceEnrollmentLoad({ historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, node, request, task, can, openDrawer });
-    const standingStudio = window.createWorkspaceStanding({ proposalLabels: config.standing_proposal_labels, node, request, task, can, openDrawer, degreeAudit: () => degreeAuditStudio });
+    const enrollmentLoad = window.createWorkspaceEnrollmentLoad({ onDenied: retireRegistration, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, node, request, task, can, openDrawer });
+    const standingStudio = window.createWorkspaceStanding({ clearPrivacy: clearStudentPrivacy, invalidate: invalidateStudentPrivacy, proposalLabels: config.standing_proposal_labels, node, request, task, can, openDrawer, degreeAudit: () => degreeAuditStudio });
     const advisingStudio = window.createWorkspaceAdvising({ assignmentLabels: config.advising_assignment_labels, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy, academicWorkLabels: config.academic_work_labels, historyChecks: () => historyChecks, historyCheckLabels: config.history_check_labels, node, request, task, can, openDrawer });
-    const internalTransfers = window.createInternalTransfers({ node, request, task, openDrawer, buildForm, formData, notify, labels: config.internal_transfer_labels });
-    const studentStudio = window.createWorkspaceStudents({ agreementLabels: config.agreement_labels, bindPrivacy: setStudentPrivacy, academicWorkLabels: config.academic_work_labels, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy, transcriptDesignLabels: config.transcript_design_labels, aidEligibility: () => aidEligibility, eligibilityLabels: config.eligibility_labels, sapAssessments: () => sapAssessments, sapLabels: config.sap_labels, tuition: () => tuition, tuitionLabels: config.tuition_labels, internalTransfers: () => internalTransfers, internalTransferLabels: config.internal_transfer_labels, graduationLabels: config.graduation_labels, ceuLabels: config.ceu_labels, historyCheckLabels: config.history_check_labels, historyChecks: () => historyChecks, prerequisitePermissions: () => prerequisitePermissions, enrollmentLoad: () => enrollmentLoad, standing: () => standingStudio, advising: () => advisingStudio, node, request, task, can, actionMenu, recordSummary, messageRecord: operations.messageRecord, disposeActionMenus, buildForm, formData, degreeAudit: () => degreeAuditStudio, openDrawer, openPerson, table, badge, flow: operations.flow, registration: operations.registration, restrictions: () => restrictionStudio, registrationHistory: () => batchRegistration, calendar: () => academicCalendarStudio, teaching: () => teachingStudio, transferAwards: () => transferAwardStudio, hiatus: () => hiatusStudio, showAudit: (dataset, id) => operations.audit(dataset, { id }) });
-    relationalStudio = window.createWorkspaceReportStudio({ calculationLabels: config.report_calculation_labels,
+    const internalTransfers = window.createInternalTransfers({ node, request, task, openDrawer, buildForm, formData, notify,
+        active: studentPrivacyActive, invalidate: invalidateStudentPrivacy, labels: config.internal_transfer_labels });
+    const studentStudio = window.createWorkspaceStudents({ clearPrivacy: clearStudentPrivacy, recordLabels: config.directory_privacy_labels, agreementLabels: config.agreement_labels, bindPrivacy: setStudentPrivacy, academicWorkLabels: config.academic_work_labels, active: studentPrivacyActive, invalidate: invalidateStudentPrivacy, transcriptDesignLabels: config.transcript_design_labels, aidEligibility: () => aidEligibility, eligibilityLabels: config.eligibility_labels, sapAssessments: () => sapAssessments, sapLabels: config.sap_labels, tuition: () => tuition, tuitionLabels: config.tuition_labels, internalTransfers: () => internalTransfers, internalTransferLabels: config.internal_transfer_labels, graduationLabels: config.graduation_labels, ceuLabels: config.ceu_labels, historyCheckLabels: config.history_check_labels, historyChecks: () => historyChecks, prerequisitePermissions: () => prerequisitePermissions, enrollmentLoad: () => enrollmentLoad, standing: () => standingStudio, advising: () => advisingStudio, node, request, task, can, actionMenu, recordSummary, messageRecord: operations.messageRecord, disposeActionMenus, buildForm, formData, degreeAudit: () => degreeAuditStudio, openDrawer, openPerson, table, badge, flow: operations.flow, registration: operations.registration, restrictions: () => restrictionStudio, registrationHistory: () => batchRegistration, calendar: () => academicCalendarStudio, teaching: () => teachingStudio, transferAwards: () => transferAwardStudio, hiatus: () => hiatusStudio, showAudit: (dataset, id) => operations.audit(dataset, { id }) });
+    relationalStudio = window.createWorkspaceReportStudio({
+        privacyLabels: config.directory_privacy_labels, gradeDecisionLabels: config.grade_decision_labels,
+        calculationLabels: config.report_calculation_labels,
         labelLabels: config.report_label_labels, reportingLabels: config.section_reporting_labels,
         notify, notificationLabels: config.notification_labels,
         node, request, requestFile, task, can, table, openDrawer, actionMenu, disposeActionMenus,
         closeDrawer: () => drawer.hide(), simpleReport: () => reportStudio.create(),
-        openAccount: (id, back) => {
+        openAccount: (id, back, student) => {
             relationalStudio.cleanup(false);
-            return operations.openAccount(id, back, "Back to report").catch(async error => {
+            return operations.openAccount(id, back, "Back to report", null, { student_id: student }).catch(async error => {
                 await back();
                 throw error;
             });
@@ -494,8 +547,11 @@
         },
     });
     const reportRequests = window.createWorkspaceReportRequests({ node, request, task, can, table, badge, buildForm, formData, openDrawer, notify, reports: () => reportStudio, builder: () => relationalStudio });
-    const reportStudio = window.createWorkspaceReports({ builder: () => relationalStudio, node, request, requestFile, task, can, table, openDrawer, openRecord, flow: operations.flow, enhance: operations.enhance, closeDrawer: () => drawer.hide() });
+    const reportStudio = window.createWorkspaceReports({
+        privacyLabels: config.directory_privacy_labels, gradeDecisionLabels: config.grade_decision_labels,
+        builder: () => relationalStudio, node, request, requestFile, task, can, table, openDrawer, openRecord, flow: operations.flow, enhance: operations.enhance, closeDrawer: () => drawer.hide() });
     const transferStudio = window.createWorkspaceTransfer({ recoveryLabels: config.transfer_recovery_labels,
+        privacyLabels: config.directory_privacy_labels,
         studentPrivacy: { bind: setStudentPrivacy, active: studentPrivacyActive, clear: clearStudentPrivacy, invalidate: invalidateStudentPrivacy },
         buildForm, formData, notify, refreshDirectory: loadDirectory, awards: () => transferAwardStudio, node, request, task, can, recordSummary, openDrawer, openRecord, table, badge, flow: operations.flow, showAudit: (kind, id) => operations.audit(kind, { id }) });
     datasets.timesheets.columns = [['Team member', 'name'], ['Institutional ID', 'institutional_id'], ['Started (UTC)', 'starts_at'], ['Status', 'status']];
@@ -681,12 +737,16 @@
         const section = current; const definition = datasets[section]; const navigation = generation;
         const query = $one('#directory-search').value.trim();
         if (append && query !== directoryQuery) return loadDirectory(false);
+        directoryChecks?.clear();
+        if (!append) directoryChecks = null;
         const token = ++directoryRequest;
         if (!append) directoryQuery = query;
         $one('#directory-heading').textContent = definition.title;
         $one('#directory-description').textContent = definition.description;
         $one('#directory-list-title').textContent = definition.title;
-        const create = $one('#directory-create'); create.hidden = !definition.action || !can(definition.permission);
+        const create = $one('#directory-create');
+        create.hidden = !definition.action || !can(definition.permission)
+            || (section === 'applications' && !can('sis:person:manage'));
         $one('span', create).textContent = definition.action || 'Add record';
         const tabs = $one('#directory-tabs'), tools = $one('#directory-tools');
         clear(tabs); clear(tools);
@@ -859,17 +919,50 @@
         try { result = await records(section, query, append ? nextAfter : ''); }
         catch (error) {
             if (token !== directoryRequest || navigation !== generation || section !== current) return;
+            if (['accounts', 'students'].includes(section) && [401, 403, 404].includes(error.status)) {
+                directoryChecks?.clear();
+                directoryChecks = null;
+                listRows = [];
+                nextAfter = null;
+                directoryQuery = '';
+                $one('#directory-search').value = '';
+                $one('#directory-more').hidden = true;
+                $one('#record-count').textContent = '';
+                const message = node('p', { role: 'alert', class: 'alert alert-warning', tabindex: '-1' },
+                    config.directory_privacy_labels.directory_denied);
+                $one('#directory-results').replaceChildren(message);
+                message.focus();
+                return;
+            }
             throw error;
         }
         if (token !== directoryRequest || navigation !== generation || section !== current) return;
         listRows = append ? [...listRows, ...result.items] : result.items; nextAfter = result.next_after;
         const results = $one('#directory-results'); clear(results);
         if (!listRows.length) results.append(emptyState(directoryQuery ? 'No matching records' : 'No records yet', directoryQuery ? 'Try a different name, code or search term.' : definition.action && can(definition.permission) ? 'Add your first record using the button above.' : 'Records available to your role will appear here.', definition.icon));
-        else results.append(node('div', { class: 'table-responsive', tabindex: '0', role: 'region', 'aria-label': 'Scrollable records' }, table([...definition.columns.map(([label]) => label), ...(section === 'transcripts' && can('sis:student:read') ? [config.transcript_worklist_labels.assigned] : []), ''], listRows.map(row => [
-            ...definition.columns.map(([, field], index) => renderCell(section, row, field, index)),
-            ...(section === 'transcripts' && can('sis:student:read') ? [row.assignee_name || config.transcript_worklist_labels.unassigned] : []),
-            node('button', { class: 'icon-button', type: 'button', 'aria-label': `Open ${recordLabel(row)}`, onclick: () => task(() => openRecord(section, row)) }, icon('arrow-up-right')),
-        ]), `${definition.title} records`)));
+        else {
+            const headers = definition.columns.map(([label]) => label);
+            const studentOf = row => section === 'students' ? row.id : row.student_id;
+            directoryChecks = ['students', 'accounts'].includes(section)
+                && listRows.every(row => /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(studentOf(row)))
+                ? window.createStudentPrivacyChecks({ node, request, can, privacyLabels: config.directory_privacy_labels },
+                    results, () => section === current && navigation === generation)
+                : null;
+            if (directoryChecks) {
+                headers.push(config.directory_privacy_labels.title);
+                results.append(directoryChecks.panel);
+            }
+            headers.push('');
+            const rows = listRows.map(row => [
+                ...definition.columns.map(([, field], index) => renderCell(section, row, field, index)),
+                ...(directoryChecks ? [directoryChecks.button(studentOf(row),
+                    [recordLabel(row), row.institutional_id].filter(Boolean).join(' · '))] : []),
+                node('button', { class: 'icon-button', type: 'button', 'aria-label': `Open ${recordLabel(row)}`,
+                    onclick: () => task(() => openRecord(section, row)) }, icon('arrow-up-right')),
+            ]);
+            results.append(node('div', { class: 'table-responsive', tabindex: '0', role: 'region',
+                'aria-label': 'Scrollable records' }, table(headers, rows, `${definition.title} records`)));
+        }
         $one('#record-count').textContent = `${number(listRows.length)} ${listRows.length === 1 ? 'record' : 'records'}${nextAfter ? ' loaded' : ''}`;
         $one('#directory-more').hidden = !nextAfter;
     }
@@ -921,18 +1014,25 @@
             && $one('#record-drawer').matches('.show, .showing') && !$one('#record-drawer').matches('.hiding');
     }
 
-    function setStudentPrivacy(content, student) {
+    function setStudentPrivacy(content, student, person = null) {
         if (!studentPrivacyActive(content)) return false;
         if (!can('sis:student:read') || typeof student !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(student)) {
             directoryPrivacy.unavailable(drawerPrivacyScope.host);
             return false;
         }
-        directoryPrivacy.mount(drawerPrivacyScope.host, student);
+        directoryPrivacy.mount(drawerPrivacyScope.host, student, person);
         return true;
     }
 
-    function invalidateStudentPrivacy(content) {
-        if (!studentPrivacyActive(content)) return;
+    function invalidateStudentPrivacy(content, options = {}) {
+        if (!content || !studentPrivacyActive(content)) return;
+        if (options?.retiredTitle) {
+            drawerTaskNavigation?.dispose();
+            drawerTaskNavigation?.element.remove();
+            drawerTaskNavigation = null;
+            currentRecordReturn = null;
+            $one('#drawer-title').textContent = options.retiredTitle;
+        }
         directoryPrivacy.unavailable(drawerPrivacyScope.host);
         drawerPrivacyScope = null;
     }
@@ -944,6 +1044,7 @@
     function openDrawer(title, eyebrow = 'CONNECTED RECORD', options = {}) {
         if (privateConfirmationPending()) throw new Error(recoveryLabels.uncertain);
         if (!canLeaveWorkspace()) throw new Error('Save or discard your worksheet changes before opening another task.');
+        directoryChecks?.clear();
         notifications.stopPreview();
         cleanupFormConditions();
         relationalStudio?.cleanup();
@@ -966,14 +1067,27 @@
         directoryRequests.clear();
         drawerPrivacyScope = { content, host: privacyHost };
         let privacyStudent = options.studentId || null;
+        let privacyPerson = options.personId || null;
         let record = currentRecordReturn;
-        while (!privacyStudent && record) {
-            privacyStudent = /^student:([0-9A-HJKMNP-TV-Z]{26})$/.exec(record.key)?.[1] || null;
-            record = record.parent;
+        if (privacyPerson) {
+            privacyStudent = record?.key === `person:${privacyPerson}` || record?.applicant === privacyPerson
+                ? record.linkedStudent : undefined;
+        } else {
+            while (!privacyStudent && record && !record.key?.startsWith('person:')) {
+                if (record.key?.startsWith('application:')) {
+                    privacyStudent = record.linkedStudent;
+                    privacyPerson = record.applicant;
+                    break;
+                }
+                privacyStudent = /^student:([0-9A-HJKMNP-TV-Z]{26})$/.exec(record.key)?.[1] || null;
+                record = record.parent;
+            }
         }
         if (!options.skipPrivacy) {
             if (options.pendingPrivacy) directoryPrivacy.waiting(privacyHost);
-            else if (privacyStudent) setStudentPrivacy(content, privacyStudent);
+            else if (privacyStudent || (privacyPerson && privacyStudent === null)) {
+                setStudentPrivacy(content, privacyStudent, privacyPerson);
+            }
         }
         if (alreadyOpen) {
             $one('#drawer-title').tabIndex = -1;
@@ -1037,6 +1151,8 @@
                     : 'Charged once per student and billing term. Retiring a rule preserves its earlier charges.';
             };
             basis.addEventListener('change', update); update();
+            operations.billingRuleForm(body, form, definition.fields, operation);
+            return form;
         }
         if (section === 'campaigns') {
             form.elements.subject.maxLength = 191;
@@ -1069,7 +1185,7 @@
             notify('Saved. One less thing on your list.');
             if (afterSave) await afterSave(saved);
             else if (section === 'people') await openPerson(saved.id);
-            else if (['campaigns', 'billing'].includes(section)) await openRecord(section, { id: saved.id });
+            else if (section === 'campaigns') await openRecord(section, { id: saved.id });
             else { drawer.hide(); if (current === section) await loadDirectory(); }
         }, $one('[type="submit"]', form)); });
         body.append(form);
@@ -1169,7 +1285,6 @@
             { title: 'Build the student group', fields: ['student_id'], wide: ['student_id'] },
         ],
         registration_section: [{ title: 'Course section', fields: ['section_id'], wide: ['section_id'] }],
-        registration_receipt: [{ title: 'Completed registration', fields: ['operation_id'], wide: ['operation_id'] }],
         registration_window: [
             { title: 'Registration window', fields: ['opens_at', 'closes_at'] },
             { title: 'Course limit', fields: ['course_limit'], wide: ['course_limit'] },
@@ -1449,11 +1564,27 @@
 
     async function openPerson(id, selectedTab = 'overview') {
         let activeTab = selectedTab;
-        const body = openDrawer('Person workspace', 'PERSON RECORD', {record:{key:`person:${id}`,label:'Person record',run:()=>openPerson(id,activeTab)}});
+        const body = openDrawer('Person workspace', 'PERSON RECORD', {
+            skipPrivacy: true,
+            record: { key: `person:${id}`, label: 'Person record', run: () => openPerson(id, activeTab) },
+        });
         body.append(node('p', { class: 'muted-text' }, 'Loading person record…'));
         const data = await request(`/sis/ui/people/${id}/`);
-        if (!body.isConnected) return;
-        const person = data.person; clear(body);
+        if (!studentPrivacyActive(body)) return;
+        const person = data.person;
+        const students = data.students ?? [];
+        if (person?.id?.value !== id || !Array.isArray(students)
+            || students.some(row => row?.person_id !== id || typeof row.id !== 'string' || !/^[0-9A-HJKMNP-TV-Z]{26}$/.test(row.id))) {
+            body.replaceChildren();
+            invalidateStudentPrivacy(body, { retiredTitle: config.directory_privacy_labels.record_unavailable });
+            return;
+        }
+        if (can('sis:student:read') && students.length) {
+            // A person is a new privacy boundary, including when reached from another student.
+            currentRecordReturn.linkedStudent = students.length === 1 ? students[0].id : null;
+            setStudentPrivacy(body, currentRecordReturn.linkedStudent, id);
+        }
+        clear(body);
         body.append(node('div', { class: 'record-profile' }, node('span', { class: 'avatar large', 'aria-hidden': 'true' }, `${person.givenName[0]}${person.familyName[0]}`), node('div', {}, node('h3', {}, `${person.givenName} ${person.familyName}`), badge(person.institutionalId.value))));
         const tabs = node('div', { class: 'workspace-tabs person-record-tabs', role: 'tablist', 'aria-label': 'Person record sections' });
         const panes = node('div', { class: 'person-record-panels' });
@@ -1498,13 +1629,13 @@
                 if (can('sis:fees:manage') && can('sis:person:manage')) extra.push({ label: config.service_fee_labels.title, icon: 'receipt', run: () => serviceFees.person(person.id.value, () => openPerson(person.id.value)) });
                 if (can('sis:person:manage')) extra.push({ label: config.notification_labels.preferences,
                     icon: 'bell', run: async () => {
-                        const host = openDrawer(config.notification_labels.preferences);
+                        const host = openDrawer(config.notification_labels.preferences, undefined, { personId: id });
                         await window.createPersonNotificationPreferences({ node, request, labels: config.notification_labels,
                             player: notifications }).mount(host, `/sis/people/${person.id.value}/notification-preferences/`);
                     } });
                 if (can('sis:person:manage')) {
                     const openPhoto = () => {
-                        const host = openDrawer(config.photo_labels.title);
+                        const host = openDrawer(config.photo_labels.title, undefined, { personId: id });
                         window.createPersonPhotos({ node, request, labels: config.photo_labels })
                             .mount(host, `/sis/people/${person.id.value}/photo/`, { staff: true });
                     };
@@ -1526,7 +1657,7 @@
                     run: () => historyChecks.open('ssn', person.id.value, () => openPerson(person.id.value)),
                 });
                 if (can('sis:person:manage')) extra.push({ label: 'Account setup', icon: 'envelope', run: () => accountSetup(person) });
-                if (can('sis:person:assign-id')) extra.push({ label: 'Change institutional ID', icon: 'person-vcard', run: () => editInstitutionalId(person) });
+                if (can('sis:person:manage') && can('sis:person:assign-id')) extra.push({ label: recoveryLabels.identity_change.title, icon: 'person-vcard', run: () => editInstitutionalId(person) });
                 if (person.ownerUserId && can('admin:sso:link') && can('sis:person:manage')) extra.push({
                     label: config.institutional_binding_labels.title, icon: 'person-lock',
                     run: () => identityLinks.open(person.id.value, () => openPerson(person.id.value)),
@@ -1539,7 +1670,10 @@
                     extra.push({ heading: 'Moodle' });
                     if (can('sis:moodle:link-person')) extra.push({ label: 'Moodle account link', icon: 'link-45deg', run: () => moodlePeople.open(person.id.value) });
                     if (can('sis:moodle:create-person') && can('sis:person:manage')) {
-                        const createMoodle = node('button', { type: 'button', 'aria-label': 'Create a Moodle account', onclick: event => task(() => moodleRequests.open(person.id.value), event.currentTarget) }, icon('person-plus'), node('span', {}, 'Create Moodle account'));
+                        const createMoodle = node('button', { type: 'button', 'aria-label': 'Create a Moodle account',
+                            onclick: event => task(() => moodleRequests.open(person.id.value,
+                                students.length === 1 ? students[0].id : null), event.currentTarget),
+                        }, icon('person-plus'), node('span', {}, 'Create Moodle account'));
                         extra.push(createMoodle);
                     }
                 }
@@ -1571,7 +1705,7 @@
     }
 
     async function accountSetup(person) {
-        const body = openDrawer('Account password setup', 'ONE PERSON. ONE CAMPUS ACCOUNT.');
+        const body = openDrawer('Account password setup', 'ONE PERSON. ONE CAMPUS ACCOUNT.', { personId: person.id.value });
         const state = await request(`/sis/ui/people/${person.id.value}/password-setup/`);
         body.append(node('p', {}, state.pending ? `Password setup: ${state.state}. A setup link is delivered privately to the account’s email address.` : 'This account does not need an initial password setup.'));
         if (state.pending) body.append(node('button', { type: 'button', class: 'btn btn-primary', onclick: event => task(async () => {
@@ -1580,14 +1714,53 @@
         }, event.currentTarget) }, 'Send a new setup link'));
     }
     async function editInstitutionalId(person) {
-        const body = openDrawer('Change institutional ID', 'PERSON IDENTITY');
-        const form = await buildForm([['institutional_id', 'Institutional ID', 'text', '', false]], { institutional_id: person.institutionalId.value });
-        form.append(node('p', { class: 'form-text' }, 'Leave blank to generate a new ID. Connected records resolve the current ID automatically.'), node('button', { type: 'submit', class: 'btn btn-primary mt-3' }, 'Save ID'));
-        form.addEventListener('submit', event => { event.preventDefault(); task(async () => { await request(`/sis/persons/${person.id.value}/institutional-id/`, 'POST', { institutional_id: form.elements.institutional_id.value, identity_version: person.identityVersion }); notify('Institutional ID updated across connected records.'); await openPerson(person.id.value); }, $one('[type="submit"]', form)); });
+        const id = person.id.value;
+        const L = recoveryLabels.identity_change;
+        const body = openDrawer(L.title, L.context, { personId: id });
+        const form = await buildForm([
+            ['institutional_id', L.identifier],
+            ['generate', L.generate, 'checkbox'],
+            ['reason', L.reason, 'textarea'],
+        ], { institutional_id: person.institutionalId.value });
+        if (!studentPrivacyActive(body)) return;
+        const { institutional_id: code, generate, reason } = form.elements;
+        code.maxLength = 32;
+        code.autocomplete = reason.autocomplete = 'off';
+        reason.maxLength = 1000;
+        generate.addEventListener('change', () => {
+            code.disabled = generate.checked;
+            code.required = !generate.checked;
+        });
+        const save = node('button', { type: 'submit', class: 'btn btn-primary mt-3' }, L.save);
+        form.append(node('p', { class: 'form-text' }, L.help), save);
+        const writer = window.createPrivateProfileAction({
+            root: form, request, task,
+            onDenied: () => invalidateStudentPrivacy(body, { retiredTitle: config.directory_privacy_labels.record_unavailable }),
+        });
+        writer.attachReceipts({ node, person: id, staff: true }, 'institutional_id', () => person.identityVersion);
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (!form.reportValidity()) return;
+            const data = { institutional_id: generate.checked ? null : code.value,
+                reason: reason.value, identity_version: person.identityVersion };
+            writer.submit(data, save, async (original, checking) => {
+                if (checking) return original.identity_version + 1;
+                const result = await request(`/sis/persons/${id}/institutional-id/`, 'POST', original);
+                if (result?.id !== id || ![original.identity_version, original.identity_version + 1].includes(result.identity_version)) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
+                return result.identity_version;
+            }, async version => {
+                const message = version === person.identityVersion ? L.unchanged
+                    : [L.saved, recoveryLabels.contact_receipts.institutional_id, version].join(' ');
+                notify(message);
+                await openPerson(id);
+            });
+        });
         body.append(form);
     }
 
-    async function openRecord(section, row, origin = {}) {
+    async function openRecord(section, row, origin = {}, observed = null) {
         if (section === 'registration') return batchRegistration.start(row.id);
         if (['institutions', 'external', 'equivalencies'].includes(section)) return transferStudio.record(section, row.id);
         if (section === 'students') return studentStudio.student(row.id);
@@ -1601,9 +1774,9 @@
         if (section === 'people') return openPerson(row.id);
         if (section === 'applications') return peopleStudio.application(row);
         if (section === 'portal') return editCampusContent(row.id);
-        if (section === 'transcripts') return reviewTranscript(row.id);
+        if (section === 'transcripts') return reviewTranscript(row.id, row.student_id);
         const body = openDrawer(section === 'campaigns' ? 'Message details' : recordLabel(row), datasets[section]?.title.toUpperCase() || 'RECORD',
-            {studentId: row.student_id || null,
+            {studentId: row.student_id || null, pendingPrivacy: section === 'accounts' && !!row.student_id && can('sis:student:read'),
                 record:{key:`${section === 'programs' ? 'program' : section}:${row.id}`,label:recordLabel(row),run:()=>openRecord(section,row,origin)}});
         if (['campaigns', 'journals', 'accounts'].includes(section) && origin.back) body.append(node('button', { type: 'button',
             class: 'btn btn-link mb-3', onclick: () => task(origin.back) }, origin.backLabel));
@@ -1645,7 +1818,7 @@
                 type: 'button', class: 'btn btn-outline-primary', onclick: () => task(() => tuition.assignment(
                     () => openRecord(section, row, origin), { scope: { students: 'student', programs: 'program', terms: 'term' }[section], scope_id: row.id })) },
                 node('i', { class: 'bi bi-receipt me-2', 'aria-hidden': 'true' }), config.tuition_labels.assignment));
-        await operations.enhance(section, row, body, origin);
+        await operations.enhance(section, row, body, origin, observed);
     }
 
     async function campusContentForm(form, format = 'plain', selectedRoles = [], audienceMode = null, selectedPrograms = []) {
@@ -1801,8 +1974,8 @@
             post.can_edit ? form : node('section', { class: 'record-section', 'aria-label': 'Content awaiting review' }, node('h3', {}, post.title), window.CampusRichText.article(post, node)),
         );
     }
-    async function reviewTranscript(id) {
-        return transcriptStudio.record(id);
+    async function reviewTranscript(id, student) {
+        return transcriptStudio.record(id, student);
     }
 
     const applicationForms = new WeakMap();
@@ -2363,12 +2536,21 @@
         body.append(node('p', { class: 'muted-text' }, 'Preview only. Nothing you enter here is submitted.'), applicationControls(formDraft.fields, true, formDraft.layout || []));
     });
 
+    function retireAssistedIntake(body) {
+        if (!body || !studentPrivacyActive(body)) return;
+        const notice = node('p', { role: 'alert', tabindex: '-1' }, config.service_fee_labels.owner_denied);
+        body.replaceChildren(notice);
+        invalidateStudentPrivacy(body, { retiredTitle: config.directory_privacy_labels.record_review });
+        notice.focus();
+    }
+
     async function startApplication(personId = null, personLabel = '', selection = {}) {
-        const body = openDrawer('Start an application', 'ADMISSIONS INTAKE');
+        const body = openDrawer('Start an application', 'ADMISSIONS INTAKE', { skipPrivacy: true });
         body.classList.add('admission-start-panel');
-        body.append(node('button', { type: 'button', class: 'btn btn-link mb-3',
+        const exit = node('button', { type: 'button', class: 'btn btn-link mb-3',
             onclick: () => task(() => personId ? openPerson(personId) : drawer.hide()) },
-            personId ? 'Back to person record' : 'Back to Admissions'));
+            personId ? 'Back to person record' : 'Back to Admissions');
+        body.append(exit);
         const introduction = node('p', { class: 'form-text' }, 'Choose the applicant, academic program and entry term. The next step opens the program’s published application for you to complete and review.');
         const setup = node('section', { 'aria-label': 'Application setup' });
         const stage = node('section', { hidden: true, 'aria-label': 'Program application' });
@@ -2390,31 +2572,96 @@
         const status = node('p', { role: 'status', class: 'form-text' });
         const open = node('button', { class: 'btn btn-primary', type: 'submit' }, 'Open program application ', icon('arrow-right'));
         selector.append(node('p', { class: 'form-text' }, 'Returning to the same published form keeps your unfinished answers. A different person, program, entry term or published form starts fresh.'), status, open);
-        setup.append(selector);
-        let cached = null;
+        const lookup = node('div', { class: 'mt-3' });
+        const selectedPerson = selector.elements.namedItem('person_id');
+        let cached = null, previousApplicant = null, selectionGeneration = 0;
+        const updateLookup = () => {
+            if (!studentPrivacyActive(body)) return;
+            lookup.replaceChildren();
+            const applicant = personId || selectedPerson?.value;
+            if (previousApplicant !== applicant) {
+                previousApplicant = applicant;
+                clearStudentPrivacy(body);
+                if (applicant && can('sis:student:read') && can('sis:person:manage') && can('sis:admissions:manage')) {
+                    directoryPrivacy.mount(drawerPrivacyScope.host, null, applicant);
+                }
+            }
+            if (applicant) lookup.append(window.applicationReceipts(request, config.application_receipt_labels, applicant)
+                .finder('btn btn-outline-primary', (receipt, active) => task(() => {
+                    if (!active() || setup.hidden || !studentPrivacyActive(body) || previousApplicant !== applicant) return;
+                    if (cached && !window.confirm(config.application_receipt_labels.discard)) return;
+                    return peopleStudio.application({
+                        id: receipt.id, receiptPerson: applicant, receiptSubmission: receipt.submission_id,
+                    });
+                })));
+        };
+        for (const [key] of fields) {
+            const field = selector.elements.namedItem(key);
+            let previous = field.value;
+            field.addEventListener('change', () => {
+                if (field.value === previous) return;
+                previous = field.value;
+                selectionGeneration++;
+                cached = null;
+                content.replaceChildren();
+                status.textContent = '';
+                if (field === selectedPerson) updateLookup();
+            });
+        }
+        updateLookup();
+        setup.append(selector, lookup);
         selector.addEventListener('submit', event => {
             event.preventDefault();
             task(async () => {
                 if (!selector.reportValidity()) return;
                 const data = formData(selector, fields);
+                const generation = ++selectionGeneration;
+                const current = () => selector.isConnected && generation === selectionGeneration
+                    && fields.every(([key]) => selector.elements.namedItem(key).value === data[key]);
                 status.textContent = 'Loading the published application…';
                 let form;
                 try { form = await request(`/sis/forms/programs/${data.program_id}/active/`); }
-                catch (error) { if (!body.isConnected) return; if (error.status === 403) { cached = null; content.replaceChildren(); } throw error; }
-                finally { if (status.isConnected) status.textContent = ''; }
-                if (!body.isConnected || fields.some(([key]) => selector.elements.namedItem(key).value !== data[key])) return;
+                catch (error) {
+                    if (!current()) return;
+                    if ([401, 403].includes(error.status)) return retireAssistedIntake(body);
+                    throw error;
+                }
+                finally { if (current()) status.textContent = ''; }
+                if (!current()) return;
+                if (!window.applicationFormMatches(form, data.program_id)) {
+                    cached = null;
+                    content.replaceChildren();
+                    throw new Error(config.application_receipt_labels.unavailable_application);
+                }
                 const context = [['Person', personLabel || selector.elements.namedItem('person_id').selectedOptions[0].label],
                     ['Academic program', selector.elements.namedItem('program_id').selectedOptions[0].label],
                     ['Entry term', selector.elements.namedItem('entry_term_id').selectedOptions[0].label]];
                 // The server submission gate also checks staff writes. Staff with fee authority can resolve this quote here.
                 if (can('sis:fees:manage') && can('sis:person:manage')) {
-                    const fee = await request(`/sis/people/${personId || data.person_id}/service-fees/prepare/`, 'POST', {
-                        purpose: 'application', program_id: data.program_id, term_id: data.entry_term_id,
-                    });
-                    if (fee.required && !fee.cleared) return serviceFees.detail(fee.fee_id, () => startApplication(personId || data.person_id, personLabel, { program_id: data.program_id, entry_term_id: data.entry_term_id }));
+                    let fee;
+                    try {
+                        fee = await request(`/sis/people/${personId || data.person_id}/service-fees/prepare/`, 'POST', {
+                            purpose: 'application', program_id: data.program_id, term_id: data.entry_term_id,
+                        });
+                    } catch (error) {
+                        if (!current()) return;
+                        if ([401, 403, 404].includes(error.status)) return retireAssistedIntake(body);
+                        throw error;
+                    }
+                    if (!current()) return;
+                    if (!window.applicationFeeMatches(fee, data.program_id, data.entry_term_id, fee?.fee_id)
+                        || (fee.required && fee.person_id !== (personId || data.person_id))) {
+                        return retireAssistedIntake(body);
+                    }
+                    if (fee.required && !fee.cleared) {
+                        return serviceFees.detail(fee, () => startApplication(personId || data.person_id, context[0][1], {
+                            program_id: data.program_id, entry_term_id: data.entry_term_id,
+                        }), null, config.service_fee_labels.assisted_back);
+                    }
                     if (fee.required) form.submission_id = fee.fee_id;
+                    form.feeReference = fee.required ? fee.fee_id : null;
                 }
-                const key = JSON.stringify([personId || data.person_id, data.program_id, data.entry_term_id, form.id]);
+                const key = JSON.stringify([personId || data.person_id, data.program_id, data.entry_term_id, form.id, form.feeReference]);
                 setup.hidden = true; introduction.hidden = true; stage.hidden = false;
                 if (cached === key && content.childElementCount) {
                     content.querySelector('h3')?.focus(); return;
@@ -2422,7 +2669,7 @@
                 cached = key; clear(content);
                 await renderSubmission(content, form, personId || data.person_id, data.entry_term_id, context, () => {
                     cached = null; back.replaceChildren(icon('plus-circle'), node('span', {}, 'Start another application'));
-                });
+                }, locked => { back.disabled = exit.disabled = locked; });
             }, open);
         });
     }
@@ -2432,33 +2679,82 @@
         installLookup('#apply-program', 'programs'); installLookup('#apply-term', 'terms');
     }
     listen('#application-select-form', 'submit', async () => {
+        const setup = $one('#application-select-form');
+        if (setup.inert) return;
         const programId = $one('#apply-program').value, termId = $one('#apply-term').value;
         const context = [['Academic program', $one('#apply-program').selectedOptions[0].label], ['Entry term', $one('#apply-term').selectedOptions[0].label]];
         const person = await request('/sis/ui/me/');
         const form = await request(`/sis/forms/programs/${programId}/active/`);
-        if (programId !== $one('#apply-program').value || termId !== $one('#apply-term').value) return;
-        const container = $one('#applicant-form'); clear(container); await renderSubmission(container, form, person.id, termId, context);
+        if (setup.inert || programId !== $one('#apply-program').value || termId !== $one('#apply-term').value) return;
+        if (!window.applicationFormMatches(form, programId)) throw new Error(config.application_receipt_labels.unavailable_application);
+        const container = $one('#applicant-form'); clear(container); await renderSubmission(container, form, person.id, termId, context, null, locked => { setup.inert = locked; });
     });
-    async function renderSubmission(container, form, personId, termId, context = [], onComplete = null) {
+    async function renderSubmission(container, form, personId, termId, context = [], onComplete = null, onLockChange = null) {
         const title = node('h3', { class: 'application-review-title mb-4', tabindex: '-1' }, form.name);
         container.append(title);
         if (context.length) container.append(recordSummary(context));
-        container.append(window.createApplicationIntake({ fields: form.fields, layout: form.layout || [], run: task,
+        const intake = window.createApplicationIntake({ fields: form.fields, layout: form.layout || [], run: task, onLockChange,
+            onDenied: () => retireAssistedIntake(container.closest('.admission-start-panel')),
+            recheckFee: form.feeReference ? () => recheckAssistedFee(container, intake, form, personId, termId, onLockChange) : null,
+            recovery: window.applicationReceipts(request, config.application_receipt_labels, personId)
+                .recovery(() => form.submission_id, form.id, form.application_program_id, termId),
             submit: answers => request(`/sis/forms/${form.id}/submissions/`, 'POST', {
-                submission_id: form.submission_id, person_id: personId, program_id: form.application_program_id || form.program_id,
+                submission_id: form.submission_id, person_id: personId, program_id: form.application_program_id,
                 entry_term_id: termId, answers,
             }),
             complete: () => {
                 if (!container.isConnected) return;
                 onComplete?.();
                 clear(container); container.append(emptyState('You’re one step closer.', 'Your application has been submitted. The admissions team can now review your program-specific form.', 'check2-circle'));
+                container.append(node('p', { class: 'text-break' }, config.application_receipt_labels.reference + ' · ' + form.submission_id));
                 notify('Application submitted. Here’s to your next chapter.');
             },
-        }));
+        });
+        container.append(intake);
         title.focus();
     }
 
-
+    async function recheckAssistedFee(container, intake, form, person, term, lock) {
+        const labels = config.service_fee_labels;
+        const target = { fee_id: form.feeReference, program_id: form.application_program_id, term_id: term };
+        const message = node('p', { role: 'status', tabindex: '-1' });
+        const retry = node('button', { type: 'button', class: 'btn btn-outline-primary' }, labels.application_recheck);
+        const gate = node('section', { class: 'alert alert-warning' }, message, retry);
+        const active = () => window.privateWorkflowActive(container) && gate.parentNode === container;
+        const deny = () => {
+            intake.replaceChildren();
+            retireAssistedIntake(container.closest('.admission-start-panel'));
+        };
+        const check = async () => {
+            if (!active() || retry.disabled) return;
+            retry.disabled = true;
+            message.textContent = labels.application_checking;
+            message.focus();
+            try {
+                const result = await request(`/sis/people/${person}/service-fees/application-clearance/`, 'POST', target);
+                if (!active()) return;
+                if (result?.person_id !== person || result.fee_id !== target.fee_id || result.target?.program_id !== target.program_id
+                    || result.target?.term_id !== term || typeof result.cleared !== 'boolean') return deny();
+                if (result.cleared) {
+                    lock(false);
+                    gate.replaceWith(node('p', { role: 'status' }, labels.application_resumed), intake);
+                    intake.querySelector('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button')?.focus();
+                    return;
+                }
+                message.textContent = labels.assisted_pending;
+            } catch (error) {
+                if (!active()) return;
+                if ([401, 403, 404, 409, 422].includes(error.status)) return deny();
+                message.textContent = labels.application_unavailable;
+            }
+            retry.disabled = false;
+            retry.focus();
+        };
+        retry.addEventListener('click', check);
+        intake.replaceWith(gate);
+        lock(true);
+        await check();
+    }
 
     let ruleInitialized = false;
     let ruleMode = 'students';

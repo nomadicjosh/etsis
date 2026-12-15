@@ -103,6 +103,21 @@ final readonly class SisFormBuilderController
         return new JsonResponse(['status' => 'disabled']);
     }
 
+    public function receipt(ServerRequest $request): ResponseInterface
+    {
+        $input = FormInput::from($request);
+        $body = $request->getParsedBody();
+        if (!is_array($body) || (array_key_exists('expected', $body) && !is_array($body['expected']))) {
+            throw new InvalidArgumentException('Invalid submission review.');
+        }
+
+        return new JsonResponse($this->service->receipt(
+            $input->id('submission_id'),
+            $input->id('person_id'),
+            $body['expected'] ?? null,
+        ), 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function submit(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
@@ -110,8 +125,9 @@ final readonly class SisFormBuilderController
         if (!is_array($body) || !is_array($body['answers'] ?? null)) {
             throw new InvalidArgumentException('Application answers are required.');
         }
+        $submission = $f->id('submission_id');
         $application = $this->service->submit(
-            $f->id('submission_id'),
+            $submission,
             new EntityId($id),
             $f->id('person_id'),
             $f->id('entry_term_id'),
@@ -119,17 +135,16 @@ final readonly class SisFormBuilderController
             $f->optionalId('program_id'),
         );
 
-        return new JsonResponse(['id' => $application->value, 'status' => 'submitted'], 201);
+        return new JsonResponse([
+            'id' => $application->value,
+            'submission_id' => $submission->value,
+            'status' => 'submitted',
+        ], 201);
     }
 
     public function reviewApplication(string $id): ResponseInterface
     {
-        $review = $this->service->reviewApplication(new EntityId($id));
-        if ($review['submission'] !== null) {
-            $review['submission']['form'] = $this->serialize($review['submission']['form']);
-        }
-
-        return new JsonResponse($review);
+        return new JsonResponse($this->service->reviewApplication(new EntityId($id)));
     }
 
     public function submission(string $id): ResponseInterface

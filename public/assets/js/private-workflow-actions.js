@@ -50,5 +50,5 @@ window.createPrivateWorkflowAction = function ({ root }) {
             throw new Error(labels.uncertain);
         } finally { busy = false; sync(); }
     }
-    return { submit, sync, reset, labels };
+    return { submit, sync, reset, labels, get pending() { return busy || uncertain; } };
 };

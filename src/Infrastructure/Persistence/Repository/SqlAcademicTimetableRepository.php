@@ -60,20 +60,25 @@ final readonly class SqlAcademicTimetableRepository implements AcademicTimetable
     public function sections(EntityId $owner, EntityId $term): array
     {
         $q = $this->sql->quote(...);
-        $learning = $this->sql->fetch('SELECT DISTINCT e.' . $q('section_id') . ' AS ' . $q('id')
+        $learning = $this->sql->fetch(
+            'SELECT e.' . $q('section_id') . ' AS ' . $q('id')
+            . ', CASE WHEN COUNT(*) = 1 THEN MIN(e.' . $q('id') . ') ELSE NULL END AS ' . $q('enrollment_id')
             . ' FROM ' . $q('sis_persons') . ' p JOIN ' . $q('sis_students') . ' st ON st.' . $q('person_id')
             . ' = p.' . $q('id') . ' JOIN ' . $q('sis_enrollments') . ' e ON e.' . $q('student_id')
             . ' = st.' . $q('id') . ' JOIN ' . $q('sis_sections') . ' s ON s.' . $q('id') . ' = e.'
             . $q('section_id') . ' AND s.' . $q('term_id') . ' = e.' . $q('term_id')
             . ' WHERE p.' . $q('owner_user_id') . ' = ? AND e.' . $q('term_id') . ' = ? AND e.'
-            . $q('status') . ' IN (?, ?) ORDER BY e.' . $q('section_id'), [$owner->value, $term->value, 'A', 'N'], 51);
+            . $q('status') . ' IN (?, ?) GROUP BY e.' . $q('section_id') . ' ORDER BY e.' . $q('section_id'),
+            [$owner->value, $term->value, 'A', 'N'],
+            51
+        );
         $teaching = $this->sql->fetch(
             'SELECT ' . $q('id') . ' FROM ' . $q('sis_sections') . ' WHERE '
             . $q('faculty_user_id') . ' = ? AND ' . $q('term_id') . ' = ? ORDER BY ' . $q('id'),
             [$owner->value, $term->value],
             51
         );
-        $learn = array_fill_keys(array_column($learning, 'id'), true);
+        $learn = array_column($learning, null, 'id');
         $teach = array_fill_keys(array_column($teaching, 'id'), true);
         $ids = array_keys($learn + $teach);
         if (count($ids) > 50) {
@@ -95,6 +100,7 @@ final readonly class SqlAcademicTimetableRepository implements AcademicTimetable
             . implode(', ', array_fill(0, count($ids), '?')) . ') ORDER BY s.' . $q('id'), [$term->value, ...$ids], 51);
         return array_map(static fn(array $row): array => $row + [
             'learning' => isset($learn[$row['id']]), 'teaching' => isset($teach[$row['id']]),
+            'enrollment_id' => $learn[$row['id']]['enrollment_id'] ?? null,
         ], $rows);
     }
 

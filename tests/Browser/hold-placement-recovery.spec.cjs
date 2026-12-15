@@ -30,3 +30,36 @@ test('closing the person lookup retires a held successful reply',async({page})=>
 test('blank person query has a local associated error and makes no lookup',async({page})=>{const f=await fixture(page,{lookup:true}),search=page.getByRole('searchbox',{name:'Find a person for a hold',exact:true});await search.fill('  ');await b(page,'Search people').click();await expect(search).toHaveAttribute('aria-invalid','true');expect(f.calls.filter(c=>c.path==='/sis/offices/people/')).toHaveLength(0);});
 test('placement reflows with literal private text, keyboard checkbox/save and accessible status',async({page})=>{const f=await fixture(page);await draft(page);await page.setViewportSize({width:320,height:900});await expect(page.locator('#drawer-body img,#drawer-body b')).toHaveCount(0);await input(page,'Also block staff registration').focus();await page.keyboard.press('Space');await expect(input(page,'Also block staff registration')).not.toBeChecked();expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);const scan=await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(scan.violations.map(v=>v.id)).toEqual([]);await input(page,'Initial staff note').scrollIntoViewIfNeeded();await page.screenshot({path:'/tmp/etsis-hold-placement-phone.png'});await page.setViewportSize({width:640,height:900});await page.evaluate(()=>{document.body.style.zoom='2';});expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);await b(page,'Place restriction').focus();await page.keyboard.press('Enter');await expect(page.getByRole('region',{name:'Acknowledged hold placement'})).toBeVisible();expect(f.calls.filter(c=>c.data!==null).every(c=>c.csrf==='fictional-test-token')).toBe(true);expect(f.calls.some(c=>/^\/sis\/(students|accounts|grades)\//.test(c.path))).toBe(false);expect(await page.evaluate(()=>localStorage.length+sessionStorage.length)).toBe(0);expect(f.errors).toEqual([]);});
 test('person lookup has keyboard selection, safe literal names and accessible phone/zoom reflow',async({page})=>{const f=await fixture(page,{lookup:true});f.people([{...person,given_name:'Fictional <img src=x>'}]);await page.setViewportSize({width:320,height:900});const search=page.getByRole('searchbox',{name:'Find a person for a hold',exact:true});await search.fill('Fictional');await search.press('Enter');const selected=b(page,'Fictional <img src=x> Student · P-FICTIONAL');await expect(selected).toBeVisible();await expect(page.locator('#drawer-body img')).toHaveCount(0);expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);const scan=await new AxeBuilder({page}).include('#record-drawer').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();expect(scan.violations.map(v=>v.id)).toEqual([]);await page.screenshot({path:'/tmp/etsis-hold-lookup-phone.png'});await page.setViewportSize({width:640,height:900});await page.evaluate(()=>{document.body.style.zoom='2';});expect(await page.locator('#drawer-body').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);await selected.focus();await page.keyboard.press('Enter');await expect(input(page,'Restriction code')).toBeVisible();await expect(page.locator('#drawer-body')).toContainText('Selected person: Fictional <img src=x> Student');await expect(page.locator('#drawer-body img')).toHaveCount(0);expect(writes(f)).toHaveLength(0);expect(f.errors).toEqual([]);});
+
+test('recorded placement recovers only the original office and dates without another write', async ({ page }) => {
+    const f = await fixture(page);
+    await draft(page);
+    f.fault('save', 503);
+    await b(page, 'Place restriction').click();
+    const check = b(page, 'Check recorded placement');
+    await expect(check).toBeVisible();
+    f.change({ office_id: id(2), ends_on: '2026-08-09' });
+    const later = f.state();
+    f.fault('receipt', 404);
+    await check.press('Enter');
+    await expect(page.locator('#drawer-body')).toContainText('could not be verified');
+    await check.press('Enter');
+    await expect(page.getByRole('region', { name: 'Acknowledged hold placement' })).toContainText('2026-08-20');
+    await expect(page.getByRole('region', { name: 'Current hold facts' })).toContainText('Library');
+    expect(writes(f)).toHaveLength(1);
+    expect(f.state()).toEqual(later);
+});
+
+for (const issue of ['denied', 'wrong hold']) {
+    test('recorded placement clears private details on ' + issue, async ({ page }) => {
+        const f = await fixture(page);
+        await draft(page);
+        f.fault('save', 503);
+        await b(page, 'Place restriction').click();
+        if (issue === 'denied') f.fault('receipt', 403);
+        else f.damage('receipt', () => ({ id: id(876) }));
+        await b(page, 'Check recorded placement').click();
+        await denied(page);
+        expect(writes(f)).toHaveLength(1);
+    });
+}

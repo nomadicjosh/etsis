@@ -151,6 +151,40 @@ final class AdvisingAppointmentsTest extends TestCase
         self::assertSame($before, $f->sis->sql->rows('sis_advising_appointments'));
     }
 
+    public function testPendingScheduleReceiptRequiresExactDetailsAndLeavesTheAppointmentUntouched(): void
+    {
+        $f = $this->fixture();
+        $id = EntityId::generate();
+        $f->schedule($id);
+        $time = $f->time();
+        $command = [
+            'appointment_id' => $id->value,
+            'operation_id' => $id->value,
+            'action' => 'schedule',
+            'version' => -1,
+            'message' => 'Fictional meeting instructions.',
+            'host_person_id' => $f->host->value,
+            'time' => ['start' => $time->start, 'end' => $time->end, 'timezone' => $time->timezone],
+        ];
+        $before = $f->sis->sql->rows('sis_advising_appointments');
+        $read = fn(?array $submission = null) => $f->service()
+            ->actionReceipt($f->student, $f->pursuit, 'staff', $id, $id, $submission);
+        self::assertSame($read(), $read($command));
+        $conflicts = [
+            'appointment_id' => EntityId::generate()->value,
+            'operation_id' => EntityId::generate()->value,
+            'action' => 'reschedule',
+            'version' => 0,
+            'message' => 'Fictional different instructions.',
+            'host_person_id' => EntityId::generate()->value,
+            'time' => ['start' => '2026-08-12T13:00'] + $command['time'],
+        ];
+        foreach ($conflicts as $field => $value) {
+            $this->rejects(fn() => $read([$field => $value] + $command), ConcurrentModificationException::class);
+        }
+        self::assertSame($before, $f->sis->sql->rows('sis_advising_appointments'));
+    }
+
     public function testDutyIsIndependentFromAssignmentManagementAndOwnerPrivileges(): void
     {
         $f = $this->fixture();

@@ -335,14 +335,17 @@ window.createWorkspaceTransfer = function (ui) {
         { class: "record-section", "aria-label": "Transfer awards" },
         node("h3", {}, "Awarded credit"),
       );
+      const checks = window.createStudentPrivacyChecks(ui, panel,
+        () => active(body) && !panel.querySelector('[aria-busy="true"]'));
+      if (checks) panel.append(checks.panel);
       body.append(panel);
       await pages(
         panel,
         "award",
-        (after) =>
-          request(`/sis/ui/transfer/equivalencies/${id}/awards/`, "POST", {
-            after,
-          }),
+        (after) => {
+          checks?.clear();
+          return request(`/sis/ui/transfer/equivalencies/${id}/awards/`, "POST", { after });
+        },
         (rows) =>
           rows.length
             ? node("div", { class: "transfer-record-list" },
@@ -356,13 +359,15 @@ window.createWorkspaceTransfer = function (ui) {
                   ],
                   can("sis:student:read")
                     ? [
+                        checks?.button(row.student_id,
+                          `${row.given_name} ${row.family_name} · ${row.institutional_id}`),
                         button("Review award", () =>
                           ui.awards().record(row.student_id, row.id),
                         ),
                         button("Open student record", () =>
                           openRecord("students", { id: row.student_id }),
                         ),
-                      ]
+                      ].filter(Boolean)
                     : [],
                   `Transfer award for ${row.given_name} ${row.family_name} · ${row.institutional_id}`,
                 )))

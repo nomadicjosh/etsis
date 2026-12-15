@@ -23,7 +23,7 @@ async function fixture(page, action = 'accept', staff = false) {
             element.append(...children); return element;
         };
         const s = window.offerState = { calls: [], faults: {}, gates: {}, release: {}, reviews: {}, accepted: [], lost: false, serial: 0,
-            data: { application_status: 'accepted', response_open: action !== 'issue', entry_review_required: false, withdrawal_pending: false,
+            data: { application_id: 'fictional-application', channel: staff ? 'staff' : 'owner', application_status: 'accepted', response_open: action !== 'issue', entry_review_required: false, withdrawal_pending: false,
                 policy: { require_acceptance: true, revision: 0 }, offer: action === 'issue' ? null : { id: 'original-letter',
                     title: 'Fictional original letter', message: 'Fictional private offer wording.', status: 'pending', require_acceptance: true, respond_by: null } } };
         s.pause = stage => { s.gates[stage] = new Promise(resolve => { s.release[stage] = () => { delete s.gates[stage]; resolve(); }; }); };

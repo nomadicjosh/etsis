@@ -19,6 +19,7 @@ final class AidFixture
     public AidLedger $ledger;
     public EntityId $account;
     public EntityId $fund;
+    public EntityId $publication;
     public EntityId $liability;
     public EntityId $staff;
     public EntityId $owner;
@@ -81,6 +82,7 @@ final class AidFixture
             $this->fundInput,
             "Approve fictional institutional award mapping.",
         );
+        $this->publication = new EntityId($r['operation_id']);
         $this->fund = new EntityId(
             $this->service->confirm($r["review_token"])["id"],
         );

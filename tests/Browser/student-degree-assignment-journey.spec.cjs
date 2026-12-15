@@ -344,3 +344,53 @@ test('real degree publications and independent duty loss preserve a refused draf
     expect(await facts(page)).toEqual(before);
     expect(state.errors).toEqual([]);
 });
+
+test('assignment receipt survives a lost reply and replacement without another assignment', async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await ready(page);
+    const { office, ids, degree } = state;
+    await openAssignment(state);
+    await draft(office);
+    await b(office, 'Review requirement assignment').click();
+    const operation = await office.getByText('Degree assignment reference', { exact: false })
+        .locator('code').textContent();
+    let writes = 0;
+    await office.route(`**${degree}assign/`, async route => {
+        writes++;
+        const response = await route.fetch();
+        expect(response.status()).toBe(200);
+        await route.abort('failed');
+    });
+    await b(office, 'Assign reviewed requirements').click();
+    await expect(b(office, 'Check saved assignment')).toBeVisible();
+    await assign(state, ids.degree_requirements_2);
+    const after = await facts(page);
+    const verify = async () => {
+        const accepted = office.getByRole('region', { name: 'Accepted degree requirement assignment' });
+        await expect(accepted).toContainText('Fictional degree requirements 1');
+        await expect(accepted).toContainText('2026-08-01');
+        await expect(accepted).toContainText(operation);
+        await expect(accepted).not.toContainText(raw.trim());
+        const latest = office.getByRole('region', { name: 'Current degree requirement assignment' });
+        await expect(latest).toContainText('Fictional degree requirements 2');
+        await expect(latest).toContainText('2026-02-01');
+        expect(writes).toBe(1);
+        expect(await facts(page)).toEqual(after);
+    };
+    await b(office, 'Check saved assignment').press('Enter');
+    await verify();
+    await student(state);
+    await recordAction(office, 'Degree requirements');
+    await office.locator('summary').filter({ hasText: 'Find an assignment receipt' }).press('Enter');
+    await office.getByLabel('Degree assignment reference', { exact: true }).fill(operation.toLowerCase());
+    await b(office, 'Find an assignment receipt').press('Enter');
+    await verify();
+    const input = { operation_id: operation };
+    const saved = await json(office, degree + 'receipt/', input);
+    expect(JSON.stringify(saved)).not.toMatch(/review_token|actor_id|reason|previous_decision_id/);
+    await json(page, degree + 'receipt/', input, {}, 403);
+    expect((await post(office, degree + 'receipt/', input, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    expect(office.url()).not.toContain(operation);
+    expect(await office.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+    expect(state.errors).toEqual([]);
+});

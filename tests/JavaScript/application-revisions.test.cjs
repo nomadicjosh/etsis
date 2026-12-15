@@ -13,7 +13,7 @@ function fixture(callback = async () => packet(), options = {}) {
         createApplicationAnswerReview: data => node('div', { class: 'answers' }, JSON.stringify(data.answers)),
         createApplicationForm: () => ({ form: node('form'), fill: data => { filled = data; },
             answers: () => answers, reportValidity: () => true, showErrors() {} }) };
-    vm.runInNewContext(source, { window }, { timeout: 500 });
+    vm.runInNewContext(source, require('./support/workflows.cjs').workflows(window), { timeout: 500 });
     const guard = window.createApplicationRevisions({ node, notify() {}, request: async (...args) => { calls.push(args); return callback(...args); },
         task: run => { const p = Promise.resolve().then(run).catch(e => errors.push(e)); tasks.push(p); return p; }
     }).mount(root, 'application', options);
@@ -46,8 +46,8 @@ test('requested edits fill the original form, preserve input on revise and retry
     f.find(e => e.tag === 'form').events.input(); await f.submit();
     assert.equal(f.guard.beforeLeave(), false); assert.equal(f.find(e => e.tag === 'form').hidden, true);
     await f.click('Edit changes'); assert.equal(reason.value, '<img> Fictional reason.'); await f.submit();
-    await f.click('Resubmit answers'); assert.equal(f.errors.length, 1);
-    await f.click('Resubmit answers'); assert.equal(complete, 1); assert.equal(f.guard.beforeLeave(), true);
+    await f.click('Resubmit answers'); assert.deepEqual(f.errors, []); assert.equal(commits, 1);
+    await f.click('Retry original request'); assert.equal(commits, 2); assert.equal(complete, 1); assert.equal(f.guard.beforeLeave(), true);
     assert.equal(walk(f.root).some(e => e.tag === 'img'), false);
 });
 test('only independently authorized staff see correction request controls', async () => {

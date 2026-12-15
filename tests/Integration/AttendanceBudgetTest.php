@@ -215,11 +215,43 @@ final class AttendanceBudgetTest extends TestCase
             $r['review_token']
         ));
         self::assertSame(2, $f->service->show($id)['version']);
+        self::assertSame([
+            'id' => $saved['id'],
+            'account_id' => $f->aid->account->value,
+            'operation_id' => $op->value,
+            'version' => 1,
+            'event_id' => $saved['event_id'],
+        ], $f->service->receipt($id, $f->aid->account, $op));
+        self::assertNull($f->service->receipt($id, $f->aid->account, $id));
+        self::assertNull($f->service->receipt($id, null, $op));
         $p = $f->aid->g->sis->sql->one('sis_access_permissions', ['name' => AttendanceBudgetService::ASSIGN]);
         $f->aid->g->roles->assign(GrantKind::UserPermission, $f->aid->staff, new EntityId($p['id']), false);
         $this->expectException(AccessDeniedException::class);
         $f->service->confirm($id, 0, $f->aid->account, $input, $reason, $op, $r['review_token']);
     }
+    public function testReceiptCannotBeReconstructedFromTheBudgetWhenOperationEvidenceIsMissing(): void
+    {
+        $f = $this->fixture();
+        $item = $f->service->show($f->preset)['history'][0];
+        $f->aid->g->sis->sql->execute('DELETE FROM sis_history_operations WHERE id = ?', [$item['operation_id']]);
+        $this->expectException(\Domain\Shared\EventSourcing\CorruptHistoryException::class);
+        $f->service->receipt($f->preset, null, new EntityId($item['operation_id']));
+    }
+
+    public function testPublicationReceiptsRequireTheOriginalScopeAndCurrentAuthority(): void
+    {
+        $f = $this->fixture();
+        $publication = $f->service->show($f->preset)['history'][0];
+        $operation = new EntityId($publication['operation_id']);
+        $lookup = fn() => $f->service->receipt($f->preset, null, $operation);
+        self::assertSame($publication['event_id'], $lookup()['event_id']);
+        self::assertNull($f->service->receipt($f->preset, $f->aid->account, $operation));
+        $permission = $f->aid->g->sis->sql->one('sis_access_permissions', ['name' => AttendanceBudgetService::MANAGE]);
+        $f->aid->g->roles->assign(GrantKind::UserPermission, $f->aid->staff, new EntityId($permission['id']), false);
+        $this->expectException(AccessDeniedException::class);
+        $lookup();
+    }
+
     public function testDamagedProjectionIsNotRepairedOrReturned(): void
     {
         $f = $this->fixture();

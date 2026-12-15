@@ -11,7 +11,11 @@ window.createReceivedDirectoryPrivacy = function (ui) {
         const body = node("div", { class: "text-break" });
         const task = (run,control) => ui.task ? ui.task(run,control) : Promise.resolve().then(run).catch(() => {});
         const recovery = window.createPrivateDecisionControls({node,task,root:host,status,deniedMessage:L.denied,
-            onDenied:() => {clear();host.removeAttribute("data-private-confirmation-pending");ui.invalidate?.(host);},
+            onDenied: () => {
+                clear();
+                host.removeAttribute("data-private-confirmation-pending");
+                ui.invalidate?.(host, { retiredTitle: L.staff_title });
+            },
         });
         const help = node("p", {}, L.staff_help);host.append(help, status, body);
         let busy = false, person = null;
@@ -33,6 +37,8 @@ window.createReceivedDirectoryPrivacy = function (ui) {
                     || !key(context.operation_id) || !/^[a-f0-9]{64}$/.test(context.revision)
                     || !/^\d{4}-\d{2}-\d{2}$/.test(context.today)
                     || !["none_recorded", "requested", "rescinded"].includes(context.online_status)
+                    || typeof context.legacy_review_required !== "boolean"
+                    || (context.legacy_status !== "restricted" && context.legacy_review_required !== (context.legacy_status === "needs_review"))
                     || !["none_recorded", "restricted", "needs_review", "not_current"].includes(context.legacy_status)
                     || (context.external !== null && (!key(context.external.operation_id)
                         || !["requested", "rescinded"].includes(context.external.action)
@@ -127,6 +133,11 @@ window.createReceivedDirectoryPrivacy = function (ui) {
                 summary.replaceChildren(node("p", { class: "fw-semibold" }, `${data.name} · ${data.institutional_id}`),
                     describe(L.staff_online,L[`owner_${data.online_status === "none_recorded" ? "none" : data.online_status}`]),
                     describe(L.staff_legacy,L[data.legacy_status]),
+                    ...(data.legacy_review_required
+                        ? [
+                            node('p', { class: 'alert alert-warning' }, L.staff_unverified),
+                            node('p', { class: 'form-text' }, L.staff_legacy_evidence),
+                        ] : []),
                     node("p",{class:"alert alert-info"},e ? L[`staff_${e.action}`] : L.staff_none));
                 if (e) summary.append(describe(L.staff_received_on,e.received_on),describe(L.staff_recorded_at,e.recorded_at),
                     describe(L.staff_method,L[`staff_${e.method}`]),describe(L.staff_evidence,e.evidence_reference),

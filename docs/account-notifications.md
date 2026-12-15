@@ -75,7 +75,12 @@ transfer earlier private notices to another account.
 Only minimized references and operational dates/read state are stored in the new notice table.
 Lists show current course, section and term labels; a notice is not a historical transcript or
 financial statement. **View enrollment status** verifies and acknowledges the exact notice, then opens
-the latest verified status of that enrollment. The saved page still works after deleting the notice,
+the latest verified status of that enrollment. This detail view uses the section and term codes
+retained with the registration, plus the course code and title from its accepted publication.
+When there was no publication reference, the page identifies the course labels as current.
+For an observed enrollment it identifies the first recorded update as the source of the section
+and term codes. A broken publication reference cannot silently substitute another course.
+The saved page still works after deleting the notice,
 subject to current ownership. A drop stays attached to its original enrollment even after a new attempt.
 A reinstatement updates the same enrollment. The page shows only course, section, term, status and its
 effective time. It withholds staff reasons, financial details and the restricted registration history.

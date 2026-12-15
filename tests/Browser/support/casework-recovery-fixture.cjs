@@ -13,6 +13,10 @@ async function fixture(page, kind = 'casework', staff = true) {
     await page.addScriptTag({ path: path.resolve('public/assets/vendor/bootstrap.bundle.min.js') });
     await labels(page, 'admission-casework-labels');
     await labels(page, 'admission-change-labels');
+    if (kind === 'queue') {
+        await labels(page, 'admission-office-queue-labels', '/admin/workspace/applications/');
+        await page.addScriptTag({ path: path.resolve('public/assets/js/admission-office-queue.js') });
+    }
     await page.addScriptTag({ path: path.resolve('public/assets/js/admission-change-requests.js') });
     await page.addScriptTag({ path: path.resolve('public/assets/js/private-workflow-actions.js') });
     await page.addScriptTag({ path: path.resolve('public/assets/js/admission-readiness.js') });
@@ -55,10 +59,17 @@ async function fixture(page, kind = 'casework', staff = true) {
                     return s.receipts[intent];
                 }
                 if (stage === 'preset') return structuredClone(s.mismatchPreset ? { ...s.preset, id: 'another-preset' } : s.preset);
-                if (stage === 'queue') return { items: [{ application_id: 'fictional', given_name: 'Fictional', family_name: 'Queue applicant', institutional_id: 'F-APP', office: 'Admissions', work_status: 'open', assignee_name: 'Fictional assigned colleague', requests_pending: 0 }], next_after: null, today: '2026-12-05' };
+                if (stage === 'queue') {
+                    const application = '00000000000000000000000001';
+                    return { items: [{ id: application, application_id: application, given_name: 'Fictional',
+                        family_name: 'Queue applicant', institutional_id: 'F-APP', office: 'Admissions',
+                        work_status: 'open', assignee_name: 'Fictional assigned colleague', requests_pending: 0,
+                        casework_missing: false, next_due_on: null }], next_after: null, today: '2026-12-05' };
+                }
                 if (stage === 'library') return { items: [{ id: 'preset', name: s.preset.values.name, program_id: 'program', enabled: true }], next_after: null };
                 if (stage === 'colleagues') return { items: [{ id: 'colleague', given_name: 'Fictional', family_name: 'Colleague', institutional_id: 'F-STF' }], next_after: null };
-                if (stage === 'guidance') return { office: s.record.office, next_step: s.record.next_step,
+                if (stage === 'guidance') return { application_id: s.record.application_id, office: s.record.office, next_step: s.record.next_step,
+                    application_status: 'submitted',
                     items: s.record.items.filter(item => item.visible).map(({ key, visible, ...item }) => item), readiness: null };
                 return structuredClone({ case: s.mismatchCurrent ? { ...s.record, application_id: 'another-application' } : s.record, assignee_name: 'Fictional assigned colleague', program_id: 'program', new_preset_id: 'preset' });
             } });

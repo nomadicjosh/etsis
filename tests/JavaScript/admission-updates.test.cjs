@@ -64,7 +64,7 @@ test('opening an update fetches current guidance then explicitly acknowledges th
     let acknowledged = false;
     const f = fixture(async (url, method, body) => {
         if (url.startsWith('/portal/api/admissions-updates/?')) return acknowledged ? { ...page, items: [], unread_count: 0 } : page;
-        if (url.endsWith('/next-steps/')) return { office: 'Admissions', next_step: 'Arrange your transcript.', items: [] };
+        if (url.endsWith('/next-steps/')) return { application_id: 'application', office: 'Admissions', application_status: 'submitted', next_step: 'Arrange your transcript.', items: [] };
         assert.equal(url, '/portal/api/admissions-updates/notice/read/');
         assert.equal(method, 'POST'); assert.equal(body.revision, 1); acknowledged = true; return { unread: false };
     });
@@ -85,7 +85,7 @@ test('closing the detail before guidance arrives prevents a detached result from
     const opening = f.click('Read update');
     await new Promise(setImmediate);
     await f.click('Close update');
-    resolveGuidance({ office: 'Admissions', next_step: 'Late guidance.', items: [] }); await opening;
+    resolveGuidance({ application_id: 'application', office: 'Admissions', application_status: 'submitted', next_step: 'Late guidance.', items: [] }); await opening;
     assert.equal(f.calls.some(([, method]) => method === 'POST'), false);
     assert.doesNotMatch(f.root.textContent, /Late guidance/);
     assert.deepEqual(f.errors, []);
@@ -94,7 +94,7 @@ test('closing the detail before guidance arrives prevents a detached result from
 test('a newer notice stays unread when the older displayed revision is acknowledged', async () => {
     let lists = 0;
     const f = fixture(async (url, method, body) => {
-        if (url.endsWith('/next-steps/')) return { office: '', next_step: 'Current guidance.', items: [] };
+        if (url.endsWith('/next-steps/')) return { application_id: 'application', office: '', application_status: 'submitted', next_step: 'Current guidance.', items: [] };
         if (url.endsWith('/read/')) { assert.equal(body.revision, 1); return { unread: true }; }
         return ++lists === 1 ? page : { ...page, items: [{ ...notice, revision: 2 }] };
     });
@@ -106,7 +106,7 @@ test('a newer notice stays unread when the older displayed revision is acknowled
 test('a refresh failure after a successful acknowledgement accurately reports the saved read status', async () => {
     let lists = 0;
     const f = fixture(async url => {
-        if (url.endsWith('/next-steps/')) return { office: '', next_step: 'Current guidance.', items: [] };
+        if (url.endsWith('/next-steps/')) return { application_id: 'application', office: '', application_status: 'submitted', next_step: 'Current guidance.', items: [] };
         if (url.endsWith('/read/')) return { unread: false };
         if (++lists > 1) throw new Error('Fictional connection failure.');
         return page;
@@ -164,7 +164,7 @@ test('an exact selected notice resolves owner metadata before current guidance a
     const item = { ...notice, id: selected };
     const f = fixture(async (url, method, body) => {
         if (url.endsWith(`/${selected}/`)) return item;
-        if (url.includes('/next-steps/')) return { office: '', next_step: 'Selected owner guidance.', items: [] };
+        if (url.includes('/next-steps/')) return { application_id: 'application', office: '', application_status: 'submitted', next_step: 'Selected owner guidance.', items: [] };
         if (url.endsWith('/read/')) { assert.equal(body.revision, 1); return { unread: false }; }
         return { ...page, items: [] };
     }, `?update=${selected}`);
@@ -201,4 +201,14 @@ test('an inaccessible selected notice clears private cards and never requests ap
     assert.doesNotMatch(f.root.textContent, /Fictional Arts/);
     assert.equal(f.calls.some(([url]) => url.includes('/applications/')), false);
     assert.equal(f.errors.length, 1);
+});
+
+test('a different application cannot supply private guidance or acknowledge this notice', async () => {
+    const f = fixture(async url => url.endsWith('/next-steps/')
+        ? { application_id: 'another', office: 'Admissions', application_status: 'submitted', next_step: 'Private other guidance.', items: [] }
+        : page);
+    await f.flush();
+    await f.click('Read update');
+    assert.doesNotMatch(f.root.textContent, /Private other guidance|Fictional Arts/);
+    assert.equal(f.calls.some(([url]) => url.endsWith('/read/')), false);
 });

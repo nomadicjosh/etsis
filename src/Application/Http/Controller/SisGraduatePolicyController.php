@@ -16,6 +16,15 @@ final readonly class SisGraduatePolicyController
     public function __construct(private GraduateRegistrationPolicyService $service)
     {
     }
+
+    public function receipt(ServerRequest $request): ResponseInterface
+    {
+        $id = FormInput::from($request)->id('publication_id');
+        return new JsonResponse(['receipt' => $this->service->receipt($id)], 200, [
+            'Cache-Control' => 'private, no-store',
+        ]);
+    }
+
     public function view(): ResponseInterface
     {
         return new JsonResponse($this->service->view());

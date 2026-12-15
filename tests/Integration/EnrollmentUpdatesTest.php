@@ -9,6 +9,7 @@ use Domain\Registration\Service\EnrollmentUpdatesService;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Identity\RandomInstitutionalIdGenerator;
 use Infrastructure\Persistence\Repository\SqlEnrollmentUpdatesRepository;
@@ -37,6 +38,7 @@ final class EnrollmentUpdatesTest extends TestCase
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
+            $s->waitlistLedger(),
         );
     }
 
@@ -79,16 +81,59 @@ final class EnrollmentUpdatesTest extends TestCase
         self::assertSame([], $s->sql->rows('sis_enrollment_updates'));
         $outcome = $service->ownerOutcome($student->id, $enrollment->id);
         self::assertSame([
-            'enrollment_id', 'student_id', 'course_code', 'course_title', 'section_code', 'term_code', 'status',
-            'effective_at',
+            'enrollment_id', 'student_id', 'course_code', 'course_title', 'section_code', 'label_source',
+            'term_code', 'status', 'effective_at',
         ], array_keys($outcome));
         self::assertSame('registered', $outcome['status']);
+        self::assertSame('current_course', $outcome['label_source']);
         array_pop($before);
         $after = $this->facts($s);
         array_pop($after);
         self::assertSame($before, $after);
         self::assertSame($enrollment->id->value, $s->service->register($student->id, $section->id)->id->value);
         self::assertSame([], $service->page(false)['items']);
+    }
+
+    public function testEnrollmentStatusKeepsTheRegistrationLabelsWhenCurrentCodesChange(): void
+    {
+        $f = new EnrollmentReinstatementFixture();
+        $s = $f->sis;
+        $service = $this->service($s);
+        $s->access->actor = $s->admissions->person($f->student->personId)->ownerUserId;
+        $original = $service->ownerOutcome($f->student->id, $f->enrollment->id);
+        self::assertSame('accepted', $original['label_source']);
+        self::assertSame('withdrawn', $original['status']);
+        $s->sql->update('sis_terms', ['code' => 'NEWTERM'], ['id' => $f->section->termId->value]);
+        $s->sql->update('sis_sections', ['code' => 'NEWSECTION'], ['id' => $f->section->id->value]);
+        $s->sql->update('sis_courses', ['title' => 'New catalog title'], ['id' => $f->section->courseId->value]);
+        $before = $this->facts($s);
+        self::assertSame($original, $service->ownerOutcome($f->student->id, $f->enrollment->id));
+        self::assertSame($before, $this->facts($s));
+    }
+
+    public function testAnUnverifiedWaitlistProjectionCannotLinkAnOrdinaryEnrollment(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student();
+        $section = $s->section(25, 0);
+        $enrollment = $s->service->register($student->id, $section->id);
+        $s->access->actor = $s->admissions->person($student->personId)->ownerUserId;
+        $service = $this->service($s);
+        $verified = $service->ownerOutcome($student->id, $enrollment->id);
+        self::assertArrayNotHasKey('waitlist_entry_id', $verified);
+        $s->sql->insert('sis_waitlist_entries', [
+            'id' => EntityId::generate()->value,
+            'section_id' => $section->id->value,
+            'student_id' => $student->id->value,
+            'person_id' => $student->personId->value,
+            'position' => 1,
+            'policy_position' => 1,
+            'status' => 'registered',
+            'enrollment_id' => $enrollment->id->value,
+        ]);
+        $before = $this->facts($s);
+        self::assertSame($verified, $service->ownerOutcome($student->id, $enrollment->id));
+        self::assertSame($before, $this->facts($s));
     }
 
     public function testEarlyDropReplacesNoticeWhileRetainingHistoryAndOriginalRetryDoesNotRecreateIt(): void
@@ -149,6 +194,53 @@ final class EnrollmentUpdatesTest extends TestCase
         self::assertSame('none', $read()['course_charge']);
         self::assertFalse($read()['cash_refund_issued']);
         self::assertSame($before, $this->facts($s));
+    }
+
+    public function testChargeComparisonRequiresTwoOrderedRemovalsForOneStudentAndSection(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student()->id;
+        $section = $s->section()->id;
+        $remove = static function (EntityId $owner, EntityId $offering) use ($s): EntityId {
+            $enrollment = $s->service->register($owner, $offering)->id;
+            $s->service->drop($owner, $offering);
+            return $enrollment;
+        };
+        $first = $remove($student, $section);
+        $second = $remove($student, $section);
+        $foreign = $remove($s->student()->id, $section);
+        $unrelated = $remove($student, $s->section()->id);
+        $active = $s->service->register($student, $section)->id;
+        $before = $this->facts($s);
+        $original = $s->service->removedCourseCharge($student, $first);
+        $later = $s->service->removedCourseCharge($student, $second);
+        $s->access->staff = false;
+        $s->access->grants = ['sis:registration:manage', 'sis:finance:read'];
+        $pair = $s->service->compareRemovedCharges($student, $first, $second);
+        self::assertSame(['original' => $original, 'later' => $later], $pair);
+        self::assertSame('reversed', $later['course_charge']);
+        self::assertArrayNotHasKey('operation_id', $original);
+        $audit = $s->sql->rows('sis_audit', ['action' => 'registration.removed_course_charge_read']);
+        self::assertCount(4, $audit);
+        foreach ([$first, $foreign, $unrelated, $active] as $other) {
+            try {
+                $s->service->compareRemovedCharges($student, $second, $other);
+                self::fail('Charge evidence escaped the selected pair of early drops.');
+            } catch (RecordNotFoundException) {
+                self::assertSame($audit, $s->sql->rows('sis_audit', [
+                    'action' => 'registration.removed_course_charge_read',
+                ]));
+            }
+        }
+        foreach (['sis:registration:manage', 'sis:finance:read'] as $grant) {
+            $s->access->grants = [$grant];
+            try {
+                $s->service->compareRemovedCharges($student, $first, $second);
+                self::fail('A single permission exposed two private charge decisions.');
+            } catch (AccessDeniedException) {
+                self::assertSame($before, $this->facts($s));
+            }
+        }
     }
 
     public function testWithdrawalAndReinstatementCoalesceAndDeletedAcceptedRetriesStaySilent(): void

@@ -539,3 +539,19 @@ test('control characters in a search are refused without submitting or losing th
     await expect(search).toHaveValue('Fictional\tStudent');
     expect(reads(f)).toHaveLength(count);
 });
+
+for (const student of [undefined, id(54)]) {
+    test(`a ${student ? 'different' : 'missing'} student on hold detail cannot replace the queue identity`, async ({ page }) => {
+        const f = await fixture(page);
+        f.rows([{ ...row(77), student_id: id(1) }]);
+        await b(page, 'Refresh hold page').click();
+        await expect(table(page).locator('tbody tr')).toHaveCount(1);
+        f.damage('detail', result => ({ ...result, student_id: student }));
+        await b(page, 'Review hold').click();
+        const drawer = page.locator('#drawer-body');
+        await expect(drawer).toContainText('Private workflow details have been cleared');
+        await expect(drawer).not.toContainText('FIC.77');
+        await expect(b(page, 'Add staff note')).toHaveCount(0);
+        expect(f.calls.filter(call => call.path.endsWith('/directory-privacy/'))).toHaveLength(0);
+    });
+}

@@ -54,11 +54,38 @@ window.createGraduatePolicyEditor = function (ui) {
             grade: data.rules.minimum_graduate_grade_milli === null ? '' : (data.rules.minimum_graduate_grade_milli / 1000).toFixed(3), reason: '', search: '' });
         function summary(value, rows, title) {
             const map = new Map(rows.map(row => [row.id, `${row.code} — ${row.title}`]));
-            const entries = [[L.enabled, value.enabled ? L.active : L.disabled], [L.undergraduate, map.get(value.undergraduate_level_id) || L.choose],
-                [L.graduate, map.get(value.graduate_level_id) || L.choose], [L.gpa, (value.minimum_gpa_milli / 1000).toFixed(3)],
+            const entries = [[L.enabled, value.enabled ? L.active : L.disabled], [L.undergraduate, map.get(value.undergraduate_level_id) || value.undergraduate_level_id || L.choose],
+                [L.graduate, map.get(value.graduate_level_id) || value.graduate_level_id || L.choose], [L.gpa, (value.minimum_gpa_milli / 1000).toFixed(3)],
                 [L.grade, value.minimum_graduate_grade_milli === null ? L.none : (value.minimum_graduate_grade_milli / 1000).toFixed(3)]];
             return node('section', { class: 'border rounded p-3 my-3 text-break', 'aria-label': title }, heading(title),
                 node('dl', { class: 'record-summary' }, ...entries.map(([key, value]) => node('div', {}, node('dt', {}, key), node('dd', {}, value)))));
+        }
+        async function receipt(publication, current, command = null) {
+            try {
+                const result = await request(base + 'receipt/', 'POST', { publication_id: publication });
+                if (!current()) return;
+                const saved = result?.receipt;
+                if (saved === null) throw new Error(labels.receipt_missing);
+                if (saved?.status !== 'published' || saved.publication_id !== publication || !rules(saved.rules)
+                    || !integer(saved.version, 2000) || saved.version < 1
+                    || (command && (saved.version !== command.version + 1 || !same(command.rules, saved.rules)))) {
+                    s.deny(); return;
+                }
+                return saved;
+            } catch (error) {
+                if (current() && [401, 403, 404].includes(error.status)) s.deny();
+                throw error;
+            }
+        }
+        function showReceipt(saved) {
+            const turn = s.next();
+            if (!saved || turn === null || !s.current(turn)) return;
+            choiceSerial++;
+            const title = node('h3', { class: 'h5', tabindex: '-1' }, labels.receipt_title);
+            s.root.replaceChildren(s.status, title, node('p', { class: 'text-break' }, saved.publication_id),
+                node('p', {}, labels.receipt_history), summary(saved.rules, [], L.policy),
+                button(turn, labels.receipt_back, () => edit()));
+            s.announce(''); title.focus();
         }
         function draftSummary() {
             return node('section', { class: 'border rounded p-3 my-3 text-break', 'aria-label': T('Your unfinished policy') }, heading(T('Your unfinished policy')),
@@ -189,7 +216,12 @@ window.createGraduatePolicyEditor = function (ui) {
                 if (!rules(value) || !reasonValid(draft.reason)) { s.announce(T('Choose distinct required levels and enter GPA and grade points from 0 through 10 with at most three decimal places, plus a reason.'), true); return; }
                 await reviewDraft();
             }); });
-            s.root.replaceChildren(s.status, node('p', { class: 'form-text' }, L.help), form); s.announce(message);
+            const finder = window.privateReceiptFinder({
+                node, task, labels, body: s.root, read: publication => receipt(publication, () => s.current(turn)),
+                show: saved => { if (s.current(turn)) showReceipt(saved); },
+            });
+            s.root.replaceChildren(s.status, node('p', { class: 'form-text' }, L.help), form, finder);
+            s.announce(message);
             if (restore) { form.querySelectorAll('button').forEach(control => { if (control.textContent === L.check_policy) control.focus({ preventScroll: true }); }); restore = null; }
             choices(true);
         }
@@ -197,7 +229,9 @@ window.createGraduatePolicyEditor = function (ui) {
             const value = structuredClone(proposed()), reason = draft.reason, version = source.version;
             const chosen = [value.undergraduate_level_id, value.graduate_level_id].filter(Boolean).map(key => names.get(key));
             await s.review({ label: L.publish, returns: [[L.edit, () => edit()]], refresh: () => read(true),
-                read: () => request(`${base}review/`, 'POST', { rules: value, version, reason }),
+                read: () => request(base + 'review/', 'POST', { rules: value, version, reason }),
+                checkReceipt: command => receipt(command.publication_id, s.live, command),
+                checkLabel: labels.receipt_check, checkingLabel: labels.receipt_reading, checkFailed: labels.receipt_missing,
                 valid: result => result && id(result.publication_id) && result.version === version && rules(result.rules) && same(result.rules, value)
                     && result.reason === trimReason(reason) && typeof result.review_token === 'string' && result.review_token.length > 0 && result.review_token.length <= 8192
                     && chosen.every(level),
@@ -205,7 +239,8 @@ window.createGraduatePolicyEditor = function (ui) {
                 submit: command => request(`${base}publish/`, 'POST', command),
                 validReceipt: (receipt, command) => receipt && receipt.status === 'published' && receipt.publication_id === command.publication_id && receipt.version === command.version + 1,
                 present: result => [heading(L.review_title), node('p', { class: 'form-text' }, L.help), summary(result.rules, chosen, T('Proposed graduate-course policy')),
-                    node('p', { class: 'text-break' }, result.reason)],
+                    node('p', { class: 'text-break' }, labels.receipt_reference + ' · ', node('code', { class: 'text-body' }, result.publication_id)),
+                    node('p', { class: 'form-text' }, labels.receipt_help), node('p', { class: 'text-break' }, result.reason)],
                 done: receipt => { draft = null; compareNeeded = false; return read(false, receipt); },
             });
         }

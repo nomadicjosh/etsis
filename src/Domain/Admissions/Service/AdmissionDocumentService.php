@@ -93,7 +93,7 @@ final readonly class AdmissionDocumentService
         $person = $this->admissions->application($application)->personId;
         $scopeHeld = $staff && $this->holds->blocks($person, $application);
         foreach ($rows as $row) {
-            if ($row['person_id'] !== $person->value) {
+            if ($row['person_id'] !== $person->value || $row['application_id'] !== $application->value) {
                 throw new AccessDeniedException('The document parent does not match this application.');
             }
             $meta = $this->metadata($row);
@@ -122,8 +122,15 @@ final readonly class AdmissionDocumentService
             }
         }
         $this->authorize($application, $staff, $actor);
-        $result = ['enabled' => $this->policy->acceptsUploads(), 'max_bytes' => AdmissionDocumentPolicy::MAX_BYTES,
-            'upload_id' => EntityId::generate()->value, 'can_retain' => $canRetain, 'items' => $items];
+        $result = [
+            'application_id' => $application->value,
+            'channel' => $staff ? 'staff' : 'owner',
+            'enabled' => $this->policy->acceptsUploads(),
+            'max_bytes' => AdmissionDocumentPolicy::MAX_BYTES,
+            'upload_id' => EntityId::generate()->value,
+            'can_retain' => $canRetain,
+            'items' => $items,
+        ];
         if ($canRetain) {
             $result['retention_holds'] = $this->holds->listing($application);
         }
@@ -162,7 +169,7 @@ final readonly class AdmissionDocumentService
         $meta = ['document_id' => $id->value, 'application_id' => $application->value,
             'name' => trim($name), 'bytes' => strlen($bytes), 'sha256' => hash('sha256', $bytes),
             'extension' => $types[$type], 'applicant_visible' => !$staff || $visible];
-        $meta['upload_fingerprint'] = hash('sha256', json_encode([$meta, $actor->value, $staff], JSON_THROW_ON_ERROR));
+        $meta['upload_fingerprint'] = $this->uploadFingerprint($meta, $actor, $staff, $meta['applicant_visible']);
         $route = $this->admissions->application($application);
         return $this->transactions->run(function () use (
             $route,
@@ -244,6 +251,64 @@ final readonly class AdmissionDocumentService
             return ['id' => $id->value, 'status' => 'quarantined'];
         });
     }
+    private function uploadFingerprint(
+        #[\SensitiveParameter] array $meta,
+        EntityId $actor,
+        bool $staff,
+        bool $visible,
+    ): string {
+        $original = [];
+        foreach (['document_id', 'application_id', 'name', 'bytes', 'sha256', 'extension'] as $field) {
+            $original[$field] = $meta[$field];
+        }
+        $original['applicant_visible'] = $visible;
+        return hash('sha256', json_encode([$original, $actor->value, $staff], JSON_THROW_ON_ERROR));
+    }
+
+    /** Verify the original uploader and channel without reading the stored file. */
+    public function uploadReceipt(EntityId $application, EntityId $id, bool $staff): array
+    {
+        $actor = $this->authorize($application, $staff);
+        return $this->transactions->run(function () use ($application, $id, $staff, $actor): array {
+            $person = $this->admissions->application($application)->personId;
+            $this->permissions->lock();
+            $this->admissions->lockPerson($person);
+            $this->admissions->lockApplication($application);
+            $this->authorize($application, $staff, $actor);
+            $result = [
+                'application_id' => $application->value,
+                'channel' => $staff ? 'staff' : 'owner',
+                'upload_id' => $id->value,
+                'receipt' => null,
+            ];
+            $row = $this->documents->find($id);
+            if (
+                $row === null || $row['uploaded_by'] !== $actor->value
+                || $row['application_id'] !== $application->value || $row['person_id'] !== $person->value
+                || in_array($row['status'], ['purging', 'purged'], true)
+            ) {
+                return $result;
+            }
+            $meta = $this->metadata($row);
+            if (!$staff && !$meta['applicant_visible']) {
+                return $result;
+            }
+            // Staff can change visibility later. Only the original choice verifies the protected fingerprint.
+            foreach ($staff ? [false, true] : [true] as $visible) {
+                $fingerprint = $this->uploadFingerprint($meta, $actor, $staff, $visible);
+                if (!hash_equals($meta['upload_fingerprint'], $fingerprint)) {
+                    continue;
+                }
+                $this->audit->record($actor, 'admissions.upload_receipt_read', $id);
+                $this->unchangedRow($application, $id, $row);
+                $this->authorize($application, $staff, $actor);
+                $result['receipt'] = ['uploaded_at' => $row['created_at'], 'status' => $row['status']];
+                break;
+            }
+            return $result;
+        });
+    }
+
     /** @return array<string,mixed> */
     private function ownedRow(EntityId $application, EntityId $id): array
     {

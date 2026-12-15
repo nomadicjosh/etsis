@@ -69,6 +69,7 @@ async function staffFixture(page, options = {}) {
         } else if (path.endsWith("/waitlist/")) {
             waitlistPages.push(new URL(route.request().url()).searchParams.get('after'));
             result = {
+                after: Number(waitlistPages.at(-1)), active_before_page: waitlistPages.at(-1) ? 1 : 0,
                 section_id: section, section_code: "HIST 101.A",
                 policy,
                 waiting_count: 2,
@@ -98,7 +99,8 @@ async function staffFixture(page, options = {}) {
         }
         if (path.endsWith('/bypass/history/')) {
             const query = new URL(route.request().url()).searchParams;
-            result = { section_code: 'HIST 101.A', through: Number(query.get('through') || 100),
+            result = { section_id: section, before: Number(query.get('before')) || null,
+                section_code: 'HIST 101.A', through: Number(query.get('through') || 100),
                 next_before: query.has('before') ? null : 90,
                 items: [{ operation_id: id(900), entry_id: entry, student_id: student, actor_id: id(30), enrollment_id: id(99),
                     current_name: 'Fictional Private Student', current_institutional_id: 'S-FICTIONAL', reason: 'Fictional restricted priority evidence.',

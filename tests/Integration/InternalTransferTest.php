@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
-use Domain\Shared\ValueObject\EntityId;
+use Domain\Registration\ValueObject\EnrollmentHistoryId;
+use Domain\Registration\ValueObject\RegistrationBatchSelection;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
-use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\ValidationException;
+use Domain\Shared\ValueObject\EntityId;
 use PHPUnit\Framework\TestCase;
 use Tests\Support\GraduationFixture;
 
@@ -117,6 +119,18 @@ final class InternalTransferTest extends TestCase
         $result = $this->grant($g, $student, $target, $r);
         $award = new EntityId($result["award_id"]);
         $show = $service->view($student, $target, $award);
+        self::assertSame($student->value, $show["student_id"]);
+        self::assertSame($target->value, $show["receiving_assignment_id"]);
+        $history = $service->timeline($student, $target, $award);
+        self::assertSame($award->value, $history["award_id"]);
+        self::assertSame($student->value, $history["student_id"]);
+        self::assertSame($target->value, $history["receiving_assignment_id"]);
+        self::assertNull($history["cursor"]);
+        $earlier = $service->page($student, $target, $award);
+        self::assertSame($award->value, $earlier["after"]);
+        self::assertSame([], $earlier["items"]);
+        $source = new EntityId($r["source_credit_id"]);
+        self::assertSame($source->value, $service->candidates($student, $target, $source)["after"]);
         self::assertSame("transfer", $show["credit"]["credit_type"]);
         self::assertSame("2026-08-01", $show["completed_on"]);
         self::assertSame(
@@ -178,6 +192,17 @@ final class InternalTransferTest extends TestCase
         $this->expectException(ValidationException::class);
         $this->confirm($g, $student, $target, $r);
     }
+    public function testOtherRegistrarsCannotReadAnOriginalReceivingDecisionByReference(): void
+    {
+        [$g, $student, $target, $request] = $this->fixture();
+        $award = new EntityId($this->grant($g, $student, $target, $request)["award_id"]);
+        $g->sis->access->actor = $g->sis->user();
+        $service = $g->sis->internalTransfers();
+        self::assertSame($award->value, $service->view($student, $target, $award)["id"]);
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $service->decision($student, $target, $award, $award);
+    }
+
     public function testVoidAmendAndReinstatePreserveLineageAndDoNotPermitExcessCredit(): void
     {
         [$g, $student, $target, $request] = $this->fixture();
@@ -225,6 +250,18 @@ final class InternalTransferTest extends TestCase
             "Fictional restored evaluation.",
         );
         $this->confirm($g, $student, $target, $restore);
+        $before = \EventStoreFixture::historyDigest($g->sis->sql);
+        foreach (["grant" => $result, "amend" => $amend, "void" => $void, "reinstate" => $restore] as $action => $item) {
+            $operation = new EntityId($item["operation_id"]);
+            $receipt = $service->decision($student, $target, $award, $operation);
+            self::assertSame($action, $receipt["action"]);
+            self::assertSame($operation->value, $receipt["operation_id"]);
+            self::assertSame($award->value, $receipt["award_id"]);
+            self::assertSame($action === "grant" ? 3000 : ($item["request"]["credits_milli"] ?? null), $receipt["credits_milli"]);
+            self::assertSame($action === "void" ? null : "A", $receipt["grade_code"]);
+            self::assertArrayNotHasKey("reason", $receipt);
+        }
+        self::assertSame($before, \EventStoreFixture::historyDigest($g->sis->sql));
         self::assertSame(
             $source,
             $service->view($student, $target, $award)["source"],
@@ -543,7 +580,7 @@ final class InternalTransferTest extends TestCase
             10,
             true,
             true,
-            new \Domain\Finance\ValueObject\Money(0, "USD"),
+            new \Domain\Finance\ValueObject\Money(10000, "USD"),
         );
         $s->registration->addSection($section);
         $blocked = false;
@@ -553,12 +590,62 @@ final class InternalTransferTest extends TestCase
             $blocked = true;
         }
         self::assertTrue($blocked);
-        $this->grant($g, $student, $target, $request);
-        self::assertSame(
-            "A",
-            $s->service->register($student, $section->id, true, $target)->status
-                ->value,
+        $received = $this->grant($g, $student, $target, $request);
+        $award = new EntityId($received["award_id"]);
+        $service = $s->internalTransfers();
+        $credit = $service->view($student, $target, $award)["credit"];
+        $accepted = $s->service->register($student, $section->id, true, $target);
+        self::assertSame("A", $accepted->status->value);
+        $entries = $s->sql->rows("sis_account_entries");
+        self::assertNotEmpty($entries);
+        $readProof = static function () use ($s, $accepted): array {
+            $events = iterator_to_array(\EventStoreFixture::framework($s->connection->queryBuilder())
+                ->getAggregateHistoryFor(new EnrollmentHistoryId($accepted->id->value)));
+            return $events[0]->metaParam("prerequisite_evidence");
+        };
+        $proof = $readProof();
+        self::assertSame($target->value, $proof["assignment_id"]);
+        self::assertSame([$credit["id"]], array_column($proof["support"], "credit_id"));
+        self::assertSame([$award->value], array_column($proof["support"], "source_id"));
+        self::assertSame(["transfer"], array_column($proof["support"], "origin"));
+
+        $next = $s->section();
+        $s->registration->addPrerequisite($next->courseId, new EntityId($request["course_id"]));
+        $selection = new RegistrationBatchSelection($next->id, $student)
+            ->withPursuitChoices([$student->value => $target->value]);
+        $batches = $s->registrationBatches();
+        $pending = $batches->review($selection);
+        self::assertSame("met", $pending["students"][0]["prerequisites"]["status"]);
+        $void = $service->review(
+            $student,
+            $target,
+            "void",
+            ["award_id" => $award->value],
+            "Fictional reversal of receiving evaluation.",
         );
+        $this->confirm($g, $student, $target, $void);
+        $before = \EventStoreFixture::historyDigest($s->sql);
+        self::assertSame($entries, $s->sql->rows("sis_account_entries"));
+        self::assertSame($accepted->id->value, $s->service->register($student, $section->id, true, $target)->id->value);
+        self::assertSame($proof, $readProof());
+        try {
+            $batches->commit(
+                new EntityId($pending["operation_id"]),
+                $selection,
+                $pending["revision"],
+                $pending["review_token"],
+            );
+            self::fail("A voided receiving award preserved a pending confirmation.");
+        } catch (ConcurrentModificationException) {
+            self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+        }
+        try {
+            $s->service->register($student, $next->id, true, $target);
+            self::fail("A voided receiving award satisfied a new prerequisite.");
+        } catch (\DomainException | ValidationException) {
+            self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+            self::assertSame($entries, $s->sql->rows("sis_account_entries"));
+        }
     }
     public function testReceivingProjectionsRebuildFromTheSameJournalWithoutNewAcademicOrFinancialEvents(): void
     {

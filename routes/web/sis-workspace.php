@@ -67,6 +67,9 @@ return static function (Psr7Router $router): void {
         ->map(['POST'], '/sis/people/{id}/photo/confirm/', [$photos, 'confirm'])
         ->name('sis.people.photo.confirm');
     $router
+        ->map(['POST'], '/sis/people/{id}/photo/receipt/', [$photos, 'receipt'])
+        ->name('sis.people.photo.receipt');
+    $router
         ->post('/sis/people/photos/import/review/', [$photos, 'importReview'])
         ->name('sis.people.photos.import');
     /** @var Psr7Router&Mappable $router */
@@ -129,15 +132,24 @@ return static function (Psr7Router $router): void {
     $credits = \Application\Http\Controller\SisCreditPolicyController::class;
     $router->get('/sis/ui/catalog/{kind}/{id}/credits/', [$credits, 'show']);
     $router->post('/sis/ui/catalog/{kind}/{id}/credits/', [$credits, 'save']);
+    $contactReceipts = \Application\Http\Controller\ContactChangeReceiptController::class;
+    $router->post('/sis/ui/people/{id}/contact-receipts/', [$contactReceipts, 'staff']);
     $profileRequests = \Application\Http\Controller\ProfileUpdateRequestController::class;
     $router->get('/sis/ui/people/{id}/update-requests/', [$profileRequests, 'staff']);
+    $router->post('/sis/ui/people/{id}/update-requests/receipts/', [$profileRequests, 'staffReceipts']);
     $router->get('/sis/ui/people/{id}/update-requests/identity/', [$profileRequests, 'staffIdentity']);
     $router->post('/sis/ui/people/{id}/update-requests/', [$profileRequests, 'create']);
     $router->post('/sis/ui/people/{id}/update-requests/{requestId}/resolve/', [$profileRequests, 'resolve']);
     $router->map(['GET'], '/sis/applications/{application}/documents/', [Documents::class, 'listing']);
+    $router->map(
+        ['POST'],
+        '/sis/applications/{application}/documents/receipt/',
+        [Documents::class, 'receipt'],
+    );
     $router->map(['POST'], '/sis/applications/{application}/documents/', [Documents::class, 'upload']);
     $holds = \Application\Http\Controller\AdmissionDocumentHoldController::class;
     $router->get('/sis/applications/{application}/document-holds/', [$holds, 'history']);
+    $router->post('/sis/applications/{application}/document-holds/receipt/', [$holds, 'receipt']);
     $router->post('/sis/applications/{application}/document-holds/review/', [$holds, 'review']);
     $router->post('/sis/applications/{application}/document-holds/confirm/', [$holds, 'confirm']);
     $retention = \Application\Http\Controller\AdmissionRetentionController::class;
@@ -175,6 +187,7 @@ return static function (Psr7Router $router): void {
         ->name('sis.admissions.checklist');
     $router->map(['POST'], '/sis/admissions/checklists/{id}/', [Casework::class, 'savePreset'])
         ->name('sis.admissions.checklist.save');
+    $router->post('/sis/ui/people/{id}/education/receipt/', [Education::class, 'staffReceipt']);
     $router->map(['GET'], '/sis/ui/people/{id}/education/', [Education::class, 'staff'])
         ->name('sis.ui.person.education');
     $router->map(['POST'], '/sis/ui/people/{id}/education/', [Education::class, 'saveStaff'])
@@ -194,6 +207,8 @@ return static function (Psr7Router $router): void {
         ->name('sis.ui.person.profile');
     $router->map(['POST'], '/sis/ui/people/{id}/profile/', [SisPersonEditorController::class, 'saveProfile'])
         ->name('sis.ui.person.profile.save');
+    $router->map(['POST'], '/sis/ui/people/{id}/profile/receipt/', [SisPersonEditorController::class, 'profileReceipt'])
+        ->name('sis.ui.person.profile.receipt');
     $router->map(['POST'], '/sis/ui/people/{id}/history/', [SisPersonEditorController::class, 'history'])
         ->name('sis.ui.person.history');
     $router->map(['GET'], '/sis/ui/people/{id}/contact/', [SisPersonEditorController::class, 'contact'])
@@ -279,6 +294,8 @@ return static function (Psr7Router $router): void {
         ->name('sis.forms.active');
     $router->map(['POST'], '/sis/forms/{id}/submissions/', [SisFormBuilderController::class, 'submit'])
         ->name('sis.forms.submit');
+    $router->map(['POST'], '/sis/form-submissions/receipt/', [SisFormBuilderController::class, 'receipt'])
+        ->name('sis.forms.receipt');
     $router->map(['GET'], '/sis/form-submissions/{id}/', [SisFormBuilderController::class, 'submission'])
         ->name('sis.forms.submission');
     $router->map(

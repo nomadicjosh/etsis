@@ -103,13 +103,15 @@ test("a missing transfer grade has review guidance and no pending-course or part
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);
 });
-for (const mode of ["none", "zero", "resident_range"]) {
+for (const mode of ["none", "zero", "resident_range", "resident_below", "resident_missing"]) {
     test(`progress preserves ${mode} semantics instead of assuming a minimum is met`, async ({ page }) => {
         const f = await fixture(page, {
             assigned: true,
             progressNoGpa: mode === "none",
             progressZeroGpa: mode === "zero",
             progressResidentRange: mode === "resident_range",
+            progressResidentBelow: mode === "resident_below",
+            progressResidentMissing: mode === "resident_missing",
         });
         await page.getByRole("button", { name: "Degree progress", exact: true }).click();
         if (mode === "none") {
@@ -122,11 +124,19 @@ for (const mode of ["none", "zero", "resident_range"]) {
             await expect(card).toContainText("Below minimum");
             await expect(card.locator(".h3")).toHaveText("0");
             await expect(card).toContainText("6 GPA credits · 0 quality points");
+        } else if (mode === "resident_below") {
+            const card = minimumCard(page, "Resident credits (institutional origin)");
+            await expect(card).toContainText("Below minimum");
+            await expect(card).toContainText("At least 1.5 more institutional credits are needed.");
+        } else if (mode === "resident_missing") {
+            const card = minimumCard(page, "Resident credits (institutional origin)");
+            await expect(card).toContainText("Needs review");
+            await expect(card).toContainText("The retained work does not establish an institutional credit total.");
         } else {
             const card = minimumCard(page, "Resident credits (institutional origin)");
             await expect(card).toContainText("Needs review");
             await expect(card.locator(".h3")).toHaveText("3–9");
-            await expect(card).toContainText("not silently chosen");
+            await expect(card).toContainText("The institutional credit range crosses the required minimum.");
         }
         await accessible(page);
         expect(f.errors).toEqual([]);
@@ -237,6 +247,13 @@ for (const outcome of ["infeasible", "undetermined", "needs_review", "unsupporte
         await studio.getByRole("button", { name: "Awaiting grades (1)", exact: true }).click();
         await expect(studio.getByRole("article")).toContainText("Course-group placement not established");
         await expect(studio.getByRole("article")).not.toContainText("Unused in this proposed");
+        if (outcome === "unsupported") {
+            await studio.getByRole("button", { name: "Back to degree progress", exact: true }).click();
+            await studio.getByRole("button", { name: "Inspect course-group placement", exact: true }).click();
+            await expect(studio).toContainText(
+                "This group requires a minimum average GPA of 2.75. Ask the registrar to review this requirement.",
+            );
+        }
         await accessible(page);
         expect(f.errors).toEqual([]);
     });
@@ -317,6 +334,19 @@ test('local next steps explain gaps, shortfalls and pending work without new req
     expect(f.calls.filter(c => c.path === `${f.base}progress/`)).toHaveLength(1);
     expect(f.calls.some(c => /\/(assign|commit|review)\/$/.test(c.path))).toBe(false);
     expect(f.errors).toEqual([]);
+});
+
+test('local next steps identify missing pursuit dates and transfer sources for saved rules', async ({ page }) => {
+    const f = await fixture(page, { assigned: true, progressEvidenceIssues: [
+        'rule_facts_unknown', 'pursuit_start_unknown', 'transfer_institution_unknown',
+    ] });
+    await page.getByRole('button', { name: 'Degree progress', exact: true }).click();
+    await page.getByText('Next steps for this review', { exact: true }).click();
+    const guide = page.locator('[data-progress-next-steps]');
+    await expect(guide).toContainText('Review the recorded pursuit start');
+    await expect(guide).toContainText('Review retained transfer-source evidence');
+    await expect(guide).not.toContainText('Inspect unused completed work');
+    expect(f.calls.filter(c => c.path === `${f.base}progress/`)).toHaveLength(1);
 });
 
 test('local next steps keep a work-limit result separate from academic shortfalls', async ({ page }) => {

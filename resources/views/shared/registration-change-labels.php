@@ -8,6 +8,7 @@ return [
     'pending' => trans_html('Resolve the original registration change before changing or leaving this workflow.'),
     'refresh' => trans_html('Refresh review'),
     'loading' => trans_html('Checking the current registration, academic and charge details…'),
+    'drop_changed' => trans_html('This registration changed. Return to the list and select the current enrollment.'),
     'fresh' => trans_html('The registration details changed. Refresh the review and compare the current effects.'),
     'read_failed' => trans_html('The registration review could not be read. Refresh this same review to try again.'),
     'check' => trans_html('Check saved drop'),
@@ -34,7 +35,7 @@ return [
     'retry_choices' => trans_html('Retry replacement sections'),
     'choices_loading' => trans_html('Finding sections of the same course and term…'),
     'choices_failed' => trans_html(
-        'Replacement sections could not be read. Retry this search and page; your credit choices are retained.'
+        'Replacement sections could not be read. Retry this search or reopen your registration if it changed.'
     ),
     'choices_empty' => trans_html('No matching sections. Try another search or contact the registrar.'),
     'page_limit' => trans_html('The section page limit was reached. Narrow the search or contact the registrar.'),
@@ -55,6 +56,15 @@ return [
     'change_no_cash_refund' => trans_html('This section change did not issue a cash refund.'),
     'unknown' => trans_html('Needs review'),
     'schedule_receipt_ready' => trans_html('Saved schedule confirmation.'),
+    'staff_batch_find' => trans_html('Find a completed batch'),
+    'staff_batch_context' => trans_html('Registration receipt'),
+    'staff_batch_reference' => trans_html('Batch reference'),
+    'staff_batch_lookup' => trans_html('Check completed batch'),
+    'staff_batch_return' => trans_html('Back to registration'),
+    'staff_batch_help' => trans_html(
+        'Only the staff member who submitted the batch can read it while their registration permission remains active.'
+    ),
+    'staff_batch_read_failed' => trans_html('The saved batch could not be loaded. Try the same reference again.'),
     'staff_batch_confirm' => trans_html('Confirm group registration'),
     'staff_batch_check' => trans_html('Check batch receipt'),
     'staff_batch_retry' => trans_html('Retry original batch'),
@@ -72,6 +82,9 @@ return [
     'staff_batch_number' => trans_html('student {number}'),
     'staff_batch_back' => trans_html('Back to saved registration batch'),
     'staff_batch_saved' => trans_html('Saved registration batch.'),
+    'staff_batch_review_invalid' => trans_html(
+        'The reviewed section or students did not match the selection. Review the group again.'
+    ),
     'staff_batch_unverified' => trans_html('The saved batch could not be verified. No enrollment history was opened.'),
     'staff_schedule_find' => trans_html('Find saved schedule'),
     'staff_schedule_missing' => trans_html('No saved schedule matches this student and account.'),

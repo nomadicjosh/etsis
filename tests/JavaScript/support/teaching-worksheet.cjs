@@ -31,7 +31,8 @@ const student = (id, mark = null, excused = false) => ({
     version: mark === null ? 0 : 2,
 });
 async function fixture(items = [student("one", 800), student("two")], next = null, attendance = false) {
-    const window = {};
+    const window = { privateWorkflowActive: body => body.isConnected };
+    vm.runInNewContext(fs.readFileSync("public/assets/js/student-directory-privacy.js", "utf8"), { window });
     vm.runInNewContext(fs.readFileSync("public/assets/js/teaching-worksheet.js", "utf8"), { window });
     let body,
         pending,
@@ -45,6 +46,10 @@ async function fixture(items = [student("one", 800), student("two")], next = nul
         writes = [];
     const module = window.createTeachingWorksheet({
         node,
+        gradeDecisionLabels: {
+            worksheet_denied: "Private worksheet details have been cleared.",
+            worksheet_stopped: "Confirmed saves before access ended: {saved} of {total}.",
+        },
         table: (headers, rows, caption) => node("table", {}, node("caption", {}, caption), rows.flat()),
         task: (run) => (pending = Promise.resolve().then(run)),
         openDrawer: () => (body = node("div")),

@@ -71,6 +71,19 @@ test('history refresh retries the selected older page and returns to its current
     await expect(page.getByLabel('Reason for recording load', { exact: true })).toHaveValue('Fictional retained reason.');
     await expect(page.getByRole('status').filter({ hasText: 'Explicitly selected publication' })).toBeVisible(); expect(f.errors).toEqual([]);
 });
+for (const key of ['historyTerm', 'historyAfter']) {
+    test(`recorded load clears a mismatched history ${key === 'historyTerm' ? 'term' : 'cursor'}`, async ({ page }) => {
+        const f = await fixture(page, { staff: true });
+        await review(page);
+        await page.getByRole('button', { name: 'Recorded determinations for this term', exact: true }).click();
+        await page.evaluate(key => { loadState.damage = { stage: 'determinations', key }; }, key);
+        await page.getByRole('button', { name: 'Older determinations', exact: true }).click();
+        await expect(page.locator('#load-host')).toHaveText('Fictional parent private details cleared.');
+        await expect(page.getByRole('region', { name: 'Enrollment load', exact: true })).toHaveCount(0);
+        expect(f.errors).toEqual([]);
+    });
+}
+
 for (const status of ['not_registered', 'ready', 'needs_review', 'limited']) test(`${status} keeps zero-credit and unavailable totals distinct`, async ({ page }) => {
     const f = await fixture(page); await page.evaluate(status => { loadState.status = status; loadState.credits = 0; }, status); await review(page);
     const root = page.getByRole('region', { name: 'Enrollment load', exact: true });
@@ -79,7 +92,21 @@ for (const status of ['not_registered', 'ready', 'needs_review', 'limited']) tes
     else await expect(root).not.toContainText('registered credits ·');
     await expect(page.getByRole('button', { name: 'Review load determination', exact: true })).toHaveCount(0); expect(f.errors).toEqual([]);
 });
-for (const [stage, key] of [['review', 'total'], ['review', 'wrongTerm'], ['review', 'classifiedUnknown'], ['determinations', 'policy'], ['policy-choices', 'scope'], ['record-confirm', 'receipt']]) {
+test('a past-term load shows the current institutional review date and links to retained observations', async ({ page }) => {
+    await fixture(page, { staff: true });
+    await page.evaluate(() => { loadState.pastTerm = true; });
+    await review(page);
+    const root = page.getByRole('region', { name: 'Enrollment load', exact: true });
+    await expect(root).toContainText('Registrations checked on 2027-01-01.');
+    await expect(root).toContainText('This term has ended.');
+    await expect(root.getByRole('button', { name: 'Review load determination', exact: true })).toHaveCount(0);
+    await root.getByRole('button', { name: 'Recorded determinations for this term', exact: true }).click();
+    await expect(root).toContainText('2026-08-10');
+    expect(await page.evaluate(() => loadState.accepted)).toBe(0);
+});
+for (const [stage, key] of [['review', 'total'], ['review', 'wrongTerm'], ['review', 'wrongPursuit'],
+    ['review', 'wrongTiming'], ['review', 'classifiedUnknown'], ['determinations', 'policy'],
+    ['policy-choices', 'scope'], ['record-confirm', 'receipt']]) {
     test(`invalid ${stage} ${key} clears private evidence without a follow-up decision`, async ({ page }) => {
         const f = await fixture(page, { staff: true });
         await page.evaluate(({ stage, key }) => { loadState.damage = { stage, key }; if (key === 'classifiedUnknown') loadState.status = 'needs_review'; }, { stage, key });
@@ -91,6 +118,24 @@ for (const [stage, key] of [['review', 'total'], ['review', 'wrongTerm'], ['revi
         }
         await expect(page.locator('#load-host')).toHaveText('Fictional parent private details cleared.');
         expect(await page.evaluate(() => loadState.accepted)).toBe(stage === 'record-confirm' ? 1 : 0); expect(f.errors).toEqual([]);
+    });
+}
+
+for (const key of ['recordTotal', 'recordCount', 'recordDate', 'recordClassification', 'recordPolicy']) {
+    test(`a mismatched ${key} clears a proposed load determination before confirmation`, async ({ page }) => {
+        const f = await fixture(page, { staff: true });
+        await review(page);
+        if (key === 'recordPolicy') {
+            await page.getByRole('button', { name: 'Choose a published policy', exact: true }).click();
+            await page.getByRole('button', { name: 'Use publication 1', exact: true }).click();
+        }
+        await page.getByLabel('Reason for recording load', { exact: true }).fill('Fictional private reviewed reason.');
+        await page.evaluate(key => { loadState.damage = { stage: 'record-review', key }; }, key);
+        await page.getByRole('button', { name: 'Review load determination', exact: true }).click();
+        await expect(page.locator('#load-host')).toHaveText('Fictional parent private details cleared.');
+        await expect(page.getByRole('button', { name: 'Confirm load determination', exact: true })).toHaveCount(0);
+        expect(await page.evaluate(() => loadState.calls.some(call => call.stage === 'record-confirm'))).toBe(false);
+        expect(f.errors).toEqual([]);
     });
 }
 

@@ -48,6 +48,8 @@ for (const portal of [false, true]) test(`${portal ? 'portal' : 'workspace'} tra
     await expect(f.section.getByLabel('Show read updates', { exact: true })).toBeHidden();
     await f.section.getByRole('button', { name: 'View transcript request', exact: true }).click();
     await expect(f.section).toContainText('Current transcript request');
+    await expect(f.dialog.getByRole('button', { name: 'Back to notifications', exact: true })).toHaveCount(1);
+    await expect(f.dialog).not.toContainText('registration_back');
     await expect(f.section).toContainText('2026-11-24');
     await expect(f.section).toContainText('Preparation is separate from delivery.');
     await expect(f.section.getByRole('link', { name: 'Open this transcript request', exact: true }))

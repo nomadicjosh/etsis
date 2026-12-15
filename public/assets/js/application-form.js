@@ -241,8 +241,97 @@
         };
     };
 
+    const referenceId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    window.applicationFormMatches = (schema, program) => referenceId(program)
+        && schema?.application_program_id === program && (!schema.program_id || schema.program_id === program)
+        && referenceId(schema.id) && referenceId(schema.submission_id) && Array.isArray(schema.fields);
+    const sameAssessment = (fee, program, term, reference) => fee?.required === true
+        && referenceId(reference) && fee.fee_id === reference && fee.purpose === 'application'
+        && fee.target?.program_id === program && fee.target?.term_id === term;
+    window.appliedApplicationFeeMatches = (fee, program, term, reference) =>
+        sameAssessment(fee, program, term, reference) && referenceId(fee.applied_to);
+    window.applicationFeeMatches = (fee, program, term, reference) => fee?.required === false
+        ? !reference && fee.fee_id === null && fee.cleared === true
+        : sameAssessment(fee, program, term, reference) && fee.applied_to === null && typeof fee.cleared === 'boolean';
+
+    window.applicationReceipts = (request, labels, person) => {
+        async function read(reference, expected) {
+            const receipt = await request('/sis/form-submissions/receipt/', 'POST', {
+                submission_id: reference, person_id: person, expected,
+            });
+            if (!reference || receipt?.submission_id !== reference || !referenceId(receipt.id)
+                || !receipt.program_code
+                || !receipt.entry_term_code || !Number.isFinite(Date.parse(receipt.recorded_at))) {
+                throw new Error(labels.unavailable);
+            }
+            return receipt;
+        }
+        function finder(buttonClass = 'btn campus-button-outline', openApplication = null) {
+            const input = node('input', { type: 'text', class: 'form-control', required: true, autocomplete: 'off',
+                maxlength: 26, pattern: '[0-7][0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{25}' });
+            const submit = node('button', { type: 'submit', class: buttonClass }, labels.find);
+            const result = node('div', { tabindex: '-1', role: 'status', class: 'text-break' });
+            const form = node('form', {}, node('label', { class: 'form-label' }, labels.reference, input), submit, result);
+            let generation = 0;
+            input.addEventListener('input', () => {
+                ++generation;
+                result.replaceChildren();
+                submit.disabled = false;
+            });
+            form.addEventListener('submit', async event => {
+                event.preventDefault();
+                if (submit.disabled || !form.isConnected) return;
+                const reference = input.value.toUpperCase();
+                const current = ++generation;
+                const active = () => form.isConnected && details.open && generation === current && input.value.toUpperCase() === reference;
+                submit.disabled = true;
+                result.textContent = labels.checking;
+                try {
+                    const receipt = await read(reference);
+                    if (!active()) return;
+                    result.replaceChildren(node('h3', {}, labels.confirmed), node('p', {}, reference),
+                        node('p', {}, labels.original + ' · ' + receipt.program_code + ' / ' + receipt.entry_term_code),
+                        node('p', {}, labels.recorded + ' · ' + new Date(receipt.recorded_at).toLocaleString()));
+                    if (openApplication) {
+                        const open = node('button', { type: 'button', class: buttonClass, onclick: async () => {
+                            if (!active() || open.disabled) return;
+                            open.disabled = true;
+                            try { await openApplication(receipt, active); }
+                            finally { if (active()) open.disabled = false; }
+                        } }, labels.open);
+                        result.append(open);
+                    }
+                } catch (error) {
+                    if (!active()) return;
+                    if ([401, 403].includes(error.status)) {
+                        input.value = '';
+                        result.textContent = labels.denied;
+                        submit.disabled = false;
+                        result.focus();
+                    } else result.textContent = labels.unavailable;
+                } finally {
+                    if (active()) { submit.disabled = false; result.focus(); }
+                }
+            });
+            const details = node('details', {}, node('summary', { class: 'fw-semibold' }, labels.find), form);
+            details.addEventListener('toggle', () => {
+                if (details.open) return;
+                ++generation;
+                result.replaceChildren();
+                input.value = '';
+                submit.disabled = false;
+            });
+            return details;
+        }
+        return { finder, recovery: (reference, form, program, term) => ({
+            labels, reference, check: answers => read(reference(), {
+                form_id: form, program_id: program, entry_term_id: term, answers,
+            }),
+        }) };
+    };
+
     // One transient review/submit flow for portal applicants and staff-assisted intake.
-    window.createApplicationIntake = ({ fields, layout = [], submit, complete, run,
+    window.createApplicationIntake = ({ fields, layout = [], submit, complete, run, recheckFee, recovery, onLockChange, onDenied,
         primaryClass = 'btn btn-primary', secondaryClass = 'btn btn-outline-secondary' }) => {
         const instance = window.createApplicationForm({ fields, layout });
         const root = node('div', { class: 'application-intake' });
@@ -254,7 +343,7 @@
         const steps = node('ol', { class: 'application-steps', 'aria-label': 'Application steps' }, stepAnswers, stepReview);
         const review = node('section', { hidden: true, class: 'application-review' }, title,
             node('p', { class: 'form-text' }, 'Check your answers before submitting. You can go back and edit them.'), values);
-        let snapshot = null, pending = false, finished = false;
+        let snapshot = null, pending = false, finished = false, mismatch = false;
         function edit(focus = true) {
             if (pending || finished) return;
             snapshot = null; values.replaceChildren(); review.hidden = true; editor.removeAttribute('hidden');
@@ -262,32 +351,70 @@
             if (focus) editor.querySelector('input:not(:disabled), select:not(:disabled), textarea:not(:disabled), button')?.focus();
         }
         const back = node('button', { type: 'button', class: secondaryClass, onclick: () => edit() }, 'Edit answers');
-        const confirm = node('button', { type: 'button', class: primaryClass, onclick: () => {
-            if (pending || finished || !snapshot) return;
-            pending = true; confirm.disabled = true; back.disabled = true;
-            confirm.setAttribute('aria-busy', 'true');
-            status.textContent = 'Submitting your application…';
+        const labels = recovery?.labels;
+        const reference = node('p', { class: 'text-break' });
+        const status = node('p', { class: 'form-text mb-0', role: 'status', tabindex: '-1' });
+        const check = node('button', { type: 'button', class: secondaryClass, hidden: true,
+            onclick: () => send(true) }, labels?.check);
+        const confirm = node('button', { type: 'button', class: primaryClass,
+            onclick: () => send(false) }, 'Submit application');
+        function send(checking) {
+            if (pending || finished || !snapshot || !root.isConnected || (mismatch && !checking)) return;
+            const action = checking ? check : confirm;
+            pending = true;
+            root.setAttribute('data-private-confirmation-pending', '');
+            onLockChange?.(true);
+            confirm.disabled = check.disabled = back.disabled = true;
+            action.setAttribute('aria-busy', 'true');
+            status.textContent = checking ? labels.checking : 'Submitting your application…';
             run(async () => {
+                let result;
                 try {
-                    const result = await submit(snapshot);
+                    result = checking ? await recovery.check(snapshot) : await submit(snapshot);
                     if (!root.isConnected) return;
+                    if (!checking && recovery && (!referenceId(result?.id) || result.status !== 'submitted'
+                        || result.submission_id !== recovery.reference())) throw new Error(labels.uncertain);
                     finished = true; snapshot = null; instance.reset(); root.replaceChildren();
-                    await complete(result);
                 } catch (error) {
                     if (!root.isConnected) return;
-                    if (error.status === 422) {
+                    if (recovery && [401, 403].includes(error.status)) {
+                        finished = true; snapshot = null; instance.reset();
+                        root.replaceChildren(status); status.textContent = labels.denied; status.focus();
+                        onDenied?.();
+                        return;
+                    }
+                    if (recovery && (checking || !error.status || error.status >= 500)) {
+                        mismatch ||= checking && [409, 422].includes(error.status);
+                        check.hidden = false;
+                        confirm.hidden = mismatch;
+                        confirm.textContent = labels.retry;
+                        status.textContent = mismatch ? labels.different : checking ? labels.unavailable : labels.uncertain;
+                        status.focus();
+                        return;
+                    }
+                    if (error.status === 422 && check.hidden) {
                         pending = false; edit(false);
+                        if (recheckFee && error.fields?.some(field => field.field === 'fee')) {
+                            root.removeAttribute('data-private-confirmation-pending');
+                            onLockChange?.(false, false);
+                            await recheckFee();
+                            return;
+                        }
                         if (instance.showErrors(error.fields)) return;
                     }
+                    status.textContent = '';
                     throw error;
                 } finally {
-                    pending = false; confirm.disabled = false; back.disabled = false;
-                    confirm.removeAttribute('aria-busy'); status.textContent = '';
+                    pending = false; confirm.disabled = check.disabled = false; back.disabled = !check.hidden;
+                    root.removeAttribute('data-private-confirmation-pending');
+                    if (root.isConnected) onLockChange?.(!finished && !check.hidden, finished);
+                    action.removeAttribute('aria-busy');
+                    if (review.hidden) status.textContent = '';
                 }
+                await complete(result);
             });
-        } }, 'Submit application');
-        const status = node('p', { class: 'form-text mb-0', role: 'status' });
-        review.append(node('div', { class: 'application-review-actions' }, back, confirm), status);
+        }
+        review.append(reference, node('div', { class: 'application-review-actions' }, back, check, confirm), status);
         editor.appendChild(node('p', { class: 'form-text' },
             'Required questions are marked with an asterisk. Your answers stay in this page until you submit. Keep this page open while editing.'));
         editor.appendChild(node('button', { type: 'submit', class: primaryClass }, 'Review answers'));
@@ -295,6 +422,7 @@
             event.preventDefault();
             if (pending || finished || review.hidden === false || !instance.reportValidity()) return;
             snapshot = instance.answers();
+            if (recovery?.reference()) reference.textContent = labels.reference + ' · ' + recovery.reference() + '. ' + labels.hint;
             values.replaceChildren(window.createApplicationAnswerReview({ fields: instance.visibleFields(), layout, answers: snapshot }));
             editor.setAttribute('hidden', ''); review.hidden = false;
             stepAnswers.removeAttribute('aria-current'); stepReview.setAttribute('aria-current', 'step'); title.focus();

@@ -25,12 +25,12 @@ final class CampusAccountOverviewReadTest extends TestCase
         $factory = function (CampusRepository $base): CampusRepository {
             $proxy = $this->createStub(CampusRepository::class);
             foreach ((new ReflectionClass(CampusRepository::class))->getMethods() as $method) {
-                if ($method->name !== 'overview') {
+                if ($method->name !== 'profileContext') {
                     $name = $method->name;
                     $proxy->method($name)->willReturnCallback(static fn(...$args) => $base->$name(...$args));
                 }
             }
-            $proxy->method('overview')->willThrowException(
+            $proxy->method('profileContext')->willThrowException(
                 new \RuntimeException('Unrelated profile view unavailable.')
             );
             return $proxy;

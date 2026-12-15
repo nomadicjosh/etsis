@@ -1,7 +1,7 @@
 /* Class certifications retain original observations; current readiness is read separately. */
 window.createGradeCertification = function (ui) {
     'use strict';
-    const { node, request, task, can, table, openDrawer } = ui;
+    const { node, request, task, can, openDrawer } = ui;
     const L = JSON.parse(document.getElementById('grade-certification-labels').textContent);
     const common = JSON.parse(document.getElementById('registration-change-labels').textContent);
     const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
@@ -29,13 +29,18 @@ window.createGradeCertification = function (ui) {
     const validReadiness = (data, section) => validView(data, section) && integer(data.expected_version)
         && (data.latest === null ? data.expected_version === 0 : metadata(data.latest) && data.latest.version === data.expected_version);
     const number = value => value === null ? L.not_recorded : (value / 1000).toFixed(3);
-    const rows = data => node('div', { class: 'table-responsive', tabindex: '0', role: 'region', 'aria-label': L.roster },
-        table([L.student, L.institutional_id, L.course, L.registration, L.grade, L.attempted, L.completed, L.readiness], data.rows.map(row => [
-            row.current_name, row.current_institutional_id ?? L.not_recorded, `${row.course_code} · ${row.course_title}`,
-            ({ A: L.staff, N: L.self, W: L.withdrawn })[row.status], row.grade_code || L.missing, number(row.attempted_milli), number(row.completed_milli),
-            ({ unrecorded_history: L.unrecorded, pending_grade_change: L.pending_grade, missing_final_grade: L.grade_needed })[
-                data.issues?.find(issue => issue.student_id === row.student_id)?.status] || L.posted,
-        ]), L.roster));
+    function rows(data, current) {
+        const headers = [L.student, L.institutional_id, L.course, L.registration, L.grade, L.attempted, L.completed, L.readiness];
+        const items = data.rows.map(row => {
+            const issue = data.issues?.find(item => item.student_id === row.student_id);
+            return [row.current_name, row.current_institutional_id ?? L.not_recorded,
+                `${row.course_code} · ${row.course_title}`, ({ A: L.staff, N: L.self, W: L.withdrawn })[row.status],
+                row.grade_code || L.missing, number(row.attempted_milli), number(row.completed_milli),
+                ({ unrecorded_history: L.unrecorded, pending_grade_change: L.pending_grade,
+                    missing_final_grade: L.grade_needed })[issue?.status] || L.posted];
+        });
+        return window.studentPrivacyRoster(ui, L.roster, headers, items, data.rows, current);
+    }
     const heading = value => node('h3', { class: 'h5 text-break', tabindex: '-1' }, value);
     const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
     let session = null;
@@ -87,7 +92,7 @@ window.createGradeCertification = function (ui) {
                 s.root.replaceChildren(s.status, title, node('p', { class: 'form-text' }, L.scope),
                     node('p', { role: 'status', class: data.ready ? 'alert alert-info' : 'alert alert-warning' }, data.ready ? L.ready : L.blocked),
                     data.latest ? node('p', { role: 'status' }, data.latest.matches_current === true ? tr('matches', { version: data.latest.version }) : L.previous) : null,
-                    rows(data), form, actions(action(turn, L.refresh, readiness), action(turn, L.history, () => listing()),
+                    rows(data, () => s.current(turn)), form, actions(action(turn, L.refresh, readiness), action(turn, L.history, () => listing()),
                         action(turn, L.receipt_find, finder)), sourceActions(turn));
                 title.focus();
             }, readiness, []);
@@ -100,7 +105,7 @@ window.createGradeCertification = function (ui) {
                     && typeof plan.revision === 'string' && /^[a-f0-9]{64}$/.test(plan.revision) && text(plan.reason, 1000) && plan.reason === command.reason.trim()
                     && plan.acknowledged_history_gaps === command.acknowledged_history_gaps && (!plan.history_gaps || plan.acknowledged_history_gaps)
                     && text(plan.review_token, 8192) && plan.review_token.length > 0,
-                present: plan => [heading(L.review_title), node('p', { class: 'form-text' }, L.scope), rows(plan),
+                present: (plan, { current }) => [heading(L.review_title), node('p', { class: 'form-text' }, L.scope), rows(plan, current),
                     node('p', { class: 'text-break' }, tr('review_reason', { reason: plan.reason })),
                     node('p', { class: 'text-break' }, L.receipt_reference + ' ', node('code', {}, plan.operation_id)), plan.history_gaps ? node('p', {}, L.gaps_confirmed) : null,
                     node('p', { class: 'form-text' }, L.expiry)],
@@ -195,7 +200,7 @@ window.createGradeCertification = function (ui) {
                 && (!result.history_gaps || result.acknowledged_history_gaps), (result, turn) => {
                     const title = heading(tr('detail_title', { section: result.section.code, version: result.version }));
                     s.root.replaceChildren(s.status, title, node('p', { class: 'text-break' }, tr('observed', { date: result.recorded_at, reason: result.reason })),
-                        node('p', { class: 'form-text' }, L.detail_help), rows(result), actions(action(turn, L.back_history, () => listing(page.before, page.trail, item.operation_id))), sourceActions(turn));
+                        node('p', { class: 'form-text' }, L.detail_help), rows(result, () => s.current(turn)), actions(action(turn, L.back_history, () => listing(page.before, page.trail, item.operation_id))), sourceActions(turn));
                     title.focus();
                 }, () => detail(item), [[L.back_history, () => listing(page.before, page.trail, item.operation_id)]]);
         }

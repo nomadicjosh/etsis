@@ -14,6 +14,7 @@ async function teaching(page) {
     page.on('pageerror', error => state.errors.push(error.message));
     await page.route('**/sis/**', async route => {
         const path = new URL(route.request().url()).pathname;
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
         state.paths.push(path);
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
@@ -21,7 +22,7 @@ async function teaching(page) {
             { id: id(1), code: 'MATH.101.A', course_title: 'College Algebra', term_code: '26/FA', capacity: 25 },
         ], next_after: null };
         else if (path.includes('/context/roster/')) result = { can_grade: true, items: [
-            { student_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', status: 'A', grade_code: null },
+            { id: id(5), student_id: id(2), given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', status: 'A', grade_code: null },
         ], next_after: null };
         else if (path.endsWith('/attendance/')) {
             await pending;
@@ -29,6 +30,8 @@ async function teaching(page) {
         } else if (path.endsWith('/score-page/')) result = { items: [
             { assignment_id: id(3), title: 'Fictional problem set', possible_hundredths: 1000, earned_hundredths: null, version: 0 },
         ], next_after: null };
+        if (path.includes('/context/roster/')) result.roster_scope = { section_id: path.split('/').at(-2),
+            after: data?.after || null, search: data?.search || '', grade_status: data?.grade_status || 'all' };
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     await page.goto('/admin/');

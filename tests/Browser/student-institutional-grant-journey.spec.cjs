@@ -20,6 +20,7 @@ async function aid(s, denied = false) {
 }
 async function recover(page, owner = false, failedRead = false, current = 'packages/*/') {
     const base = (owner ? '/portal/api' : '/sis') + '/aid/'; let command, receipt, attempts = 0, interrupt = false;
+    const operation = await body(page).locator('[data-aid-reference]').textContent();
     if (failedRead) await page.route('**' + base + current, async route => {
         if (interrupt) { interrupt = false; return route.fulfill({ status: 409, json: { error: 'Fictional interrupted current aid read.' } }); }
         await route.continue();
@@ -32,12 +33,12 @@ async function recover(page, owner = false, failedRead = false, current = 'packa
         }
         expect(data).toEqual(command); await route.continue();
     });
-    await button(page, 'Confirm reviewed aid decision').click(); const retry = button(page, 'Retry original request'); await expect(retry).toBeEnabled();
+    await button(page, 'Confirm reviewed aid decision').click(); const retry = button(page, failedRead ? 'Reload recorded aid decision' : 'Retry original request'); await expect(retry).toBeEnabled();
     await expect(button(page, 'Refresh aid details')).toBeDisabled();
     await expect(body(page).locator('form input, form textarea').first()).toBeDisabled(); await page.keyboard.press('Escape'); await expect(retry).toBeVisible();
-    await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0); expect(attempts).toBe(2);
+    await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0); expect(attempts).toBe(failedRead ? 1 : 2);
     await page.unroute('**' + base + 'confirm/'); if (failedRead) await page.unroute('**' + base + current);
-    return { path: base + 'confirm/', command, receipt, owner };
+    return { path: base + 'confirm/', command, receipt, owner, operation };
 }
 async function publish(s, name, liability, existing = null) {
     const p = s.office; await aid(s); await button(p, 'Institutional award types').click();
@@ -184,4 +185,157 @@ test('a competing payment and independent disbursement or award-duty loss requir
     const final = await facts(page); expect(final.balance_minor).toBe(39001); expect(identity(final)).toEqual(identity(s.before));
     await originals(s, page, [s.first, s.second, pkg, accepted, paid, returned, next, nextAccepted, cancelled], final);
     await json(p, account + 'entries/commit/', payment); expect(await facts(page)).toEqual(final);
+});
+
+test('the current student restriction follows staff through a grant offer, package and withdrawal review', async ({ page }) => {
+    test.setTimeout(180000);
+    const s = await setup(page), office = s.office;
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice', exact: true });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    const reads = [];
+    office.on('request', request => {
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith('/directory-privacy/')) reads.push(path);
+    });
+    const notice = office.getByRole('region', { name: 'Student directory privacy', exact: true });
+    const verify = () => expect(notice).toContainText('FERPA directory restriction recorded');
+    await aid(s);
+    await verify();
+    await button(office, 'Offer an aid package').click();
+    await verify();
+    const pkg = await offer(s, 'Fictional grant privacy verification', false);
+    const before = await facts(page);
+    await show(s, office, pkg);
+    await verify();
+    await button(office, 'Withdraw this offer').click();
+    await body(office).getByLabel('Private staff reason', { exact: true }).fill(reason);
+    await button(office, 'Review aid decision').click();
+    await expect(button(office, 'Confirm reviewed aid decision')).toBeVisible();
+    await verify();
+    expect(reads.length).toBeGreaterThanOrEqual(4);
+    expect([...new Set(reads)]).toEqual(['/sis/students/' + s.ids.student + '/directory-privacy/']);
+    expect(await facts(page)).toEqual(before);
+});
+
+test('staff and owner recover original grant decisions after a return and tab closure without another confirmation', async ({ page }) => {
+    test.setTimeout(240000);
+    const s = await setup(page), pkg = await offer(s, 'Fictional retained aid receipt');
+    const account = s.before.account_id;
+    async function interrupted(view, owner) {
+        const base = (owner ? '/portal/api' : '/sis') + '/aid/';
+        const operation = await body(view).locator('[data-aid-reference]').textContent();
+        const path = base + 'accounts/' + account + '/receipt/';
+        const data = { operation_id: operation };
+        expect(await json(view, path, data, owner ? {} : staff)).toEqual({ receipt: null });
+        let count = 0;
+        await view.route('**' + base + 'confirm/', async route => {
+            count++;
+            expect((await route.fetch()).status()).toBe(200);
+            await route.abort('failed');
+        });
+        await button(view, 'Confirm reviewed aid decision').click();
+        const check = button(view, 'Check recorded aid decision');
+        await expect(check).toBeVisible();
+        const accepted = await facts(page);
+        await view.route('**' + path, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+        await check.press('Enter');
+        await expect(body(view)).toContainText('This decision could not be verified');
+        await expect(button(view, 'Refresh aid details')).toBeDisabled();
+        await check.press('Enter');
+        await expect(check).toHaveCount(0);
+        expect(count).toBe(1);
+        expect(await facts(page)).toEqual(accepted);
+        await view.unroute('**' + base + 'confirm/');
+        return { path, data, operation };
+    }
+    await action(s, page, pkg, 'accept', true);
+    const accepted = await interrupted(page, true);
+    await action(s, s.office, pkg, 'disburse');
+    const paid = await interrupted(s.office, false);
+    await action(s, s.office, pkg, 'return');
+    await recover(s.office);
+    const after = await facts(page);
+    expect(after.balance_minor).toBe(s.before.balance_minor);
+    await s.office.close();
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    await aid({ ...s, office });
+    async function lookup(view, operation, message) {
+        const root = body(view);
+        await root.locator('summary').filter({ hasText: 'Find aid decision receipt' }).click();
+        await root.getByLabel('Aid decision reference', { exact: true }).fill(operation.toLowerCase());
+        await button(view, 'Find aid decision receipt').press('Enter');
+        const card = root.locator('section').filter({ hasText: 'Original aid decision' });
+        await expect(card).toBeFocused();
+        await expect(card).toContainText(message);
+        await expect(card).toContainText(operation);
+        await expect(card).not.toContainText(reason);
+    }
+    await lookup(office, paid.operation, 'Aid applied to the term account');
+    const portal = await page.context().newPage();
+    await portal.goto('/portal/student/accounts/');
+    await portal.getByRole('button', { name: 'Institutional financial aid', exact: true }).click();
+    await lookup(portal, accepted.operation, 'Student accepted the offer');
+    await expect(body(portal)).toContainText('Returned to the award source');
+    expect(await json(portal, accepted.path, paid.data, {})).toEqual({ receipt: null });
+    expect(await json(office, paid.path, accepted.data)).toEqual({ receipt: null });
+    expect((await post(portal, accepted.path, accepted.data, { 'X-Fictional-Outsider': '1' })).status()).toBe(403);
+    expect((await post(office, paid.path, paid.data, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    await office.request.post('/fixture/grant-authority/');
+    expect((await post(office, paid.path, paid.data, staff)).status()).toBe(403);
+    expect(await facts(page)).toEqual(after);
+});
+
+test('the original grant publication survives a lost reply, changed liability and staff tab closure', async ({ page }) => {
+    test.setTimeout(180000);
+    const s = await setup(page);
+    const p = s.office;
+    await aid(s);
+    await button(p, 'Institutional award types').click();
+    const row = body(p).locator('section.card').filter({ has: p.getByRole('heading', { name: s.first.name, exact: true }) });
+    await row.getByRole('button', { name: 'Revise award type', exact: true }).click();
+    await body(p).getByLabel('Award type name', { exact: true }).fill('Fictional revised publication');
+    await button(p, 'Load liability accounts').click();
+    await body(p).getByLabel('Award liability account', { exact: true }).selectOption(s.ids.second_grant_liability);
+    await body(p).getByLabel('Private staff reason', { exact: true }).fill(reason);
+    await button(p, 'Review aid decision').click();
+    const operation = await body(p).locator('[data-aid-reference]').textContent();
+    const path = '/sis/aid/funds/receipt/';
+    const proof = { operation_id: operation };
+    expect(await json(p, path, proof)).toEqual({ receipt: null });
+    let count = 0;
+    await p.route('**/sis/aid/confirm/', async route => {
+        count++;
+        expect((await route.fetch()).status()).toBe(200);
+        await route.abort('failed');
+    });
+    await button(p, 'Confirm reviewed aid decision').click();
+    await button(p, 'Check recorded award publication').press('Enter');
+    await expect(body(p).getByRole('heading', { name: 'Fictional revised publication' })).toBeVisible();
+    expect(count).toBe(1);
+    const recorded = await facts(page);
+    expect((await json(p, path, proof)).receipt.definition.liability.id).toBe(s.ids.second_grant_liability);
+    expect((await post(page, path, proof)).status()).toBe(403);
+    expect((await post(p, path, proof, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
+    await p.close();
+    s.office = await page.context().newPage();
+    await s.office.setExtraHTTPHeaders(staff);
+    await aid(s);
+    await button(s.office, 'Institutional award types').click();
+    const finder = body(s.office).locator('details').filter({ hasText: 'Find award publication receipt' });
+    await finder.locator('summary').press('Enter');
+    await finder.getByLabel('Award publication reference').fill(s.first.operation.toLowerCase());
+    const response = s.office.waitForResponse(r => new URL(r.url()).pathname === path);
+    await button(s.office, 'Find award publication receipt').press('Enter');
+    const receipt = (await (await response).json()).receipt;
+    expect(receipt.definition.liability.id).toBe(s.ids.grant_liability);
+    await expect(finder).toContainText(s.first.name);
+    await expect(finder).toContainText('Publication version 1');
+    await expect(finder).not.toContainText(reason);
+    await expect(finder).not.toContainText('Fictional revised publication');
+    expect(await facts(page)).toEqual(recorded);
 });

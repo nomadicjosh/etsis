@@ -163,6 +163,8 @@ final readonly class AidService
         $this->actor($action, $mode, $actor);
         return [
             "id" => $id->value,
+            "operation_id" => $p["operation"],
+            "decision_version" => $version + 1,
             "definition" =>
                 $mode === "owner" ? $this->publicDefinition($d) : $d,
             "basis" => $mode === "owner" ? [] : $basis,
@@ -395,6 +397,7 @@ final readonly class AidService
         throw new RecordNotFoundException();
         $scope = $this->scope(new EntityId($row["account_id"]), $mode, $actor);
         $old = $this->aid->load("packages", $id);
+        $this->verifyPackageScope($old["definition"], $scope);
         $scope["package_id"] = $id->value;
         if ($old["version"] !== $version) {
             throw new ConcurrentModificationException();
@@ -466,7 +469,7 @@ final readonly class AidService
         );
     }
 
-    private function moneyReady(array $d, array $scope, string $action): void
+    private function verifyPackageScope(array $d, array $scope): void
     {
         if (
             $d["account_id"] !== (string) $scope["account"]->aggregateId() ||
@@ -476,6 +479,11 @@ final readonly class AidService
         ) {
             throw new CorruptHistoryException();
         }
+    }
+
+    private function moneyReady(array $d, array $scope, string $action): void
+    {
+        $this->verifyPackageScope($d, $scope);
         if ($action === "disburse") {
             if ($d["total_minor"] > $scope["account"]->balance()->minor) {
                 throw new \DomainException(
@@ -557,6 +565,7 @@ final readonly class AidService
         $items = [];
         foreach (array_slice($rows, 0, 20) as $row) {
             $r = $this->aid->load("packages", new EntityId($row["id"]));
+            $this->verifyPackageScope($r["definition"], $scope);
             $items[] = [
                 "id" => $r["id"],
                 "version" => $r["version"],
@@ -569,6 +578,7 @@ final readonly class AidService
         $this->scope($account, $mode, $actor);
         $this->actor(mode: $mode, expected: $actor);
         return [
+            ...($mode === "staff" ? ["student_id" => $scope["student"]->id->value] : []),
             "items" => $items,
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
             "account_id" => $account->value,
@@ -587,6 +597,7 @@ final readonly class AidService
         throw new RecordNotFoundException();
         $scope = $this->scope(new EntityId($row["account_id"]), $mode, $actor);
         $r = $this->aid->load("packages", $id);
+        $this->verifyPackageScope($r["definition"], $scope);
         $r["history"] = array_map(
             static fn(array $h): array => array_intersect_key(
                 $h,
@@ -609,6 +620,125 @@ final readonly class AidService
         $this->scope(new EntityId($row["account_id"]), $mode, $actor);
         $this->actor(mode: $mode, expected: $actor);
         return $r;
+    }
+
+    private static function lineReceipt(EntityId $package, string $event, string $currency, array $line): AidReceipt
+    {
+        return new AidReceipt([
+            'package_id' => $package->value,
+            'event_id' => $event,
+            'fund_id' => $line['fund_id'],
+            'minor' => $line['minor'],
+            'currency' => $currency,
+            'liability' => $line['fund']['liability'],
+        ]);
+    }
+
+    public function publicationReceipt(EntityId $operation): ?array
+    {
+        $actor = $this->actor('funds');
+        return $this->transactions->run(function () use ($operation, $actor): ?array {
+            $this->roles->lock();
+            $this->actor('funds', expected: $actor);
+            $events = $this->evidence->operationEvents($operation);
+            $stored = $events[0] ?? null;
+            if (
+                $stored === null || !$stored->event instanceof AidFundWasPublished ||
+                $stored->context->actor?->value !== $actor->value
+            ) {
+                return null;
+            }
+            $id = new EntityId((string) $stored->event->aggregateId());
+            $publication = $this->aid->verified('funds', $id, $stored);
+            $history = $this->aid->history($id, 'funds');
+            if (
+                count($events) !== 1 || $stored->operation?->value !== $operation->value ||
+                ($history[$publication['version'] - 1] ?? null) !== $publication ||
+                end($history) !== $this->aid->load('funds', $id)
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'aid.publication_receipt_read', $id);
+            $this->actor('funds', expected: $actor);
+
+            return [
+                'id' => $id->value,
+                'operation_id' => $operation->value,
+                'version' => $publication['version'],
+                'definition' => $publication['definition'],
+                'recorded_on' => $publication['recorded_on'],
+            ];
+        });
+    }
+
+    public function packageReceipt(EntityId $account, EntityId $operation, string $mode): ?array
+    {
+        $actor = $this->actor(mode: $mode);
+        return $this->transactions->run(function () use ($account, $operation, $mode, $actor): ?array {
+            $scope = $this->scope($account, $mode, $actor);
+            $events = $this->evidence->operationEvents($operation);
+            $stored = $events[0] ?? null;
+            if (
+                $stored === null || !$stored->event instanceof AidPackageWasRecorded
+                || $stored->context->actor?->value !== $actor->value
+            ) {
+                return null;
+            }
+            $id = new EntityId((string) $stored->event->aggregateId());
+            $record = $this->aid->verified('packages', $id, $stored);
+            $d = $record['definition'];
+            if ($d['account_id'] !== $account->value) {
+                return null;
+            }
+            $action = match ($d['status']) {
+                'offered' => 'offer',
+                'accepted' => 'accept',
+                'declined' => 'decline',
+                'cancelled' => 'cancel',
+                'disbursed' => 'disburse',
+                'returned' => 'return',
+                default => throw new CorruptHistoryException(),
+            };
+            if (($mode === 'owner') !== in_array($action, ['accept', 'decline'], true)) {
+                return null;
+            }
+            $this->actor($action, $mode, $actor);
+            $this->verifyPackageScope($d, $scope);
+            $latest = $this->aid->load('packages', $id) ?? throw new CorruptHistoryException();
+            $history = $this->aid->history($id);
+            if (
+                count($events) !== 1 || $stored->operation?->value !== $operation->value
+                || ($history[$record['version'] - 1] ?? null) !== $record || end($history) !== $latest
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if (in_array($action, ['disburse', 'return'], true)) {
+                $returned = $latest['definition']['status'] === 'returned';
+                $paymentId = $returned ? $latest['definition']['return']['event_id'] : $latest['event_id'];
+                $returnId = $returned ? new EntityId($latest['event_id']) : null;
+                foreach ($d['lines'] as $line) {
+                    $receipt = self::lineReceipt($id, $paymentId, $d['currency'], $line);
+                    if (!$scope['account']->matchesAidPosting($receipt, $returnId)) {
+                        throw new CorruptHistoryException();
+                    }
+                }
+            }
+            $this->audit->record($actor, 'aid.package_receipt_read', $id);
+            $this->verifyPackageScope($d, $this->scope($account, $mode, $actor));
+            $this->actor($action, $mode, $actor);
+            return [
+                'id' => $id->value,
+                'operation_id' => $operation->value,
+                'account_id' => $account->value,
+                'version' => $record['version'],
+                'recorded_on' => $record['recorded_on'],
+                'status' => $d['status'],
+                'title' => $d['title'],
+                'total_minor' => $d['total_minor'],
+                'currency' => $d['currency'],
+                ...($mode === 'staff' ? ['student_id' => $d['student_id']] : []),
+            ];
+        });
     }
 
     public function confirm(
@@ -795,14 +925,7 @@ final readonly class AidService
             );
             if (in_array($p["action"], ["disburse", "return"], true)) {
                 foreach ($d["lines"] as $line) {
-                    $receipt = new AidReceipt([
-                        "package_id" => $id->value,
-                        "event_id" => $saved["event_id"],
-                        "fund_id" => $line["fund_id"],
-                        "minor" => $line["minor"],
-                        "currency" => $d["currency"],
-                        "liability" => $line["fund"]["liability"],
-                    ]);
+                    $receipt = self::lineReceipt($id, $saved['event_id'], $d['currency'], $line);
                     if ($p["action"] === "disburse") {
                         $scope["account"]->post(
                             $receipt->operation(),

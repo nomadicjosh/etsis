@@ -9,6 +9,7 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Reporting\Repository\ReportRepository;
 use Domain\Reporting\Service\ReportService;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
 use Infrastructure\Persistence\Repository\SqlReportRepository;
 use League\Csv\Reader;
@@ -109,7 +110,11 @@ final class ReportWorkspaceTest extends TestCase
         $f->access->grants = ['sis:student:read', 'sis:transfer:manage'];
         foreach (['view', 'run', 'export'] as $method) {
             try {
-                $service->$method($report->id);
+                if ($method === 'export') {
+                    $service->export($report->id, str_repeat('0', 64));
+                } else {
+                    $service->$method($report->id);
+                }
                 self::fail('An unrelated grant authorized report execution.');
             } catch (AccessDeniedException) {
                 self::assertNotContains('sis:reporting:run', $f->access->grants);
@@ -118,7 +123,8 @@ final class ReportWorkspaceTest extends TestCase
         $f->access->grants = ['sis:reporting:run'];
         self::assertFalse($service->view($report->id)['can_manage']);
         self::assertCount(1, $service->run($report->id)['items']);
-        self::assertCount(1, $service->export($report->id)['items']);
+        $revision = $service->run($report->id)['export_revision'];
+        self::assertCount(1, $service->export($report->id, $revision)['items']);
         $f->access->actor = $owner;
         $f->access->staff = true;
         $service->unshare($report->id, $recipient);
@@ -126,7 +132,11 @@ final class ReportWorkspaceTest extends TestCase
         $f->access->staff = false;
         foreach (['view', 'run', 'export'] as $method) {
             try {
-                $service->$method($report->id);
+                if ($method === 'export') {
+                    $service->export($report->id, str_repeat('0', 64));
+                } else {
+                    $service->$method($report->id);
+                }
                 self::fail('Revoked sharing still exposed report data.');
             } catch (AccessDeniedException) {
                 self::assertCount(1, $f->sql->rows('sis_reports'));
@@ -186,6 +196,44 @@ final class ReportWorkspaceTest extends TestCase
         }
     }
 
+    public function testExportChecksActorReportCursorAndLiveValuesBeforeRecordingSuccess(): void
+    {
+        $f = new SisFixture();
+        $f->student();
+        $service = $this->service($f);
+        $owner = $f->access->actor;
+        $report = $service->create('Original cohort', null, null, null);
+        $other = $service->create('Identical cohort', null, null, null);
+        $recipient = $f->user();
+        $service->share($report->id, $recipient);
+        $page = $service->run($report->id);
+        $revision = $page['export_revision'];
+        $reject = function (EntityId $id, ?EntityId $cursor = null) use ($service, $revision): void {
+            try {
+                $service->export($id, $revision, $cursor);
+                self::fail('An unreviewed page was exported.');
+            } catch (ConcurrentModificationException) {
+                $this->addToAssertionCount(1);
+            }
+        };
+        $reject($other->id);
+        $reject($report->id, new EntityId($page['items'][0]['student_id']));
+        $f->access->actor = $recipient;
+        $reject($report->id);
+        $f->access->actor = $owner;
+        $student = $f->sql->rows('sis_students')[0];
+        $f->sql->update('sis_person_identifiers', ['institutional_id' => 'UPDATED'], [
+            'person_id' => $student['person_id'],
+        ]);
+        $reject($report->id);
+        $f->student();
+        $reject($report->id);
+        $audit = $f->audit->forSubject($report->id);
+        self::assertNotContains('report.page_exported', array_column($audit, 'action'));
+        $current = $service->run($report->id);
+        self::assertCount(2, $service->export($report->id, $current['export_revision'])['items']);
+    }
+
     public function testCsvIsBoundedUsesCodesAndNeutralizesSpreadsheetFormulas(): void
     {
         $f = new SisFixture();
@@ -197,7 +245,7 @@ final class ReportWorkspaceTest extends TestCase
         $service = $this->service($f);
         $report = $service->create('Fictional export', null, null, null);
         $request = (new ServerRequest([], [], '/sis/reports/' . $report->id->value . '/export/', 'POST'))
-            ->withParsedBody(['after' => '']);
+            ->withParsedBody(['after' => '', 'export_revision' => $service->run($report->id)['export_revision']]);
         $response = new SisReportController($service)->export($request, $report->id->value);
         self::assertSame(200, $response->getStatusCode());
         self::assertStringContainsString('private, no-store', $response->getHeaderLine('Cache-Control'));

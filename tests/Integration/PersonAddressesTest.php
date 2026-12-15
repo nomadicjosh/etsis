@@ -26,6 +26,49 @@ final class PersonAddressesTest extends TestCase
             'locality' => 'Example town', 'region' => 'MA', 'postal_code' => '00123', 'country_code' => 'US',
             'valid_from' => $from, 'valid_until' => $until];
     }
+    public function testReceiptsExcludeAutomaticMailingChangesAndVerifyTheOriginalContactOrder(): void
+    {
+        $c = new CampusFixture();
+        $s = $c->sis;
+        $person = $s->student()->personId;
+        $receipts = $c->contactReceipts;
+        $contact = ['preferred_name' => 'Alex', 'phone' => '001234', 'address' => 'Earlier address', 'version' => 0];
+        self::assertNull($receipts->find($person, false, 'contact', 1, $contact));
+        $c->contacts->save('Alex', '001234', 'Earlier address', 0);
+        $mailing = $this->row();
+        $c->addresses->save([$mailing], 0);
+        $original = ['version' => 0, 'addresses' => [$mailing]];
+        $mailing['lines'] = 'Fictional later address';
+        $c->addresses->save([$mailing], 1);
+        $contacts = [
+            ['name' => 'Fictional One', 'phone' => '001', 'relationship' => 'Parent', 'email' => ''],
+            ['name' => 'Fictional Two', 'phone' => '002', 'relationship' => 'Sibling', 'email' => ''],
+        ];
+        $c->emergency->save($contacts, 0);
+        $c->emergency->save(array_reverse($contacts), 1);
+        $events = $s->sql->rows('sis_history_events');
+        $emergency = ['version' => 0, 'contacts' => $contacts];
+        foreach (['contact' => $contact, 'addresses' => $original, 'emergency' => $emergency] as $area => $data) {
+            $saved = $receipts->find($person, false, $area, 1, $data);
+            self::assertSame(['person_id', 'area', 'version', 'recorded_at'], array_keys($saved));
+            self::assertSame($area, $saved['area']);
+            self::assertSame($saved, $receipts->find($person, false, $area, 1));
+        }
+        self::assertSame(2, $c->contacts->view($person)['version']);
+        self::assertNull($receipts->find($person, false, 'contact', 2));
+        self::assertNull($receipts->find($person, false, 'contact', 1, ['phone' => '123'] + $contact));
+        self::assertNull($receipts->find($person, false, 'addresses', 1, ['addresses' => [$mailing]] + $original));
+        self::assertNull($receipts->find($person, false, 'emergency', 1, [
+            'version' => 0, 'contacts' => array_reverse($contacts),
+        ]));
+        self::assertSame($events, $s->sql->rows('sis_history_events'));
+        self::assertSame('Fictional Two', $c->emergency->view($person)['contacts'][0]['name']);
+        $s->access->actor = $s->user();
+        self::assertNull($receipts->find($person, true, 'contact', 1));
+        $this->expectException(AccessDeniedException::class);
+        $receipts->find($person, false, 'addresses', 1);
+    }
+
     public function testAddressesAreEncryptedPersonFactsAndMailingHasOneAuthoritativeSource(): void
     {
         $c = new CampusFixture();

@@ -1,15 +1,34 @@
 /* Private creation-request intake. No credentials, remote account writes or browser persistence. */
 window.createWorkspaceMoodleRequests = function (ui) {
     'use strict';
-    const { node, request, task, openDrawer, openPerson, can } = ui;
-    async function open(id) {
+    const { node, request, task, openDrawer, openPerson, can, setStudentPrivacy } = ui;
+    async function open(id, student = null) {
         if (!can('sis:moodle:create-person') || !can('sis:person:manage')) return;
-        const body = openDrawer('Create a Moodle account', 'REVIEWED ACCOUNT REQUEST');
+        const body = openDrawer('Create a Moodle account', 'REVIEWED ACCOUNT REQUEST', { skipPrivacy: true });
         body.append(node('p', { role: 'status' }, 'Loading account request status…'));
-        const data = await request(`/sis/people/${id}/moodle/account-request/`);
-        if (!body.isConnected) return;
+        const live = () => body.isConnected && window.privateWorkflowActive(body);
         let busy = false, pending = null;
-        const refresh = node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: () => { if (!busy) task(() => open(id)); } }, 'Refresh request status');
+        const refresh = node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: () => { if (!busy) task(() => open(id, student)); } }, 'Refresh request status');
+        function unavailable() {
+            if (!live()) return;
+            const message = node('p', { role: 'alert', tabindex: '-1' }, ui.unavailable);
+            body.replaceChildren(message);
+            ui.invalidate(body);
+            message.focus();
+        }
+        let data;
+        try {
+            data = await request(`/sis/people/${id}/moodle/account-request/`);
+        } catch (error) {
+            if (!live()) return;
+            if ([401, 403, 404].includes(error.status)) return unavailable();
+            body.replaceChildren(node('p', { role: 'alert' }, ui.unavailable), refresh);
+            refresh.focus();
+            return;
+        }
+        if (!live()) return;
+        if (data?.person?.id !== id) return unavailable();
+        if (student && can('sis:student:read')) setStudentPrivacy(body, student, id);
         body.replaceChildren(node('h3', {}, data.person.name),
             node('p', { class: 'muted-text' }, `Institutional ID ${data.person.institutional_id}`),
             node('div', { class: 'd-flex flex-wrap gap-2 mb-3' },

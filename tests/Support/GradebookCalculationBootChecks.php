@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 $student = $sis->student($sis->user());
 $section = $sis->section(faculty: $sis->access->actor);
-$sis->service->register($student->id, $section->id, true);
+$courseworkEnrollment = $sis->service->register($student->id, $section->id, true);
 $base = "/sis/sections/" . $section->id->value;
 $assignment = $teachingPost($base . "/assignments/", [
     "title" => "Fictional quiz",
@@ -27,6 +27,10 @@ $read = static function (string $path) use ($app, $get): \Psr\Http\Message\Respo
     }
     return $response;
 };
+$assignmentRevision = static function (string $id) use ($read): string {
+    $response = $read("/sis/assignments/" . $id . "/");
+    return json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR)["revision"];
+};
 $setup = json_decode(
     (string) $read($base . "/gradebook/calculation/")->getBody(),
     true,
@@ -41,6 +45,8 @@ $saved = $teachingPost($base . "/gradebook/calculation/", [
 if (
     $saved->getStatusCode() !== 200 ||
     $teachingPost("/sis/assignments/" . $id . "/scores/", [
+        "assignment_revision" => $assignmentRevision($id),
+        "enrollment_id" => $courseworkEnrollment->id->value,
         "student_id" => $student->id->value,
         "earned_hundredths" => 750,
         "version" => 0,
@@ -48,6 +54,7 @@ if (
 ) {
     throw new RuntimeException("The real gradebook calculation or scoring route failed.");
 }
+$gradebookScope = ["enrollment_id" => $courseworkEnrollment->id->value];
 $path = $base . "/students/" . $student->id->value . "/gradebook-summary/";
 $current = json_decode((string) $saved->getBody(), true, flags: JSON_THROW_ON_ERROR);
 $categorySetup = $teachingPost($base . "/gradebook/calculation/", [
@@ -60,7 +67,7 @@ $categorySetup = $teachingPost($base . "/gradebook/calculation/", [
 if ($categorySetup->getStatusCode() !== 200) {
     throw new RuntimeException("Category setup failed through the real private controller.");
 }
-$summary = json_decode((string) $read($path)->getBody(), true, flags: JSON_THROW_ON_ERROR);
+$summary = json_decode((string) $teachingPost($path, $gradebookScope)->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if (($summary["percent_hundredths"] ?? null) !== 7500) {
     throw new RuntimeException("The real summary route returned the wrong percentage.");
 }
@@ -81,6 +88,8 @@ if ((int) (array_column($assignmentPage["items"], "bonus_hundredths", "id")[$sec
 }
 if (
     $teachingPost("/sis/assignments/" . $secondId . "/scores/", [
+        "assignment_revision" => $assignmentRevision($secondId),
+        "enrollment_id" => $courseworkEnrollment->id->value,
         "student_id" => $student->id->value,
         "earned_hundredths" => 1100,
         "version" => 0,
@@ -97,6 +106,8 @@ if (
     ($bonusRecord["bonus_hundredths"] ?? null) !== 200 ||
     ($bonusRecord["score_limit_hundredths"] ?? null) !== 1200 ||
     $teachingPost("/sis/assignments/" . $secondId . "/scores/", [
+        "assignment_revision" => $assignmentRevision($secondId),
+        "enrollment_id" => $courseworkEnrollment->id->value,
         "student_id" => $student->id->value,
         "earned_hundredths" => 1201,
         "version" => 1,
@@ -166,8 +177,17 @@ $protected = [
     $sis->financialEvents(),
 ];
 $scorePath = "/sis/assignments/" . $secondId . "/scores/";
-$scoreData = ["student_id" => $student->id->value, "earned_hundredths" => 1100, "version" => 1];
+$scoreData = [
+    "assignment_revision" => $assignmentRevision($secondId),
+    "student_id" => $student->id->value,
+    "enrollment_id" => $courseworkEnrollment->id->value,
+    "earned_hundredths" => 1100,
+    "version" => 1,
+];
 if (
+    $teachingPost($scorePath, array_diff_key($scoreData, ["assignment_revision" => true]))->getStatusCode() !== 422 ||
+    $teachingPost($scorePath, array_diff_key($scoreData, ["enrollment_id" => true]))->getStatusCode() !== 422 ||
+    $teachingPost($scorePath, ["enrollment_id" => $section->id->value] + $scoreData)->getStatusCode() !== 409 ||
     $teachingPost($scorePath, $scoreData + ["excused" => "invalid"])->getStatusCode() !== 422 ||
     $teachingPost($scorePath, $scoreData + ["excused" => true])->getStatusCode() !== 200
 ) {
@@ -177,7 +197,7 @@ $scoreData["version"] = 2;
 if ($teachingPost($scorePath, $scoreData)->getStatusCode() !== 200) {
     throw new RuntimeException("A mark update could not retain the existing excusal.");
 }
-$excused = json_decode((string) $read($path)->getBody(), true, flags: JSON_THROW_ON_ERROR);
+$excused = json_decode((string) $teachingPost($path, $gradebookScope)->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if (
     ($excused["excused"] ?? null) !== 1 ||
     ($excused["percent_hundredths"] ?? null) !== 7500 ||
@@ -265,13 +285,13 @@ if (
     throw new RuntimeException("A student changed faculty gradebook setup.");
 }
 if (
-    $read($path)->getStatusCode() !== 200 ||
+    $teachingPost($path, $gradebookScope)->getStatusCode() !== 200 ||
     $read($base . "/gradebook/calculation/")->getStatusCode() !== 403
 ) {
     throw new RuntimeException("Student feedback and faculty configuration authority were mixed.");
 }
 $portalPath = "/portal/api/students/" . $student->id->value . "/sections/" . $section->id->value . "/scores/";
-$portal = $read($portalPath);
+$portal = $teachingPost($portalPath, $gradebookScope);
 $body = json_decode((string) $portal->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if ($teachingPost($scorePath, $scoreData + ["excused" => false])->getStatusCode() !== 403) {
     throw new RuntimeException("A student altered their own excusal.");
@@ -292,7 +312,10 @@ if (
 }
 $other = $sis->student($sis->user());
 $sis->access->actor = $sis->admissions->person($other->personId)->ownerUserId;
-if ($read($path)->getStatusCode() !== 403 || $read($portalPath)->getStatusCode() !== 403) {
+if (
+    $teachingPost($path, $gradebookScope)->getStatusCode() !== 403
+    || $teachingPost($portalPath, $gradebookScope)->getStatusCode() !== 403
+) {
     throw new RuntimeException("Another person read a private gradebook.");
 }
 
@@ -333,6 +356,15 @@ $attendanceMark = [
     "status" => "present",
     "revision" => null,
 ];
+$attendanceWritePath = $base . "/attendance/";
+$unscopedMark = array_diff_key($attendanceMark, ["enrollment_id" => true]);
+$unrelatedMark = $unscopedMark + ["enrollment_id" => $section->id->value];
+if (
+    $teachingPost($attendanceWritePath, $unscopedMark)->getStatusCode() !== 422 ||
+    $teachingPost($attendanceWritePath, $unrelatedMark)->getStatusCode() !== 409
+) {
+    throw new RuntimeException("Attendance accepted an absent or unrelated registration.");
+}
 $attendanceSave = $teachingPost($base . "/attendance/", $attendanceMark);
 $firstAttendance = json_decode((string) $attendanceSave->getBody(), true, flags: JSON_THROW_ON_ERROR);
 if ($attendanceSave->getStatusCode() !== 200 || !is_string($firstAttendance["revision"] ?? null)) {
@@ -372,7 +404,7 @@ if (
 ) {
     throw new RuntimeException("A student owner gained class attendance read/write access.");
 }
-$privateAttendance = $teachingPost($base . "/students/" . $student->id->value . "/attendance/", []);
+$privateAttendance = $teachingPost($base . "/students/" . $student->id->value . "/attendance/", $gradebookScope);
 $privateAttendanceBody = json_decode(
     (string) $privateAttendance->getBody(),
     true,
@@ -389,7 +421,7 @@ if (
 $sis->access->actor = $section->facultyUserId;
 $sis->access->staff = true;
 $bonusSection = $sis->section(faculty: $sis->access->actor);
-$sis->service->register($student->id, $bonusSection->id, true);
+$bonusEnrollment = $sis->service->register($student->id, $bonusSection->id, true);
 $sis->access->staff = false;
 $bonusBase = "/sis/sections/" . $bonusSection->id->value;
 $bonusProtected = [
@@ -416,12 +448,18 @@ if (
         "due_on" => "2026-09-01",
     ])->getStatusCode() !== 422 ||
     $teachingPost("/sis/assignments/" . $regularId . "/scores/", [
+        "assignment_revision" => $assignmentRevision($regularId),
+        "enrollment_id" => $bonusEnrollment->id->value,
         "student_id" => $student->id->value, "earned_hundredths" => 9200, "version" => 0,
     ])->getStatusCode() !== 200 ||
     $teachingPost("/sis/assignments/" . $extraId . "/scores/", [
+        "assignment_revision" => $assignmentRevision($extraId),
+        "enrollment_id" => $bonusEnrollment->id->value,
         "student_id" => $student->id->value, "earned_hundredths" => 500, "version" => 0,
     ])->getStatusCode() !== 200 ||
     $teachingPost("/sis/assignments/" . $extraId . "/scores/", [
+        "assignment_revision" => $assignmentRevision($extraId),
+        "enrollment_id" => $bonusEnrollment->id->value,
         "student_id" => $student->id->value, "earned_hundredths" => 1001, "version" => 1,
     ])->getStatusCode() !== 422
 ) {
@@ -438,7 +476,10 @@ $bonusSave = $teachingPost($bonusBase . "/gradebook/calculation/", [
     "revision" => $bonusSetup["revision"],
 ]);
 $bonusSummary = json_decode(
-    (string) $read($bonusBase . "/students/" . $student->id->value . "/gradebook-summary/")->getBody(),
+    (string) $teachingPost(
+        $bonusBase . "/students/" . $student->id->value . "/gradebook-summary/",
+        ["enrollment_id" => $bonusEnrollment->id->value],
+    )->getBody(),
     true,
     flags: JSON_THROW_ON_ERROR,
 );
@@ -453,7 +494,7 @@ if (
 }
 $sis->access->actor = $sis->admissions->person($student->personId)->ownerUserId;
 $bonusPortal = "/portal/api/students/" . $student->id->value . "/sections/" . $bonusSection->id->value . "/scores/";
-$bonusOwnerResponse = $read($bonusPortal);
+$bonusOwnerResponse = $teachingPost($bonusPortal, ["enrollment_id" => $bonusEnrollment->id->value]);
 $bonusOwner = json_decode((string) $bonusOwnerResponse->getBody(), true, flags: JSON_THROW_ON_ERROR);
 $bonusRows = array_column($bonusOwner["items"] ?? [], null, "assignment_id");
 if (
@@ -472,7 +513,7 @@ if (
     throw new RuntimeException("Private bonus-only feedback changed official facts or exposed class authority.");
 }
 $sis->access->actor = $sis->admissions->person($other->personId)->ownerUserId;
-if ($read($bonusPortal)->getStatusCode() !== 403) {
+if ($teachingPost($bonusPortal, ["enrollment_id" => $bonusEnrollment->id->value])->getStatusCode() !== 403) {
     throw new RuntimeException("Another person read the student's bonus-only coursework.");
 }
 
@@ -486,7 +527,7 @@ $sis->gradeScale([
         "points_milli" => 3000, "passes" => true, "counts_gpa" => true],
 ]);
 $gradeSection = $sis->section(faculty: $sis->access->actor);
-$sis->service->register($student->id, $gradeSection->id, true);
+$gradeEnrollment = $sis->service->register($student->id, $gradeSection->id, true);
 $sis->access->staff = false;
 $gradeBase = "/sis/sections/" . $gradeSection->id->value;
 $gradeTask = $teachingPost($gradeBase . "/assignments/", [
@@ -495,14 +536,26 @@ $gradeTask = $teachingPost($gradeBase . "/assignments/", [
 $gradeTaskId = json_decode((string) $gradeTask->getBody(), true, flags: JSON_THROW_ON_ERROR)["id"];
 $gradeScorePath = "/sis/assignments/" . $gradeTaskId . "/scores/";
 if (
-    $teachingPost($gradeScorePath, ["student_id" => $student->id->value,
-    "earned_hundredths" => 9200, "version" => 0])->getStatusCode() !== 200
+    $teachingPost($gradeScorePath, [
+        "assignment_revision" => $assignmentRevision($gradeTaskId),
+        "enrollment_id" => $gradeEnrollment->id->value,
+        "student_id" => $student->id->value,
+        "earned_hundredths" => 9200,
+        "version" => 0,
+    ])->getStatusCode() !== 200
 ) {
     throw new RuntimeException("The fictional final assessment score failed.");
 }
 $gradeChoicePath = $gradeBase . "/students/" . $student->id->value . "/grade-choices/";
-$reviewCoursework = static function () use ($teachingPost, $gradeChoicePath, $gradeBase, $student): array {
-    $response = $teachingPost($gradeChoicePath, []);
+$choiceInput = ["enrollment_id" => $gradeEnrollment->id->value];
+$reviewCoursework = static function () use (
+    $teachingPost,
+    $gradeChoicePath,
+    $gradeBase,
+    $student,
+    $choiceInput,
+): array {
+    $response = $teachingPost($gradeChoicePath, $choiceInput);
     $choices = json_decode((string) $response->getBody(), true, flags: JSON_THROW_ON_ERROR);
     if (
         $response->getStatusCode() !== 200 || ($choices["coursework"]["available"] ?? null) !== true ||
@@ -529,8 +582,13 @@ $reviewCoursework = static function () use ($teachingPost, $gradeChoicePath, $gr
 $gradeReview = $reviewCoursework();
 $beforeGradeEvents = $sis->sql->rows("sis_history_events");
 $beforeGradeMoney = $sis->financialEvents();
-$teachingPost($gradeScorePath, ["student_id" => $student->id->value,
-    "earned_hundredths" => 9250, "version" => 1]);
+$teachingPost($gradeScorePath, [
+    "assignment_revision" => $assignmentRevision($gradeTaskId),
+    "enrollment_id" => $gradeEnrollment->id->value,
+    "student_id" => $student->id->value,
+    "earned_hundredths" => 9250,
+    "version" => 1,
+]);
 $gradeCommit = ["student_id" => $student->id->value, "review_token" => $gradeReview["review_token"]];
 if (
     $teachingPost($gradeBase . "/final-grades/commit/", $gradeCommit)->getStatusCode() !== 409 ||
@@ -542,8 +600,13 @@ $gradeReview = $reviewCoursework();
 $gradeCommit["review_token"] = $gradeReview["review_token"];
 $gradeReceipt = $teachingPost($gradeBase . "/final-grades/commit/", $gradeCommit);
 $confirmedGradeEvents = $sis->sql->rows("sis_history_events");
-$teachingPost($gradeScorePath, ["student_id" => $student->id->value,
-    "earned_hundredths" => 9400, "version" => 2]);
+$teachingPost($gradeScorePath, [
+    "assignment_revision" => $assignmentRevision($gradeTaskId),
+    "enrollment_id" => $gradeEnrollment->id->value,
+    "student_id" => $student->id->value,
+    "earned_hundredths" => 9400,
+    "version" => 2,
+]);
 $repeatedGrade = $teachingPost($gradeBase . "/final-grades/commit/", $gradeCommit);
 if (
     $gradeReceipt->getStatusCode() !== 200 || $repeatedGrade->getStatusCode() !== 200 ||
@@ -555,7 +618,7 @@ if (
 }
 $sis->access->actor = $sis->admissions->person($student->personId)->ownerUserId;
 if (
-    $teachingPost($gradeChoicePath, [])->getStatusCode() !== 403 ||
+    $teachingPost($gradeChoicePath, $choiceInput)->getStatusCode() !== 403 ||
     $teachingPost($gradeBase . "/final-grades/commit/", $gradeCommit)->getStatusCode() !== 403
 ) {
     throw new RuntimeException("The student acquired faculty-grade authority.");

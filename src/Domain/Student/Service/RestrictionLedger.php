@@ -48,6 +48,47 @@ final readonly class RestrictionLedger
         return ['root' => $result['root'], 'repeat' => $receipt !== null];
     }
 
+    public function matchesNoteOperation(
+        EntityId $person,
+        EntityId $operation,
+        EntityId $actor,
+        string $kind,
+        ?string $intent = null,
+    ): bool {
+        $receipt = $this->load($person, $operation)['receipt'];
+        // A standalone staff note must not borrow a placement, end or handoff reason.
+        if ($intent === null) {
+            return $receipt === null;
+        }
+        return $receipt !== null && $receipt->context->actor?->value === $actor->value
+        && ($receipt->event->payload()['action'] ?? null) === $kind
+        && hash_equals($receipt->event->payload()['intent'], $intent);
+    }
+
+    public function handoffRecord(Restriction $hold, EntityId $operation, EntityId $actor): ?array
+    {
+        $stored = $this->load($hold->personId, $operation)['receipt'];
+        if (
+            $stored === null || !$stored->event instanceof RestrictionOfficeWasChanged
+            || $stored->context->actor?->value !== $actor->value
+        ) {
+            return null;
+        }
+        $facts = $stored->event->payload();
+        if ($facts['restriction_id'] !== $hold->id->value) {
+            return null;
+        }
+        return [
+            'id' => $hold->id->value,
+            'operation_id' => $operation->value,
+            'from_office_id' => $facts['from_authority']['office_id'],
+            'to_office_id' => $facts['to_authority']['office_id'],
+            'from_office' => $facts['from_authority']['office_name'],
+            'to_office' => $facts['to_authority']['office_name'],
+            'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+        ];
+    }
+
     public function verify(EntityId $person): int
     {
         return $this->load($person)['root']->playhead();
@@ -60,21 +101,32 @@ final readonly class RestrictionLedger
         $facts = [];
         $active = false;
         $recorded = false;
+        $unverified = false;
+        $root = $loaded['root'];
         foreach ($loaded['current']['holds'] as $hold) {
             $facts[$hold->id->value] = $hold->facts();
             if (strtoupper(trim($hold->code)) === 'FERPA') {
                 $recorded = true;
-                $active = $active || $hold->state($on) === 'active';
+                if ($root->hasPlacement($hold->id)) {
+                    $active = $active || $hold->state($on) === 'active';
+                } else {
+                    $unverified = true;
+                }
             }
         }
         ksort($facts);
-        $root = $loaded['root'];
+        $status = match (true) {
+            $active => 'restricted',
+            $unverified => 'needs_review',
+            $recorded => 'not_current',
+            default => 'none_recorded',
+        };
         $budget->checkTime();
         return [
-            'status' => $recorded && $root->playhead() === 0 ? 'needs_review'
-                : ($active ? 'restricted' : ($recorded ? 'not_current' : 'none_recorded')),
+            'status' => $status,
+            'review_required' => $unverified,
             'revision' => hash('sha256', json_encode(
-                [$root->playhead(), $root->lastOperation(), $facts],
+                [$root->playhead(), $root->lastOperation(), $facts, $status, $unverified],
                 JSON_THROW_ON_ERROR
             )),
         ];

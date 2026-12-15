@@ -12,7 +12,6 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Person;
 use Domain\Person\Repository\PersonAccountRepository;
-use Domain\Shared\EventSourcing\HistoryReadBudget;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -146,7 +145,7 @@ final readonly class AcademicUpdatesService
         $this->records->lockStudent($student);
         $this->people->lockPerson($person->id);
         $this->requireCurrentOwner($actor, $person, $student);
-        $facts = $this->credits->auditFacts($credit, $student, new HistoryReadBudget());
+        $facts = $this->credits->auditFacts($credit, $student, includeCoursework: true);
         $record = $facts["credit"];
         if ($record["status"] === "D" || ($facts["continuing_education_only"] ?? false)) {
             throw new AccessDeniedException();
@@ -169,7 +168,11 @@ final readonly class AcademicUpdatesService
             "grade" => $facts["grade"]["code"] ?? null,
             "status" => $record["status"],
             "term_code" => $term,
+            "term_label_retained" => $facts["retained_term_code"] !== null,
             "completed_milli" => (int) $record["completed_milli"],
+            ...($facts['current_coursework'] === null ? [] : [
+                'coursework_summary' => $facts['current_coursework'],
+            ]),
         ];
     }
 

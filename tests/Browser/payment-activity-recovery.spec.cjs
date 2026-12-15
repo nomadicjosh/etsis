@@ -42,7 +42,8 @@ for (const missing of [false, true]) test(`fresh receipt read resolves a ${missi
     await button(page, 'Refresh receipt details').click(); await expect(button(page, 'Refresh payment activity')).toBeVisible(); await expect(field(page)).toHaveCount(0);
     await expect(button(page, 'Confirm receipt resend')).toHaveCount(0); await expect(button(page, 'Review receipt resend')).toHaveCount(0); expect(s.accepted.size).toBe(0); expect(s.errors).toEqual([]);
 });
-for (const [index, alter] of [r => ({ ...r, items: r.items.map(row => ({ ...row, id: id(99) })) }), r => ({ ...r, items: r.items.map(row => ({ ...row, receipts: row.receipts.map(item => ({ ...item, role: 'payer' })) })) })].entries()) {
+for (const [index, alter] of [r => ({ ...r, target: { ...r.target, student_id: id(99) } }),
+    r => ({ ...r, items: r.items.map(row => ({ ...row, id: id(99) })) }), r => ({ ...r, items: r.items.map(row => ({ ...row, receipts: row.receipts.map(item => ({ ...item, role: 'payer' })) })) })].entries()) {
     test(`receipt source mismatch ${index} clears the private comparison`, async ({ page }) => {
         const s = await editor(page); await review(page); s.alter = alter; await button(page, 'Confirm receipt resend').click();
         await expect(root(page)).toContainText('Private workflow details have been cleared'); await expect(field(page)).toHaveCount(0); expect(s.errors).toEqual([]);
@@ -69,7 +70,9 @@ test('editing a receipt reason invalidates its earlier pending comparison', asyn
 });
 test('a later activity page retains its cursor and private reason through refusal, explicit refresh and acceptance', async ({ page }) => {
     const s = await fixture(page, false, { phase: 'paid', receipt: true, next: true });
-    await button(page, 'Next page').click(); const afterPaging = s.calls.length;
+    await button(page, 'Next page').click();
+    await expect(button(page, 'Review receipt resend')).toBeVisible();
+    const afterPaging = s.calls.length;
     await button(page, 'Review receipt resend').click(); await field(page).fill(reason); await review(page);
     s.faults.commit = 409; await button(page, 'Confirm receipt resend').click(); await expect(button(page, 'Confirm receipt resend')).toBeDisabled();
     s.faults = {}; s.receiptVersion++; await button(page, 'Refresh receipt details').click(); await expect(field(page)).toHaveValue(reason);
@@ -162,4 +165,47 @@ test('a confirmed resend never presents a pre-confirmation delivery revision',as
     await expect(root(page)).toContainText('Queued for email');
     expect(count(s,'/payment-receipts/confirm/')).toBe(1);
     expect(s.errors).toEqual([]);
+});
+
+test('a resend status check verifies one attempt before retrying only the activity read', async ({ page }) => {
+    const s = await editor(page);
+    await review(page);
+    s.faults.commit = 503;
+    await button(page, 'Confirm receipt resend').click();
+    const check = button(page, 'Check receipt resend status');
+    await check.press('Enter');
+    await expect(root(page)).toContainText('Could not verify this resend.');
+    const proof = s.calls.find(c => c.path.endsWith('/confirm/')).data;
+    s.accepted.add(proof.review_token);
+    s.receiptVersion++;
+    s.receiptStatus = 'queued';
+    s.wrongAttempt = true;
+    await check.press('Enter');
+    await expect(root(page)).toContainText('Could not verify this resend.');
+    await expect(field(page)).toBeDisabled();
+    s.wrongAttempt = false;
+    s.faults.activity = 503;
+    await check.press('Enter');
+    const retry = button(page, 'Retry current payment activity');
+    await expect(retry).toBeVisible();
+    await expect(check).toBeHidden();
+    s.faults = {};
+    await retry.press('Enter');
+    await expect(root(page)).toContainText('Queued for email');
+    expect(s.calls.filter(c => c.path.endsWith('/status/')).map(c => c.data)).toEqual([proof, proof, proof]);
+    expect(count(s, '/confirm/')).toBe(1);
+    expect(s.errors).toEqual([]);
+});
+
+test('loss of resend status access clears the payment and private reason', async ({ page }) => {
+    const s = await editor(page);
+    await review(page);
+    s.faults = { commit: 503, status: 403 };
+    await button(page, 'Confirm receipt resend').click();
+    await button(page, 'Check receipt resend status').click();
+    await expect(root(page)).toContainText('Private workflow details have been cleared');
+    await expect(root(page)).not.toContainText(reason);
+    await expect(field(page)).toHaveCount(0);
+    await expect(button(page, 'Back to record')).toHaveCount(0);
+    expect(s.accepted.size).toBe(0);
 });

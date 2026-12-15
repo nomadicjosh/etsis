@@ -52,6 +52,29 @@ Mutations serialize with current access changes and then use fulfillment's stude
 
 ## Current directory-privacy notice
 
+Choose **Check directory privacy** beside a request to check the selected student without claiming the request. Closing the notice returns focus to its row. Changing pages, refreshing or opening a request clears the selected notice.
+
 Each independently opened request and its preparation, document and delivery tasks display [Student directory privacy](student-directory-privacy.md#privacy-during-transcript-processing) above task navigation. Current request metadata selects the actual student before a name or status appears. The notice uses current privacy/identity facts; an earlier document retains its original names and academic values.
 
 A restricted or unavailable directory notice does not replace transcript release authorization or the existing recipient/release confirmations. Request-only staff see an unavailable notice without receiving student-read authority. Missing, changed, denied or mismatched context clears the named notice and task controls; resolve the problem and reopen the actual request. Delayed replies cannot restore a closed or replaced task, and delivery evidence cannot move to a different student through a changed context. Ordinary privacy-status refresh remains read-only.
+
+If transcript preparation is interrupted, **Check saved preparation** looks up
+the prepared document using the reference on the review. **Retry original request**
+resends the same preparation with its reviewed layout, calculation policy, pursuit
+scope and release confirmations. While the result is uncertain, the review keeps
+those choices in place. Once the original is found, staff can open it and review
+delivery separately.
+
+If the delivery time, evidence or release checks change while a review is loading,
+review the edited details again before confirming. If the confirmation reply is
+interrupted, **Check saved delivery** reads the original receipt for the exact
+request, document and submitting staff account without submitting confirmation again.
+If the receipt is unavailable, the drawer keeps the reviewed details and offers
+**Retry original request** for the same operation. A verified receipt or accepted
+retry opens the prepared document with its recorded evidence.
+
+Keep the **Delivery reference** shown on the review if you need to return later.
+In the transcript worklist, select **Finished**, reopen the request, choose
+**Review transcript**, then use **Find saved delivery** on the prepared document.
+The submitting staff account can reopen the receipt to see the document reference
+and actual delivery time.

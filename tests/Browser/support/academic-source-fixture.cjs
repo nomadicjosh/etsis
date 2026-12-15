@@ -66,6 +66,8 @@ async function fixture(page, options = {}) {
             };
         else if (path.endsWith("/record/"))
             result = {
+                id: student,
+                person_id: id(35),
                 given_name: "Alex",
                 family_name: "Example",
                 institutional_id: "FICTIONAL",
@@ -78,6 +80,7 @@ async function fixture(page, options = {}) {
                 credits: [
                     {
                         credit_type: "institutional",
+                        source_id: enrollment,
                         section_id: section,
                         course_code: "CS.101",
                         course_title: "Fictional course",

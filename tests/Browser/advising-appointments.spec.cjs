@@ -1,4 +1,5 @@
 'use strict';
+const { calendarDays } = require('./support/calendar-days.cjs');
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const { recordAction, workspaceTool } = require('./support/workspace-actions.cjs');
@@ -21,6 +22,8 @@ async function fixture(page, channel = 'staff', options = {}) {
     const blockedClassStarts = new Set();
     let seriesRejected = options.staleSeries, seriesCloseRejected = options.staleSeriesClose;
     let items = options.seed ? [original()] : channel === 'staff' ? [] : [original()], stale = options.stale, deny = false, sequence = 30;
+    let failAppointmentPage = options.pagedAppointments;
+    const acceptedActions = new Map();
     const policies = [], policyReceipts = new Map(); let lostPolicyReply = options.lostPolicyReply;
     const seedRevision = options.classMode || options.teachingMode ? 1 : 0;
     const policy = () => ({ publication_id: policies.at(-1)?.id || (seedRevision ? id(800) : null), revision: policies.length + seedRevision,
@@ -36,9 +39,9 @@ async function fixture(page, channel = 'staff', options = {}) {
         let result = { items: [], next_after: null };
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         else if (path === '/sis/ui/data/students/') result = { items: [{ id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true }], next_after: null };
-        else if ((path === `/sis/students/${student}/` || path === `/sis/students/${student}/record/`)) result = { id: student, person_id: person, given_name: 'Alex', family_name: 'Example', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
+        else if ((path === `/sis/students/${student}/` || path === `/sis/students/${student}/record/`)) result = { id: student, person_id: person, given_name: 'Alex', family_name: 'Example', institutional_id: 'S-FICTIONAL', active: true, primary_program: { id: program, code: 'BS.CS', title: 'Computing' }, entry_term: { id: term, code: '26/FA' }, revision: 'student' };
         else if (path.endsWith('/programs/') || path.endsWith('/degree-programs/')) result = { items: [{ id: pursuit, program_id: program, program_code: 'BS.CS', program_title: 'Computing', term_code: '26/FA', status: 'active', is_primary: true }], next_after: null };
-        else if (path === '/portal/api/me/') result = { students: channel === 'owner' ? [{ id: student, primary_program_id: program }] : [] };
+        else if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { students: channel === 'owner' ? [{ id: student, primary_program_id: program }] : [] };
         else if (path === '/portal/api/advising/') result = { items: [{ student_id: student, pursuit_id: pursuit, name: 'Alex Example', institutional_id: 'S-FICTIONAL', program: { code: 'BS.CS', title: 'Computing' }, entry_term: { code: '26/FA' } }], next_after: null };
         else if (path === '/portal/api/advising-availability/context/') result = { can_manage: channel === 'advisor' };
         else if (path === '/sis/advising-availability/candidates/') result = { items: [{ id: host, given_name: 'Fictional', family_name: 'Advisor' }], next_after: null };
@@ -127,7 +130,7 @@ async function fixture(page, channel = 'staff', options = {}) {
             }
         }
         else if (path.endsWith('/advisors/')) result = { items: [], as_of: '2026-08-10', pursuit_status: 'active' };
-        else if (path.endsWith('/standing/')) result = { items: [], as_of: '2026-08-10' };
+        else if (path.endsWith('/standing/')) result = { student_id: student, pursuit_id: pursuit, items: [], as_of: '2026-08-10' };
         else if (path.endsWith('/progress/') || path.endsWith('/degree-progress/')) return route.fulfill({ status: 409, json: { error: 'Fictional degree review unavailable.' } });
         else if (path === '/portal/api/timetable/context/') {
             if (options.classFailure) return route.fulfill({ status: 409, json: { error: 'Fictional class timetable failure.' } });
@@ -150,15 +153,23 @@ async function fixture(page, channel = 'staff', options = {}) {
             }));
             result = { from, through, view: period,
                 previous: before.toISOString().slice(0, 10), next: after.toISOString().slice(0, 10), timezone: 'America/Los_Angeles',
-                include_cancelled: Boolean(data.include_cancelled), items: values,
-                days: values.length ? [{ date: '2026-08-11', items: values.map(i => ({ id: i.id })) }] : [] };
+                include_cancelled: Boolean(data.include_cancelled), revision: 'a'.repeat(64), items: values,
+                days: calendarDays(from, after.toISOString().slice(0, 10), values, '-07:00') };
         }
         else if (path.endsWith('/appointments/list/')) {
             if (deny) return route.fulfill({ status: 403, json: { error: 'Fictional access ended.' } });
-            result = { items: items.filter(i => data.appointment_id ? i.id === data.appointment_id : data.finished ? i.status !== 'scheduled' : i.status === 'scheduled').map(i => ({ ...i,
+            if (options.pagedAppointments && data.after && failAppointmentPage) {
+                failAppointmentPage = false;
+                return route.fulfill({ status: 503, json: { error: 'Fictional private continuation diagnostic.' } });
+            }
+            result = { student_id: student, pursuit_id: pursuit, items: items.filter(i => data.appointment_id ? i.id === data.appointment_id : data.finished ? i.status !== 'scheduled' : i.status === 'scheduled').map(i => ({ ...i,
                 can_reschedule: i.status === 'scheduled' && channel !== 'owner', can_act: i.status === 'scheduled', can_correct: channel === 'staff' && ['held', 'no_show'].includes(i.status), cancel_only: channel === 'owner', new_operation: id(sequence++) })),
                 next_after: null, new_id: id(sequence++), can_schedule: !data.appointment_id && channel !== 'owner', can_book: !data.appointment_id && channel === 'owner',
                 hosts: channel === 'owner' ? [] : [{ advisor_person_id: host, name: 'Fictional Advisor', starts_on: '2026-01-01', ends_on: null }], timezone: 'America/Los_Angeles' };
+            if (options.pagedAppointments && !data.finished) {
+                if (data.after) result.items = result.items.map(item => ({ ...item, id: id(11), message: 'Fictional next appointment.' }));
+                else result.next_after = id(10);
+            }
             if (options.policy) { result.booking_policy = policy(); result.capacity_reached = Boolean(options.capacity); if (options.capacity) { result.can_schedule = false; result.can_book = false; } }
         } else if (path.endsWith('/appointments/schedule/')) {
             if (options.classConflict) { options.classConflict = false; return route.fulfill({ status: 422,
@@ -169,6 +180,10 @@ async function fixture(page, channel = 'staff', options = {}) {
             item.changes[0] = { ...item.changes[0], time: item.time, message: item.message }; items.push(item);
             if (options.policy) item.changes[0].booking_policy = policy();
             result = { id: item.id, version: 0, status: 'scheduled' };
+        } else if (path.endsWith('/appointments/act/') && acceptedActions.has(data.operation_id)) {
+            const accepted = acceptedActions.get(data.operation_id);
+            expect(data).toEqual(accepted.data);
+            result = accepted.result;
         } else if (path.endsWith('/appointments/act/')) {
             if (stale) { stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional appointment changed. Refresh appointments.' } }); }
             const item = items.find(i => i.id === data.appointment_id);
@@ -177,6 +192,7 @@ async function fixture(page, channel = 'staff', options = {}) {
             else item.status = data.action === 'cancel' ? 'cancelled' : data.action.replace(/^correct_/, '');
             item.changes.push({ action: data.action, time: data.action === 'reschedule' ? item.time : null, message: data.message, at: '2026-08-10T18:00:00Z' });
             result = { id: item.id, version: item.version, status: item.status };
+            acceptedActions.set(data.operation_id, { data, result });
         }
         return route.fulfill({ json: result });
     });
@@ -196,6 +212,29 @@ async function openPortal(page, channel) {
     else await page.getByRole('button', { name: 'Program and degree progress', exact: true }).click();
     await page.getByRole('button', { name: 'Advising appointments', exact: true }).click();
 }
+test('students retry the exact appointment continuation while keeping the accepted page', async ({ page }) => {
+    const fixtureState = await fixture(page, 'owner', { pagedAppointments: true });
+    await openPortal(page, 'owner');
+    const panel = page.getByRole('region', { name: 'Advising appointments', exact: true });
+    await panel.getByRole('button', { name: 'More appointments', exact: true }).press('Enter');
+    await expect(panel.getByRole('alert')).toBeFocused();
+    await expect(panel).toContainText('Fictional <b>meeting</b> instructions.');
+    await expect(panel).not.toContainText('Fictional private continuation diagnostic.');
+    await panel.getByRole('button', { name: 'Retry appointment page', exact: true }).press('Enter');
+    await expect(panel.getByText('Appointment page loaded.', { exact: true })).toBeFocused();
+    await expect(panel).toContainText('Fictional next appointment.');
+    await expect(panel.getByRole('button', { name: 'Retry appointment page', exact: true })).toHaveCount(0);
+    const reads = fixtureState.calls.filter(call => call.path.endsWith('/appointments/list/'));
+    expect(reads.map(call => call.data)).toEqual([
+        { finished: false, after: null },
+        { finished: false, after: id(10) },
+        { finished: false, after: id(10) },
+    ]);
+    await panel.getByRole('button', { name: 'Previous appointments', exact: true }).press('Enter');
+    await expect(panel).toContainText('Fictional <b>meeting</b> instructions.');
+    expect(fixtureState.errors).toEqual([]);
+});
+
 async function create(page) {
     await page.getByRole('button', { name: 'Schedule an appointment', exact: true }).click();
     await page.getByLabel('Starts at', { exact: true }).fill('2026-08-11T10:00');
@@ -918,7 +957,7 @@ test('an unverified appointment reference leaves the original request guarded an
     await expect(panel).toContainText('No saved appointment action was found for those references.');
     await expect(panel).not.toContainText('Fictional private upstream detail.');
     await expect(panel.getByLabel('Starts at', { exact: true })).toBeDisabled();
-    expect(method).toBe('GET');
+    expect(method).toBe('POST');
     expect(commands).toHaveLength(1);
     await panel.getByRole('button', { name: 'Retry original request', exact: true }).click();
     await expect(panel).toContainText('Appointment saved.');
@@ -945,3 +984,44 @@ test('the appointment finder is accessible and clears private context on a misma
     await expect(panel.getByLabel('Appointment identifier', { exact: true })).toHaveCount(0);
     expect(f.errors).toEqual([]);
 });
+
+for (const outcome of ['conflict', 'changed pursuit', 'changed time', 'wrong status']) {
+    test('appointment comparison refuses ' + outcome + ' without resubmitting the schedule', async ({ page }) => {
+        const f = await fixture(page);
+        const commands = await interruptWorkingAction(page, '**/appointments/schedule/');
+        await openStaff(page);
+        await create(page);
+        let compared;
+        await page.route('**/appointments/*/receipts/*/', route => {
+            const req = route.request();
+            compared = {
+                method: req.method(), csrf: req.headers()['x-csrf-token'],
+                data: JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')),
+            };
+            if (outcome === 'conflict') return route.fulfill({ status: 409, json: { error: 'Private transcript' } });
+            const reference = commands[0].appointment_id;
+            return route.fulfill({ json: {
+                id: reference, operation_id: reference, action: 'schedule', version: 0,
+                student_id: student, pursuit_id: outcome === 'changed pursuit' ? id(99) : pursuit,
+                time: outcome === 'changed time' ? time('2026-08-11T09:00') : time(),
+                status: outcome === 'wrong status' ? 'held' : 'scheduled', recorded_at: '2026-08-10T17:00:00Z',
+            } });
+        });
+        const panel = page.locator('.advising-appointments');
+        const check = panel.getByRole('button', { name: 'Check saved appointment action', exact: true });
+        await expect(check).toBeEnabled();
+        await check.press('Enter');
+        if (outcome === 'conflict') {
+            await expect(panel).toContainText('could not be verified against this request');
+            await expect(panel.getByRole('button', { name: 'Retry original request' })).toBeEnabled();
+            await expect(panel.getByLabel('Starts at', { exact: true })).toBeDisabled();
+        } else {
+            await expect(panel).toContainText('Appointment access is unavailable');
+            await expect(panel.getByLabel('Starts at', { exact: true })).toHaveCount(0);
+        }
+        await expect(panel).not.toContainText('Private transcript');
+        expect(commands).toHaveLength(1);
+        expect(compared).toEqual({ method: 'POST', csrf: 'fictional-test-token', data: commands[0] });
+        expect(f.errors).toEqual([]);
+    });
+}

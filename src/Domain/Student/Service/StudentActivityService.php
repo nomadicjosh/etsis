@@ -152,6 +152,31 @@ final readonly class StudentActivityService
             return $result + ["student_id" => $id->value, "person_id" => $student->personId->value];
         });
     }
+
+    public function receipt(EntityId $id, EntityId $operation): ?array
+    {
+        $actor = $this->access->requirePermission('sis:registration:manage');
+        return $this->transactions->run(function () use ($id, $operation, $actor): ?array {
+            $student = $this->lock($id, $actor);
+            if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            $saved = $this->ledger->receipt($student, $operation, $actor);
+            if ($saved === null) {
+                return null;
+            }
+            $this->audit->record($actor, 'student.activity_receipt_read', $id);
+            if (
+                $this->access->requirePermission('sis:registration:manage')->value !== $actor->value
+                || $this->access->requirePermission('sis:student:read')->value !== $actor->value
+                || $this->admissions->student($id)->personId->value !== $student->personId->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            return $saved + ['student_id' => $id->value, 'person_id' => $student->personId->value];
+        });
+    }
+
     /** @return array<string,mixed> */
     public function history(EntityId $id, ?string $cursor = null): array
     {

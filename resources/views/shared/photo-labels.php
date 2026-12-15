@@ -6,6 +6,17 @@ use function Codefy\Framework\Helpers\trans;
 
 return [
     "title" => trans("Profile photo"),
+    'reference' => trans('Photo change reference'),
+    'find' => trans('Find my photo receipt'),
+    'check' => trans('Check saved photo change'),
+    'retry' => trans('Retry this photo confirmation'),
+    'missing' => trans('No matching photo receipt could be verified.'),
+    'invalid_reference' => trans('Enter the 26-character photo change reference.'),
+    'uncertain' => trans('The confirmation response was lost. Check the saved change before retrying.'),
+    'read_failed' => trans('The change was accepted. Reload the current photo to continue.'),
+    'original_save' => trans('Photo saved'),
+    'original_removal' => trans('Photo removed'),
+    'receipt_help' => trans('This is the original action. Reload the photo to check the current selection.'),
     "edit" => trans("Manage profile photo"),
     "current" => trans("Current profile photo"),
     "none" => trans("No profile photo has been selected."),

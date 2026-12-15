@@ -10,6 +10,9 @@ use Domain\Registration\Service\RegistrationService;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Registration\ValueObject\RegistrationBatchSelection;
+use Domain\Registration\Waitlist\SectionWaitlist;
+use Domain\Registration\Waitlist\WaitlistLedger;
+use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
@@ -31,6 +34,84 @@ final class WaitlistWorkflowTest extends TestCase
         $s->service->register($filler->id, $section->id, true);
         return [$s, $section, $filler];
     }
+    public function testHistoryLimitClosesNewRequestsAndKeepsAcceptedPlacesAvailableForResolution(): void
+    {
+        [$s, $section, $filler] = $this->fixture();
+        $oldest = $s->student($s->user())->id;
+        $first = $s->student($s->user())->id;
+        $next = $s->student($s->user())->id;
+        $this->policy($s, $section->id);
+        $this->join($s, $oldest, $section->id);
+        $ledger = $s->waitlistLedger();
+        $root = $ledger->load($section->id, WaitlistLedger::budget());
+        $policy = $root->policy();
+        $s->transactions->run(function () use ($s, $section, $ledger, $root, $policy): void {
+            for ($position = $root->playhead(); $position < SectionWaitlist::MAX_REQUEST_EVENT_POSITION - 1; $position++) {
+                $operation = EntityId::generate();
+                $ledger->append(
+                    $section->id,
+                    $root,
+                    ["operation_id" => $operation->value, "policy" => $policy],
+                    true,
+                    new EventContext($s->access->actor, $s->clock->now(), $operation, reason: "Fictional queue renewal."),
+                );
+            }
+        });
+        $service = $s->waitlists();
+        self::assertSame('enrolled', $service->view($filler->id, $section->id, true)['student_access']);
+        self::assertArrayNotHasKey("request_history_limit_reached", $service->view($first, $section->id, true));
+        $accepted = $this->join($s, $first, $section->id);
+        self::assertTrue($service->view($next, $section->id, true)["request_history_limit_reached"]);
+        self::assertSame(2, $service->view($first, $section->id, true)["rank"]);
+        $history = \EventStoreFixture::historyDigest($s->sql);
+        try {
+            $this->join($s, $next, $section->id);
+            self::fail("The waitlist accepted a request past its reserved history boundary.");
+        } catch (ValidationException) {
+            self::assertSame($history, \EventStoreFixture::historyDigest($s->sql));
+        }
+        $cancel = $service->review($first, $section->id, "cancelled", true, new EntityId($accepted["entry_id"]));
+        $this->confirm($s, $first, $section->id, $cancel);
+        $this->drop($s, $filler->id, $section->id);
+        $enrollment = $s->service->register($oldest, $section->id, true);
+        self::assertSame($oldest->value, $enrollment->studentId->value);
+        $empty = $service->view($first, $section->id, true);
+        self::assertNull($empty["entry_id"]);
+        self::assertSame(0, $empty["waiting_count"]);
+        self::assertTrue($empty["request_history_limit_reached"]);
+    }
+
+    public function testClosedWindowPreservesAnOwnedPlaceAndAllowsItsWithdrawal(): void
+    {
+        [$s, $section] = $this->fixture();
+        $owner = $s->user();
+        $student = $s->student($owner)->id;
+        $this->policy($s, $section->id);
+        $entry = $this->join($s, $student, $section->id);
+        $s->clock->time = $s->registration->window($section->termId)->dates->end->modify('+1 second');
+        $service = $s->waitlists();
+        self::assertSame('open', $service->view($student, $section->id, true)['section_access']);
+
+        $s->access->actor = $owner;
+        $s->access->staff = false;
+        $facts = $this->facts($s);
+        $history = \EventStoreFixture::historyDigest($s->sql);
+        $view = $service->view($student, $section->id, false);
+        self::assertSame('window_closed', $view['section_access']);
+        self::assertSame($entry['entry_id'], $view['entry_id']);
+        self::assertSame(1, $view['rank']);
+        self::assertSame($history, \EventStoreFixture::historyDigest($s->sql));
+
+        $s->sql->update('sis_reg_windows', ['course_limit' => 0], ['term_id' => $section->termId->value]);
+        $unverified = $service->view($student, $section->id, false);
+        self::assertSame('unverified', $unverified['section_access']);
+        self::assertSame($entry['entry_id'], $unverified['entry_id']);
+        $withdrawal = $service->review($student, $section->id, 'cancelled', false, new EntityId($entry['entry_id']));
+        $this->confirm($s, $student, $section->id, $withdrawal, false);
+        self::assertNull($service->view($student, $section->id, false)['entry_id']);
+        self::assertSame($facts, $this->facts($s));
+    }
+
     private function policy(
         SisFixture $s,
         EntityId $section,
@@ -564,6 +645,44 @@ final class WaitlistWorkflowTest extends TestCase
         self::assertSame(1, $s->waitlists()->view($b->id, $section->id, true)["rank"]);
     }
 
+    public function testFullQueueResumesAfterDeparturesWithoutSkippingTheLastTwentyStudents(): void
+    {
+        [$s, $section] = $this->fixture();
+        $this->policy($s, $section->id, maximum: 100);
+        $students = $entries = [];
+        for ($i = 0; $i < 100; $i++) {
+            $students[] = $student = $s->student($s->user())->id;
+            $entries[] = $this->join($s, $student, $section->id)["entry_id"];
+        }
+        $service = $s->waitlists();
+        $cursor = 0;
+        for ($start = 0; $start < 80; $start += 20) {
+            $page = $service->listing($section->id, $cursor);
+            self::assertSame($start, $page["active_before_page"]);
+            self::assertSame(array_slice($entries, $start, 20), array_column($page["items"], "entry_id"));
+            $cursor = $page["next_after"];
+        }
+        foreach ([0, 23, 79] as $index) {
+            $review = $service->review(
+                $students[$index],
+                $section->id,
+                "cancelled",
+                true,
+                new EntityId($entries[$index]),
+            );
+            $this->confirm($s, $students[$index], $section->id, $review);
+        }
+        $before = \EventStoreFixture::historyDigest($s->sql);
+        $last = $service->listing($section->id, $cursor);
+        self::assertSame($cursor, $last["after"]);
+        self::assertSame(77, $last["active_before_page"]);
+        self::assertSame(97, $last["waiting_count"]);
+        self::assertSame(range(78, 97), array_column($last["items"], "rank"));
+        self::assertSame(array_slice($entries, 80), array_column($last["items"], "entry_id"));
+        self::assertNull($last["next_after"]);
+        self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+    }
+
     public function testAcceptedPagesAndFrameworkReplayPreserveTheSameQueueWithoutOwnerIdentityExposure(): void
     {
         [$s, $section] = $this->fixture();
@@ -575,8 +694,12 @@ final class WaitlistWorkflowTest extends TestCase
             $this->join($s, $s->student($s->user())->id, $section->id);
         }
         $page = $s->waitlists()->listing($section->id);
+        self::assertSame(0, $page["after"]);
+        self::assertSame(0, $page["active_before_page"]);
         self::assertCount(20, $page["items"]);
         $last = $s->waitlists()->listing($section->id, $page["next_after"]);
+        self::assertSame($page["next_after"], $last["after"]);
+        self::assertSame(20, $last["active_before_page"]);
         self::assertCount(1, $last["items"]);
         self::assertSame(21, $last["items"][0]["rank"]);
         self::assertNull($last["next_after"]);

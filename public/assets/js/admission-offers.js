@@ -3,7 +3,8 @@
     'use strict';
     let sequence = 0;
     window.createAdmissionOffers = ({ node, request, task, notify }) => ({
-        mount(container, application, { staff = false, canIssue = false, canPolicy = false, toggleTarget = null, label = '', beforeChange = () => true } = {}) {
+        mount(container, application, { staff = false, canIssue = false, canPolicy = false, toggleTarget = null, label = '',
+            beforeChange = () => true, onOutcome = () => {} } = {}) {
             const L = JSON.parse(document.getElementById('admission-offer-labels').textContent);
             const base = `${staff ? '/sis' : '/portal/api'}/applications/${encodeURIComponent(application)}/offer/`;
             const id = `admission-offer-${++sequence}`;
@@ -20,8 +21,8 @@
                 capture = () => null; body.removeAttribute('data-private-confirmation-pending'); toggle.disabled = false;
             } });
             const alive = ticket => expanded && ticket === generation && window.privateWorkflowActive(container);
-            const leave = () => !busy && !confirming && !decisions.pending
-                && (!dirty || window.confirm(L.unsaved)) && (policyPanel?.beforeLeave() ?? true);
+            const leave = (checking = false) => !busy && !confirming && !decisions.pending
+                && (checking || !dirty || window.confirm(L.unsaved)) && (policyPanel?.beforeLeave() ?? true);
             const button = (text, action, style = 'btn-outline-secondary') => {
                 const control = node('button', { type: 'button', class: `btn ${style}` }, text);
                 control.addEventListener('click', () => {
@@ -47,6 +48,9 @@
             };
             async function current() {
                 const data = await request(base);
+                if (data?.application_id !== application || data.channel !== (staff ? 'staff' : 'owner')) {
+                    throw Object.assign(new Error(), { status: 403 });
+                }
                 if (typeof data?.application_status !== 'string' || typeof data.response_open !== 'boolean'
                     || data.offer !== null && (typeof data.offer?.id !== 'string' || typeof data.offer.title !== 'string'
                         || typeof data.offer.message !== 'string' || typeof data.offer.status !== 'string')) throw new Error();
@@ -79,8 +83,12 @@
                 else present.append(node('p', {}, data.application_status === 'accepted' ? L.no_offer : L.not_accepted));
                 if (data.entry_review_required) present.append(node('p', { class: 'alert alert-info' }, L.entry_review));
                 if (data.withdrawal_pending) present.append(node('p', { class: 'alert alert-info' }, L.withdrawal));
-                if (data.offer?.status === 'pending' && !data.response_open && !data.withdrawal_pending && !data.entry_review_required)
-                    present.append(node('p', { class: 'form-text' }, L.closed));
+                if (!data.withdrawal_pending && !data.entry_review_required && data.offer) {
+                    const guidance = data.offer.status === 'pending' && !data.response_open ? L.closed :
+                        !staff && data.application_status === 'accepted' ?
+                            { accepted: L.accepted_next, declined: L.declined_next, cancelled: L.cancelled_next }[data.offer.status] : null;
+                    if (typeof guidance === 'string') present.append(node('p', { class: 'form-text' }, guidance));
+                }
                 const editor = node('div', { class: 'mt-3' }), actions = node('div', { class: 'd-flex flex-wrap gap-2 mt-3' });
                 body.append(actions, editor);
                 const available = action => availableIn(data, action);
@@ -160,6 +168,7 @@
                                         if (!alive(ticket) || !form.isConnected || !saved) return;
                                         confirming = false; body.removeAttribute('data-private-confirmation-pending');
                                         render(saved); toggle.disabled = false; message(''); notify(L.saved); body.querySelector('h2')?.focus();
+                                        onOutcome();
                                     },
                                 });
                                 message(L.ready); confirm.focus();

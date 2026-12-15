@@ -78,7 +78,7 @@ Review grants expire after twenty minutes and belong to the reviewing actor, att
 
 **Earned CEU history** shows curated before/after quantities, effective and recorded times, actor references and protected institutional reasons under the CEU duty. It reads bounded pages; a page can contain no CEU decisions when intervening academic events fill it. Continue with **Older history** where available. Owner-facing records and transcripts contain no staff reason, actor or raw event envelope.
 
-Corrections to removed attempts, unresolved imported history and retrospective repair of an accepted no-CEU or understated offering require further institutional resolution. They are not silently inferred or converted by this workflow. An early removal is blocked while an explicit numeric CEU award remains, including a recorded zero. Resolve or revoke that award first; the original CEU decisions and accepted retry receipts remain protected after removal. A late withdrawal retains the independently recorded CEUs and its own academic/financial outcome.
+For an early-removed attempt, use the separate archive workflow below to correct an earlier numeric award. Unresolved imports and retrospective changes to an accepted no-CEU or understated offering require institutional resolution. An early removal is blocked while an explicit numeric CEU award remains, including a recorded zero. Resolve or revoke that award first; the original CEU decisions and accepted retry receipts remain protected after removal. A late withdrawal retains the independently recorded CEUs and its own academic/financial outcome.
 
 ## Find retained CEU decisions after early removal
 
@@ -107,11 +107,28 @@ the original award date. If another correction changes the archive before confir
 **Change CEU decision** to refresh the evidence and review again. The open workflow keeps your
 draft quantity, date, and reason until you leave it. Keep the correction reference from the review screen. If confirmation
 loses its response, use **Check saved CEU decision** in the open workflow to verify the original
-receipt. After closing the drawer or tab, reopen the original award, select **Correct archived
-CEU award**, then select **Find saved archived CEU correction**. Enter the correction reference
-from the review screen. The staff member who submitted the correction can recover it while they
-still hold the required duties. Reopening the award also shows its current archived quantity and
-completion date.
+receipt.
+
+### Find a saved archived CEU correction by reference
+
+After closing the drawer or tab, open **Students**, select the student and choose **Earned CEU records**.
+Choose **Find saved archived CEU correction**, enter the correction reference from the review,
+and select **Check saved CEU decision**. This also works from **Removed attempts with CEU history**.
+You do not need the enrollment or original award reference.
+
+The submitted reference resolves only a correction recorded by the signed-in staff member for
+the selected student. Current student, CEU amendment and closed-record permissions are required.
+The system verifies the removed attempt, award, revocation and correction history, then audits
+the receipt read. A missing reference, a different student's correction, another registrar's
+receipt and a reference for a different decision all give the same unavailable result.
+
+The receipt identifies the original attempt and award and shows the before and after values
+at that correction. Later corrections and re-registration leave it unchanged. Use **Back to CEU
+records** to return to the list. If the receipt read fails temporarily, retry the same reference.
+No review or confirmation is submitted by this lookup.
+
+When already reviewing a specific award, select **Correct archived CEU award** and **Find saved
+archived CEU correction**. This lookup also requires the receipt to match that award and attempt.
 
 Open **Archived CEU correction history** from the original award to compare saved quantities and
 completion dates, with the effective date and recording time for each change. The history is

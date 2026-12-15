@@ -31,6 +31,7 @@ final class LoadDeterminationTest extends TestCase
     private function service(
         SisFixture $s,
         ?\Domain\Audit\Repository\AuditTrail $audit = null,
+        ?AdvisorProgressAccess $advisors = null,
     ): LoadDeterminationService {
         return new LoadDeterminationService(
             $s->enrollmentLoad(),
@@ -41,7 +42,7 @@ final class LoadDeterminationTest extends TestCase
             new SqlEnrollmentLoadPolicyRepository($s->sql),
             EventStoreFixture::history($s->connection->queryBuilder()),
             $s->access,
-            $this->createStub(AdvisorProgressAccess::class),
+            $advisors ?? $this->createStub(AdvisorProgressAccess::class),
             $s->transactions,
             $audit ?? $s->audit,
             $s->clock,
@@ -180,6 +181,42 @@ final class LoadDeterminationTest extends TestCase
         $s->access->grants[] = 'sis:load:policy';
         $s->access->actor = $s->user();
         $this->reject($read, RecordNotFoundException::class);
+    }
+
+    public function testAdvisorExactReadUsesTheSamePrivateViewAndRechecksTheAssignment(): void
+    {
+        $s = new SisFixture();
+        [$student, $pursuit] = $this->setupStudent($s);
+        $service = $this->service($s);
+        $review = $service->review($student, $pursuit, $s->term, 'Fictional recorded load.');
+        $this->confirm($s, $student, $pursuit, $review);
+        $reference = new EntityId($review['operation_id']);
+        $expected = $service->listing($student, $pursuit, $s->term, 'owner')['items'][0];
+        $advisor = $s->user();
+        $s->access->actor = $advisor;
+        $s->access->staff = false;
+        $s->access->grants = [];
+        $authority = $this->createMock(AdvisorProgressAccess::class);
+        $authority->expects(self::exactly(3))->method('requireAdvisor')->with($student, $pursuit)->willReturn($advisor);
+        $service = $this->service($s, advisors: $authority);
+        $view = $service->viewRecorded($student, $pursuit, $s->term, $reference, 'advisor');
+        self::assertSame($expected, $view['item']);
+
+        $checks = 0;
+        $expired = $this->createStub(AdvisorProgressAccess::class);
+        $expired->method('requireAdvisor')->willReturnCallback(static function () use (&$checks, $advisor): EntityId {
+            if (++$checks >= 3) {
+                throw new AccessDeniedException();
+            }
+            return $advisor;
+        });
+        $before = $this->facts($s);
+        $service = $this->service($s, advisors: $expired);
+        $this->reject(
+            fn () => $service->viewRecorded($student, $pursuit, $s->term, $reference, 'advisor'),
+            AccessDeniedException::class,
+        );
+        self::assertSame($before, $this->facts($s));
     }
 
     public function testHistoricalChoiceRequiresIndependentPolicyAuthorityEvenOnAcceptedRetries(): void

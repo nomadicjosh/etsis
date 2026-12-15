@@ -173,6 +173,24 @@ window.createStudentCohort = function (ui) {
                 : catalog(value.current) &&
                   value.current.program_id === program &&
                   value.version >= 0);
+        async function receipt(operation, current) {
+            try {
+                const response = await request(base + 'receipt/', 'POST', { operation_id: operation });
+                if (!current()) return;
+                const saved = response?.receipt;
+                if (saved === null) throw new Error(labels.receipt_missing);
+                if (!bound(saved) || saved.operation_id !== operation || !catalog(saved.catalog)
+                    || saved.catalog.program_id !== program || !instant(saved.effective_at)
+                    || !integer(saved.stream_version) || saved.stream_version < 2 || !integer(saved.binding_version)) {
+                    s.deny();
+                    return;
+                }
+                return saved;
+            } catch (error) {
+                if (current() && [401, 403, 404].includes(error.status)) s.deny();
+                throw error;
+            }
+        }
         const acknowledgement = () =>
             acknowledged
                 ? [
@@ -183,6 +201,7 @@ window.createStudentCohort = function (ui) {
                               class: 'border rounded bg-white p-3 my-3',
                           },
                           heading(T('Cohort change recorded.')),
+                          node('p', { class: 'text-break' }, labels.receipt_reference + ' · ' + acknowledged.operation_id),
                           recordSummary([
                               [
                                   T('Accepted cohort'),
@@ -248,7 +267,8 @@ window.createStudentCohort = function (ui) {
             try {
                 const value = await request(base, 'POST', {});
                 if (!s.current(turn)) return;
-                if (!validSource(value)) {
+                if (!validSource(value) || (acknowledged && (value.version < acknowledged.binding_version
+                    || value.stream_version < acknowledged.stream_version))) {
                     s.deny();
                     return;
                 }
@@ -297,6 +317,15 @@ window.createStudentCohort = function (ui) {
                               'The initial cohort was retained with the program assignment.',
                           ),
                 ),
+                window.privateReceiptFinder({
+                    node, task, labels, body: s.root,
+                    read: operation => receipt(operation, () => s.current(turn)),
+                    show: saved => {
+                        if (!s.current(turn)) return;
+                        acknowledged = saved;
+                        return load();
+                    },
+                }),
                 ...(source.status === 'closed'
                     ? [
                           node(
@@ -664,6 +693,9 @@ window.createStudentCohort = function (ui) {
                     });
                     return [
                         h,
+                        node('p', { class: 'text-break' }, labels.receipt_reference + ' · ',
+                            node('code', { class: 'text-body' }, value.operation_id)),
+                        node('p', { class: 'form-text' }, labels.receipt_help),
                         recordSummary([
                             [T('Before'), describe(value.before)],
                             [T('After'), describe(value.after)],
@@ -698,6 +730,10 @@ window.createStudentCohort = function (ui) {
                             : value.stream_version + 1,
                 }),
                 submit: (command) => request(base + 'commit/', 'POST', command),
+                checkReceipt: command => receipt(command.operation_id, s.live),
+                checkLabel: labels.receipt_check,
+                checkingLabel: labels.receipt_reading,
+                checkFailed: labels.receipt_missing,
                 validReceipt: (value, command, binding) =>
                     bound(value) &&
                     value.operation_id === binding.operation &&

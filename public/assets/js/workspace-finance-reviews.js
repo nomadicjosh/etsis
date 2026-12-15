@@ -14,24 +14,37 @@ window.createWorkspaceFinanceReviews = function (ui) {
         actionMenu,
     } = ui;
     let activeBody = null;
+    const identifier = value => typeof value === "string" && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    function denied(scope) {
+        if (scope && window.privateWorkflowActive(scope)) {
+            const notice = node("p", { role: "alert", tabindex: "-1" }, ui.labels.task_denied);
+            scope.removeAttribute("data-private-confirmation-pending");
+            scope.replaceChildren(notice);
+            if (scope === activeBody) ui.invalidate(scope.parentElement, { retiredTitle: ui.labels.account_denied });
+            notice.focus();
+        }
+        return Object.assign(new Error(ui.labels.task_denied), { status: 403 });
+    }
     async function privateRequest(scope, ...args) {
         try {
             return await transport(...args);
         } catch (error) {
-            if (error.status === 403 && scope?.isConnected)
-                scope.replaceChildren(
-                    node(
-                        "p",
-                        { role: "status" },
-                        "This finance review is no longer available with your current access.",
-                    ),
-                );
+            if ([401, 403, 404].includes(error.status)) throw denied(scope);
             throw error;
         }
     }
+    async function reviewPage(id, student, kind, after) {
+        const scope = activeBody;
+        const result = await privateRequest(scope, `/sis/finance-reviews/${id}/${kind}/`, "POST", { after });
+        if (result?.review_id !== id || result.student_id !== student || !Array.isArray(result.items)
+            || kind === "accounts" && result.items.some(item => !identifier(item?.id) || !identifier(item.term_id))) {
+            throw denied(scope);
+        }
+        return result;
+    }
     const request = (...args) => privateRequest(activeBody, ...args);
-    function openPanel(title, label) {
-        const surface = openDrawer(title, label);
+    function openPanel(title, label, student = null) {
+        const surface = openDrawer(title, label, { studentId: student, record: null });
         const body = node(
             "div",
             { class: "finance-review-panel" },
@@ -242,15 +255,22 @@ window.createWorkspaceFinanceReviews = function (ui) {
             form,
             content,
         );
+        const privacy = window.createStudentPrivacyChecks(ui, body, window.privateWorkflowActive);
+        if (privacy) body.insertBefore(privacy.panel, content);
         load = await pages(
             content,
             "finance reviews page",
             accepted,
-            (state) =>
-                request("/sis/finance-reviews/", "POST", {
+            async (state) => {
+                const result = await request("/sis/finance-reviews/", "POST", {
                     ...(state.status ? { status: state.status } : {}),
                     after: state.after,
-                }),
+                });
+                if (!Array.isArray(result?.items) || result.items.some(item =>
+                    !identifier(item?.id) || !identifier(item.student_id))) throw denied(body);
+                privacy?.clear();
+                return result;
+            },
             (rows) =>
                 rows.length
                     ? list(
@@ -263,7 +283,8 @@ window.createWorkspaceFinanceReviews = function (ui) {
                                       ["Status", badge(statusLabel(item.status))],
                                       ["Requested", item.created_at],
                                   ]),
-                                  button("Review finance task", () => record(item.id, reopen)),
+                                  privacy?.button(item.student_id, `${item.given_name} ${item.family_name} · ${item.institutional_id}`),
+                                  button("Review finance task", () => record(item.id, reopen, undefined, item.student_id)),
                               ),
                           ),
                       )
@@ -277,13 +298,16 @@ window.createWorkspaceFinanceReviews = function (ui) {
             },
         );
     }
-    async function record(id, back = () => queue(), historyPage = { after: "", stack: [] }) {
+    async function record(id, back = () => queue(), historyPage = { after: "", stack: [] }, expected = null) {
         const body = openPanel("Financial review", "FINANCE OFFICE");
         const backControl = button("Back to finance queue", back, "btn-link");
         body.prepend(backControl);
         const value = await request(`/sis/finance-reviews/${id}/`);
-        if (!body.isConnected) return;
-        const reopen = () => record(id, back, historyPage);
+        if (!window.privateWorkflowActive(body)) return;
+        const student = value?.student?.id;
+        if (value?.id !== id || !identifier(student) || expected && expected !== student) throw denied(body);
+        if (ui.can("sis:student:read")) ui.setStudentPrivacy(body.parentElement, student);
+        const reopen = () => record(id, back, historyPage, student);
         body.replaceChildren(
             backControl,
             node(
@@ -320,7 +344,7 @@ window.createWorkspaceFinanceReviews = function (ui) {
             ),
         );
         if (value.can_view_accounts)
-            body.append(button("Review student accounts", () => accounts(id, "", [], reopen)));
+            body.append(button("Review student accounts", () => accounts(id, student, "", [], reopen)));
         if (["open", "in_review"].includes(value.status))
             body.append(
                 button(
@@ -364,6 +388,7 @@ window.createWorkspaceFinanceReviews = function (ui) {
         body.append(panel);
         await history(
             id,
+            student,
             panel,
             historyPage,
             (state) => {
@@ -373,7 +398,7 @@ window.createWorkspaceFinanceReviews = function (ui) {
         );
     }
     async function change(id, value, action, back = () => record(id)) {
-        const body = openPanel("Review outcome", "FINANCE REVIEW");
+        const body = openPanel("Review outcome", "FINANCE REVIEW", value.student.id);
         const backControl = button("Back to finance task", back, "btn-link");
         body.prepend(backControl);
         const operation = await request("/sis/ui/operation-id/");
@@ -383,7 +408,7 @@ window.createWorkspaceFinanceReviews = function (ui) {
             submit = node(
                 "button",
                 { type: "submit", class: "btn btn-primary" },
-                "Save finance review change",
+                ui.labels.task_save,
             );
         if (!body.isConnected) return;
         const editor = node(
@@ -421,34 +446,79 @@ window.createWorkspaceFinanceReviews = function (ui) {
                 ? await postingPicker(id, value.student.id, editor)
                 : () => [];
         if (!body.isConnected || !form.isConnected) return;
-        submit.disabled = false;
-        form.addEventListener("submit", (event) => {
-            event.preventDefault();
-            task(async () => {
+        if (!identifier(operation?.id)) throw denied(body);
+        const L = ui.labels;
+        const status = node("p", { role: "status", tabindex: "-1", class: "form-text" });
+        const check = node("button", { type: "button", class: "btn btn-outline-primary", hidden: true }, L.task_check);
+        const path = `/sis/finance-reviews/${id}/change/`;
+        const expected = { claim: "in_review", complete: "completed", reopen: "open", cancel: "cancelled" }[action];
+        const active = () => window.privateWorkflowActive(body) && body.contains(form);
+        let pending = null, busy = false;
+        const protection = window.createPrivateDecisionControls({ node, task, root: body, status });
+        protection.protect(() => !body.hasAttribute("data-private-confirmation-pending"), { navigation: true });
+        function lock(locked) {
+            editor.disabled = backControl.disabled = locked;
+            if (!locked) body.removeAttribute("data-private-confirmation-pending");
+        }
+        function uncertain(message) {
+            body.setAttribute("data-private-confirmation-pending", "");
+            submit.textContent = L.task_retry;
+            check.hidden = false;
+            status.setAttribute("role", "alert");
+            status.textContent = message;
+            status.focus();
+        }
+        async function save(readOnly) {
+            if (!active() || busy || readOnly && !pending) return;
+            if (!pending) {
                 if (!form.reportValidity()) return;
-                const note = formData(form, fields);
                 const postings = selectedPostings();
-                editor.disabled = true;
-                try {
-                    await request(`/sis/finance-reviews/${id}/change/`, "POST", {
-                        ...note,
-                        version: value.version,
-                        action,
-                        operation_id: operation.id,
-                        ...(postings.length ? { postings } : {}),
-                    });
-                    if (!body.isConnected || !form.isConnected) return;
-                    await back();
-                } finally {
-                    editor.disabled = false;
+                pending = {
+                    ...formData(form, fields), version: value.version, action, operation_id: operation.id,
+                    ...(postings.length ? { postings } : {}),
+                };
+                lock(true);
+            }
+            busy = check.disabled = submit.disabled = true;
+            status.setAttribute("role", "status");
+            status.textContent = readOnly ? L.task_checking : L.task_saving;
+            try {
+                const result = await transport(readOnly ? path + "receipt/" : path, "POST", pending);
+                if (!active()) return;
+                if (result?.id !== id || result.operation_id !== operation.id || result.status !== expected) {
+                    return uncertain(L.task_missing);
                 }
-            }, submit);
+            } catch (error) {
+                if (!active()) return;
+                if ([401, 403].includes(error.status) || !readOnly && error.status === 404) throw denied(body);
+                if (readOnly) return uncertain(L.task_missing);
+                if (![400, 409, 410, 422].includes(error.status)) return uncertain(L.task_unknown);
+                pending = null;
+                lock(false);
+                check.hidden = true;
+                submit.textContent = L.task_save;
+                status.textContent = "";
+                throw error;
+            } finally {
+                busy = false;
+                if (active()) check.disabled = submit.disabled = false;
+            }
+            pending = null;
+            lock(false);
+            await back();
+        }
+        submit.disabled = false;
+        form.append(check, status);
+        form.addEventListener("submit", event => {
+            event.preventDefault();
+            void task(() => save(false));
         });
+        check.addEventListener("click", () => void task(() => save(true)));
     }
-    async function accounts(id, after = "", stack = [], back = () => record(id)) {
-        const body = openPanel("Student accounts for this review", "FINANCE OFFICE");
+    async function accounts(id, student, after = "", stack = [], back = () => record(id)) {
+        const body = openPanel("Student accounts for this review", "FINANCE OFFICE", student);
         let accepted = { after, stack: [...stack] };
-        const reopen = () => accounts(id, accepted.after, accepted.stack, back);
+        const reopen = () => accounts(id, student, accepted.after, accepted.stack, back);
         const content = node("div");
         body.replaceChildren(
             button("Back to finance task", back),
@@ -464,7 +534,7 @@ window.createWorkspaceFinanceReviews = function (ui) {
             "billing accounts",
             accepted,
             (state) =>
-                request(`/sis/finance-reviews/${id}/accounts/`, "POST", { after: state.after }),
+                reviewPage(id, student, "accounts", state.after),
             (rows) =>
                 rows.length
                     ? list(
@@ -477,7 +547,9 @@ window.createWorkspaceFinanceReviews = function (ui) {
                                       ["Currency", item.currency],
                                   ]),
                                   button(`Open ${item.term_code} account`, () =>
-                                      ui.account(item.id, reopen, "Back to billing accounts"),
+                                      ui.account(item.id, reopen, "Back to billing accounts", {
+                                          student_id: student, term_id: item.term_id,
+                                      }),
                                   ),
                               ),
                           ),
@@ -572,6 +644,7 @@ window.createWorkspaceFinanceReviews = function (ui) {
                         selected.set(identity, {
                             ...item,
                             account_id: current.id,
+                            term_id: current.term_id,
                             position: current.position,
                         });
                     else selected.delete(identity);
@@ -620,24 +693,23 @@ window.createWorkspaceFinanceReviews = function (ui) {
                 );
             disable();
         }
-        async function statement(account) {
-            const data = await request(`/sis/accounts/${account}/`);
-            if (data.student_id !== student)
-                throw new Error("Choose an account belonging to this student.");
+        async function statement(account, term) {
+            const scope = activeBody;
+            const data = await privateRequest(scope, `/sis/accounts/${account}/`);
+            if (data?.id !== account || data.student_id !== student || data.term_id !== term)
+                throw denied(scope);
             return data;
         }
         async function load(after = "", stack = []) {
             await read(async () => {
-                const page = await request(`/sis/finance-reviews/${id}/accounts/`, "POST", {
-                    after,
-                });
+                const page = await reviewPage(id, student, "accounts", after);
                 if (!panel.isConnected) return;
                 choices.replaceChildren(
                     node("h4", { class: "h6" }, "Choose a billing account"),
                     ...page.items.map((item) =>
                         button(`Show ${item.term_code} · ${item.currency} entries`, () =>
                             read(async () => {
-                                const data = await statement(item.id);
+                                const data = await statement(item.id, item.term_id);
                                 if (!panel.isConnected) return;
                                 current = data;
                                 offset = 0;
@@ -667,8 +739,9 @@ window.createWorkspaceFinanceReviews = function (ui) {
         const refresh = button("Refresh linked entries", () =>
             read(async () => {
                 const snapshots = new Map();
-                for (const account of new Set([...selected.values()].map((p) => p.account_id))) {
-                    snapshots.set(account, await statement(account));
+                for (const entry of selected.values()) {
+                    if (snapshots.has(entry.account_id)) continue;
+                    snapshots.set(entry.account_id, await statement(entry.account_id, entry.term_id));
                     if (!panel.isConnected) return;
                 }
                 if (!panel.isConnected) return;
@@ -680,7 +753,7 @@ window.createWorkspaceFinanceReviews = function (ui) {
                         throw new Error("A linked entry is unavailable. Reload the finance task.");
                     updated.push([
                         identity,
-                        { ...entry, account_id: data.id, position: data.position },
+                        { ...entry, account_id: data.id, term_id: data.term_id, position: data.position },
                     ]);
                 }
                 selected.clear();
@@ -707,14 +780,14 @@ window.createWorkspaceFinanceReviews = function (ui) {
             }));
         };
     }
-    async function history(id, container, initial, remember, back) {
+    async function history(id, student, container, initial, remember, back) {
         container.append(node("h3", { class: "h5" }, "Private finance history"));
         await pages(
             container,
             "finance history page",
             initial,
             (state) =>
-                request(`/sis/finance-reviews/${id}/history/`, "POST", { after: state.after }),
+                reviewPage(id, student, "history", state.after),
             (rows) =>
                 rows.length
                     ? list(
@@ -737,7 +810,9 @@ window.createWorkspaceFinanceReviews = function (ui) {
                                               `${statusLabel(p.type)} · ${money(p.type === "charge_credit" ? -p.minor : p.minor, p.currency)} · ${p.reversed ? "Reversed when linked" : "Posted when linked"} · ${p.operation_id.slice(-8)}`,
                                           ),
                                           button("Open current statement", () =>
-                                              ui.account(p.account_id, back),
+                                              ui.account(p.account_id, back, undefined, {
+                                                  student_id: student, term_id: p.term_id,
+                                              }),
                                           ),
                                       ),
                                   ),

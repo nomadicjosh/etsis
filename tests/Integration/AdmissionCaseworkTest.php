@@ -54,6 +54,8 @@ final class AdmissionCaseworkTest extends TestCase
         self::assertSame($s->access->actor->value, $staff['case']['assigned_to']);
         self::assertSame('Fictional private staff note.', $staff['case']['private_notes']);
         $owner = $f->service->applicant($f->application);
+        self::assertSame($f->application->value, $owner['application_id']);
+        self::assertSame('submitted', $owner['application_status']);
         self::assertCount(1, $owner['items']);
         self::assertSame('Admissions', $owner['office']);
         foreach (['assigned_to', 'private_notes', 'version', 'work_status'] as $key) {
@@ -67,6 +69,20 @@ final class AdmissionCaseworkTest extends TestCase
             json_encode($s->sql->rows('sis_admission_cases'), JSON_THROW_ON_ERROR)
         );
     }
+    public function testAnUnverifiedMatriculationDoesNotBecomeOwnerStatus(): void
+    {
+        $f = new AdmissionCaseworkFixture();
+        $s = $f->campus->sis;
+        $f->service->save($f->application, ['next_step' => 'Contact the admissions office.'], 0, 'me');
+        $s->sql->update('sis_applications', ['status' => 'matriculated'], ['id' => $f->application->value]);
+        $before = \EventStoreFixture::historyDigest($s->sql);
+        $result = $f->service->applicant($f->application);
+        self::assertSame('unverified', $result['application_status']);
+        self::assertNull($result['readiness']);
+        self::assertSame('Contact the admissions office.', $result['next_step']);
+        self::assertSame($before, \EventStoreFixture::historyDigest($s->sql));
+    }
+
     public function testCurrentRetriesAreNoOpsAndOldRetriesCannotOverwriteLaterCasework(): void
     {
         $f = new AdmissionCaseworkFixture();

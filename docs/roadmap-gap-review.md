@@ -6,6 +6,7 @@ The [student-first checklist](development-roadmap.md#student-first-completion-ch
 
 | Closed leaf | Evidence and limit |
 | --- | --- |
+| Application fee and original submission recovery | [Fee activity](service-fees.md) links adjustments to payments and supports staff receipt lookup. [Application confirmation](application-submission-history.md#confirm-a-submitted-form-by-reference) checks a pending review or reopens the original receipt. A closed page cannot recover unsent answers. |
 | Single and schedule confirmations, section replacements, and single/grouped drops | [Connected registration and recovery](student-browser-qualification.md#individual-drop-and-section-change-recovery-completion-bundle), [schedule](student-browser-qualification.md#student-registration-discovery-and-pursuit-recovery-completion-bundle) and [grouped drop](student-browser-qualification.md#grouped-course-drop-confirmation-and-recovery-completion-bundle). Exact original enrollment/status handoffs preserve later withdrawals, replacements and charges. These do not define missing closed-credit policies. |
 | Saved enrollment and waitlist outcomes | [Owner notice journeys](student-browser-qualification.md#course-registration-notice-to-exact-owner-enrollment) and [waitlist details](student-browser-qualification.md#student-waitlist-request-details). Return focus uses exact owned identity, not a replacement row or background scan. This is not expanded waitlist policy. |
 | Coursework and final-grade notice returns | [Coursework](student-browser-qualification.md#my-timetable-to-selected-class-coursework) restores the selected class and available timetable period; [final-grade notices](workspace-notifications.md#private-final-grade-updates) focus the original credit attempt after corrections. Neither changes official records or grades. |
@@ -502,6 +503,16 @@ All **50 connected student journeys** pass in sequential **18/16/16** batches. F
 ## Remaining student bundles
 
 For the follow-along view of open student work, see the [unfinished student workflows checklist](unfinished-student-workflows.md).
+
+**Posted coursework.** [Staff review](academic-credit-history.md#review-saved-coursework-inputs) uses the selected decision’s saved scores. The [student record](academic-credit-history.md#check-your-posted-grade) shows the current grade’s verified percentages and calculation method. Independent approval of a correction removes the superseded calculation from that record.
+
+**Earlier working marks.** [Restricted comparison](academic-credit-history.md#compare-earlier-marks-without-an-enrollment-reference) displays the selected student’s unassigned marks for a section. A connected early-drop and return journey verifies separate original, current and unassigned scores and attendance. Assignment to an enrollment still requires independent evidence.
+
+**Person recovery walkthrough.** The [worked example](emergency-history-recovery.md#worked-example-for-a-missing-student-identity) covers missing rows with a surviving account. Console tests verify maintenance, competing claims, ordinary lookup and repeat safety. The local knowledge-base preview checks search, keyboard access and narrow-screen reading.
+
+**Recorded hold requests.** [Connected checks](student-browser-qualification.md#check-recorded-hold-requests) cover placement, notes, end dates and initial assignments after lost replies. Earlier untyped notes remain readable and cannot prove a specific operational request.
+
+**Office holds.** Connected staff journeys verify [selected student privacy](student-directory-privacy.md#office-hold-worklist) and [original handoff recovery](registration-history.md#recover-an-office-handoff) after another office takes over. Further worklist and export privacy coverage remains open.
 
 **Transfer confirmation regression qualification.** The connected portal smoke check now supplies the required operation reference so it tests authority rather than stops at incomplete input. Either duty alone is refused, a later catalog change does not invalidate an exact authorized retry, and a fresh confirmation with the stale revision cannot create a second award. The same smoke check verifies the exact minimized academic-verification response, including its student/pursuit binding. This is regression coverage, not a change to production grants or a substitute for independent privacy acceptance.
 
@@ -1074,7 +1085,13 @@ Certification decisions remain in the protected journal. A minimal, rebuildable 
 
 The [operator procedure](academic-credit-history.md#restore-the-institutional-grade-comparison-policy-checkpoint) restores the version counter from the verified institutional publication stream and original operation receipts. It preserves the latest accepted publication, section overrides and recorded grades. It does not cover damaged section calculation settings or any other grading projection.
 
+## Individual final grades
+
+[Submission receipts](academic-credit-history.md#verify-a-final-grade-submission) cover staff postings, direct corrections and requests for the selected enrollment. External imports, class certification and independent decisions have separate evidence. The original grade remains verifiable after a later correction.
+
 ## Published grading scale recovery
+
+[Approval receipt recovery](grading-scale-setup.md#verify-a-saved-grading-approval) verifies the original decision against protected history without changing the current publication. Program reviews check both the selected program decision and the global publication.
 
 The [operator procedure](academic-credit-history.md#restore-published-grading-scales-and-grade-definitions) repairs the selected scale checkpoint and current and historical grade definitions from verified publication evidence. It preserves original grade IDs, recorded program inheritance and posted student grades. Legacy unversioned definitions, conflicting routes and unrelated teaching projections remain outside this repair.
 
@@ -1239,3 +1256,11 @@ The [requirements publication recovery command](degree-audit-builder.md#restore-
 The [program publication recovery command](program-publication.md#restore-retained-program-releases-and-cohort-views) restores retained release rows, each year’s current release, and published campus, ownership, and specialization snapshots. It verifies the original receipts and retains student catalog bindings. Conflicting cohort revisions and ambiguous or unverified records require isolated reconciliation.
 
 The [transfer correction receipt recovery mode](transfer-credit-history.md#restore-external-transfer-correction-receipts) restores retained external amendment, void, and reinstatement receipts from protected transfer history. Corrections recorded before receipt capture still need the original receipt row or a matched backup.
+
+## Registration and withdrawal policy confirmation
+
+The [publication receipt workflow](registration-history.md#find-a-saved-registration-or-drop-policy) covers term registration windows and limits, term withdrawal periods, section overrides and returns to inheritance. The original actor can check the saved decision after a newer revision. New drop approvals retain whether the reviewed change required finance authority, including removal of inherited credits. Earlier publications remain unchanged. Publication recovery leaves student decisions and policy projections intact.
+
+## Term billing follow-up
+
+Staff can check an interrupted invoice issue or repricing from the selected term bill. Directory restrictions follow staff between the bill, issued invoice, account, credit decision and payment plan review. Connected browser coverage includes loss of independent ledger authority after issuance.

@@ -18,6 +18,9 @@ return [
     'review' => trans_html('Review selected drops'),
     'reviewing' => trans_html('Reviewing the selected course drops…'),
     'review_failed' => trans_html('The drop review could not be read. Your selection is retained; review it again.'),
+    'replaced' => trans_html(
+        'A selected registration changed. We cleared that choice. Review the current course before selecting it again.'
+    ),
     'changed' => trans_html('Your selection changed. Review the selected courses again.'),
     'fresh' => trans_html(
         'Current drop details are required. Refresh the courses, compare your choices and review again.'

@@ -157,6 +157,9 @@ final class StudentCohortHistoryTest extends TestCase
             );
         });
         $f->clock->time = $f->clock->time->modify("+1 day");
+        $operation = new EntityId($review['operation_id']);
+        self::assertSame($result, $service->receipt($student->id, $p->id, $operation));
+        self::assertNull($service->receipt($student->id, $p->id, EntityId::generate()));
         $after = $this->snapshot($t);
         $closed = new SqlStudentRecordRepository($f->sql)->assignment($p->id);
         self::assertSame($result, $this->commit($t, $closed, $b, $review));

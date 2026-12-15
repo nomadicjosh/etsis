@@ -16,6 +16,17 @@ final readonly class SisStudentProgramAssignmentController
     public function __construct(private StudentProgramAssignmentService $service)
     {
     }
+
+    public function receipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $operation = FormInput::from($request)->id('operation_id');
+        return new JsonResponse(
+            ['receipt' => $this->service->receipt(new EntityId($id), $operation)],
+            200,
+            ['Cache-Control' => 'private, no-store'],
+        );
+    }
+
     public function review(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);

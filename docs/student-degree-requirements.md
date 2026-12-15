@@ -41,6 +41,24 @@ The server uses the existing shared review-proof policy for new confirmations, b
 
 This increment completes the assignment chooser and confirmation recovery selection. Selected-requirement and assignment-history recovery is qualified below; connected academic readers and wider institutional/native/manual acceptance retain their own remaining work.
 
+## Find a degree assignment receipt
+
+Keep the **Degree assignment reference** from the review privately. If the confirmation reply
+is lost, select **Check saved assignment**. This verifies the accepted decision without
+submitting another assignment. An unavailable match leaves the original proof available
+for retry. After closing the tab, reopen the student's **Degree requirements**, expand
+**Find an assignment receipt** and enter the reference.
+
+The original reviewer needs current student-read and degree-assignment permissions. Compare
+the original publication and pursuit start with **Current degree requirement assignment**.
+An intervening replacement may change either value. If the current selection cannot load,
+retry that read without discarding the original receipt. A receipt never reassigns a
+publication or changes registered courses, academic work or charges.
+
+The lookup uses a private POST with CSRF protection. It checks the pursuit's history,
+current projection, original operation and retained publication. The response excludes the
+review proof, staff reason, actor and previous decision reference.
+
 ## Recover selected requirements and assignment history
 
 Completed December 7, 2026 for the selected [degree-read/history bundle](student-browser-qualification.md#selected-degree-requirements-and-assignment-history-recovery-completion-bundle). **Retry selected requirements** repeats an unavailable initial or returned selection read locally. **Back to student** remains available. **Refresh selected requirements** deliberately reads current source and removes the earlier tree while loading; an unavailable or inconsistent read displays no earlier or partial requirement facts. An explicit empty selection stays empty. Closed pursuits, owners, authorized advisors and reduced assignment duties retain their existing private read boundaries.

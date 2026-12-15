@@ -61,6 +61,40 @@ final class PersonManagementTest extends TestCase
         );
     }
 
+    public function testProfileReceiptVerifiesNamesReasonAndDirectoryDecisionAfterAnotherSave(): void
+    {
+        $fixture = new PersonManagementFixture();
+        $id = $fixture->person()->id;
+        $editor = $fixture->profiles;
+        $view = $editor->view($id);
+        $submission = [
+            'revision' => $view['revision'],
+            'given_name' => 'Jamie',
+            'family_name' => 'Example',
+            'directory_restricted' => false,
+            'reason' => 'Fictional name correction.',
+        ];
+        $editor->save($id, 'Jamie', 'Example', false, $view['revision'], $submission['reason']);
+        $next = $editor->view($id);
+        $version = $next['version'];
+        self::assertSame(max(1, $view['version']) + 1, $version);
+        $editor->save($id, 'Jamie', 'Example', true, $next['revision'], 'Fictional directory decision.');
+        $receipt = $editor->receipt($id, $version, $submission);
+        self::assertSame(['person_id', 'area', 'version', 'recorded_at'], array_keys($receipt));
+        self::assertSame($receipt, $editor->receipt($id, $version));
+        self::assertNull($editor->receipt($id, $version - 1));
+        self::assertNull($editor->receipt($id, $version + 1, $submission));
+        self::assertSame($version + 1, $editor->receipt($id, $version + 1)['version']);
+        $changes = ['given_name' => 'Sam', 'reason' => 'Other reason', 'directory_restricted' => true];
+        foreach ($changes as $key => $value) {
+            self::assertNull($editor->receipt($id, $version, [$key => $value] + $submission));
+        }
+        self::assertTrue($editor->view($id)['person']->directoryRestricted);
+        $fixture->sis->access->staff = false;
+        $this->expectException(AccessDeniedException::class);
+        $editor->receipt($id, $version);
+    }
+
     public function testStaffCanEditALinkedProfileButOwnershipAloneCannotEditLegalNames(): void
     {
         $fixture = new PersonManagementFixture();

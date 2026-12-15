@@ -5,7 +5,7 @@ const { recordAction } = require('./support/workspace-actions.cjs');
 const body = page => page.locator('#drawer-body');
 const button = (page, name) => body(page).getByRole('button', { name, exact: true });
 const reason = 'Fictional private fee decision evidence.';
-const actions = { payment: 'Record received payment', waive: 'Review fee waiver', refund: 'Record completed refund' };
+const actions = { payment: 'Record received payment', waive: 'Review fee waiver', void_waiver: 'Correct a mistaken waiver', refund: 'Record completed refund' };
 async function open(page, state, stage = 'detail') {
     await page.goto('/admin/workspace/people/');
     await page.getByLabel('Search this workspace', { exact: true }).fill('Fictional');
@@ -14,16 +14,22 @@ async function open(page, state, stage = 'detail') {
     await recordAction(page, 'Application and transcript fees');
     if (stage === 'page') return;
     await button(page, 'View fee').click();
-    if (!state.faults.current && !state.gates.current && !state.faults.history) await expect(button(page, 'Review fee waiver').or(button(page, 'Record completed refund'))).toBeVisible();
+    if (!state.faults.current && !state.gates.current && !state.faults.history) await expect(button(page, 'Review fee waiver').or(button(page, 'Record completed refund')).or(button(page, 'Correct a mistaken waiver')).first()).toBeVisible();
 }
 async function setup(page, action) {
     const s = await fixture(page, 'transcript');
+    if (action === 'void_waiver') {
+        s.cleared = true;
+        s.waived = true;
+        s.waiverId = id(8);
+        s.version = 2;
+    }
     if (action === 'refund') {
         s.cleared = true; s.netMinor = 2500;
         s.payments = [{ payment_id: id(7), minor: 2500, currency: 'USD', method: 'cash', reference: 'Fictional original receipt.' }];
     }
     await open(page, s); await button(page, actions[action]).click();
-    if (action !== 'waive') {
+    if (['payment', 'refund'].includes(action)) {
         await body(page).getByLabel('Amount', { exact: false }).fill('10');
         if (action === 'payment') await body(page).getByLabel('Payment method', { exact: false }).selectOption('check');
         else await body(page).locator('select[name="payment_id"]').selectOption(id(7));
@@ -39,12 +45,13 @@ for (const action of Object.keys(actions)) {
         const s = await setup(page, action); await review(page);
         s.faults[accepted ? 'current' : 'confirm'] = accepted ? 409 : 503;
         await button(page, 'Confirm decision').click();
-        await expect(button(page, 'Retry original request')).toBeEnabled();
+        const retry = button(page, accepted ? 'Reload current fee' : 'Retry original request');
+        await expect(retry).toBeEnabled();
         await expect(button(page, 'Back to fee')).toBeDisabled();
         await page.keyboard.press('Escape'); await expect(page.locator('#record-drawer')).toBeVisible();
         await page.locator('#record-drawer .btn-close').click(); await expect(page.locator('#record-drawer')).toBeVisible();
         await page.locator('[data-workspace="students"]').first().dispatchEvent('click');
-        await expect(button(page, 'Retry original request')).toBeVisible();
+        await expect(retry).toBeVisible();
         expect(new URL(page.url()).pathname).toBe('/admin/workspace/people/');
         await page.setViewportSize({ width: 320, height: 1000 });
         const normal = await page.locator('html').evaluate(e => parseFloat(getComputedStyle(e).fontSize));
@@ -53,15 +60,55 @@ for (const action of Object.keys(actions)) {
         expect((await new AxeBuilder({ page }).include('#record-drawer').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
         expect(await body(page).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
         if (action === 'refund' && accepted) {
-            await button(page, 'Retry original request').scrollIntoViewIfNeeded();
+            await retry.scrollIntoViewIfNeeded();
             await page.screenshot({ path: '/tmp/etsis-service-fee-recovery.png', fullPage: true });
         }
         s.faults = {};
-        await button(page, 'Retry original request').focus(); await page.keyboard.press('Enter');
-        await expect(button(page, 'Retry original request')).toHaveCount(0);
+        await retry.focus(); await page.keyboard.press('Enter');
+        await expect(retry).toHaveCount(0);
         const commits = s.calls.filter(c => c.path.endsWith('/confirm/'));
-        expect(commits).toHaveLength(2); expect(commits[1].data).toEqual(commits[0].data);
-        expect(s.receipts.size).toBe(1); expect(s.version).toBe(2); expect(s.errors).toEqual([]);
+        expect(commits).toHaveLength(accepted ? 1 : 2);
+        if (!accepted) expect(commits[1].data).toEqual(commits[0].data);
+        expect(s.receipts.size).toBe(1); expect(s.version).toBe(action === 'void_waiver' ? 3 : 2); expect(s.errors).toEqual([]);
+    });
+    test(`${action} checks the exact saved decision and reloads without another confirmation`, async ({ page }) => {
+        const s = await setup(page, action);
+        await review(page);
+        s.faults.confirm = 503;
+        await button(page, 'Confirm decision').click();
+        const check = button(page, 'Check recorded fee decision');
+        await check.press('Enter');
+        await expect(body(page)).toContainText('Could not verify this decision');
+        const [commit] = s.calls.filter(c => c.path.endsWith('/confirm/'));
+        expect(commit.data).not.toHaveProperty('summary');
+        s.receipts.add(commit.data.operation_id);
+        s.wrongReceipt = true;
+        await check.press('Enter');
+        await expect(body(page)).toContainText('Could not verify this decision');
+        await expect(button(page, 'Back to fee')).toBeDisabled();
+        s.wrongReceipt = false;
+        await check.press('Enter');
+        const reload = button(page, 'Reload current fee');
+        await expect(reload).toBeEnabled();
+        await expect(check).toBeHidden();
+        s.version++;
+        await reload.press('Enter');
+        await expect(reload).toHaveCount(0);
+        expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
+        expect(s.calls.filter(c => c.path.endsWith('/receipt/')).map(c => c.data))
+            .toEqual([commit.data, commit.data, commit.data]);
+    });
+    test(`${action} clears the pending review when receipt access ends`, async ({ page }) => {
+        const s = await setup(page, action);
+        await review(page);
+        s.faults = { confirm: 503, receipt: 403 };
+        await button(page, 'Confirm decision').click();
+        await button(page, 'Check recorded fee decision').click();
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(body(page)).not.toContainText(reason);
+        await expect(button(page, 'Retry original request')).toHaveCount(0);
+        await page.keyboard.press('Escape');
+        await expect(page.locator('#record-drawer')).toBeHidden();
     });
     test(`${action} requires a fresh review after definite refusal and preserves the draft through failed refresh`, async ({ page }) => {
         const s = await setup(page, action); await review(page); s.faults.confirm = 409;
@@ -70,7 +117,7 @@ for (const action of Object.keys(actions)) {
         await expect(body(page)).toContainText(reason); await expect(button(page, 'Confirm decision')).toBeDisabled();
         delete s.faults.current; await button(page, 'Back to fee').click();
         await expect(body(page).getByLabel('Reason', { exact: false })).toHaveValue(reason);
-        if (action !== 'waive') {
+        if (['payment', 'refund'].includes(action)) {
             await expect(body(page).getByLabel('Amount', { exact: false })).toHaveValue('10.00');
             await expect(body(page).getByLabel(action === 'payment' ? 'Receipt reference' : 'Completed refund reference', { exact: false })).toHaveValue('Fictional retained reference.');
             if (action === 'payment') await expect(body(page).getByLabel('Payment method', { exact: false })).toHaveValue('check');
@@ -120,3 +167,268 @@ test('denied initial fee page and private history clear the remaining financial 
     await expect(body(page)).not.toContainText('Fictional <b>program</b>');
     await expect(button(page, 'Review fee waiver')).toHaveCount(0); expect(s.errors).toEqual([]);
 });
+
+test('only receipts with remaining money can be selected and a stale refund cannot change sources', async ({ page }) => {
+    const s = await fixture(page, 'transcript');
+    s.payments = [7, 8, 9, 10].map(n => ({ payment_id: id(n), minor: 1000, currency: 'USD', method: 'cash' }));
+    s.refunds = [{ payment_id: id(7), minor: 1000 }, { payment_id: id(9), minor: 200 }, { payment_id: id(9), minor: 300 }];
+    s.bankReturns = [{ payment_id: id(8), minor: 1000 }];
+    await open(page, s);
+    await button(page, actions.refund).click();
+    const select = body(page).locator('select[name="payment_id"]');
+    expect(await select.evaluate(e => Array.from(e.options, o => o.value).filter(Boolean))).toEqual([id(9), id(10)]);
+    const amount = body(page).locator('[name="minor"]');
+    await select.selectOption(id(10));
+    await expect(amount).toHaveAttribute('max', '10.00');
+    await select.selectOption(id(9));
+    await expect(amount).toHaveAttribute('max', '5.00');
+    await amount.fill('5');
+    await body(page).getByLabel('Completed refund reference', { exact: false }).fill('Fictional external refund');
+    await body(page).getByLabel('Reason', { exact: false }).fill(reason);
+    await review(page);
+    s.refunds.push({ payment_id: id(9), minor: 500 });
+    s.version++;
+    s.faults.confirm = 409;
+    await button(page, 'Confirm decision').click();
+    await button(page, 'Back to fee').click();
+    await expect(body(page).getByRole('alert')).toContainText('original receipt is no longer available');
+    await expect(select).toHaveCount(0);
+    await expect(button(page, 'Review decision')).toHaveCount(0);
+    await button(page, 'Back to fee').press('Enter');
+    await button(page, actions.refund).click();
+    expect(await select.evaluate(e => Array.from(e.options, o => o.value).filter(Boolean))).toEqual([id(10)]);
+    await expect(amount).toHaveValue('');
+});
+
+test('staff retry the selected fee list and earlier history without repeating a financial operation', async ({ page }) => {
+    const s = await fixture(page);
+    s.faults.page = 503;
+    await open(page, s, 'page');
+    const retry = button(page, 'Retry fee read');
+    await expect(retry).toBeVisible();
+    s.faults = {};
+    s.historyPages = true;
+    await retry.press('Enter');
+    await button(page, 'View fee').click();
+    const list = body(page).locator('[data-fee-history]');
+    await expect(list.locator('p.border-top')).toHaveCount(20);
+    s.faults.history = 503;
+    await button(page, 'Earlier decisions').press('Enter');
+    await expect(retry).toBeVisible();
+    await expect(list.locator('p.border-top')).toHaveCount(20);
+    s.faults = {};
+    await retry.press('Enter');
+    await expect(list.locator('p.border-top')).toHaveCount(21);
+    await expect(list).toContainText('Fictional assessment.');
+    expect(s.calls.filter(c => c.path.endsWith('/history/')).map(c => c.data.before)).toEqual([201, 2, 2]);
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(0);
+    expect(s.errors).toEqual([]);
+});
+
+for (const mismatch of ['wrongPerson', 'wrongHistory']) {
+    test(`staff clear the fee drawer on ${mismatch}`, async ({ page }) => {
+        const s = await fixture(page);
+        s[mismatch] = true;
+        await open(page, s, 'page');
+        if (mismatch === 'wrongHistory') await button(page, 'View fee').click();
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(body(page)).not.toContainText('Fictional assessment.');
+        await expect(body(page)).not.toContainText('Quoted fee');
+        await expect(page.locator('#record-drawer')).not.toContainText('Fictional Applicant');
+        await expect(button(page, 'Record received payment')).toHaveCount(0);
+    });
+}
+
+test('staff retry just the selected fee and its history after a recorded waiver', async ({ page }) => {
+    const s = await fixture(page);
+    s.faults.current = 503;
+    await open(page, s);
+    const retry = button(page, 'Retry fee read');
+    await expect(retry).toBeVisible();
+    s.faults = {};
+    await retry.press('Enter');
+    await expect(body(page)).toContainText('Fictional assessment.');
+    await button(page, actions.waive).click();
+    await body(page).getByLabel('Reason', { exact: false }).fill(reason);
+    await review(page);
+    s.faults.history = 503;
+    await button(page, 'Confirm decision').click();
+    await expect(retry).toBeVisible();
+    await expect(body(page)).toContainText('Quoted fee');
+    await expect(button(page, 'Retry original request')).toHaveCount(0);
+    s.faults = {};
+    await retry.press('Enter');
+    await expect(body(page)).toContainText('Fictional assessment.');
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
+    expect(s.calls.filter(c => c.path.endsWith('/history/'))).toHaveLength(3);
+    expect(s.calls.filter(c => c.path.endsWith('/service-fees/page/'))).toHaveLength(1);
+});
+
+test('a replacement waiver cannot inherit a rejected correction draft', async ({ page }) => {
+    const s = await setup(page, 'void_waiver');
+    await review(page);
+    s.faults.confirm = 409;
+    await button(page, 'Confirm decision').click();
+    await expect(button(page, 'Confirm decision')).toBeDisabled();
+    s.waiverId = id(51);
+    s.version += 2;
+    await button(page, 'Back to fee').click();
+    await expect(body(page).getByRole('alert')).toContainText('The waiver has changed.');
+    await expect(body(page).getByLabel('Reason', { exact: false })).toHaveCount(0);
+    await expect(button(page, 'Review decision')).toHaveCount(0);
+    expect(s.receipts.size).toBe(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('staff application fee keeps student privacy separate from its program and term', async ({ page }) => {
+    const { student, person } = require('./support/service-fee-fixture.cjs');
+    const state = await fixture(page);
+    state.linkedStudent = student;
+    const reads = [];
+    await page.route('**/sis/students/*/directory-privacy/?**', route => {
+        const url = new URL(route.request().url());
+        reads.push([url.pathname.split('/')[3], url.searchParams.get('person_id')]);
+        return route.fulfill({ json: { student_id: student, person_id: person, name: 'Fictional Applicant',
+            institutional_id: 'S-FICTIONAL', directory_sharing_restricted: false, status: 'restricted',
+            as_of: '2026-11-20', timezone: 'UTC' } });
+    });
+    await open(page, state, 'page');
+    const check = body(page).getByRole('button', { name: /^Check directory privacy for / });
+    await check.press('Enter');
+    const restricted = () => expect(body(page).getByRole('region', { name: 'Student directory privacy' }))
+        .toContainText('FERPA directory restriction recorded');
+    await restricted();
+    await button(page, 'Close privacy notice').press('Enter');
+    await expect(check).toBeFocused();
+    await button(page, 'View fee').click();
+    await restricted();
+    await button(page, 'Payment activity').click();
+    await expect(body(page)).toContainText('Capture reserved');
+    await restricted();
+    await button(page, 'Back to record').click();
+    await restricted();
+    await button(page, actions.waive).click();
+    await restricted();
+    await body(page).getByLabel('Reason', { exact: false }).fill(reason);
+    await button(page, 'Review decision').click();
+    await expect(button(page, 'Confirm decision')).toBeVisible();
+    await restricted();
+    expect(reads).toEqual(Array(6).fill([student, person]));
+    expect(state.errors).toEqual([]);
+});
+
+for (const mismatch of ['person', 'term', 'program']) {
+    test('staff application fee blocks a different ' + mismatch + ' before opening a decision', async ({ page }) => {
+        const { program, term } = require('./support/service-fee-fixture.cjs');
+        const state = await fixture(page);
+        await open(page, state, 'page');
+        state.detailOverride = mismatch === 'person' ? { person_id: id(99) }
+            : { target: { program_id: mismatch === 'program' ? id(98) : program, term_id: mismatch === 'term' ? id(97) : term } };
+        await button(page, 'View fee').click();
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(button(page, actions.payment)).toHaveCount(0);
+        expect(state.errors).toEqual([]);
+    });
+}
+
+for (const mismatch of ['person_id', 'linked_student_id']) {
+    test('application payment activity rejects a changed ' + mismatch, async ({ page }) => {
+        const state = await fixture(page);
+        state.linkedStudent = id(4);
+        state.activityOverride = { [mismatch]: id(84) };
+        await open(page, state);
+        await button(page, 'Payment activity').click();
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(body(page)).not.toContainText('Capture reserved');
+        await expect(button(page, 'Back to record')).toHaveCount(0);
+        expect(state.errors).toEqual([]);
+    });
+}
+
+test('staff find an older fee assessment by reference and retry just the lookup', async ({ page }) => {
+    const s = await fixture(page);
+    s.feePages = true;
+    await page.setViewportSize({ width: 360, height: 780 });
+    await open(page, s, 'page');
+    const field = body(page).getByLabel('Fee assessment reference', { exact: true });
+    await expect(button(page, 'View fee')).toHaveCount(10);
+    await field.fill(id(99));
+    await field.press('Enter');
+    await expect(body(page)).toContainText('No matching fee was found for this person.');
+    await button(page, 'Back to fees').press('Enter');
+    await expect(field).toBeFocused();
+    s.faults.page = 503;
+    await field.fill(feeId);
+    await field.press('Enter');
+    await expect(button(page, 'Retry fee read')).toBeVisible();
+    s.faults = {};
+    await button(page, 'Retry fee read').press('Enter');
+    await button(page, 'View fee').press('Enter');
+    await expect(body(page)).toContainText('Fictional assessment.');
+    await button(page, 'Back to fees').press('Enter');
+    await expect(button(page, 'View fee')).toHaveCount(1);
+    expect(s.calls.filter(c => c.path.endsWith('/page/') && c.data.fee_id).map(c => c.data))
+        .toEqual([id(99), feeId, feeId, feeId].map(fee_id => ({ fee_id })));
+    expect(s.calls.filter(c => c.path.endsWith('/confirm/'))).toEqual([]);
+    expect(s.errors).toEqual([]);
+});
+
+test('staff clear a mismatched assessment lookup before exposing its actions', async ({ page }) => {
+    const s = await fixture(page);
+    await open(page, s, 'page');
+    s.lookupOverride = { fee_id: id(66) };
+    const field = body(page).getByLabel('Fee assessment reference', { exact: true });
+    await field.fill(feeId);
+    await field.press('Enter');
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText(feeId);
+    await expect(button(page, 'View fee')).toHaveCount(0);
+});
+
+for (const mode of ['original', 'different person', 'different decision', 'edited field', 'denied']) {
+    test('staff decision reference without the assessment number handles ' + mode, async ({ page }) => {
+        const { person } = require('./support/service-fee-fixture.cjs');
+        const state = await fixture(page);
+        state.feePages = true;
+        await page.setViewportSize({ width: 320, height: 760 });
+        await open(page, state, 'page');
+        const field = body(page).getByLabel('Fee decision reference', { exact: true });
+        const heading = body(page).getByRole('heading', { name: 'Recorded fee decision', exact: true });
+        const lookup = '/sis/people/' + person + '/service-fees/find-receipt/';
+        const operation = id(77);
+        let release;
+        const waiting = new Promise(resolve => { release = resolve; });
+        await page.route('**' + lookup, async route => {
+            if (mode === 'edited field') await waiting;
+            if (mode === 'denied') return route.fulfill({ status: 403, json: {} });
+            return route.fulfill({ json: { fee_id: feeId, operation_id: mode === 'different decision' ? id(66) : operation,
+                person_id: mode === 'different person' ? id(65) : person, action: 'refund', version: 4,
+                minor: 500, currency: 'USD', net_minor: 0, payment_id: id(45), recorded_at: '2026-10-02T04:00:00Z' } });
+        });
+        await field.fill(operation);
+        const pending = page.waitForRequest('**' + lookup);
+        await field.press('Enter');
+        const req = await pending;
+        expect(JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json'))).toEqual({ operation_id: operation });
+        if (mode === 'edited field') {
+            await field.fill(id(87));
+            release();
+            await expect(button(page, 'Find recorded fee decision')).toBeEnabled();
+            await expect(heading).toHaveCount(0);
+        } else if (mode === 'original') {
+            await expect(heading).toBeFocused();
+            await expect(body(page)).toContainText('Refund recorded · $5.00');
+            await expect(body(page)).toContainText('Original payment ' + id(45));
+            expect((await new AxeBuilder({ page }).include('#record-drawer')
+                .withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations.map(v => v.id)).toEqual([]);
+            await button(page, 'Open original fee assessment').press('Enter');
+            await expect(button(page, 'View fee')).toHaveCount(1);
+            await expect(body(page)).toContainText(feeId);
+        } else {
+            await expect(body(page)).toContainText('Private workflow details have been cleared');
+            await expect(field).toHaveCount(0);
+            await expect(button(page, 'View fee')).toHaveCount(0);
+        }
+        expect(state.errors).toEqual([]);
+    });
+}

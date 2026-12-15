@@ -18,6 +18,7 @@ use Domain\Registration\Enrollment;
 use Domain\Registration\Repository\RegistrationRepository;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
@@ -192,9 +193,9 @@ final readonly class GradebookService
     }
 
     /** @return array<string, mixed> */
-    public function summary(EntityId $student, EntityId $section): array
+    public function summary(EntityId $student, EntityId $section, ?EntityId $expectedEnrollment = null): array
     {
-        return $this->scoreOverview($student, $section)["summary"];
+        return $this->scoreOverview($student, $section, $expectedEnrollment)["summary"];
     }
 
     public function addAssignment(Assignment $assignment): void
@@ -399,7 +400,7 @@ final readonly class GradebookService
                     "The assignment changed. Refresh the worksheet before saving.",
                 );
             }
-            $current = $this->repository->scoreRecord($assignmentId, $student);
+            $current = $this->repository->scoreRecord($assignmentId, $student, $enrollment->id);
             $score = new AssignmentScore(
                 $assignmentId,
                 $student,
@@ -408,7 +409,7 @@ final readonly class GradebookService
                 $assignment->bonusHundredths,
                 $excused ?? ($current["excused"] ?? false),
             );
-            $this->repository->score($score, $expectedVersion);
+            $this->repository->score($score, $enrollment->id, $expectedVersion);
             $action =
                 $score->excused === ($current["excused"] ?? false)
                     ? "assignment.graded"
@@ -421,9 +422,13 @@ final readonly class GradebookService
     }
 
     /** @return array<string,mixed> */
-    public function gradeChoices(EntityId $student, EntityId $section, ?EntityId $assignment = null): array
-    {
-        $enrollment = $this->gradeEnrollment($student, $section);
+    public function gradeChoices(
+        EntityId $student,
+        EntityId $section,
+        ?EntityId $assignment = null,
+        ?EntityId $expectedEnrollment = null,
+    ): array {
+        $enrollment = $this->gradeEnrollment($student, $section, $expectedEnrollment);
         return $this->credits->choices($student, $section, $enrollment->id, $assignment);
     }
     /** @return array<string,mixed> */
@@ -442,12 +447,7 @@ final readonly class GradebookService
         bool $reconcileQuantities = false,
         ?int $attemptedMilli = null,
     ): array {
-        $enrollment = $this->gradeEnrollment($student, $section);
-        if ($expectedEnrollment !== null && $expectedEnrollment->value !== $enrollment->id->value) {
-            throw new ConcurrentModificationException(
-                "The registration changed. Reload the grading record.",
-            );
-        }
+        $enrollment = $this->gradeEnrollment($student, $section, $expectedEnrollment);
         return $this->credits->review(
             $student,
             $section,
@@ -472,6 +472,17 @@ final readonly class GradebookService
     ): array {
         return $this->credits->commit($student, $section, $token);
     }
+
+    /** @return array<string,mixed> */
+    public function finalGradeReceipt(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $operation,
+    ): array {
+        return $this->credits->finalGradeReceipt($student, $section, $enrollment, $operation);
+    }
+
     /** Internal command convenience; browser writes use explicit reviewed tokens. */
     public function finalGrade(
         EntityId $student,
@@ -494,24 +505,142 @@ final readonly class GradebookService
         $this->commitFinalGrade($student, $section, $review["review_token"]);
     }
     /** @return array<string,mixed> */
-    public function gradeHistory(EntityId $student, EntityId $section, ?string $cursor = null): array
-    {
+    public function gradeHistory(
+        EntityId $student,
+        EntityId $section,
+        EntityId $expectedEnrollment,
+        ?string $cursor = null,
+    ): array {
         $actor = $this->access->authenticatedUserId();
-        $person = $this->admissions->person($this->admissions->student($student)->personId);
-        if ($person->ownerUserId?->value !== $actor->value) {
-            try {
-                $this->faculty($section);
-            } catch (\Domain\Shared\Exception\AccessDeniedException) {
-                $this->access->requirePermission("sis:student:read");
-            }
-        }
+        $canReview = $this->historyAccess($student, $section, $actor);
         $enrollment =
         $this->registration->enrollment($student, $section) ??
         throw new \Domain\Shared\Exception\RecordNotFoundException("Current enrollment not found.");
-        return $this->credits->history($student, $section, $enrollment->id, $cursor);
+        if ($expectedEnrollment->value !== $enrollment->id->value) {
+            throw new ConcurrentModificationException("The registration changed. Reload the grading record.");
+        }
+        $history = $this->credits->history($student, $section, $enrollment->id, $cursor);
+        $stillAuthorized = $this->historyAccess($student, $section, $actor);
+        if ($expectedEnrollment->value !== $this->registration->enrollment($student, $section)?->id->value) {
+            throw new ConcurrentModificationException('The registration changed. Reload the grading record.');
+        }
+
+        return $history + [
+            'student_id' => $student->value,
+            'section_id' => $section->value,
+            'enrollment_id' => $expectedEnrollment->value,
+            'can_review_scores' => $canReview && $stillAuthorized,
+        ];
     }
-    private function gradeEnrollment(EntityId $student, EntityId $section): Enrollment
+
+    private function historyAccess(EntityId $student, EntityId $section, EntityId $actor): bool
     {
+        if ($this->access->authenticatedUserId()->value !== $actor->value) {
+            throw new AccessDeniedException('The grade history reader changed.');
+        }
+        $person = $this->admissions->person($this->admissions->student($student)->personId);
+        try {
+            $faculty = $this->faculty($section);
+        } catch (AccessDeniedException) {
+            if (
+                $person->ownerUserId?->value !== $actor->value
+                && $this->access->requirePermission('sis:student:read')->value !== $actor->value
+            ) {
+                throw new AccessDeniedException('The grade history reader changed.');
+            }
+            return false;
+        }
+        if ($faculty->value !== $actor->value) {
+            throw new AccessDeniedException('The grade history reader changed.');
+        }
+        return true;
+    }
+
+    /** @return array<string,mixed> */
+    public function acceptedScores(
+        EntityId $student,
+        EntityId $section,
+        EntityId $enrollment,
+        EntityId $credit,
+        int $decision,
+        ?int $page = null,
+        ?EntityId $assignmentId = null,
+    ): array {
+        $actor = $this->faculty($section);
+        if ($assignmentId !== null && $page !== null) {
+            throw new \InvalidArgumentException('Choose a saved score page or an assignment reference.');
+        }
+        if ($assignmentId === null) {
+            $page ??= 1;
+        }
+        return $this->transactions->run(function () use (
+            $student,
+            $section,
+            $enrollment,
+            $credit,
+            $decision,
+            $page,
+            $assignmentId,
+            $actor,
+        ): array {
+            $this->registration->lockStudent($student);
+            $this->registration->lockSection($section);
+            $check = function () use ($student, $section, $enrollment, $actor): void {
+                if ($this->faculty($section)->value !== $actor->value) {
+                    throw new AccessDeniedException('The grading authority changed.');
+                }
+                if ($this->registration->enrollment($student, $section)?->id->value !== $enrollment->value) {
+                    throw new ConcurrentModificationException('The registration changed. Reload the grading record.');
+                }
+            };
+            $check();
+            $evidence = $this->credits->acceptedCoursework($student, $section, $enrollment, $credit, $decision);
+            $scores = $evidence->facts['scores'];
+            $total = count($scores);
+            if ($assignmentId !== null) {
+                $selected = array_filter($scores, static fn(array $row): bool => $row[0] === $assignmentId->value);
+                if (count($selected) > 1) {
+                    throw new \Domain\Shared\EventSourcing\CorruptHistoryException();
+                }
+            } else {
+                if ($page < 1 || $page > (int) ceil($total / 25)) {
+                    throw new RecordNotFoundException();
+                }
+                $selected = array_slice($scores, ($page - 1) * 25, 25);
+            }
+            $items = [];
+            foreach ($selected as $row) {
+                [$assignment, $possible, $bonus, $earned, $excused, $version] = $row;
+                $items[] = [
+                    'assignment_id' => $assignment,
+                    'possible_hundredths' => $possible,
+                    'bonus_hundredths' => $bonus,
+                    'earned_hundredths' => $earned,
+                    'excused' => $excused,
+                    'version' => $version,
+                ];
+            }
+            $this->audit->record($actor, 'gradebook.accepted_scores_read', $credit);
+            $check();
+            return [
+                'student_id' => $student->value,
+                'section_id' => $section->value,
+                'enrollment_id' => $enrollment->value,
+                'credit_id' => $credit->value,
+                'decision' => $decision,
+                'page' => $page,
+                ...($assignmentId === null ? [] : ['assignment_id' => $assignmentId->value]),
+                'total' => $total,
+                'items' => $items,
+            ];
+        });
+    }
+
+    private function gradeEnrollment(
+        EntityId $student,
+        EntityId $section,
+        ?EntityId $expectedEnrollment = null,
+    ): Enrollment {
         $this->access->authenticatedUserId();
         try {
             $this->faculty($section);
@@ -519,8 +648,14 @@ final readonly class GradebookService
             $this->access->requirePermission("sis:gradebook:amend");
             $this->access->requirePermission("sis:student:read");
         }
-        return $this->registration->enrollment($student, $section) ??
-        throw new \Domain\Shared\Exception\RecordNotFoundException("Enrollment not found.");
+        $enrollment = $this->registration->enrollment($student, $section);
+        if ($enrollment === null) {
+            throw new \Domain\Shared\Exception\RecordNotFoundException("Enrollment not found.");
+        }
+        if ($expectedEnrollment !== null && $expectedEnrollment->value !== $enrollment->id->value) {
+            throw new ConcurrentModificationException("The registration changed. Reload the grading record.");
+        }
+        return $enrollment;
     }
 
     /** Working attendance only; official academic decisions remain separate.
@@ -555,7 +690,7 @@ final readonly class GradebookService
             }
             $this->assertAttendanceDate($on, $this->registration->term($enrollment->termId));
             $actor = $this->faculty($section);
-            $current = $this->repository->attendanceRecord($section, $student, $on->format("Y-m-d"));
+            $current = $this->repository->attendanceRecord($section, $student, $enrollment->id, $on->format("Y-m-d"));
             if ($current !== null && $revision === null && $current["status"] === $status) {
                 $this->sameFaculty($section, $actor);
                 return ["status" => "recorded", "revision" => $this->attendanceRevision($current)];
@@ -572,6 +707,7 @@ final readonly class GradebookService
             $this->repository->attendance(
                 $section,
                 $student,
+                $enrollment->id,
                 $on->format("Y-m-d"),
                 $status,
                 (int) ($current["version"] ?? 0),
@@ -581,7 +717,7 @@ final readonly class GradebookService
             return [
                 "status" => "recorded",
                 "revision" => $this->attendanceRevision(
-                    $this->repository->attendanceRecord($section, $student, $on->format("Y-m-d")),
+                    $this->repository->attendanceRecord($section, $student, $enrollment->id, $on->format("Y-m-d")),
                 ),
             ];
         });
@@ -662,19 +798,18 @@ final readonly class GradebookService
     /** Scores and feedback use the same bounded assignment/score result and calculation settings.
      * @return array<string, mixed>
      */
-    public function scoreOverview(EntityId $studentId, EntityId $section): array
-    {
-        $actor = $this->access->authenticatedUserId();
-        $student = $this->admissions->student($studentId);
-        $person = $this->admissions->person($student->personId);
-        if ($person->ownerUserId?->value !== $actor->value) {
-            $this->faculty($section);
-        }
-        if ($this->registration->enrollment($studentId, $section) === null) {
-            throw new DomainException("The student is not registered for this section.");
-        }
-
-        $scores = $this->repository->scores($studentId, $section, limit: GradebookCalculation::LIMIT + 1);
+    public function scoreOverview(
+        EntityId $studentId,
+        EntityId $section,
+        ?EntityId $expectedEnrollment = null,
+    ): array {
+        [$enrollment, $institutionalId] = $this->readStudentSection($studentId, $section, $expectedEnrollment);
+        $scores = $this->repository->scores(
+            $studentId,
+            $section,
+            $enrollment->id,
+            limit: GradebookCalculation::LIMIT + 1,
+        );
         if (count($scores) > GradebookCalculation::LIMIT) {
             throw new ValidationException([
                 [
@@ -695,7 +830,7 @@ final readonly class GradebookService
             true,
         );
         foreach ($scores as &$score) {
-            $score["institutional_id"] = $person->institutionalId->value;
+            $score["institutional_id"] = $institutionalId;
             $score += $calculation->assignmentPresentation($score["assignment_id"]);
             $score["dropped"] = isset($dropped[$score["assignment_id"]]);
         }
@@ -705,10 +840,14 @@ final readonly class GradebookService
     }
 
     /** @return array<string, mixed> */
-    public function scorePage(EntityId $student, EntityId $section, ?EntityId $after = null): array
-    {
-        $this->readStudentSection($student, $section);
-        $rows = $this->repository->scores($student, $section, $after, 51);
+    public function scorePage(
+        EntityId $student,
+        EntityId $section,
+        ?EntityId $after = null,
+        ?EntityId $expectedEnrollment = null,
+    ): array {
+        [$enrollment] = $this->readStudentSection($student, $section, $expectedEnrollment);
+        $rows = $this->repository->scores($student, $section, $enrollment->id, $after, 51);
         $more = count($rows) > 50;
         $rows = array_slice($rows, 0, 50);
         $settings = $this->comparisonPolicies->resolve($this->repository->calculation($section));
@@ -725,6 +864,14 @@ final readonly class GradebookService
             $bonus,
         );
         foreach ($rows as &$row) {
+            $row["assignment_revision"] = $this->assignmentRevision(new Assignment(
+                new EntityId($row["assignment_id"]),
+                $section,
+                $row["title"],
+                $row["possible_hundredths"],
+                new DateTimeImmutable($row["due_on"]),
+                $row["bonus_hundredths"],
+            ));
             $row += $calculation->assignmentPresentation($row["assignment_id"]);
         }
         unset($row);
@@ -736,11 +883,15 @@ final readonly class GradebookService
     }
 
     /** @return array<string, mixed> */
-    public function attendanceHistory(EntityId $student, EntityId $section, ?EntityId $after = null): array
-    {
-        $enrollment = $this->readStudentSection($student, $section);
+    public function attendanceHistory(
+        EntityId $student,
+        EntityId $section,
+        ?EntityId $after = null,
+        ?EntityId $expectedEnrollment = null,
+    ): array {
+        [$enrollment] = $this->readStudentSection($student, $section, $expectedEnrollment);
         $term = $this->registration->term($enrollment->termId);
-        $rows = $this->repository->attendancePage($section, $student, $after, 51);
+        $rows = $this->repository->attendancePage($section, $student, $enrollment->id, $after, 51);
         $more = count($rows) > 50;
         $rows = array_slice($rows, 0, 50);
         foreach ($rows as &$row) {
@@ -754,20 +905,30 @@ final readonly class GradebookService
                 "ends_on" => $term->dates->end?->format("Y-m-d"),
             ],
             "items" => $rows,
-            "counts" => $this->repository->attendanceCounts($section, $student),
+            "counts" => $this->repository->attendanceCounts($section, $student, $enrollment->id),
             "next_after" => $more ? (string) $rows[49]["id"] : null,
         ];
     }
 
-    private function readStudentSection(EntityId $studentId, EntityId $section): Enrollment
-    {
+    /** @return array{Enrollment, string} */
+    private function readStudentSection(
+        EntityId $studentId,
+        EntityId $section,
+        ?EntityId $expectedEnrollment = null,
+    ): array {
         $actor = $this->access->authenticatedUserId();
         $person = $this->admissions->person($this->admissions->student($studentId)->personId);
         if ($person->ownerUserId?->value !== $actor->value) {
             $this->faculty($section);
         }
-        return $this->registration->enrollment($studentId, $section) ??
-        throw new DomainException("The student is not registered for this section.");
+        $enrollment = $this->registration->enrollment($studentId, $section);
+        if ($expectedEnrollment !== null && $expectedEnrollment->value !== $enrollment?->id->value) {
+            throw new ConcurrentModificationException("The registration changed. Reload the grading record.");
+        }
+        if ($enrollment === null) {
+            throw new DomainException("The student is not registered for this section.");
+        }
+        return [$enrollment, $person->institutionalId->value];
     }
 
     /** @param array<string, mixed> $row */

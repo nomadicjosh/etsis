@@ -427,12 +427,56 @@ final class ProfileUpdateRequestTest extends TestCase
         self::assertSame("closed", $service->listing(null, false, true)["items"][0]["status"]);
         self::assertSame($afterEdit, $this->journal($c));
     }
+    public function testReceiptChecksKeepOriginalResultsSeparateFromTheLatestRequestAndPrivateMessages(): void
+    {
+        $c = new CampusFixture();
+        $s = $c->sis;
+        $staff = $s->access->actor;
+        $owner = $s->user();
+        $person = $s->student($owner)->personId;
+        $id = EntityId::generate();
+        $service = $this->service($c);
+        $before = $this->journal($c);
+        self::assertSame([], $service->receipts($person, $id, true));
+        $service->request($person, $id, 'education', 'Fictional instructions.');
+        $s->access->actor = $owner;
+        $s->access->staff = false;
+        self::assertSame([], $service->receipts(null, $id, false));
+        $service->act(null, $id, false, 'respond', 0, 'Fictional response.');
+        $s->access->actor = $staff;
+        $s->access->staff = true;
+        $service->act($person, $id, true, 'close', 1, 'Fictional resolution.');
+        $rows = $s->sql->rows('sis_profile_update_requests');
+        $items = $service->receipts($person, $id, true);
+        self::assertSame(['request', 'close'], array_column($items, 'action'));
+        self::assertSame(['requested', 'closed'], array_column($items, 'status'));
+        self::assertSame([0, 2], array_column($items, 'version'));
+        self::assertSame([], $service->receipts($person, $id, true, 'identity'));
+        self::assertSame([], $service->receipts($person, $id, true, 'education', 'close', 0, 'Fictional resolution.'));
+        self::assertSame([], $service->receipts($person, $id, true, 'education', 'close', 1, 'Changed.'));
+        self::assertSame(
+            [$items[1]],
+            $service->receipts($person, $id, true, 'education', 'close', 1, 'Fictional resolution.')
+        );
+        $s->access->actor = $s->user();
+        self::assertSame([], $service->receipts($person, $id, true));
+        $s->access->actor = $owner;
+        $s->access->staff = false;
+        $reply = $service->receipts(null, $id, false);
+        self::assertSame(['responded'], array_column($reply, 'status'));
+        self::assertDoesNotMatchRegularExpression('/Fictional|intent|actor|message/', json_encode([$items, $reply]));
+        self::assertSame($before, $this->journal($c));
+        self::assertSame($rows, $s->sql->rows('sis_profile_update_requests'));
+        $this->expectException(AccessDeniedException::class);
+        $service->receipts($person, $id, true);
+    }
+
     public function testAllSupportedAreasSharePendingLimitsAndOriginalCancellationRetries(): void
     {
         $c = new CampusFixture();
         $person = $c->sis->student($c->sis->user())->personId;
         $service = $this->service($c);
-        foreach (["contact", "addresses", "emergency_contacts"] as $area) {
+        foreach (array_keys(\Domain\Person\ProfileUpdateRequest::AREAS) as $area) {
             $id = EntityId::generate();
             $service->request($person, $id, $area, "Fictional update requested.");
             try {
@@ -459,7 +503,10 @@ final class ProfileUpdateRequestTest extends TestCase
                 $service->act($person, $id, true, "cancel", 0, "Fictional cancellation."),
             );
         }
-        self::assertCount(3, $service->listing($person, true)["items"]);
+        self::assertCount(
+            count(\Domain\Person\ProfileUpdateRequest::AREAS),
+            $service->listing($person, true)["items"]
+        );
         self::assertSame([], $c->sis->sql->rows("sis_history_events"));
     }
     public function testUnrelatedOwnersAndWrongChannelsNeverGainProfileManagementAuthority(): void
@@ -591,6 +638,7 @@ final class ProfileUpdateRequestTest extends TestCase
         );
         $staff = $s->access->actor;
         self::assertTrue($service->listing($person, true)["items"][0]["owner_changed"]);
+        self::assertSame([], $service->receipts($person, $id, true));
         $s->access->actor = $replacement;
         $s->access->staff = false;
         self::assertSame([], $service->listing(null, false)["items"]);
@@ -606,6 +654,7 @@ final class ProfileUpdateRequestTest extends TestCase
             "cancelled",
             $service->act($person, $id, true, "cancel", 0, "Account routing changed.")["status"],
         );
+        self::assertSame(['cancel'], array_column($service->receipts($person, $id, true), 'action'));
         $roles = new SqlAccessRepository($s->sql);
         $roles->assign(
             \Domain\Access\Enum\GrantKind::UserRole,

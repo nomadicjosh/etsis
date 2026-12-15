@@ -133,6 +133,7 @@ final readonly class StandingUpdatesService
             $this->verify($actor, $person, $notice, $row, $pursuit);
             return [
                 'notice_id' => $notice->value,
+                'decision_reference' => $row['operation_id'],
                 'revision' => (int) $row['revision'],
                 'status' => $row['status'],
                 'recorded_at' => $row['recorded_at'],

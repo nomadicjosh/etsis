@@ -81,6 +81,49 @@ test('stale confirmation requires a fresh review while preserving custom install
     await expect(page.getByRole('spinbutton', { name: 'Installment amount', exact: true }).first()).toHaveValue('150');
     expect(state.errors).toEqual([]);
 });
+test('staff payment-plan request paging retries the original cursor and restores the selected request', async ({ page }) => {
+    const state = await fixture(page);
+    const row = number => ({ account_id: id(number), request_id: id(number + 100), student_id: id(71), term_id: id(72), currency: 'USD',
+        bill_id: id(2), student_label: 'Fictional Student', term_label: 'Fictional August',
+        installment_count: 1, first_due_on: '2026-08-31' });
+    const cursors = [];
+    state.accountId = id(120);
+    state.requestId = id(220);
+    await page.route('**/sis/tuition/plans/requests/**', route => {
+        const after = new URL(route.request().url()).searchParams.get('after');
+        cursors.push(after);
+        if (cursors.length === 2) return route.fulfill({ status: 503, json: { error: 'Fictional private upstream details.' } });
+        return route.fulfill({ json: { after,
+            items: after ? [row(120)] : Array.from({ length: 20 }, (_, index) => row(100 + index)),
+            next_after: after ? null : id(119) } });
+    });
+    await drawer(page).getByRole('button', { name: 'Payment plan requests', exact: true }).click();
+    await drawer(page).getByRole('button', { name: 'Next page', exact: true }).click();
+    await expect(drawer(page).getByRole('alert')).toBeFocused();
+    await expect(drawer(page)).not.toContainText('Fictional private upstream details.');
+    await drawer(page).getByRole('button', { name: 'Retry payment plan details', exact: true }).press('Enter');
+    const selected = drawer(page).getByRole('button', { name: 'View payment plan', exact: true });
+    await selected.click();
+    await expect(drawer(page).getByRole('button', { name: 'Review an arrangement for this request', exact: true })).toBeVisible();
+    await drawer(page).getByRole('button', { name: 'Back', exact: true }).click();
+    await expect(selected).toBeFocused();
+    await drawer(page).getByRole('button', { name: 'Previous page', exact: true }).press('Enter');
+    await expect(selected).toHaveCount(20);
+    expect(cursors).toEqual([null, id(119), id(119), id(119), null]);
+    expect(state.review).toBeNull();
+    expect(state.errors).toEqual([]);
+});
+
+test('staff cannot open a different request for the bill selected in the payment-plan queue', async ({ page }) => {
+    const state = await fixture(page);
+    state.requestId = id(8);
+    await openRequest(page);
+    await expect(drawer(page)).toContainText('Private workflow details have been cleared');
+    await expect(drawer(page)).not.toContainText('Fictional note');
+    await expect(drawer(page).getByRole('button', { name: 'Review an arrangement for this request', exact: true })).toHaveCount(0);
+    expect(state.review).toBeNull();
+});
+
 test('staff declines with a student-facing reason and permission loss clears the queue', async ({ page }) => {
     const state = await fixture(page); await openRequest(page);
     await drawer(page).getByRole('button', { name: 'Decline payment plan request', exact: true }).click();

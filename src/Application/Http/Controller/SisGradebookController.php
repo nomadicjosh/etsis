@@ -8,6 +8,7 @@ use Application\Http\FormInput;
 use Domain\Gradebook\Assignment;
 use Domain\AcademicRecord\ValueObject\AcademicDateKind;
 use Domain\Gradebook\Service\GradebookService;
+use Domain\Gradebook\Service\ClosedAttemptMarks;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -17,9 +18,48 @@ final readonly class SisGradebookController
 {
     public function __construct(
         private GradebookService $service,
+        private ClosedAttemptMarks $closedMarks,
         private \Domain\AcademicRecord\Service\AcademicDetailsService $dates,
         private \Domain\AcademicRecord\Service\AcademicCourseService $courses,
     ) {
+    }
+
+    public function retainedMarks(
+        ServerRequest $request,
+        string $student,
+        string $enrollment,
+        string $kind,
+    ): ResponseInterface {
+        $form = FormInput::from($request);
+        return new JsonResponse($this->closedMarks->page(
+            new EntityId($student),
+            $form->id('section_id'),
+            new EntityId($enrollment),
+            $kind,
+            $form->optionalId('after'),
+            $form->has('mark_id') ? $form->id('mark_id') : null,
+            $form->has('withdrawal_sequence') ? $form->integer('withdrawal_sequence', 1, 2147483646) : null,
+        ));
+    }
+
+    public function compareMarks(
+        ServerRequest $request,
+        string $student,
+        string $enrollment,
+        string $kind,
+    ): ResponseInterface {
+        $form = FormInput::from($request);
+        return new JsonResponse($this->closedMarks->compare(
+            new EntityId($student),
+            $form->id('section_id'),
+            new EntityId($enrollment),
+            $kind,
+            $form->id('mark_id'),
+            $form->integer('version', 1),
+            $form->has('current_enrollment_id') ? $form->id('current_enrollment_id') : null,
+            $form->has('other_removed_enrollment_id') ? $form->id('other_removed_enrollment_id') : null,
+            $form->has('withdrawal_sequence') ? $form->integer('withdrawal_sequence', 1, 2147483646) : null,
+        ));
     }
 
     public function calculationSetup(string $id): ResponseInterface
@@ -63,9 +103,13 @@ final readonly class SisGradebookController
         );
     }
 
-    public function summary(string $id, string $student): ResponseInterface
+    public function summary(ServerRequest $request, string $id, string $student): ResponseInterface
     {
-        return new JsonResponse($this->service->summary(new EntityId($student), new EntityId($id)));
+        return new JsonResponse($this->service->summary(
+            new EntityId($student),
+            new EntityId($id),
+            FormInput::from($request)->id("enrollment_id"),
+        ));
     }
 
     public function assignment(ServerRequest $request, string $id): ResponseInterface
@@ -106,11 +150,13 @@ final readonly class SisGradebookController
 
     public function scorePage(ServerRequest $request, string $id, string $student): ResponseInterface
     {
+        $form = FormInput::from($request);
         return new JsonResponse(
             $this->service->scorePage(
                 new EntityId($student),
                 new EntityId($id),
-                FormInput::from($request)->optionalId("after"),
+                $form->optionalId("after"),
+                $form->id("enrollment_id"),
             ),
         );
     }
@@ -130,11 +176,13 @@ final readonly class SisGradebookController
 
     public function attendanceHistory(ServerRequest $request, string $id, string $student): ResponseInterface
     {
+        $form = FormInput::from($request);
         return new JsonResponse(
             $this->service->attendanceHistory(
                 new EntityId($student),
                 new EntityId($id),
-                FormInput::from($request)->optionalId("after"),
+                $form->optionalId("after"),
+                $form->id("enrollment_id"),
             ),
         );
     }
@@ -148,8 +196,8 @@ final readonly class SisGradebookController
             $f->optionalInteger("earned_hundredths"),
             $f->integer("version"),
             $this->excusal($f),
-            $f->optionalText("assignment_revision", 64),
-            $f->optionalId("enrollment_id"),
+            $f->text("assignment_revision", 64),
+            $f->id("enrollment_id"),
         );
 
         return new JsonResponse(["status" => "graded"]);
@@ -157,14 +205,17 @@ final readonly class SisGradebookController
 
     public function gradeChoices(ServerRequest $request, string $id, string $student): ResponseInterface
     {
+        $input = FormInput::from($request);
         return new JsonResponse(
             $this->service->gradeChoices(
                 new EntityId($student),
                 new EntityId($id),
-                FormInput::from($request)->optionalId("assignment_id"),
+                assignment: $input->optionalId("assignment_id"),
+                expectedEnrollment: $input->id("enrollment_id"),
             ),
         );
     }
+
     public function reviewFinalGrade(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);
@@ -200,13 +251,41 @@ final readonly class SisGradebookController
             ),
         );
     }
+
+    public function finalGradeReceipt(ServerRequest $request, string $id, string $student): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        return new JsonResponse($this->service->finalGradeReceipt(
+            new EntityId($student),
+            new EntityId($id),
+            $form->id('enrollment_id'),
+            $form->id('operation_id'),
+        ));
+    }
+
+    public function acceptedScores(ServerRequest $request, string $id, string $student): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        return new JsonResponse($this->service->acceptedScores(
+            new EntityId($student),
+            new EntityId($id),
+            $form->id('enrollment_id'),
+            $form->id('credit_id'),
+            $form->integer('decision', 1),
+            $form->has('assignment_id') && !$form->has('page') ? null : $form->integer('page', 1, 20),
+            $form->has('assignment_id') ? $form->id('assignment_id') : null,
+        ));
+    }
+
     public function gradeHistory(ServerRequest $request, string $id, string $student): ResponseInterface
     {
+        $form = FormInput::from($request);
         return new JsonResponse(
             $this->service->gradeHistory(
                 new EntityId($student),
                 new EntityId($id),
-                FormInput::from($request)->optionalText("cursor", 16384),
+                $form->id("enrollment_id"),
+                $form->optionalText("cursor", 16384),
             ),
         );
     }
@@ -463,16 +542,19 @@ final readonly class SisGradebookController
                 $f->date("held_on"),
                 $f->text("status", 12),
                 $f->optionalText("revision", 64),
-                $f->optionalId("enrollment_id"),
+                $f->id("enrollment_id"),
             ),
         );
     }
 
-    public function scores(string $id, string $student): ResponseInterface
+    public function scores(ServerRequest $request, string $id, string $student): ResponseInterface
     {
-        return new JsonResponse([
-            "scores" => $this->service->scores(new EntityId($student), new EntityId($id)),
-        ]);
+        $overview = $this->service->scoreOverview(
+            new EntityId($student),
+            new EntityId($id),
+            FormInput::from($request)->id("enrollment_id"),
+        );
+        return new JsonResponse(["scores" => $overview["items"]]);
     }
     private function reason(ServerRequest $request, FormInput $f): string
     {

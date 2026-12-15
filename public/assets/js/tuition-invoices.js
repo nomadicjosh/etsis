@@ -25,6 +25,14 @@ window.createTuitionInvoices = function (ui) {
     const card = (title, ...children) => node('section', { class: 'card bg-white border mb-3' },
         node('div', { class: 'card-body text-break' }, node('h3', { class: 'h6' }, title), ...children));
     const path = (base, name, after) => after === null ? base : `${base}?${new URLSearchParams({ [name]: after })}`;
+    const issuedLine = (line, currency) => {
+        const facts = node('dl', { class: 'detail-list' });
+        const adjusted = minor(line.quoted_minor) && line.quoted_minor !== line.minor;
+        if (adjusted) facts.append(node('dt', {}, L.quoted), node('dd', {}, money(line.quoted_minor, currency)));
+        facts.append(node('dt', {}, L.invoiced_amount), node('dd', {}, money(line.minor, currency)));
+        return card(line.name, facts,
+            ...(adjusted && line.minor === 0 ? [node('p', { class: 'form-text' }, L.excluded_line)] : []));
+    };
 
     function mount(body, source = first(), selected = null) {
         const v = view(body);
@@ -43,7 +51,7 @@ window.createTuitionInvoices = function (ui) {
         v.start(() => load(source, selected));
     }
 
-    function term(bill, back, source = first(), selected = null, host = null) {
+    function term(bill, back, source = first(), selected = null, host = null, returnAction = null) {
         const body = host || ui.open(L.title);
         if (!body.isConnected) return;
         const v = view(body, () => {
@@ -52,50 +60,68 @@ window.createTuitionInvoices = function (ui) {
             else back();
             ui.close?.();
         });
-        const load = (target = source, focus = null) => v.run(path(`bills/${bill.id}/`, 'invoice_after', target.after),
+        const load = (target = source, focus = null, action = null) => v.run(path(`bills/${bill.id}/`, 'invoice_after', target.after),
             data => data?.id === bill.id && data.currency === bill.currency && text(data.term_label) && lines(data.lines)
+                && (data.account_id == null || id(data.account_id))
                 && page(data.invoices, data.next_invoice_after, target, invoiceRow),
             data => {
+                const invoiceScope = { ...bill, account_id: data.account_id };
+                const refunds = v.button(ui.refundLabels.view_bill, () => window.createTuitionRefunds({ node, request, task,
+                    staff: false, labels: ui.refundLabels, billingLabels: L, open: ui.open, onOwnerDenied: clearDirectory,
+                    openInvoice: (invoiceId, goBack, host) => invoice(invoiceScope, invoiceId, goBack, ui.refundLabels.back_credit_detail, null, host),
+                })
+                    .list(() => term(bill, back, target, null, null, 'refunds'), bill.id, null, bill.currency));
+                const plan = v.button(ui.planLabels.title, () => window.createPaymentPlans({ node, request, task, staff: false,
+                    active: ui.active, labels: ui.planLabels, open: ui.open,
+                    openInvoice: (invoiceId, goBack) => invoice(invoiceScope, invoiceId, goBack, ui.planLabels.back_plan),
+                }).show(bill.id, () => term(bill, back, target, null, null, 'plan')));
                 v.content.replaceChildren(node('p', { class: 'form-text' }, L.pending_notice), node('h3', { class: 'h6' }, data.term_label),
                     ...data.lines.map(line => card(line.name, node('p', {}, money(line.minor, data.currency)))),
-                    v.button(ui.refundLabels.view_bill, () => window.createTuitionRefunds({ node, request, task,
-                        staff: false, labels: ui.refundLabels, billingLabels: L, open: ui.open, onOwnerDenied: clearDirectory })
-                        .list(() => term(bill, back, target), bill.id, null, bill.currency)),
-                    v.button(ui.planLabels.title, () => window.createPaymentPlans({ node, request, task, staff: false,
-                        active: ui.active, labels: ui.planLabels, open: ui.open,
-                        openInvoice: (invoiceId, goBack) => invoice(bill, invoiceId, goBack, ui.planLabels.back_plan),
-                    }).show(bill.id, () => term(bill, back, target))),
+                    refunds, plan,
                     node('h3', { class: 'h5' }, L.invoices),
                     ...data.invoices.map(row => card(row.reference,
                         node('p', {}, `${row.issued_at.slice(0, 10)} · ${money(row.total_minor, data.currency)}`),
-                        v.button(L.invoice, () => invoice(bill, row.id, () => term(bill, back, target, row.id, body),
+                        v.button(L.invoice, () => invoice(invoiceScope, row.id, () => term(bill, back, target, row.id, body),
                             L.back_bill, row.reference, body), false, { 'data-owner-billing-row': row.id }))),
                     ...(data.invoices.length ? [] : [node('p', {}, L.empty)]));
                 navigation(v, target, data.next_invoice_after, load);
                 focusRow(v, focus, L.owner_missing_invoice);
-            }, () => load(target, focus));
-        v.start(() => load(source, selected));
+                if (action) (action === 'plan' ? plan : refunds).focus();
+            }, () => load(target, focus, action));
+        v.start(() => load(source, selected, returnAction));
     }
 
-    function invoice(bill, invoiceId, back, backLabel, reference = null, host = null) {
+    function invoice(bill, invoiceId, back, backLabel, reference = null, host = null, returning = false) {
         const body = host || ui.open(L.invoice);
         if (!body.isConnected) return;
         const v = view(body, back, backLabel, L.invoice);
         const load = () => v.run(`invoices/${invoiceId}/`, data => id(invoiceId) && data?.id === invoiceId && data.bill_id === bill.id
             && data.currency === bill.currency && text(data.reference) && (reference === null || reference === data.reference)
             && text(data.recipient?.name) && text(data.term_label) && instant(data.issued_at) && due(data.due_on)
+            && (data.account_id == null || (id(data.account_id)
+                && (!id(bill.account_id) || data.account_id === bill.account_id)))
             && minor(data.total_minor) && lines(data.lines)
+            && data.lines.every(item => item.quoted_minor === undefined || minor(item.quoted_minor))
             && data.lines.reduce((sum, item) => sum + item.minor, 0) === data.total_minor, data => {
             const facts = node('dl', { class: 'detail-list text-break' });
             for (const [label, value] of [[L.reference, data.reference], [L.student, data.recipient.name],
                 [L.term, data.term_label], [L.issued, data.issued_at], [L.due_on, data.due_on],
                 [L.total, money(data.total_minor, data.currency)]]) facts.append(node('dt', {}, label), node('dd', {}, value));
+            const statement = data.account_id && data.account_id === bill.account_id
+                && ui.statementFor?.(data.account_id, data.currency);
+            const openStatement = statement ? v.button(L.open_account,
+                () => statement(() => invoice(bill, invoiceId, back, backLabel, data.reference, body, true), body, v.retire)) : null;
             v.content.replaceChildren(node('h2', { class: 'h5' }, L.invoice), facts,
-                ...data.lines.map(line => card(line.name, node('p', {}, money(line.minor, data.currency)))),
+                ...data.lines.map(line => issuedLine(line, data.currency)),
+                ...(openStatement ? [openStatement] : []),
                 node('a', { class: 'btn btn-outline-primary', href: `/portal/api/tuition/invoices/${invoiceId}/print/`,
                     target: '_blank', rel: 'noopener noreferrer' }, L.print));
             v.controls.replaceChildren(v.button(L.owner_refresh, load));
             v.say(L.owner_loaded);
+            if (returning) {
+                (openStatement || v.status).focus();
+                returning = false;
+            }
         }, load);
         if (id(invoiceId)) v.start(load);
         else v.say(L.owner_denied, true);

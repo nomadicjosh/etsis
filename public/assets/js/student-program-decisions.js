@@ -240,6 +240,43 @@ window.createStudentProgramDecisions = function (ui) {
                 )
             );
         }
+        async function receipt(operation, current) {
+            try {
+                const response = await request(base + 'receipt/', 'POST', { operation_id: operation });
+                if (!current()) return;
+                const saved = response?.receipt;
+                if (saved === null) throw new Error(labels.receipt_missing);
+                if (!bound(saved) || saved.operation_id !== operation || !instant(saved.effective_at)
+                    || !integer(saved.version) || saved.version < 2
+                    || (primary ? !selection(saved.selection)
+                        : saved.assignment_id !== assignment || !['active', 'closed'].includes(saved.status))) {
+                    s.deny();
+                    return;
+                }
+                if (primary && assignment && saved.selection.assignment_id !== assignment) throw new Error(labels.receipt_missing);
+                return saved;
+            } catch (error) {
+                if (current() && [401, 403, 404].includes(error.status)) s.deny();
+                throw error;
+            }
+        }
+        function finder(turn) {
+            return window.privateReceiptFinder({
+                node, task, body: s.root, labels,
+                read: operation => receipt(operation, () => s.current(turn)),
+                show: saved => {
+                    if (!s.current(turn)) return;
+                    acknowledged = saved;
+                    needsRead = true;
+                    if (!historyOnly) return load(true);
+                    const view = s.next();
+                    if (view === null) return;
+                    s.root.replaceChildren(s.status, ...acknowledgement(), button(view, historyTitle, () => history()));
+                    s.announce('');
+                    s.root.querySelector('h3').focus();
+                },
+            });
+        }
         const acknowledgement = () =>
             acknowledged
                 ? [
@@ -250,6 +287,7 @@ window.createStudentProgramDecisions = function (ui) {
                               class: 'border rounded bg-white p-3 my-3',
                           },
                           heading(T('Program decision recorded.')),
+                          node('p', { class: 'text-break' }, labels.receipt_reference + ' · ' + acknowledged.operation_id),
                           recordSummary(
                               primary
                                   ? [
@@ -356,6 +394,10 @@ window.createStudentProgramDecisions = function (ui) {
                         : statusPage.earlier_history_unknown,
                 };
                 needsRead = false;
+                if (saved && source.version < acknowledged.version) {
+                    s.deny();
+                    return;
+                }
                 if (saved) savedView();
                 else edit();
             } catch (error) {
@@ -405,6 +447,10 @@ window.createStudentProgramDecisions = function (ui) {
                     button(turn, T('Refresh current program decisions'), () =>
                         load(true),
                     ),
+                    ...(reason ? [button(turn, T('Resume program draft'), () => {
+                        acknowledged = null;
+                        edit();
+                    })] : []),
                     button(turn, historyTitle, () => history(true)),
                     button(turn, T('Back to student'), leave),
                 ),
@@ -531,6 +577,7 @@ window.createStudentProgramDecisions = function (ui) {
                       ]
                     : []),
                 form,
+                finder(turn),
                 actions(
                     button(turn, T('Refresh program source'), () => load()),
                     button(turn, historyTitle, () => history(false)),
@@ -615,6 +662,9 @@ window.createStudentProgramDecisions = function (ui) {
                     });
                     return [
                         h,
+                        node('p', { class: 'text-break' }, labels.receipt_reference + ' · ',
+                            node('code', { class: 'text-body' }, value.operation_id)),
+                        node('p', { class: 'form-text' }, labels.receipt_help),
                         recordSummary(
                             primary
                                 ? [
@@ -666,6 +716,10 @@ window.createStudentProgramDecisions = function (ui) {
                     selection: primary ? value.after : null,
                 }),
                 submit: (command) => request(base + 'commit/', 'POST', command),
+                checkReceipt: (command, binding) => receipt(binding.operation, s.live),
+                checkLabel: labels.receipt_check,
+                checkingLabel: labels.receipt_reading,
+                checkFailed: labels.receipt_missing,
                 validReceipt: (value, command, binding) =>
                     bound(value) &&
                     value.operation_id === binding.operation &&
@@ -757,6 +811,7 @@ window.createStudentProgramDecisions = function (ui) {
                               : edit,
                     ),
                 ),
+                finder(turn),
                 metadata,
                 node(
                     'p',

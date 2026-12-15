@@ -35,6 +35,33 @@ final class CourseMatchEvaluatorTest extends TestCase
         self::assertSame('pursuit_start_unknown', $this->first($work, $requirements, $effective)['status']);
     }
 
+    public function testNamedCardChecksExplainSeparateOriginsAndGradeFloorsForAnApprovedAlternative(): void
+    {
+        [$work, $requirements, $effective] = $this->inputs();
+        $target = $work['course_id'];
+        $requirements['group_details'][self::id(4)]['definition']['rules'] = [
+            ['mode' => 'all', 'course_ids' => [$target], 'credit_origin' => 'transfer'],
+            ['mode' => 'choose', 'course_ids' => [$target], 'min_course_grade_points_milli' => 3000],
+            ['mode' => 'pool', 'course_ids' => [$target], 'credit_origin' => 'institutional'],
+        ];
+        $effective['substitutions'][$target] = ['course_id' => self::id(8), 'version_id' => self::id(9)];
+        $work['course_id'] = self::id(8);
+        $work['course_version_id'] = self::id(9);
+        $match = $this->first($work, $requirements, $effective);
+        self::assertTrue($match['via_substitution']);
+        self::assertSame('candidate', $match['status']);
+        self::assertSame([1, 2, 3], array_column($match['named_card_checks'], 'requirement'));
+        self::assertSame(
+            ['requirement_origin_excluded', 'requirement_grade_insufficient', 'candidate'],
+            array_column($match['named_card_checks'], 'status'),
+        );
+        $rules = &$requirements['group_details'][self::id(4)]['definition']['rules'];
+        $rules = [...$rules, ...array_fill(0, 8, $rules[2])];
+        $bounded = $this->first($work, $requirements, $effective);
+        self::assertCount(10, $bounded['named_card_checks']);
+        self::assertTrue($bounded['more_named_card_checks']);
+    }
+
     private static function id(int $n): string
     {
         return str_pad((string) $n, 26, "0", STR_PAD_LEFT);

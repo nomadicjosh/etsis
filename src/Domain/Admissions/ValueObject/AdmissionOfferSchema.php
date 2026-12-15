@@ -15,6 +15,11 @@ final class AdmissionOfferSchema
     public const array TERMS = ['id', 'owner_id', 'title', 'message', 'respond_by',
         'require_acceptance', 'policy_revision', 'status'];
 
+    public static function deadlinePassed(array $offer, \DateTimeImmutable $now): bool
+    {
+        return $offer['respond_by'] !== null && new \DateTimeImmutable($offer['respond_by']) < $now;
+    }
+
     public static function text(#[\SensitiveParameter] mixed $text, int $maximum): bool
     {
         return is_string($text) && mb_check_encoding($text, 'UTF-8') && trim($text) !== ''

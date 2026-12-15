@@ -43,6 +43,16 @@ final class AdvisingAppointmentExportTest extends TestCase
         );
     }
 
+    private function prepare(
+        AdvisingAppointmentsFixture $f,
+        string $date,
+        string $view = 'week',
+        bool $includeCancelled = false,
+    ): string {
+        $snapshot = $f->service()->calendarExport($date, $view, $includeCancelled);
+        return $this->export($f)->prepare($snapshot['revision'], $date, $view, $includeCancelled);
+    }
+
     private function plain(string $file): string
     {
         return str_replace("\r\n ", '', $file);
@@ -65,7 +75,7 @@ final class AdvisingAppointmentExportTest extends TestCase
         $before = $s->sql->rows('sis_advising_appointments');
         $history = \EventStoreFixture::historyDigest($s->sql);
         $audits = count($s->sql->rows('sis_audit'));
-        $file = $this->plain($this->export($f)->prepare('2026-08-11'));
+        $file = $this->plain($this->prepare($f, '2026-08-11'));
         self::assertStringStartsWith("BEGIN:VCALENDAR\r\n", $file);
         self::assertStringEndsWith("END:VCALENDAR\r\n", $file);
         self::assertStringContainsString('DTSTART:20260811T170000Z', $file);
@@ -101,18 +111,18 @@ final class AdvisingAppointmentExportTest extends TestCase
         $f = $this->fixture();
         $id = new EntityId($f->schedule()['id']);
         $f->sis->access->actor = $f->owner;
-        $first = $this->export($f)->prepare('2026-08-11');
+        $first = $this->prepare($f, '2026-08-11');
         $f->sis->access->actor = $f->staff;
         $f->sis->clock->time = $f->sis->clock->time->modify('+1 minute');
         $f->act($id, 'reschedule', time: $f->time('2026-08-12T11:00', '2026-08-12T12:00'));
         $f->sis->access->actor = $f->owner;
-        $changed = $this->export($f)->prepare('2026-08-11');
+        $changed = $this->prepare($f, '2026-08-11');
         self::assertSame($this->uid($first), $this->uid($changed));
         self::assertStringContainsString('SEQUENCE:2', $changed);
         self::assertStringContainsString('DTSTART:20260812T180000Z', $changed);
         $f->act($id, 'cancel', 1, 'owner');
-        self::assertStringNotContainsString('BEGIN:VEVENT', $this->export($f)->prepare('2026-08-11'));
-        $cancelled = $this->export($f)->prepare('2026-08-11', includeCancelled: true);
+        self::assertStringNotContainsString('BEGIN:VEVENT', $this->prepare($f, '2026-08-11'));
+        $cancelled = $this->prepare($f, '2026-08-11', includeCancelled: true);
         self::assertSame($this->uid($first), $this->uid($cancelled));
         self::assertStringContainsString('SEQUENCE:3', $cancelled);
         self::assertStringContainsString("STATUS:CANCELLED\r\nTRANSP:TRANSPARENT", $cancelled);
@@ -125,7 +135,31 @@ final class AdvisingAppointmentExportTest extends TestCase
         foreach ([$f->staff, $f->advisor, $f->sis->user()] as $other) {
             $f->sis->access->actor = $other;
             $f->sis->access->staff = true;
-            self::assertStringNotContainsString('BEGIN:VEVENT', $this->export($f)->prepare('2026-08-11'));
+            self::assertStringNotContainsString('BEGIN:VEVENT', $this->prepare($f, '2026-08-11'));
+        }
+    }
+
+    public function testViewedRevisionIsBoundToTheOwnerPeriodAndCancellationFilter(): void
+    {
+        $f = $this->fixture();
+        $f->schedule();
+        $f->sis->access->actor = $f->owner;
+        $snapshot = $f->service()->calendar('owner', null, null, '2026-08-11');
+        $audits = $f->sis->sql->rows('sis_audit');
+        $otherSources = [
+            [$f->owner, '2026-08-11', 'month', false],
+            [$f->owner, '2026-08-18', 'week', false],
+            [$f->owner, '2026-08-11', 'week', true],
+            [$f->staff, '2026-08-11', 'week', false],
+        ];
+        foreach ($otherSources as [$actor, $date, $view, $cancelled]) {
+            $f->sis->access->actor = $actor;
+            try {
+                $this->export($f)->prepare($snapshot['revision'], $date, $view, $cancelled);
+                self::fail('A different calendar must require its own revision.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame($audits, $f->sis->sql->rows('sis_audit'));
+            }
         }
     }
 
@@ -141,7 +175,7 @@ final class AdvisingAppointmentExportTest extends TestCase
         );
         foreach ([$f->owner, $other] as $actor) {
             $f->sis->access->actor = $actor;
-            self::assertStringNotContainsString('BEGIN:VEVENT', $this->export($f)->prepare('2026-08-11'));
+            self::assertStringNotContainsString('BEGIN:VEVENT', $this->prepare($f, '2026-08-11'));
         }
     }
 
@@ -176,7 +210,7 @@ final class AdvisingAppointmentExportTest extends TestCase
         $other->schedule();
         $f->sis->access->actor = $f->owner;
         $f->sis->clock->time = $f->sis->clock->time->setTimezone(new \DateTimeZone('Asia/Yangon'));
-        $file = $this->export($f)->prepare('2026-08-11', 'month');
+        $file = $this->prepare($f, '2026-08-11', 'month');
         self::assertSame(1, substr_count($file, 'BEGIN:VEVENT'));
         self::assertStringContainsString('DTSTART:20260811T170000Z', $file);
         self::assertStringContainsString('DTEND:20260811T180000Z', $file);
@@ -188,6 +222,7 @@ final class AdvisingAppointmentExportTest extends TestCase
         $f = $this->fixture();
         $id = new EntityId($f->schedule()['id']);
         $f->sis->access->actor = $f->owner;
+        $revision = $f->service()->calendar('owner', null, null, '2026-08-11')['revision'];
         $before = $f->sis->sql->rows('sis_advising_appointments');
         $audits = $f->sis->sql->rows('sis_audit');
         $audit = $f->audit(function () use ($f, $id, $drift): void {
@@ -203,7 +238,7 @@ final class AdvisingAppointmentExportTest extends TestCase
             };
         });
         try {
-            $this->export($f, $audit)->prepare('2026-08-11');
+            $this->export($f, $audit)->prepare($revision, '2026-08-11');
             self::fail('A changed private source must not produce a calendar.');
         } catch (\Throwable $error) {
             self::assertInstanceOf(match ($drift) {
@@ -242,10 +277,10 @@ final class AdvisingAppointmentExportTest extends TestCase
         }
         $f->sis->access->actor = $f->owner;
         try {
-            $this->export($f)->prepare('2026-08-11', 'month');
+            $this->prepare($f, '2026-08-11', 'month');
             self::fail('An overfull export must not return a partial calendar.');
         } catch (ValidationException) {
-            self::assertStringContainsString('BEGIN:VCALENDAR', $this->export($f)->prepare('2026-08-11'));
+            self::assertStringContainsString('BEGIN:VCALENDAR', $this->prepare($f, '2026-08-11'));
         }
     }
 

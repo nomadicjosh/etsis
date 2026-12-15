@@ -115,7 +115,8 @@ HTTP foundation:
 
 - POST `/sis/persons/`: optional string `institutional_id`; the response includes the assigned ID and `identity_version`.
 - GET `/sis/persons/{id}/`: owner or authorized staff read, including current ID/version.
-- POST `/sis/persons/{id}/institutional-id/`: `institutional_id` plus the last read `identity_version`. Blank/missing IDs generate a replacement; stale versions and duplicate IDs are rejected.
+- POST `/sis/persons/{id}/institutional-id/` requires `identity_version`, a correction `reason` and an explicit `institutional_id`. Supply a string for an assigned ID or JSON null for generation. Missing and blank values fail validation. An exact accepted instruction returns its original result. A different stale instruction or a duplicate ID fails.
+- POST `/sis/persons/{id}/institutional-id/receipt/` with the accepted identity `version` and optional original `submission`. The original staff editor needs both current permissions. The receipt omits the identifier and reason. [Recovery workflow](person-identity-and-accounts.md#correct-an-institutional-id)
 - POST `/sis/persons/lookup/`: staff lookup by `institutional_id`. The ID is carried in a protected body rather than a URL segment.
 - GET `/sis/employees/{id}/`: owner/HR employee profile with the current institutional ID.
 

@@ -98,6 +98,32 @@ final readonly class EnrollmentAgreementController
         return $this->reviewFor($request, 'owner');
     }
 
+    private function receiptFor(ServerRequest $request, string $mode, ?string $student = null): ResponseInterface
+    {
+        $input = FormInput::from($request);
+        return $this->json(['receipt' => $this->service->findReceipt(
+            $input->id('operation_id'),
+            $mode,
+            $student === null ? null : new EntityId($student),
+            $input->optionalText('request_hash', 64),
+        )]);
+    }
+
+    public function templateReceipt(ServerRequest $request): ResponseInterface
+    {
+        return $this->receiptFor($request, 'staff');
+    }
+
+    public function receipt(ServerRequest $request, string $student): ResponseInterface
+    {
+        return $this->receiptFor($request, 'staff', $student);
+    }
+
+    public function ownerReceipt(ServerRequest $request, string $student): ResponseInterface
+    {
+        return $this->receiptFor($request, 'owner', $student);
+    }
+
     private function confirmFor(ServerRequest $request, string $mode): ResponseInterface
     {
         $body = $request->getParsedBody();

@@ -2,7 +2,7 @@
 (() => {
     'use strict';
     window.createRegistrationPursuitChoices = ({ node, request, labels: t, eligibility: e, select, status, more,
-        student, active, changed, denied }) => {
+        student, active, changed, denied, preferred = '' }) => {
         const retry = node('button', { type: 'button', class: 'btn campus-button-outline text-wrap', hidden: true }, t.pursuit_retry);
         status.after(retry);
         const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
@@ -19,7 +19,7 @@
         function options(previous = '') {
             select.replaceChildren(node('option', { value: '' }, e.pursuit_choose), ...rows.map(item => node('option', { value: item.id }, `${item.program_code} · ${item.program_title} · ${item.term_code}`)));
             if (rows.some(item => item.id === previous)) select.value = previous;
-            else if (rows.length === 1 && !after) select.value = rows[0].id;
+            else if (!previous && rows.length === 1 && !after) select.value = rows[0].id;
         }
         function invalidate() { verified = false; select.disabled = true; more.disabled = true; changed(); }
         function refuse() { failed = null; job = null; rows = []; after = null; options(); invalidate(); retry.hidden = more.hidden = true; denied(); }
@@ -56,16 +56,17 @@
         }
         function load(append = false) {
             if (!live()) return;
+            if (started && owner !== student()) preferred = '';
             started = true;
             if (append && (job || !verified || !after || owner !== student())) return;
             if (!append) { serial++; job = null; failed = null; rows = []; after = null; cursors.clear(); seen.clear(); owner = student(); options(); more.hidden = true; }
             invalidate(); retry.hidden = true;
             if (!id(student())) { say(e.pursuit_choose); return; }
-            void read({ serial, student: student(), after: append ? after : null, append, previous: select.value });
+            void read({ serial, student: student(), after: append ? after : null, append, previous: select.value || preferred });
         }
         retry.addEventListener('click', () => { if (failed && current(failed) && !job) void read(failed); });
         more.addEventListener('click', () => load(true));
-        select.addEventListener('change', () => { if (live() && verified) changed(); });
+        select.addEventListener('change', () => { if (live() && verified) { preferred = ''; changed(); } });
         function dispose() {
             if (disposed) return;
             disposed = true; serial++; job = failed = null; rows = []; after = null; options(); select.disabled = true; more.hidden = retry.hidden = true; status.textContent = ''; observer.disconnect(); window.removeEventListener('pagehide', dispose);

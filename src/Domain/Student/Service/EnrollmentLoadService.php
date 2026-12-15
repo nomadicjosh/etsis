@@ -135,17 +135,21 @@ final readonly class EnrollmentLoadService
             $this->authorize($student, $pursuit, $channel, $actor);
             [$s, $p] = $this->scope($student, $pursuit, $shared);
             $period = $this->records->term($term);
-            $timing =
-                $period["ends_on"] < $this->clock->now()->format("Y-m-d")
-                    ? "past"
-                    : ($period["starts_on"] > $this->clock->now()->format("Y-m-d")
-                        ? "future"
-                        : "current");
+            $reviewedAt = $this->clock->now();
+            $reviewedOn = $reviewedAt->format('Y-m-d');
+            $timing = match (true) {
+                $period['ends_on'] < $reviewedOn => 'past',
+                $period['starts_on'] > $reviewedOn => 'future',
+                default => 'current',
+            };
             $base = [
+                'student_id' => $student->value,
+                'pursuit_id' => $pursuit->value,
                 "term" => $period,
                 "term_timing" => $timing,
                 "program" => $this->students->program($p->programId),
-                "reviewed_at" => $this->clock->now()->format(DATE_ATOM),
+                "reviewed_at" => $reviewedAt->format(DATE_ATOM),
+                'reviewed_on' => $reviewedOn,
                 "basis" => "active_registered_credits",
                 "official" => false,
             ];

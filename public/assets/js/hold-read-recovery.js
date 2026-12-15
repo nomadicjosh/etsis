@@ -65,11 +65,13 @@ window.createHoldReadRecovery = function (ui) {
             (id(value.office_id) && text(value.office_name)));
     const record = (value, hold, person) =>
         summary(value, hold, person) &&
+        (value.student_id === undefined || id(value.student_id)) &&
         (value.follow_up === null || work(value.follow_up));
     const collectionRow = (value, person = null) =>
         summary(value, value?.id, person);
     const queueRow = (value) =>
         collectionRow(value) &&
+        (value.student_id === undefined || id(value.student_id)) &&
         typeof value.person_name === 'string' &&
         [...value.person_name].length <= 2000 &&
         (value.institutional_id === null ||
@@ -134,6 +136,7 @@ window.createHoldReadRecovery = function (ui) {
         render,
         mode = 'detail',
         backToStudent = false,
+        expectedStudent = null,
     ) {
         if (
             !id(hold) ||
@@ -186,6 +189,7 @@ window.createHoldReadRecovery = function (ui) {
                 },
                 onDenied: () => {
                     clearContext();
+                    ui.invalidate?.(session.root, { retiredTitle: title });
                     document.getElementById('drawer-title').textContent = title;
                     const exit = node(
                         'button',
@@ -230,11 +234,13 @@ window.createHoldReadRecovery = function (ui) {
             try {
                 const data = await request(`/sis/restrictions/${hold}/`);
                 if (!s.current(turn)) return;
-                if (!record(data, hold, state.person || person)) {
+                if (!record(data, hold, state.person || person)
+                    || expectedStudent && data.student_id !== expectedStudent) {
                     s.deny();
                     return;
                 }
                 state.person ??= data.person_id;
+                if (data.student_id) ui.setStudentPrivacy?.(s.root, data.student_id);
                 value = data;
                 if (mode === 'detail')
                     document.getElementById('drawer-title').textContent =

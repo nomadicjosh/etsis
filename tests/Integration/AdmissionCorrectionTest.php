@@ -234,7 +234,12 @@ final class AdmissionCorrectionTest extends TestCase
             $s = $f->correctionService();
             $r = $s->review($a->id, false, "Fictional correction");
             match ($change) {
-                "person" => $f->admissionsService()->updateInstitutionalId($a->personId, "TEST-CHANGED", 0),
+                "person" => $f->admissionsService()->updateInstitutionalId(
+                    $a->personId,
+                    "TEST-CHANGED",
+                    0,
+                    'Fictional ID correction.',
+                ),
                 "program" => $f->sql->update(
                     "sis_programs",
                     ["title" => "Changed fictional title"],

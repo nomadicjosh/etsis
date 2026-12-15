@@ -8,13 +8,13 @@ const recovery = require('./support/admission-recovery.cjs');
 const source = fs.readFileSync('public/assets/js/admission-offers.js', 'utf8');
 const offer = { id: 'letter', title: '<img src=x>', message: 'Fictional private letter.\nPlease review.',
     status: 'pending', respond_by: null, require_acceptance: true };
-const packet = () => ({ offer, application_status: 'accepted', response_open: true,
+const packet = () => ({ application_id: 'application', channel: 'owner', offer, application_status: 'accepted', response_open: true,
     policy: { require_acceptance: true, revision: 3 } });
 function fixture(callback = async () => packet(), staff = false, options = {}) {
     const root = new Element('root'), calls = [], tasks = [], errors = [], notifications = [];
     const window = { confirm: () => false };
     recovery(window);
-    vm.runInNewContext(source, { window }, { timeout: 500 });
+    vm.runInNewContext(source, require('./support/workflows.cjs').workflows(window), { timeout: 500 });
     const guard = window.createAdmissionOffers({ node, request: async (...args) => { calls.push(args); return callback(...args); },
         task: run => { const pending = Promise.resolve().then(run).catch(error => errors.push(error)); tasks.push(pending); return pending; },
         notify: message => notifications.push(message) }).mount(root, 'application', { staff, canIssue: staff, canPolicy: staff, ...options });

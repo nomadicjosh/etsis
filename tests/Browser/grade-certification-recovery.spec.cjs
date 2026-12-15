@@ -207,3 +207,47 @@ test('saved certification lookup preserves the draft and exposes metadata only a
     await draft(page);
     expect(state.calls.filter(item => item.stage === 'confirm')).toHaveLength(0);
 });
+
+test('certification privacy follows just the selected row and preserves the class draft', async ({ page }) => {
+    const state = await fixture(page);
+    state.rows.push({ ...state.rows[0], student_id: id(3), current_name: 'Jamie Example', current_institutional_id: 'FIC-101' });
+    let release;
+    const pending = new Promise(resolve => { release = resolve; });
+    const reads = [];
+    await page.route('**/students/*/directory-privacy/', async route => {
+        const student = new URL(route.request().url()).pathname.split('/')[3];
+        reads.push(student);
+        if (student === id(2)) await pending;
+        if (reads.length === 3) return route.fulfill({ status: 403, json: { error: 'Private directory diagnostic' } });
+        return route.fulfill({ json: {
+            student_id: student, name: student === id(2) ? 'Alex current' : 'Jamie current',
+            institutional_id: 'FIC-100', directory_sharing_restricted: true,
+            status: 'restricted', as_of: '2026-12-14', timezone: 'UTC',
+        } });
+    });
+    await open(page);
+    const reason = page.getByLabel('Certification reason', { exact: true });
+    await reason.fill('Fictional unsaved class review');
+    await page.getByRole('checkbox').check();
+    expect(reads).toEqual([]);
+    const lookup = name => body(page).getByRole('button', { name: 'Check directory privacy for ' + name, exact: true });
+    await lookup('Alex Example').press('Enter');
+    await expect.poll(() => reads.length).toBe(1);
+    await lookup('Jamie Example').press('Enter');
+    const notice = body(page).getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(notice).toContainText('Jamie current');
+    const finished = page.waitForEvent('requestfinished', request => request.url().endsWith(id(2) + '/directory-privacy/'));
+    release();
+    await finished;
+    await expect(notice).toContainText('Jamie current');
+    await expect(lookup('Alex Example')).toHaveAttribute('aria-expanded', 'false');
+    await notice.getByRole('button', { name: 'Refresh privacy status' }).press('Enter');
+    await expect(notice).toContainText('no longer available');
+    await expect(notice).not.toContainText(/Jamie current|Alex current|Private directory diagnostic/);
+    await body(page).getByRole('button', { name: 'Close privacy notice' }).press('Enter');
+    await expect(lookup('Jamie Example')).toBeFocused();
+    await expect(reason).toHaveValue('Fictional unsaved class review');
+    await expect(page.getByRole('checkbox')).toBeChecked();
+    expect(reads).toEqual([id(2), id(3), id(3)]);
+    expect(state.errors).toEqual([]);
+});

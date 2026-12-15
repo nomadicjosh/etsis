@@ -25,7 +25,7 @@ final class StudentAdmissionEvidenceJourneySetup
         );
     }
 
-    public static function create(SisFixture $sis): array
+    public static function create(SisFixture $sis, bool $readStudents = false): array
     {
         $officer = $sis->registrationService()->register(
             EntityId::generate(),
@@ -39,6 +39,9 @@ final class StudentAdmissionEvidenceJourneySetup
         StudentJourneyStaffSetup::grant($sis, [
             'admin:dashboard', 'sis:admissions:manage', 'sis:admissions:correct', 'sis:admissions:offers',
             'sis:admissions:documents:retain', 'sis:admissions:policy',
+            ...($readStudents
+                ? ['sis:student:read', 'sis:person:manage', 'sis:reporting:manage', 'sis:reporting:run']
+                : []),
         ]);
         $policy = $sis->admissionPolicy()->checklist();
         $sis->admissionPolicyService()->save('checklist', true, $policy['revision']);

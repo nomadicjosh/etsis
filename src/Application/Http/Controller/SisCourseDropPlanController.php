@@ -7,6 +7,7 @@ namespace Application\Http\Controller;
 use Application\Http\FormInput;
 use Application\Http\RegistrationPlanInput;
 use Domain\Registration\Service\CourseDropService;
+use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use Laminas\Diactoros\Response\JsonResponse;
 use Psr\Http\Message\ResponseInterface;
@@ -65,7 +66,20 @@ final readonly class SisCourseDropPlanController
     }
     private function review(ServerRequest $request, bool $staff): ResponseInterface
     {
-        return new JsonResponse($this->drops->reviewPlan(RegistrationPlanInput::selection($request), $staff));
+        $selection = RegistrationPlanInput::selection($request);
+        $references = $request->getParsedBody()['enrollment_ids'] ?? null;
+        $expected = [];
+        foreach ($selection->sections as $section) {
+            $value = is_array($references) ? ($references[$section->value] ?? null) : null;
+            if (!is_string($value) || count($references) !== count($selection->sections)) {
+                throw new ValidationException([[
+                    'field' => 'enrollment_ids',
+                    'message' => \Codefy\Framework\Helpers\trans('Select the current registration for each course.'),
+                ]]);
+            }
+            $expected[$section->value] = new EntityId($value);
+        }
+        return new JsonResponse($this->drops->reviewPlan($selection, $staff, expectedEnrollments: $expected));
     }
     private function commit(ServerRequest $request, bool $staff): ResponseInterface
     {

@@ -30,6 +30,8 @@ return [
     "resume_help" => trans("Continue the original payment with its retained amount and receipt choices."),
     "share" => trans("Share a payment link"),
     "refresh_receipt" => trans("Refresh receipt details"),
+    'check_resend' => trans('Check receipt resend status'),
+    'resend_unverified' => trans('Could not verify this resend. Check again or retry the original request.'),
     "retry_activity" => trans("Retry current payment activity"),
     "resend_recorded" => trans(
         "The resend was recorded. Retry reading current activity without requesting another resend.",

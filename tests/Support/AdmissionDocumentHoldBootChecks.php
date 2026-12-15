@@ -32,6 +32,17 @@ if (
 ) {
     throw new RuntimeException('The actual hold confirmation lost its original retry result.');
 }
+$lookup = ['operation_id' => $proof['operation_id']];
+$recorded = $teachingPost($base . 'receipt/', $lookup);
+$found = json_decode((string) $recorded->getBody(), true, flags: JSON_THROW_ON_ERROR);
+if (
+    $recorded->getStatusCode() !== 200 || !str_contains($recorded->getHeaderLine('Cache-Control'), 'no-store')
+    || $recorded->hasHeader('phpdebugbar-id') || ($found['receipt']['action'] ?? null) !== 'place'
+    || ($found['receipt']['hold_id'] ?? null) !== $proof['operation_id']
+    || str_contains((string) $recorded->getBody(), 'Fictional private preservation reason.')
+) {
+    throw new RuntimeException('The private hold receipt did not verify the original placement.');
+}
 $listed = $read('/sis/applications/' . $application->value . '/documents/');
 if (!str_contains((string) $listed->getBody(), 'Fictional private preservation reason.')) {
     throw new RuntimeException('The document editor did not receive authorized hold controls.');
@@ -40,7 +51,10 @@ foreach ([[], ['sis:admissions:manage'], ['sis:admissions:documents:retain']] as
     $sis->access->actor = $owner;
     $sis->access->staff = false;
     $sis->access->grants = $grants;
-    if ($read($base)->getStatusCode() !== 403 || $teachingPost($base . 'confirm/', $proof)->getStatusCode() !== 403) {
+    if (
+        $read($base)->getStatusCode() !== 403 || $teachingPost($base . 'confirm/', $proof)->getStatusCode() !== 403
+        || $teachingPost($base . 'receipt/', $lookup)->getStatusCode() !== 403
+    ) {
         throw new RuntimeException('Incomplete or applicant authority exposed document hold controls.');
     }
 }

@@ -355,3 +355,83 @@ test('variable group credits require refreshing review and retain exact input fo
     expect(commits[0].data).toEqual(commits[1].data);
     expect(f.errors).toEqual([]);
 });
+
+for (const action of ['Refresh review', 'Check batch receipt']) {
+    test('changed group credits survive a pending ' + action, async ({ page }) => {
+        const f = await fixture(page, false, false, true);
+        await review(page, f);
+        const input = page.getByLabel('Jamie Example', { exact: true });
+        const button = name => page.getByRole('button', { name, exact: true });
+        const confirm = button('Confirm group registration');
+        const refresh = action === 'Refresh review';
+        if (refresh) await input.fill('2.5');
+        else await expect(confirm).toBeEnabled();
+        let release;
+        const pending = new Promise(resolve => { release = resolve; });
+        const url = '**/registration-batches/' + (refresh ? 'review' : f.operation) + '/';
+        await page.route(url, async route => {
+            await pending;
+            await route.fallback();
+        }, { times: 1 });
+        const started = page.waitForRequest(url);
+        await button(action).click();
+        await started;
+        await input.fill('4.5');
+        release();
+        await expect(page.getByRole('alert').filter({
+            hasText: refresh ? 'no longer current' : 'No completed receipt exists yet'
+        })).toBeFocused();
+        await expect(input).toHaveValue('4.5');
+        await expect(confirm).toBeDisabled();
+        await button('Refresh review').press('Enter');
+        await expect(confirm).toBeEnabled();
+        await expect(input).toHaveValue('4.5');
+        expect(f.sent.filter(call => call.path.endsWith('/review/')).at(-1).data.credit_choices)
+            .toEqual({ [f.second]: 4500 });
+        expect(f.sent.some(call => call.path.endsWith('/commit/'))).toBe(false);
+        expect(f.errors).toEqual([]);
+    });
+}
+
+for (const mode of ['denied', 'ambiguous', 'incomplete schedule', 'incomplete grouped drop', 'schedule', 'grouped drop']) {
+    test('completed batch lookup validates the saved ' + mode + ' response after an interruption', async ({ page }) => {
+        const f = await fixture(page);
+        await page.goto('/admin/registration-fixture/');
+        await page.locator('.workspace-nav-link[data-workspace="registration"]').click();
+        const button = name => page.getByRole('button', { name, exact: true });
+        await button('Register a group').click();
+        await button('Find a completed batch').click();
+        const drawer = page.locator('#drawer-body');
+        const field = drawer.getByLabel('Batch reference', { exact: true });
+        let reads = 0;
+        await page.route('**/registration-batches/' + f.operation + '/', route => {
+            if (++reads === 1) return route.fulfill({ status: 503, json: { error: 'Private upstream text' } });
+            if (mode === 'denied') return route.fulfill({ status: 403, json: {} });
+            const saved = mode.endsWith('grouped drop')
+                ? { drop_plan_id: f.operation, student_id: f.first, removed: 1, withdrawn: 0,
+                    drops: [{ section_id: f.section, operation_id: f.second }] }
+                : { plan_id: f.operation, student_id: f.first, created: 1,
+                    registrations: [{ section_id: f.section, enrollment_id: f.second, status: 'A' }] };
+            if (mode === 'ambiguous') saved.drop_plan_id = f.operation;
+            if (mode.startsWith('incomplete')) delete saved.student_id;
+            return route.fulfill({ json: saved });
+        });
+        await field.fill(f.operation.toLowerCase());
+        await field.press('Enter');
+        await expect(drawer.getByRole('alert')).toBeFocused();
+        await expect(field).toHaveValue(f.operation);
+        await expect(drawer).not.toContainText('Private upstream text');
+        await button('Check completed batch').press('Enter');
+        await expect(field).toHaveCount(0);
+        if (mode === 'schedule' || mode === 'grouped drop') {
+            await expect(drawer.locator('code')).toHaveText(f.operation);
+            await expect(button('Back to registration')).toBeVisible();
+        } else {
+            await expect(drawer.getByRole('alert')).toBeFocused();
+            await expect(button('Back to registration')).toHaveCount(0);
+            await expect(drawer.locator('code')).toHaveCount(0);
+        }
+        expect(reads).toBe(2);
+        expect(f.errors).toEqual([]);
+    });
+}

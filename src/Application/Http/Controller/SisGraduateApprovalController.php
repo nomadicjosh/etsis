@@ -29,6 +29,19 @@ final readonly class SisGraduateApprovalController
         );
     }
 
+    public function receipt(ServerRequest $request, string $student, string $section): ResponseInterface
+    {
+        $input = FormInput::from($request);
+        return new JsonResponse([
+            'receipt' => $this->service->receipt(
+                new EntityId($student),
+                new EntityId($section),
+                $input->id('pursuit_id'),
+                $input->id('operation_id'),
+            ),
+        ], 200, ['Cache-Control' => 'private, no-store']);
+    }
+
     public function review(ServerRequest $request, string $student, string $section): ResponseInterface
     {
         $f = FormInput::from($request);

@@ -1,5 +1,6 @@
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
+const { readFile } = require('node:fs/promises');
 const id = n => String(n).padStart(26, '0');
 
 async function fixture(page, options = {}) {
@@ -18,7 +19,8 @@ async function fixture(page, options = {}) {
         else if (path === base) result = { id: report, name: 'Fictional complete report', version: 3,
             can_manage: true, student_actions: [], lifecycle: { mode: options.static ? 'static' : 'dynamic' },
             definition: { dataset: 'students', columns: [{ field: 'institutional_id', label: 'Student ID', aggregate: 'none' }] } };
-        else if (path === `${base}run/`) result = { columns: ['Student ID'], items: [{ c0: 'Fictional S-1' }],
+        else if (path === `${base}run/`) result = { report_version: 3, export_revision: 'a'.repeat(64),
+            columns: ['Student ID'], items: [{ c0: 'Fictional S-1' }],
             offset: 0, next_offset: null, limit: 50, grouped: false };
         else if (path === `${base}exports/`) {
             if (data) {
@@ -31,9 +33,12 @@ async function fixture(page, options = {}) {
             }
             result = { export: state.job };
         } else if (path.endsWith('/cancel/')) {
+            if (state.cancelGate) await state.cancelGate;
+            if (options.cancelFailure) return route.fulfill({ status: 503, json: { error: 'Fictional cancellation unavailable.' } });
             state.job = { ...state.job, status: 'cancelled' };
             result = { export: state.job };
         } else if (path.endsWith('/download/')) {
+            if (state.downloadGate) await state.downloadGate;
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Report access has changed.' } });
             return route.fulfill({ contentType: 'text/csv; charset=UTF-8', body: 'Student ID\nFictional S-1\n',
                 headers: { 'Cache-Control': 'private, no-store', 'Content-Disposition': 'attachment; filename="report-results.csv"' } });
@@ -49,6 +54,8 @@ async function fixture(page, options = {}) {
 test('complete exports survive navigation and provide private downloads without browser storage', async ({ page }) => {
     const state = await fixture(page);
     const studio = page.locator('dialog.report-studio');
+    await expect(studio.getByRole('region', { name: 'Complete report export' }))
+        .toContainText('Check current student directory privacy separately');
     await studio.getByRole('button', { name: 'Prepare CSV', exact: true }).click();
     await expect(studio).toContainText('Queued.');
     await expect(page.locator('#workspace-status')).toContainText('Export queued.');
@@ -65,7 +72,9 @@ test('complete exports survive navigation and provide private downloads without 
     await expect(page.locator('#workspace-status')).not.toContainText('Fictional S-1');
     const downloaded = page.waitForEvent('download');
     await studio.getByRole('button', { name: 'Download CSV', exact: true }).click();
-    expect((await downloaded).suggestedFilename()).toBe('report-results.csv');
+    const file = await downloaded;
+    expect(file.suggestedFilename()).toBe('report-results.csv');
+    expect(await readFile(await file.path(), 'utf8')).toBe('Student ID\nFictional S-1\n');
     await studio.getByRole('button', { name: 'Cancel export', exact: true }).click();
     await expect(studio).toContainText('Export cancelled.');
     await expect(page.locator('#workspace-status')).toContainText('Report export cancelled.');
@@ -109,6 +118,37 @@ test('download revocation removes the stale ready action', async ({ page }) => {
     await studio.getByRole('button', { name: 'Download CSV', exact: true }).click();
     await expect(studio).toContainText('This export is no longer available.');
     await expect(studio.getByRole('button', { name: 'Download CSV', exact: true })).toHaveCount(0);
+    expect(state.errors).toEqual([]);
+});
+
+for (const cancelFailure of [false, true]) test(`a pending ${cancelFailure ? 'failed' : 'accepted'} cancellation retires an in-flight download`, async ({ page }) => {
+    const state = await fixture(page, { ready: true, cancelFailure });
+    const studio = page.locator('dialog.report-studio');
+    await studio.getByRole('button', { name: 'Prepare CSV', exact: true }).click();
+    let release;
+    state.downloadGate = new Promise(resolve => { release = resolve; });
+    let finishCancel;
+    state.cancelGate = new Promise(resolve => { finishCancel = resolve; });
+    const downloads = [];
+    page.on('download', file => downloads.push(file));
+    const request = page.waitForRequest(item => item.url().endsWith('/download/'));
+    await studio.getByRole('button', { name: 'Download CSV', exact: true }).click();
+    await request;
+    const cancelling = page.waitForRequest(item => item.url().endsWith('/cancel/'));
+    await studio.getByRole('button', { name: 'Cancel export', exact: true }).click();
+    await cancelling;
+    const finished = page.waitForEvent('requestfinished', item => item.url().endsWith('/download/'));
+    release();
+    await finished;
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    expect(downloads).toHaveLength(0);
+    finishCancel();
+    if (cancelFailure) {
+        await expect(studio).toContainText('Fictional cancellation unavailable.');
+        const retried = page.waitForEvent('download');
+        await studio.getByRole('button', { name: 'Download CSV', exact: true }).click();
+        expect(await readFile(await (await retried).path(), 'utf8')).toBe('Student ID\nFictional S-1\n');
+    } else await expect(studio).toContainText('Export cancelled.');
     expect(state.errors).toEqual([]);
 });
 test('an already completed preparation acknowledgement announces readiness without claiming queued work', async ({ page }) => {

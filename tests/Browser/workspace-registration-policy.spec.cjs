@@ -54,6 +54,7 @@ test("term policy preserves edits through review and history with private CSRF p
     if (path.endsWith("/registration-window/review/"))
       data = {
         definition: { ...definition, course_limit: input.course_limit },
+        publication_id: term,
         version: 1,
         review_token: "fictional-sealed-review",
       };

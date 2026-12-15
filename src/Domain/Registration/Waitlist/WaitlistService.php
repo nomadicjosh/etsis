@@ -7,12 +7,16 @@ namespace Domain\Registration\Waitlist;
 use Domain\Access\Repository\AccessRepository;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Catalog\Course;
+use Domain\Registration\RegistrationWindow;
 use Domain\Registration\Repository\RegistrationRepository;
+use Domain\Registration\Section;
 use Domain\Registration\Service\RegistrationWindowService;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -218,16 +222,55 @@ final readonly class WaitlistService
     public function view(EntityId $student, EntityId $section, bool $staff): array
     {
         $actor = $this->authorize($student, $staff);
+        $learner = $this->admissions->student($student);
         $root = $this->ledger->load($section, WaitlistLedger::budget());
         $s = $this->registration->section($section);
         $course = $this->registration->courseForSection($s);
+        try {
+            $window = $this->windows->checked($s->termId, $this->registration->window($s->termId));
+            $sectionAccess = $this->sectionAccess($s, $course, $window, $staff);
+        } catch (
+            CorruptHistoryException | RecordNotFoundException | ConcurrentModificationException
+            | \InvalidArgumentException | \DateMalformedStringException
+        ) {
+            $sectionAccess = 'unverified';
+        }
         $mine = $root->forStudent($student->value);
+        if ($mine !== null && $mine['person_id'] !== $learner->personId->value) {
+            throw new ConcurrentModificationException(
+                \Codefy\Framework\Helpers\trans(
+                    'The waiting request belongs to a different person. Review its routing.'
+                )
+            );
+        }
+        try {
+            $this->activity->verify($learner);
+            $this->programs->verify($learner);
+            $enrollment = $this->registration->enrollment($student, $section);
+            $studentAccess = match (true) {
+                !$learner->active => 'inactive',
+                $enrollment === null => 'open',
+                $enrollment->status->isEnrolled() => 'enrolled',
+                default => 'prior_enrollment',
+            };
+        } catch (
+            CorruptHistoryException | RecordNotFoundException | ConcurrentModificationException
+            | HistoryReadLimitException
+        ) {
+            $studentAccess = 'unverified';
+        }
         $rank =
         $mine === null
         ? null
         : array_search($mine["id"], array_column($root->active(), "id"), true) + 1;
         $this->authorize($student, $staff, $actor);
+        if ($this->admissions->student($student) != $learner) {
+            throw new ConcurrentModificationException(
+                \Codefy\Framework\Helpers\trans('The student context changed. Refresh waitlist options.')
+            );
+        }
         return [
+            "student_id" => $student->value,
             "section_id" => $section->value,
             "section_code" => $s->code,
             "course_code" => $course->code,
@@ -235,6 +278,11 @@ final readonly class WaitlistService
             "waiting_count" => count($root->active()),
             "entry_id" => $mine["id"] ?? null,
             "rank" => $rank,
+            'section_access' => $sectionAccess,
+            'student_access' => $studentAccess,
+            ...($root->playhead() >= SectionWaitlist::MAX_REQUEST_EVENT_POSITION ? [
+                "request_history_limit_reached" => true,
+            ] : []),
             ...(isset($mine["student_credit_choice"]) ? [
                 "credits_milli" => $mine["student_credit_choice"]["credits_milli"],
             ] : []),
@@ -247,6 +295,17 @@ final readonly class WaitlistService
             "seats_remaining" => max(0, $s->capacity - $this->registration->sectionCount($section)),
         ];
     }
+
+    private function sectionAccess(Section $section, Course $course, RegistrationWindow $window, bool $staff): string
+    {
+        return match (true) {
+            !$section->active || !$course->active => 'inactive',
+            !$staff && !$section->webRegistration => 'staff_only',
+            !$staff && !$window->isOpen($this->clock->now()) => 'window_closed',
+            default => 'open',
+        };
+    }
+
     public function listing(EntityId $section, int $after = 0): array
     {
         $actor = $this->staff();
@@ -286,6 +345,8 @@ final readonly class WaitlistService
             "section_id" => $section->value,
             "section_code" => $s->code,
             "policy" => $root->policy(),
+            "after" => $after,
+            "active_before_page" => count($active) - count($rows),
             "waiting_count" => count($active),
             "seats_remaining" => max(0, $s->capacity - $this->registration->sectionCount($section)),
             "items" => $items,
@@ -405,14 +466,8 @@ final readonly class WaitlistService
         EntityId $section,
         SectionWaitlist $root,
     ): array {
-        $entry = $root->entries()[$row["id"]] ?? throw new CorruptHistoryException();
-        $expected = $entry;
-        unset($expected["changed_at"], $row["section_id"]);
-        if (
-            $entry["student_id"] !== $student->value ||
-            $entry["person_id"] !== $person->value ||
-            !hash_equals(WaitlistPolicy::hash($expected), WaitlistPolicy::hash($row))
-        ) {
+        $entry = $this->ledger->verifyIndexedEntry($row, $root);
+        if ($entry['student_id'] !== $student->value || $entry['person_id'] !== $person->value) {
             throw new CorruptHistoryException();
         }
         $s = $this->registration->section($section);
@@ -676,13 +731,10 @@ final readonly class WaitlistService
             if (
                 !$root->policy()["enabled"] ||
                 count($root->active()) >= $root->policy()["maximum_active"] ||
-                $root->playhead() >= 1800 ||
+                $root->playhead() >= SectionWaitlist::MAX_REQUEST_EVENT_POSITION ||
                 $entry !== null ||
                 !$s->active ||
-                !$offering->active ||
-                !$course->active ||
-                (!$staff &&
-                    (!$offering->webRegistration || !$window->isOpen($this->clock->now()))) ||
+                $this->sectionAccess($offering, $course, $window, $staff) !== 'open' ||
                 $this->registration->enrollment($student, $section) !== null ||
                 ($root->active() === [] &&
                     $this->registration->sectionCount($section) < $offering->capacity)

@@ -55,13 +55,13 @@ async function fixture(page, owner = false) {
         if (path === '/sis/ui/metrics/') result = { cards: [], intake: [], pipeline: [], queue: [] };
         if (path === '/sis/ui/data/students/') result.items = [student];
         if (path === `/sis/students/${student.id}/record/`) result = { ...student, person_id: id(10), primary_program: program, entry_term: term };
-        if (path === '/portal/api/me/') result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
+        if (['/portal/api/me/', '/portal/api/student-links/'].includes(path)) result = { person: { id: id(10), given_name: 'Alex', family_name: 'Example', institutional_id: 'FICT.001' }, contact: {}, students: [student], applications: [], restrictions: [], accounts: [], transcript_requests: [], news: [] };
         if (path.includes('/sap-assessments/')) {
             if (path.endsWith('/choices/')) result.items = [term, period];
             else if (path.endsWith(`/${assessment.id}/`)) result = assessment;
             else {
                 result.items = owner ? [] : [assessment];
-                if (owner) Object.assign(result, { student_id: student.id, after: u.searchParams.get('after') });
+                Object.assign(result, { student_id: student.id, after: u.searchParams.get('after') });
             }
         }
         if (path.includes('/sap-outcomes/')) {
@@ -80,6 +80,7 @@ async function fixture(page, owner = false) {
             } else if (path.endsWith(`/${id(6)}/`)) {
                 if (!s.record) return route.fulfill({ status: 404, json: { error: 'Fictional new case.' } });
                 result = visible(s.record);
+                if (owner && s.alterHistory) result = s.alterHistory(result);
             }
             else {
                 result = { items: s.record ? [visible(s.record)] : [], next_after: null, today: '2026-12-21',
@@ -172,6 +173,21 @@ test('owner reads an accessible private notice and explicitly acknowledges it, w
     await expect(page.getByText('You acknowledged this notice.', { exact: true })).toBeVisible();
     expect(s.calls.filter(c => c.path.endsWith('/sap-outcomes/confirm/'))).toHaveLength(1); expect(s.errors).toEqual([]);
 });
+
+for (const mismatch of ['invalid date', 'missing delivery']) {
+    test(`owner notice rejects retained history with ${mismatch}`, async ({ page }) => {
+        const state = await fixture(page, true);
+        state.alterHistory = record => mismatch === 'invalid date'
+            ? { ...record, history: [{ ...record.history[0], occurred_on: '2026-02-30' }] }
+            : { ...record, version: 2, history: [...record.history, { version: 2, kind: 'delivery_voided',
+                occurred_on: '2026-12-21', recorded_at: '2026-12-21', receipt_version: 1 }] };
+        await page.getByRole('button', { name: 'View outcome and notice', exact: true }).click();
+        const dialog = page.locator('#campus-dialog');
+        await expect(dialog.getByRole('alert')).toContainText('This SAP outcome is no longer available to your account.');
+        await expect(dialog.getByRole('button', { name: 'Acknowledge this notice', exact: true })).toHaveCount(0);
+        expect(state.errors).toEqual([]);
+    });
+}
 
 test('owner notice paging retries the same continuation and clears a record for a different student', async ({ page }) => {
     const s = await fixture(page, true);

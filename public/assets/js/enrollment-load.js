@@ -25,9 +25,28 @@ window.createEnrollmentLoadReview = function (ui) {
     const policy = value => value && ['global', 'program'].includes(value.source) && bands(value.definition)
         && (value.basis === undefined || ['current_policy', 'selected_publication'].includes(value.basis)
             && integer(value.publication_version) && value.publication_version > 0 && instant(value.published_at));
+    const matchesClassification = result => result.enrollment_count === 0
+        ? result.credits_milli === 0 && result.classification === null
+        : result.classification?.label === result.policy.definition.bands
+            .findLast(item => item.min_credits_milli <= result.credits_milli).label;
+    function validDetermination(result, term, selection, echoedSelection) {
+        if (!result || result.term?.id !== term.id || !text(result.term.code)
+            || !date(result.as_of_date) || result.as_of_date < term.starts_on || result.as_of_date > term.ends_on
+            || !integer(result.credits_milli) || !policy(result.policy) || !id(result.policy.version_id)
+            || !Array.isArray(result.items) || result.items.length > 50 || result.enrollment_count !== result.items.length
+            || !result.items.every(item => item && text(item.course_code) && text(item.course_title) && integer(item.credits_milli))
+            || result.items.reduce((total, item) => total + item.credits_milli, 0) !== result.credits_milli) return false;
+        if (selection === null) {
+            if (echoedSelection !== null || result.policy.basis !== 'current_policy') return false;
+        } else if (echoedSelection?.source !== selection.source || echoedSelection?.version_id !== selection.version_id
+            || result.policy.basis !== 'selected_publication' || result.policy.source !== selection.source
+            || result.policy.version_id !== selection.version_id) return false;
+        return matchesClassification(result);
+    }
     const cursor = (next, after, stack) => next === null || id(next) && next !== after && !stack.includes(next);
     let sequence = 0;
-    return function mount(container, base, { canDetermine = false, canSelectPolicy = false, canReadDeterminations = true, correctCredits = null, checkDetermination = null, initialHistory = null } = {}) {
+    return function mount(container, base, { canDetermine = false, canSelectPolicy = false, canReadDeterminations = true, canFindDetermination = false, correctCredits = null, checkDetermination = null, initialHistory = null } = {}) {
+        const [, student, pursuit] = base.match(/\/students\/([^/]+)\/programs\/([^/]+)\/load\/$/) ?? [];
         const root = node('section', { class: 'surface border rounded p-3 my-3 text-break', 'aria-label': t('load_title') });
         container.append(root);
         let serial = 0, disposed = false, seen = false, workingTerm = null;
@@ -52,9 +71,9 @@ window.createEnrollmentLoadReview = function (ui) {
         }
         function deny() {
             if (!live()) return;
-            root.replaceChildren(status); announce(decisions.labels.denied, true); ui.onDenied?.(); dispose(false);
+            root.replaceChildren(status); announce(decisions.labels.denied, true); ui.onDenied?.(root); dispose(false);
         }
-        const decisions = window.createPrivateDecisionControls({ node, task, root, status, onDenied: () => { ui.onDenied?.(); dispose(false); } });
+        const decisions = window.createPrivateDecisionControls({ node, task, root, status, onDenied: () => { ui.onDenied?.(root); dispose(false); } });
         function announce(message, alert = false) {
             status.textContent = message; status.setAttribute('role', alert ? 'alert' : 'status');
             if (alert && live()) status.focus({ preventScroll: true });
@@ -134,7 +153,13 @@ window.createEnrollmentLoadReview = function (ui) {
                 });
         }
         const validReview = (data, term) => data && ['ready', 'not_registered', 'needs_review', 'limited'].includes(data.status)
-            && data.term && text(data.term.code) && (data.term.id === undefined || data.term.id === term.id)
+            && id(student) && id(pursuit) && data.student_id === student && data.pursuit_id === pursuit
+            && data.term?.id === term.id && text(data.term.code) && date(data.term.starts_on) && date(data.term.ends_on)
+            && data.term.starts_on <= data.term.ends_on && instant(data.reviewed_at) && date(data.reviewed_on)
+            && data.reviewed_at.slice(0, 10) === data.reviewed_on
+            && data.term_timing === (data.term.ends_on < data.reviewed_on ? 'past'
+                : data.term.starts_on > data.reviewed_on ? 'future' : 'current')
+            && data.basis === 'active_registered_credits' && data.official === false
             && data.program && text(data.program.code) && text(data.program.title) && classification(data.classification)
             && Array.isArray(data.items) && data.items.length <= 200 && data.items.every(item => item && text(item.course_code) && text(item.course_title)
                 && (item.credits_milli === null || integer(item.credits_milli)) && (item.enrollment_id === undefined || id(item.enrollment_id)) && (item.section_id === undefined || id(item.section_id)))
@@ -150,7 +175,9 @@ window.createEnrollmentLoadReview = function (ui) {
                     : data.status === 'not_registered' ? t('load_not_registered') : t('load_total', { credits: credits(data.credits_milli), classification: data.classification?.label || t('load_unclassified') });
                 root.replaceChildren(status, title, node('p', { class: 'fw-semibold' }, message),
                     node('p', { class: 'form-text campus-muted' }, t('load_program', { code: data.program.code, title: data.program.title })),
-                    node('p', { class: 'form-text campus-muted' }, t('load_notice')));
+                    node('p', { class: 'form-text campus-muted' }, t('load_review_day', { date: data.reviewed_on })),
+                    node('p', { class: 'form-text campus-muted' }, t('load_notice')),
+                    data.term_timing === 'current' ? null : node('p', {}, t('load_term_' + data.term_timing)));
                 if (['global', 'program'].includes(data.policy?.source)) root.append(node('p', { class: 'form-text campus-muted' }, t(data.policy.source === 'program' ? 'load_program_policy' : 'load_global_policy')));
                 const list = node('ul', { class: 'list-unstyled' });
                 for (const item of data.items) {
@@ -176,13 +203,15 @@ window.createEnrollmentLoadReview = function (ui) {
             && data.items.every(item => item && (item.id === undefined || id(item.id)) && item.term && text(item.term.code)
                 && (item.term.id === undefined || item.term.id === term.id) && item.program && text(item.program.code) && text(item.program.title)
                 && date(item.as_of_date) && instant(item.recorded_at) && integer(item.credits_milli) && integer(item.enrollment_count)
-                && item.enrollment_count <= 50 && classification(item.classification) && policy(item.policy));
+                && item.enrollment_count <= 50 && policy(item.policy) && matchesClassification(item));
         async function savedDetermination(term, reference) {
-            const data = await request(base + `terms/${term.id}/receipts/${reference}/`);
+            const view = canDetermine ? 'receipts' : 'determinations';
+            const data = await request(base + `terms/${term.id}/${view}/${reference}/`);
             const page = { items: [data?.item], next_after: null };
+            const correctScope = canDetermine ? data?.item?.id === reference && data.item.term?.id === term.id
+                : data?.term_id === term.id;
             if (data?.status !== 'recorded' || data.operation_id !== reference
-                || data.item?.id !== reference || data.item?.term?.id !== term.id
-                || !validHistory(page, term, null, [])) {
+                || !correctScope || !validHistory(page, term, null, [])) {
                 throw Object.assign(new Error(), { status: 403 });
             }
             return page;
@@ -232,7 +261,9 @@ window.createEnrollmentLoadReview = function (ui) {
                         policyBasis(item.policy), node('ul', {}, ...item.policy.definition.bands.map(band => node('li', {}, threshold(band)))), node('p', { class: 'form-text' }, t('load_sources_private')));
                     root.append(node('article', { class: 'border rounded p-3 my-2' },
                         node('h3', { class: 'h6' }, t('load_history_item', { date: item.as_of_date, credits: credits(item.credits_milli), classification: item.classification?.label || policyLabels.not_registered })),
-                        node('p', {}, t('load_history_recorded', { date: item.recorded_at, count: item.enrollment_count })), details,
+                        node('p', {}, t('load_history_recorded', {
+                            date: dates.format(new Date(item.recorded_at)), count: item.enrollment_count,
+                        })), details,
                         !reference && checkDetermination && item.id ? button(labels.check_load || t('load_check'), () => { ++serial; return checkDetermination(item.id, { ...snapshot, terms: structuredClone(termViews.recorded) }); }) : null));
                 }
                 if (!data.items.length) root.append(node('p', {}, t('load_history_empty')));
@@ -241,7 +272,7 @@ window.createEnrollmentLoadReview = function (ui) {
                     title.focus({ preventScroll: true }); return;
                 }
                 const navigation = actions();
-                const find = canDetermine ? button(t('load_receipt_find'), () => lookup(term, after, stack)) : null;
+                const find = canDetermine || canFindDetermination ? button(t('load_receipt_find'), () => lookup(term, after, stack)) : null;
                 if (find) navigation.append(find);
                 if (stack.length) navigation.append(button(t('load_newer'), () => history(term, stack.at(-1), stack.slice(0, -1))));
                 if (data.next_after) navigation.append(button(t('load_older'), () => history(term, data.next_after, [...stack, after])));
@@ -250,7 +281,9 @@ window.createEnrollmentLoadReview = function (ui) {
                 navigation.append(button(t('load_home'), home)); root.append(navigation); (focusLookup && find || title).focus({ preventScroll: true });
             };
             if (observed) { ++serial; if (!validHistory(observed, term, after, stack)) return deny(); present(observed); announce(''); return; }
-            return read('determinations/', { term_id: term.id, after }, data => validHistory(data, term, after, stack), present,
+            return read('determinations/', { term_id: term.id, after }, data => data?.student_id === student
+                && data.pursuit_id === pursuit && data.term_id === term.id && data.after === after
+                && validHistory(data, term, after, stack), present,
                 () => history(term, after, stack, null, null, focusLookup), 'load_retry_history', [['load_change_recorded_term', () => choose(null, true)], ['load_home', home],
                     ...(workingTerm?.id === term.id ? [['load_back_review', () => reviewLoad(term)]] : [])]);
         }
@@ -382,11 +415,7 @@ window.createEnrollmentLoadReview = function (ui) {
                     if (!review || !id(review.operation_id) || typeof review.revision !== 'string' || !/^[a-f0-9]{64}$/.test(review.revision)
                         || !text(review.reason) || review.reason !== input.value.replace(/^[ \t\n\r\v\0]+|[ \t\n\r\v\0]+$/g, '')
                         || typeof review.review_token !== 'string' || !review.review_token || review.review_token.length > 8192
-                        || !review.result || !date(review.result.as_of_date) || !integer(review.result.credits_milli)
-                        || !integer(review.result.enrollment_count) || !classification(review.result.classification) || !policy(review.result.policy)
-                        || !review.result.term || !text(review.result.term.code) || review.result.term.id !== undefined && review.result.term.id !== term.id
-                        || !Array.isArray(review.result.items) || review.result.items.length > 50
-                        || !review.result.items.every(item => item && text(item.course_code) && text(item.course_title) && integer(item.credits_milli))) { deny(); return; }
+                        || !validDetermination(review.result, term, reviewedSelection, review.policy_selection)) { deny(); return; }
                     form.hidden = true;
                     const result = review.result;
                     const format = (key, values) => policyLabels[key].replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
@@ -461,7 +490,7 @@ window.createWorkspaceEnrollmentLoad = function (ui) {
     const policy = window.createEnrollmentLoadPolicy(ui);
 
     function open(student, pursuit, initialHistory = null) {
-        const body = openDrawer("Enrollment load", "STUDENT PROGRAM");
+        const body = openDrawer("Enrollment load", "STUDENT PROGRAM", { studentId: student });
         mount(body, `/sis/students/${student}/programs/${pursuit}/load/`, { canDetermine: can("sis:load:determine"), canSelectPolicy: can('sis:load:policy'), canReadDeterminations: can("sis:load:determine"),
             initialHistory,
             checkDetermination: can("sis:load:determine") && can("sis:student:read") && can("sis:history:verify") && can("sis:audit:read")

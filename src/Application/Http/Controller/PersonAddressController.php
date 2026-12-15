@@ -16,9 +16,10 @@ final readonly class PersonAddressController
     public function __construct(private PersonAddressService $addresses)
     {
     }
-    public function mine(): ResponseInterface
+    public function mine(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->addresses->view());
+        $expected = FormInput::profileOwner($request);
+        return new JsonResponse($this->addresses->view($expected));
     }
     public function staff(string $id): ResponseInterface
     {
@@ -38,7 +39,13 @@ final readonly class PersonAddressController
         if (!is_array($body) || !is_array($body['addresses'] ?? null)) {
             throw new \InvalidArgumentException('Supply the address list.');
         }
-        $this->addresses->save($body['addresses'], FormInput::from($request)->integer('version'), $person);
+        $form = FormInput::from($request);
+        $this->addresses->save(
+            $body['addresses'],
+            $form->integer('version'),
+            $person,
+            $person === null ? $form->id('person_id') : null,
+        );
         return new JsonResponse(['status' => 'saved']);
     }
 }

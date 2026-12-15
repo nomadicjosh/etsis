@@ -26,7 +26,7 @@ for (const staff of [false, true]) {
                     if (method === 'POST') window.offerWrites.push({ url, body });
                     if (url.endsWith('/review/')) return { action: body.action, offer: { ...offer, title: body.title || offer.title, message: body.message || offer.message, status: body.action === 'issue' ? 'pending' : 'accepted' }, review_token: 'fictional-private-review' };
                     if (url.endsWith('/commit/')) { offer = { ...offer, status: staff ? 'pending' : 'accepted' }; return {}; }
-                    return { offer: staff ? null : offer, application_status: 'accepted', response_open: !staff && offer.status === 'pending', policy: { require_acceptance: true, revision: 0 } };
+                    return { application_id: 'fictional-application', channel: staff ? 'staff' : 'owner', offer: staff ? null : offer, application_status: 'accepted', response_open: !staff && offer.status === 'pending', policy: { require_acceptance: true, revision: 0 } };
                 } }).mount(document.getElementById('offer'), 'fictional-application', { staff, canIssue: staff, canPolicy: staff });
         }, staff);
         await page.getByRole('button', { name: 'Admission offer', exact: true }).press('Enter');

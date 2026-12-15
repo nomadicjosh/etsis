@@ -51,9 +51,12 @@ final readonly class EmergencyContactsService
     }
 
     /** @param array<mixed> $contacts */
-    public function save(#[\SensitiveParameter] array $contacts, int $expectedVersion): void
-    {
-        $this->saveAs($contacts, $expectedVersion);
+    public function save(
+        #[\SensitiveParameter] array $contacts,
+        int $expectedVersion,
+        ?EntityId $expectedPerson = null,
+    ): void {
+        $this->saveAs($contacts, $expectedVersion, $expectedPerson, false);
     }
 
     /** @param array<mixed> $contacts */
@@ -62,18 +65,18 @@ final readonly class EmergencyContactsService
         #[\SensitiveParameter] array $contacts,
         int $expectedVersion
     ): void {
-        $this->saveAs($contacts, $expectedVersion, $person);
+        $this->saveAs($contacts, $expectedVersion, $person, true);
     }
 
     /** @param array<mixed> $contacts */
     private function saveAs(
         #[\SensitiveParameter] array $contacts,
         int $expectedVersion,
-        ?EntityId $staffPerson = null
+        ?EntityId $expectedPerson,
+        bool $staff,
     ): void {
         $actor = $this->authorization->actor();
-        $staff = $staffPerson !== null;
-        $person = $this->personFor($actor, $staffPerson, $staff);
+        $person = $this->personFor($actor, $expectedPerson, $staff);
         if ($expectedVersion < 0 || $expectedVersion === PHP_INT_MAX) {
             throw new ValidationException([['field' => 'version', 'message' => 'Reload the emergency contacts.']]);
         }

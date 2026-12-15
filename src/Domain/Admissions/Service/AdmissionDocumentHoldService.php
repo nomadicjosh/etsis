@@ -101,6 +101,51 @@ final readonly class AdmissionDocumentHoldService
             'next_cursor' => $more ? $rows[array_key_last($rows)]['id'] : null];
     }
 
+    public function receipt(EntityId $application, EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        $person = $this->admissions->application($application)->personId;
+        return $this->transactions->run(function () use ($application, $operation, $actor, $person): array {
+            $this->lock($person, $application, $actor);
+            $result = [
+                'application_id' => $application->value,
+                'operation_id' => $operation->value,
+                'receipt' => null,
+            ];
+            $row = $this->holds->receipt($operation);
+            if (
+                $row === null || $row['person_id'] !== $person->value
+                || ($row['application_id'] !== null && $row['application_id'] !== $application->value)
+            ) {
+                return $result;
+            }
+            $meta = $this->metadata($row, $person, $application);
+            $placed = $row['id'] === $operation->value;
+            $decision = $meta[$placed ? 'placement' : 'release'];
+            if (
+                (!$placed && $row['release_operation_id'] !== $operation->value)
+                || $decision['application'] !== $application->value || $decision['actor'] !== $actor->value
+            ) {
+                return $result;
+            }
+            $this->audit->record($actor, 'admissions.document_hold_receipt_read', $operation);
+            $this->authorize($actor);
+            if (
+                $this->holds->receipt($operation) !== $row
+                || $this->admissions->application($application)->personId->value !== $person->value
+            ) {
+                throw new ConcurrentModificationException('The document hold changed during verification.');
+            }
+            $result['receipt'] = [
+                'hold_id' => $row['id'],
+                'scope' => $row['application_id'] === null ? 'person' : 'case',
+                'action' => $placed ? 'place' : 'release',
+                'recorded_at' => $placed ? $row['created_at'] : $row['released_at'],
+            ];
+            return $result;
+        });
+    }
+
     /** @return array<string, mixed> */
     public function review(
         EntityId $application,

@@ -84,6 +84,82 @@ final class RestrictionWorkflowTest extends TestCase
         }
     }
 
+    public function testOriginalNotesAndEndDatesRequireTheExactSavedRequestEvenAfterLaterWork(): void
+    {
+        $f = new SisFixture();
+        $service = $this->service($f);
+        $person = $f->student()->personId;
+        $hold = $this->hold($person);
+        $other = $this->hold($person);
+        $id = $hold->id;
+        $service->create($hold, 'Fictional placement');
+        $service->create($other, 'Other fictional placement');
+        $revision = $service->view($id)['revision'];
+        $note = EntityId::generate();
+        $end = EntityId::generate();
+        $date = new DateTimeImmutable('2026-08-15');
+        $service->appendNote($id, $note, 'Original note');
+        $service->end($id, $date, $revision, $end, 'Original reason');
+        $later = new DateTimeImmutable('2026-08-12');
+        $service->end($id, $later, $service->view($id)['revision'], EntityId::generate(), 'Later reason');
+        $events = $f->sql->rows('sis_history_events');
+        $notes = $f->sql->rows('sis_restriction_notes');
+        $service->placementReceipt($hold, 'Fictional placement', $f->office);
+        self::assertCount(1, $f->sql->rows('sis_audit', ['action' => 'restriction.placement_receipt_read']));
+        $service->noteReceipt($id, $note, ' Original note ');
+        $service->endReceipt($id, $date, $revision, $end, 'Original reason');
+        self::assertCount(1, $f->sql->rows('sis_audit', ['action' => 'restriction.note_receipt_read']));
+        self::assertCount(1, $f->sql->rows('sis_audit', ['action' => 'restriction.end_receipt_read']));
+        $lookups = [
+            fn() => $service->placementReceipt($hold, 'Fictional placement', EntityId::generate()),
+            fn() => $service->placementReceipt($hold, 'Changed placement', $f->office),
+            fn() => $service->noteReceipt($other->id, $note, 'Original note'),
+            fn() => $service->noteReceipt($id, $id, 'Fictional placement'),
+            fn() => $service->noteReceipt($id, $end, 'Original reason'),
+            fn() => $service->noteReceipt($id, $note, 'Another note'),
+            fn() => $service->noteReceipt($id, EntityId::generate(), 'Missing note'),
+            fn() => $service->endReceipt($id, $date, $revision, $note, 'Original note'),
+            fn() => $service->endReceipt($id, $later, $revision, $end, 'Original reason'),
+            fn() => $service->endReceipt($id, $date, $revision, $end, 'Changed reason'),
+            fn() => $service->endReceipt($id, $date, str_repeat('0', 64), $end, 'Original reason'),
+        ];
+        foreach ($lookups as $lookup) {
+            try {
+                $lookup();
+                self::fail('Only the exact saved decision may be acknowledged.');
+            } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+                self::assertSame('2026-08-12', $service->view($id)['ends_on']);
+            }
+        }
+        self::assertSame($events, $f->sql->rows('sis_history_events'));
+        self::assertSame($notes, $f->sql->rows('sis_restriction_notes'));
+        $f->access->actor = $f->user();
+        $this->expectException(\Domain\Shared\Exception\RecordNotFoundException::class);
+        $service->noteReceipt($id, $note, 'Original note');
+    }
+
+    public function testEarlierUntypedTextIsReadableButCannotProveAnOperationalRequest(): void
+    {
+        $f = new SisFixture();
+        $service = $this->service($f, $f->dropCipher);
+        $hold = $this->hold($f->student()->personId);
+        $service->create($hold, 'Fictional reason');
+        $operation = EntityId::generate();
+        $note = 'Earlier fictional text';
+        $service->appendNote($hold->id, $operation, $note);
+        $f->sql->update('sis_restriction_notes', [
+            'encrypted_content' => $f->dropCipher->seal($note),
+        ], ['id' => $operation->value]);
+        $before = $f->sql->rows('sis_restriction_notes');
+        self::assertContains($note, array_column($service->notes($hold->id)['items'], 'content'));
+        try {
+            $service->noteReceipt($hold->id, $operation, $note);
+            self::fail('Earlier untyped text was treated as a standalone note receipt.');
+        } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+            self::assertSame($before, $f->sql->rows('sis_restriction_notes'));
+        }
+    }
+
     public function testAppendedNotesAreRepeatableAndBoundToTheirAuthorAndRestriction(): void
     {
         $f = new SisFixture();

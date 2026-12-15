@@ -52,6 +52,8 @@ for (const portal of [false, true]) test(`${portal ? 'portal' : 'workspace'} ope
     await expect(dialog.getByText('Notification preferences', { exact: true })).toHaveCount(0);
     await page.getByRole('button', { name: 'View academic standing', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Recorded academic standing', exact: true })).toBeFocused();
+    await expect(dialog.getByRole('button', { name: 'Back to notifications', exact: true })).toHaveCount(1);
+    await expect(dialog).not.toContainText('registration_back');
     await expect(dialog.getByText('GOOD · Fictional <b>standing</b>', { exact: true })).toBeVisible();
     await expect(dialog).toContainText('2026-09-01');
     await expect(dialog).toContainText('No end date');
@@ -164,7 +166,8 @@ test('mismatched standing notice revisions expose no periods or shortcuts and do
     await open(page, false);
     await page.getByRole('button', { name: 'View academic standing', exact: true }).click();
     const dialog = page.locator('.workspace-notification-dialog');
-    await expect(dialog).toContainText('This notification changed or is unavailable.');
+    const alert = dialog.getByRole('alert').filter({ hasText: 'This update changed or is unavailable.' });
+    await expect(alert).toBeFocused();
     await expect(dialog).not.toContainText('Fictional future period');
     await expect(dialog.getByRole('link', { name: 'Open this pursuit’s standing' })).toHaveCount(0);
     expect(posts).toBe(0);

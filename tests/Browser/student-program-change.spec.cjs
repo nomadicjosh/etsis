@@ -24,11 +24,12 @@ test('a program change reviews the replacement and closes the former pursuit in 
         calls.push({ path: new URL(route.request().url()).pathname, body,
             csrf: route.request().headers()['x-csrf-token'] });
         await route.fulfill({ json: route.request().url().endsWith('/review/') ? {
-            before: { program_code: 'BS.CS', program_title: 'Computing' },
+            operation_id: id(155), assignment_id: id(153), student_id: student, program_id: next, entry_term_id: term,
+            before: { assignment_id: id(154), program_code: 'BS.CS', program_title: 'Computing' },
             source: { program_code: 'BA.ART', program_title: 'Fictional new <b>program</b>',
                 entry_term_code: '27/FA', cohort: { year_code: '2027-2028', revision: 1, catalog_id: id(152) } },
             effective_on: '2026-11-14', student_active: true, review_token: 'fictional-program-change',
-        } : { assignment_id: id(153), previous_status: 'closed', status: 'active' } });
+        } : { operation_id: id(155), from_assignment_id: id(154), assignment_id: id(153), previous_status: 'closed', status: 'active' } });
     });
     await page.getByRole('button', { name: 'Change program', exact: true }).click();
     const drawer = page.locator('#record-drawer');
@@ -47,7 +48,7 @@ test('a program change reviews the replacement and closes the former pursuit in 
     await accessible(page);
     expect(calls.filter(c => c.path.endsWith('/commit/'))).toHaveLength(0);
     await drawer.getByRole('button', { name: 'Confirm program change', exact: true }).click();
-    await expect(drawer).toContainText('The new pursuit is current and the former pursuit is closed.');
+    await expect(drawer).toContainText('This decision opened the new pursuit and closed the former pursuit.');
     const requirementRequests = f.calls.filter(c => c.path.includes('degree-requirements')).length;
     await drawer.getByRole('button', { name: 'Review earlier coursework', exact: true }).click();
     const studio = page.locator('dialog.degree-audit-studio');

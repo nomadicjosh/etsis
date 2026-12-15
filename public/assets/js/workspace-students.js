@@ -26,7 +26,9 @@ window.createWorkspaceStudents = function (ui) {
             {
                 type: "button",
                 class: `btn ${style}`,
-                onclick: (event) => task(callback, event.currentTarget),
+                onclick: (event) => {
+                    if (window.privateWorkflowActive(event.currentTarget)) return task(callback, event.currentTarget);
+                },
             },
             label,
         );
@@ -42,7 +44,7 @@ window.createWorkspaceStudents = function (ui) {
             table(headers, rows, caption),
         );
 
-    const graduation = window.createGraduation({ ...ui, labels: ui.graduationLabels });
+    const graduation = window.createGraduation({ ...ui, labels: ui.graduationLabels, privacyLabels: ui.recordLabels });
     const status = (value) =>
         value === null ? "Unknown" : value ? "Active" : "Inactive";
     let activityStudio = null;
@@ -67,10 +69,53 @@ window.createWorkspaceStudents = function (ui) {
     const primaryProgram = (record, item, back) => programDecisions().primary(record, item, back);
     const primaryHistory = (record, back) => programDecisions().primaryHistory(record, back);
 
+    const programLabels = JSON.parse(document.getElementById('student-program-decision-labels').textContent);
+    const assignmentLabels = { ...programLabels, receipt_find: programLabels.assignment_find,
+        receipt_reference: programLabels.assignment_reference };
+    async function assignmentReceipt(body, record, operation, expected = null) {
+        return decisions.guard(body, async () => {
+            const response = await request('/sis/students/' + record.id + '/programs/receipt/', 'POST', { operation_id: operation });
+            if (!ui.active(body)) return;
+            const saved = response?.receipt;
+            if (saved === null) throw new Error(assignmentLabels.receipt_missing);
+            if (saved?.student_id !== record.id || saved.person_id !== record.person_id || saved.operation_id !== operation
+                || ![saved.assignment_id, saved.program_id, saved.entry_term_id].every(recordId)
+                || ![saved.program_code, saved.program_title, saved.entry_term_code].every(value => typeof value === 'string' && value.trim())
+                || !Number.isFinite(Date.parse(saved.effective_at))
+                || (saved.action === 'change' ? !recordId(saved.from_assignment_id) || saved.from_assignment_id === saved.assignment_id
+                    : saved.action !== 'assign' || saved.from_assignment_id !== null || saved.assignment_id !== operation)
+                || (expected && (saved.assignment_id !== expected.assignment_id || saved.program_id !== expected.program_id
+                    || saved.entry_term_id !== expected.entry_term_id || saved.from_assignment_id !== (expected.before?.assignment_id ?? null)
+                    || saved.program_code !== expected.source.program_code || saved.program_title !== expected.source.program_title
+                    || saved.entry_term_code !== expected.source.entry_term_code))) {
+                throw Object.assign(new Error(), { status: 403 });
+            }
+            return saved;
+        });
+    }
+    function earlierCoursework(record, assignment, back) {
+        return button(programLabels.review_earlier, () => ui.degreeAudit().reviewEarlierWork(
+            record.id, assignment, back), "btn-primary");
+    }
+    function showAssignmentReceipt(record, saved, back) {
+        const change = saved.action === 'change';
+        const title = change ? programLabels.change_recorded : programLabels.assignment_recorded;
+        const body = openDrawer(title, undefined, { studentId: record.id });
+        const heading = node('h3', { class: 'h5 text-break', tabindex: '-1' }, saved.program_code + ' · ' + saved.program_title);
+        body.append(heading, node('p', {}, saved.entry_term_code + ' · ' + new Date(saved.effective_at).toLocaleString()),
+            node('p', { class: 'text-break' }, programLabels.assignment_reference + ' · ' + saved.operation_id));
+        if (change) body.append(node('p', {}, programLabels.assignment_previous));
+        body.append(node('p', {}, programLabels.assignment_original), button(programLabels.assignment_back, back));
+        if (change && can("sis:academic-work:scope") && can("sis:student:read")) {
+            body.append(earlierCoursework(record, saved.assignment_id, back));
+        }
+        heading.focus();
+    }
     async function assignProgram(record, back, preset = {}, changing = false) {
         const body = openDrawer(
             changing ? "Change program" : "Assign an additional program",
             "REGISTRAR DECISION",
+            { studentId: record.id },
         );
         body.append(
             button("Back to student", back),
@@ -115,17 +160,30 @@ window.createWorkspaceStudents = function (ui) {
                     },
                 ));
                 if (!ui.active(body) || selectedVersion !== reviewVersion) return;
+                if (preview?.student_id !== record.id || preview.program_id !== data.program_id
+                    || preview.entry_term_id !== data.entry_term_id || !recordId(preview.operation_id)
+                    || !recordId(preview.assignment_id) || typeof preview.review_token !== 'string' || !preview.review_token
+                    || (changing ? !recordId(preview.before?.assignment_id) : preview.operation_id !== preview.assignment_id)) {
+                    await decisions.guard(body, () => { throw Object.assign(new Error(), { status: 403 }); });
+                    return;
+                }
                 const source = preview.source;
                 const cohort = source.cohort;
                 const confirmation = openDrawer(
                     changing ? "Confirm program change" : "Confirm program assignment",
                     "REVIEWED DECISION",
+                    { studentId: record.id },
                 );
                 const revise = button(changing ? "Revise program change" : "Revise assignment", async () => {
                     const loading = openDrawer(ui.academicWorkLabels.program_refresh);
                     loading.append(node('p', { role: 'status' }, ui.academicWorkLabels.loading));
                     const current = await decisions.guard(loading, () => request(`/sis/students/${record.id}/record/`));
-                    if (ui.active(loading)) await assignProgram(current, back, data, changing);
+                    if (!ui.active(loading)) return;
+                    if (current?.id !== record.id || current.person_id !== record.person_id) {
+                        await decisions.guard(loading, () => { throw Object.assign(new Error(), { status: 403 }); });
+                        return;
+                    }
+                    await assignProgram(current, back, data, changing);
                 });
                 confirmation.append(
                     revise,
@@ -181,22 +239,33 @@ window.createWorkspaceStudents = function (ui) {
                             : "This preserves the student's existing programs, earned credits, charges and original entry term. Choose Make primary separately if needed. Degree requirements are selected through their own review.",
                     ),
                 );
+                confirmation.append(node('p', { class: 'text-break' }, programLabels.assignment_reference + ' · ',
+                    node('code', { class: 'text-body' }, preview.operation_id)), node('p', { class: 'form-text' }, programLabels.assignment_help));
                 decisions.mount(confirmation, {
+                    checkSaved: {
+                        label: programLabels.assignment_check, failed: programLabels.receipt_missing,
+                        read: async () => ({ checked: await assignmentReceipt(confirmation, record, preview.operation_id, preview) }),
+                    },
                     label: changing ? "Confirm program change" : "Confirm program assignment",
                     revise: [revise],
-                    commit: () => request(
-                        `/sis/students/${record.id}/programs/${changing ? "change" : "assign"}/commit/`,
-                        "POST",
-                        { review_token: preview.review_token },
-                    ),
+                    commit: async () => {
+                        const result = await request(
+                            `/sis/students/${record.id}/programs/${changing ? "change" : "assign"}/commit/`,
+                            'POST', { review_token: preview.review_token },
+                        );
+                        if (result?.operation_id !== preview.operation_id || result.assignment_id !== preview.assignment_id
+                            || result.status !== 'active' || (changing && (result.from_assignment_id !== preview.before.assignment_id
+                                || result.previous_status !== 'closed'))) throw new Error(assignmentLabels.receipt_missing);
+                        return result;
+                    },
                     saved: async result => {
+                        if (result.checked) return showAssignmentReceipt(record, result.checked, back);
                         if (changing && can("sis:academic-work:scope") && can("sis:student:read")) {
-                            const completed = openDrawer("Program changed", "REGISTRAR DECISION RECORDED");
+                            const completed = openDrawer("Program changed", "REGISTRAR DECISION RECORDED", { studentId: record.id });
                             completed.append(node("h3", {}, `${source.program_code} · ${source.program_title}`),
-                                node("p", { role: "status" }, "The new pursuit is current and the former pursuit is closed. Student activity and existing academic and financial records remain intact."),
+                                node("p", { role: "status" }, programLabels.change_recorded),
                                 node("p", {}, "Review earlier coursework to choose records that may support the new pursuit. Each selected record requires an explicit reuse approval."),
-                                button("Review earlier coursework", () => ui.degreeAudit().reviewEarlierWork(
-                                    record.id, result.assignment_id, back), "btn-primary"),
+                                earlierCoursework(record, result.assignment_id, back),
                                 button("Back to student", back));
                         } else await back();
                     },
@@ -209,12 +278,41 @@ window.createWorkspaceStudents = function (ui) {
         body.append(form);
     }
 
+    const recordId = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/i.test(value);
+    const recordLabels = ui.recordLabels;
+    function retireRecord(body) {
+        if (!ui.active(body)) return;
+        disposeActionMenus(body);
+        const status = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' }, recordLabels.record_cleared);
+        body.replaceChildren(status);
+        ui.invalidate(body, { retiredTitle: recordLabels.record_unavailable });
+        status.focus();
+    }
+
     async function student(id) {
-        const pendingView = openDrawer("Student record", "RECORD REVIEW", { studentId: id, pendingPrivacy: true });
-        pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading record details…"));
-        const record = await request(`/sis/students/${id}/record/`);
+        const pendingView = openDrawer(recordLabels.record_title, recordLabels.record_review, { pendingPrivacy: true });
+        if (!recordId(id)) return retireRecord(pendingView);
+        const loading = node('p', { role: 'status', class: 'form-text', tabindex: '-1' }, recordLabels.record_loading);
+        pendingView.append(loading);
         const back = () => student(id);
-        if (!pendingView.isConnected) return;
+        let record;
+        try {
+            record = await request(`/sis/students/${id}/record/`);
+        } catch (error) {
+            if (!ui.active(pendingView)) return;
+            if ([401, 403, 404].includes(error.status)) return retireRecord(pendingView);
+            ui.clearPrivacy(pendingView);
+            loading.setAttribute('role', 'alert');
+            loading.textContent = recordLabels.record_failed;
+            pendingView.append(button(recordLabels.record_retry, back));
+            loading.focus();
+            return;
+        }
+        if (!ui.active(pendingView)) return;
+        if (record?.id !== id || !recordId(record.person_id) || typeof record.active !== 'boolean'
+            || ![record.given_name, record.family_name, record.institutional_id].every(value => typeof value === 'string')) {
+            return retireRecord(pendingView);
+        }
         const body = openDrawer(
             `${record.given_name} ${record.family_name}`,
             "STUDENT RECORD",
@@ -251,7 +349,9 @@ window.createWorkspaceStudents = function (ui) {
         const extra = [];
         if (can('sis:agreements:read') && can('sis:student:read')) extra.push(button(ui.agreementLabels.title,
             () => window.createEnrollmentAgreements({node,request,task,staff:true,can,labels:ui.agreementLabels,
-                open:title => openDrawer(title),invalidate:ui.invalidate}).list(id,back)));
+                open:(title, publication = false) => openDrawer(title, undefined,
+                    publication ? { skipPrivacy: true } : { studentId: id }),
+                invalidate:ui.invalidate}).list(id,back)));
         if (['sis:aid:eligibility:read', 'sis:student:read', 'sis:isir:read', 'sis:aid:sap:read'].every(can))
             extra.push(button(ui.eligibilityLabels.title, () => ui.aidEligibility().list(id, back)));
         if (can('sis:aid:sap:read') && can('sis:student:read'))
@@ -328,6 +428,7 @@ window.createWorkspaceStudents = function (ui) {
                                                                           course_code: item.course_code,
                                                                       },
                                                                       {
+                                                                          id: item.source_id,
                                                                           student_id: id,
                                                                           given_name: record.given_name,
                                                                           family_name: record.family_name,
@@ -344,7 +445,7 @@ window.createWorkspaceStudents = function (ui) {
                                                                     {
                                                                         id: item.section_id,
                                                                     },
-                                                                    { student_id: id },
+                                                                    { id: item.source_id, student_id: id },
                                                                     back,
                                                                 ),
                                                         ),
@@ -377,6 +478,7 @@ window.createWorkspaceStudents = function (ui) {
                                                                                       item.course_code,
                                                                               },
                                                                               {
+                                                                                  id: item.source_id,
                                                                                   student_id:
                                                                                       id,
                                                                                   given_name:
@@ -450,38 +552,70 @@ window.createWorkspaceStudents = function (ui) {
                     button("Assign an additional program", () => assignProgram(record, back)),
                 ),
             );
+        if (can('sis:registration:manage') && can('sis:student:read')) programs.append(window.privateReceiptFinder({
+            node, task, body, labels: assignmentLabels,
+            read: operation => assignmentReceipt(body, record, operation),
+            show: saved => { if (saved && ui.active(body)) showAssignmentReceipt(record, saved, back); },
+        }));
         const information = node("p", {
             class: "form-text",
             role: "status",
             "aria-live": "polite",
         });
         const content = node("div", { class: 'program-assignments' });
-        let after = "";
-        let nextAfter = null;
-        let serial = 0;
-        const previousCursors = [];
-        const previous = button("Previous program page", async () => {
-            after = previousCursors.pop() || "";
-            await load();
-        });
-        const next = button("Next program page", async () => {
-            previousCursors.push(after);
-            after = nextAfter;
-            await load();
-        });
-        programs.append(
-            information,
-            content,
-            node("div", { class: "inline-actions" }, previous, next),
-        );
-        async function load() {
-            const token = ++serial;
-            const page = await request(`/sis/students/${id}/programs/`, "POST", { after });
-            if (!body.isConnected || token !== serial) return;
+        let cursor = '', stack = [], nextAfter = null, busy = false, failed = null;
+        const pageButton = (label, run) => node('button', {
+            type: 'button', class: 'btn btn-outline-primary',
+            onclick: event => {
+                if (!busy && ui.active(body) && programs.contains(event.currentTarget) && !event.currentTarget.disabled) task(run);
+            },
+        }, label);
+        const previous = pageButton(recordLabels.programs_previous, () => load(stack.at(-1), stack.slice(0, -1)));
+        const next = pageButton(recordLabels.programs_next, () => load(nextAfter, [...stack, cursor]));
+        const retry = pageButton(recordLabels.programs_retry, () => load(failed.after, failed.stack));
+        programs.append(information, content, node('div', { class: 'inline-actions' }, previous, next, retry));
+        function syncPage() {
+            previous.disabled = busy || !stack.length;
+            next.disabled = busy || !nextAfter;
+            retry.disabled = busy || !failed;
+            retry.hidden = !failed;
+        }
+        async function load(after, history) {
+            if (busy || !ui.active(body)) return;
+            busy = true;
+            syncPage();
+            information.setAttribute('role', 'status');
+            information.textContent = recordLabels.programs_loading;
+            let page;
+            try {
+                page = await request(`/sis/students/${id}/programs/`, 'POST', { after });
+            } catch (error) {
+                if (!ui.active(body)) return;
+                if ([401, 403, 404].includes(error.status)) return retireRecord(body);
+                failed = { after, stack: history };
+                busy = false;
+                syncPage();
+                information.setAttribute('role', 'alert');
+                information.textContent = recordLabels.programs_failed;
+                retry.focus();
+                return;
+            }
+            if (!ui.active(body)) return;
+            if (!Array.isArray(page?.items) || page.items.length > 50
+                || page.items.some(item => !recordId(item?.id) || item.student_id !== undefined && item.student_id !== id)
+                || new Set(page.items.map(item => item.id)).size !== page.items.length
+                || page.next_after != null && (!recordId(page.next_after) || page.next_after !== page.items.at(-1)?.id
+                    || page.next_after === after || history.includes(page.next_after))) return retireRecord(body);
+            const focusPage = Boolean(failed) || after !== cursor;
+            cursor = after;
+            stack = history;
             nextAfter = page.next_after;
-            previous.disabled = previousCursors.length === 0;
-            next.disabled = !nextAfter;
-            information.textContent = `${page.items.length} programs on this page.${nextAfter ? " More are available." : ""}`;
+            failed = null;
+            busy = false;
+            syncPage();
+            information.textContent = recordLabels.programs_count.replace('{count}', String(page.items.length))
+                + (nextAfter ? ' ' + recordLabels.programs_more : '');
+            if (focusPage) { information.tabIndex = -1; information.focus(); }
             disposeActionMenus(content);
             content.replaceChildren(
                 page.items.length
@@ -586,9 +720,9 @@ window.createWorkspaceStudents = function (ui) {
                     : node("p", {}, "No program assignments are recorded."),
             );
         }
-        await load();
+        await load('', []);
         if (
-            body.isConnected && can("sis:registration:manage") &&
+            ui.active(body) && can("sis:registration:manage") &&
             record.primary_program_status !== "closed"
         )
             await registration(body, {
@@ -598,8 +732,8 @@ window.createWorkspaceStudents = function (ui) {
                 given_name: record.given_name,
                 family_name: record.family_name,
                 institutional_id: record.institutional_id,
-            });
-        if (body.isConnected && can("sis:restrictions:manage"))
+            }, { active: () => ui.active(body), denied: () => retireRecord(body), labels: recordLabels });
+        if (ui.active(body) && can("sis:restrictions:manage"))
             await ui.restrictions().list(body, { id, person_id: record.person_id, active: record.active });
     }
     let specializationStudio = null;

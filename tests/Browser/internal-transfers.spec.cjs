@@ -14,7 +14,7 @@ const receiving = { student_id: student, assignment_id: assignment, program_id: 
 async function fixture(page, { stale = false } = {}) {
     const state = { calls: [], errors: [], granted: false, voided: false, units: 3000, grade: 'TR', stale };
     const grades = [{ code: 'TR', counts_gpa: false }, { code: 'A', counts_gpa: true }];
-    const record = () => ({ id: award, student_id: student, source, completed_on: source.completed_on, term_code: 'REC.26', course_version_id: publication,
+    const record = () => ({ id: award, student_id: student, receiving_assignment_id: assignment, source, completed_on: source.completed_on, term_code: 'REC.26', course_version_id: publication,
         effective_on_default: '2026-08-10', academic_on: null, retained_credits_milli: state.units, retained_grade_code: state.grade, grades, credit: { id: id(8), course_id: course, course_code: 'REC.301',
             course_title: 'Receiving seminar', completed_milli: state.voided ? 0 : state.units, attempted_milli: state.voided ? 0 : state.units,
             grade_code: state.voided ? null : state.grade, term_id: term, status: state.voided ? 'V' : 'A', version: 0 } });
@@ -32,10 +32,13 @@ async function fixture(page, { stale = false } = {}) {
         else if (path === `/sis/students/${student}/programs/`) result.items = [{ id: assignment, program_code: 'NEXT.UG', program_title: 'Fictional receiving degree', term_code: 'REC.26', status: 'active', is_primary: true }];
         else if (path === `/sis/students/${student}/transcript/`) result = { credits: [{ id: id(8), course_code: 'REC.301', course_title: 'Receiving seminar', term_code: 'REC.26', grade_code: 'TR', credit_type: 'transfer', source_id: award }] };
         else if (path === `/sis/students/${student}/transfer-awards/${award}/`) result = { ...record(), source_kind: 'same_institution', receiving_assignment_id: assignment };
-        else if (path === root + 'page/') result = { items: state.granted ? [record()] : [], receiving, next_after: null };
-        else if (path === root + 'candidates/') result = { items: state.granted ? [] : [source], receiving, grades, next_after: null };
-        else if (path === root + `courses/${course}/publications/`) result = { items: [{ version_id: publication, version: 3, code: 'REC.301', title: 'Receiving seminar', credits_milli: 3000 }, { version_id: id(21), version: 4, code: 'REC.399', title: 'Corrected receiving seminar', credits_milli: 3000 }], next_cursor: null };
-        else if (path === root + 'review/') result = { operation_id: id(20), action: data.action, request: data.request, reason: data.reason, revision: 'a'.repeat(64), review_token: 'fictional-receiving-proof',
+        else if (path === root + 'page/') result = { after: data.after, items: state.granted ? [record()] : [], receiving, next_after: null };
+        else if (path === root + 'candidates/') result = { after: data.after, items: state.granted ? [] : [source], receiving, grades, next_after: null };
+        else if (path === root + 'search/') result = { student_id: student, receiving_assignment_id: assignment,
+            search: data.search, after: data.after, items: [{ id: course, code: 'REC.301', title: 'Receiving seminar' }], next_after: null };
+        else if (path === root + `courses/${course}/publications/`) result = { student_id: student,
+            receiving_assignment_id: assignment, course_id: course, cursor: data.cursor, items: [{ version_id: publication, version: 3, code: 'REC.301', title: 'Receiving seminar', credits_milli: 3000 }, { version_id: id(21), version: 4, code: 'REC.399', title: 'Corrected receiving seminar', credits_milli: 3000 }], next_cursor: null };
+        else if (path === root + 'review/') result = { operation_id: data.action === 'grant' ? award : id(20), action: data.action, request: data.request, reason: data.reason, revision: 'a'.repeat(64), review_token: 'fictional-receiving-proof',
             summary: { receiving, source, course: { course_id: course, version_id: publication, definition: { code: 'REC.301', title: 'Receiving seminar' } },
                 credits_milli: data.request.credits_milli ?? null, grade_code: data.request.grade_code ?? null,
                 counts_gpa: data.request.grade_code === 'A', term: { id: term, code: 'REC.26' } } };
@@ -44,13 +47,15 @@ async function fixture(page, { stale = false } = {}) {
             state.granted = true; state.voided = data.action === 'void';
             if (data.request.credits_milli) state.units = data.request.credits_milli;
             if (data.request.grade_code) state.grade = data.request.grade_code;
-            result = { award_id: award, operation_id: id(20), status: 'recorded' };
+            result = { award_id: award, operation_id: data.operation_id, status: 'recorded' };
         } else if (path === root + award + '/') result = record();
-        else if (path === root + award + '/history/') result = { items: [{ action: 'grant', reason: 'Fictional original receiving decision.', recorded_at: '2026-08-10T10:00:00Z', credits_milli: state.units, grade_code: state.grade }], next_cursor: null };
+        else if (path === root + award + '/history/') result = { student_id: student, receiving_assignment_id: assignment, award_id: award,
+            cursor: data.cursor, items: [{ action: 'grant', reason: 'Fictional original receiving decision.', recorded_at: '2026-08-10T10:00:00Z', credits_milli: state.units, grade_code: state.grade }], next_cursor: null };
         else if (path.endsWith('/accepted-course/review/')) result = { before: { course_code: 'REC.301' }, after: { course_code: 'REC.399' }, effective_on: data.effective_on, reason: data.reason, review_token: 'fictional-course-proof' };
         else if (path.endsWith('/accepted-course/commit/')) result = { status: 'recorded' };
         else if (path.endsWith('/source-period/review/')) result = { review_token: 'fictional-posting-proof' };
         else if (path.endsWith('/source-period/commit/')) result = { status: 'recorded' };
+        if (state.alter && path.startsWith(root)) state.alter(path.slice(root.length), result);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     return state;
@@ -98,7 +103,7 @@ test('a stale source leaves the review editable and cannot appear accepted', asy
     const state = await fixture(page, { stale: true }); await open(page); await evaluate(page);
     await page.getByRole('button', { name: 'Review evaluation', exact: true }).click();
     await page.getByRole('button', { name: 'Confirm evaluation', exact: true }).click();
-    await expect(page.locator('#drawer-error')).toContainText('The original evidence changed.');
+    await expect(page.locator('#drawer-body').getByRole('alert')).toContainText('The original evidence changed.');
     expect(state.granted).toBe(false);
     await page.getByRole('button', { name: 'Revise evaluation', exact: true }).click();
     await expect(page.getByLabel('Receiving grade', { exact: false })).toHaveValue('TR');
@@ -162,5 +167,97 @@ test('the transcript drilldown opens the receiving case rather than an external 
     await expect(page.getByRole('heading', { name: 'Same-institution transfer evaluation', exact: true })).toBeVisible();
     await expect(page.getByRole('button', { name: 'Back to equivalency', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Correct receiving units or grade', exact: true })).toBeVisible();
+    expect(state.errors).toEqual([]);
+});
+
+for (const resource of ['page/', 'candidates/', award + '/', award + '/history/']) {
+    test(`internal transfer read retries only ${resource} and keeps the original target`, async ({ page }) => {
+        const state = await fixture(page);
+        state.granted = true;
+        await page.route('**' + root + resource, route => route.fulfill({ status: 503,
+            json: { error: 'Fictional private diagnostics.' } }), { times: 1 });
+        await open(page);
+        const drawer = page.locator('#drawer-body');
+        if (resource !== 'page/') await drawer.getByRole('button', {
+            name: resource === 'candidates/' ? 'Evaluate completed-degree work' : 'View evaluation', exact: true,
+        }).click();
+        const retry = drawer.getByRole('button', { name: 'Retry transfer read' });
+        await expect(retry).toBeVisible();
+        await expect(drawer).not.toContainText('Fictional private diagnostics.');
+        const before = state.calls.filter(call => call.path.startsWith(root)).length;
+        await retry.press('Enter');
+        await expect(retry).toHaveCount(0);
+        await expect(drawer).toContainText(resource === 'page/' ? 'Receiving seminar'
+            : resource === 'candidates/' ? 'Fictional receiving degree' : 'Fictional original receiving decision.');
+        const reads = state.calls.filter(call => call.path.startsWith(root)).slice(before);
+        expect(reads[0].path).toBe(root + resource);
+        expect(reads.every(call => !/review|confirm/.test(call.path))).toBe(true);
+        expect(state.errors).toEqual([]);
+    });
+}
+
+for (const [resource, change] of [
+    ['page/', data => { data.receiving = { ...data.receiving, student_id: id(77) }; }],
+    ['candidates/', data => { data.receiving = { ...data.receiving, assignment_id: id(77) }; }],
+    [award + '/', data => { data.id = id(77); }],
+    [award + '/history/', data => { data.award_id = id(77); }],
+]) {
+    test(`internal transfer refuses a mismatched ${resource} before exposing a decision`, async ({ page }) => {
+        const state = await fixture(page);
+        state.granted = true;
+        state.alter = (path, data) => { if (path === resource) change(data); };
+        await open(page);
+        const drawer = page.locator('#drawer-body');
+        if (resource !== 'page/') await drawer.getByRole('button', {
+            name: resource === 'candidates/' ? 'Evaluate completed-degree work' : 'View evaluation', exact: true,
+        }).click();
+        await expect(drawer.getByRole('alert').filter({ hasText: 'This transfer is unavailable' })).toBeFocused();
+        await expect(drawer).not.toContainText('Receiving seminar');
+        await expect(drawer).not.toContainText('Fictional Learner');
+        await expect(drawer).not.toContainText('Fictional original receiving decision.');
+        expect(state.errors).toEqual([]);
+    });
+}
+
+test('an older receiving search cannot replace a later course result or its draft', async ({ page }) => {
+    const state = await fixture(page);
+    await open(page);
+    await evaluate(page);
+    await page.getByText('Find receiving course', { exact: true }).first().click();
+    const search = page.getByRole('searchbox', { name: 'Find receiving course' });
+    let release;
+    const held = new Promise(resolve => { release = resolve; });
+    const path = root + 'search/';
+    await page.route('**' + path, async route => {
+        await held;
+        await route.fulfill({ json: { student_id: student, receiving_assignment_id: assignment, search: 'older',
+            after: null, items: [{ id: id(67), code: 'OLD.100', title: 'Obsolete result' }], next_after: null } });
+    }, { times: 1 });
+    await search.fill('older');
+    const sent = page.waitForRequest(request => request.url().endsWith(path));
+    await search.press('Enter');
+    await sent;
+    await search.fill('Receiving');
+    await search.press('Enter');
+    await expect(page.getByRole('button', { name: /Select course: REC.301/ })).toBeVisible();
+    const done = page.waitForResponse(response => response.url().endsWith(path));
+    release();
+    await done;
+    await expect(page.locator('#drawer-body')).not.toContainText('Obsolete result');
+    await expect(page.getByLabel('Evaluation reason', { exact: false })).toHaveValue('Fictional registrar review of original degree work.');
+    await expect(page.getByLabel('Published receiving definition', { exact: false })).toHaveValue(publication);
+    expect(state.errors).toEqual([]);
+});
+
+test('publication reads clear the entire private transfer when another course is returned', async ({ page }) => {
+    const state = await fixture(page);
+    state.alter = (path, data) => { if (path.endsWith('/publications/')) data.course_id = id(95); };
+    await open(page);
+    const evaluate = page.getByRole('button', { name: 'Evaluate completed-degree work', exact: true });
+    await evaluate.click();
+    await evaluate.click();
+    await expect(page.locator('#drawer-body')).toContainText('This transfer is unavailable');
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional original arts');
+    await expect(page.getByRole('button', { name: 'Review evaluation' })).toHaveCount(0);
     expect(state.errors).toEqual([]);
 });

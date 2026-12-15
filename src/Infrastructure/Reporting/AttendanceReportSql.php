@@ -30,6 +30,10 @@ final readonly class AttendanceReportSql
         " = " .
         $c($attendance, "section_id") .
         " AND " .
+        $c("attendance_enrollment", "id") .
+        " = " .
+        $c($attendance, "enrollment_id") .
+        " AND " .
         $c("attendance_enrollment", "status") .
         " IN ('A', 'N'))";
     }

@@ -5,6 +5,74 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'marks_compare' => trans('Compare working marks'),
+    'marks_compare_scope' => trans(
+        'Compare the same assignment or class date. Leave both references empty to check only this removed attempt.'
+    ),
+    'marks_retained_scope' => trans(
+        'Enter at least one other enrollment reference to compare the same assignment or class date.'
+    ),
+    'marks_retained_done' => trans('Comparison complete. Each mark stays with its own enrollment.'),
+    'marks_compare_other' => trans('Another removed enrollment reference (optional)'),
+    'marks_compare_active' => trans('Current enrollment reference (optional)'),
+    'marks_compare_order' => trans('Section order of the latest withdrawal (only if currently withdrawn)'),
+    'marks_compare_invalid_order' => trans(
+        'Enter the current enrollment reference and the positive section order shown for its latest withdrawal.'
+    ),
+    'marks_compare_withdrawn' => trans('Withdrawn enrollment {id} · Section order {order}'),
+    'marks_compare_invalid' => trans('Enter a different 26-character enrollment reference or leave it empty.'),
+    'marks_compare_loading' => trans('Checking the selected attempts…'),
+    'marks_compare_failed' => trans('Could not compare these marks. Try again.'),
+    'marks_compare_changed' => trans('Check the enrollment references and look up the earlier mark again.'),
+    'marks_compare_done' => trans('Comparison complete. The earlier mark remains unassigned.'),
+    'marks_compare_removed' => trans('Removed enrollment {id}'),
+    'marks_compare_current' => trans('Current enrollment {id}'),
+    'marks_compare_empty' => trans('No mark for this assignment or class date on this attempt.'),
+    'marks_unassigned_title' => trans('Earlier marks without an enrollment reference'),
+    'marks_unassigned_scope' => trans('Search across this student’s attempts in this section.'),
+    'marks_unassigned_scores' => trans('Review unassigned scores'),
+    'marks_unassigned_attendance' => trans('Review unassigned attendance'),
+    'marks_unassigned_help' => trans(
+        'The enrollment is unknown. Compare the mark reference and version with independent records. '
+        . 'These marks are excluded from grade and attendance calculations.'
+    ),
+    'marks_unassigned_close' => trans('Close unassigned marks'),
+    'marks_unassigned_empty' => trans('No unassigned marks were found for this student and section.'),
+    'marks_find' => trans('Find a mark by reference'),
+    'marks_kind' => trans('Which records should be checked?'),
+    'marks_lookup_reference' => trans('Mark reference'),
+    'marks_lookup_invalid' => trans('Enter the full 26-character mark reference.'),
+    'marks_lookup_empty' => trans('No matching mark was found in the selected records.'),
+    'marks_lookup_result' => trans('One matching mark found. Check its version against your evidence.'),
+    'marks_lookup_retry' => trans('Retry mark lookup'),
+    'marks_reference' => trans('Mark reference {id}'),
+    'marks_scores' => trans('View retained assignment scores'),
+    'marks_attendance' => trans('View retained attendance'),
+    'marks_withdrawn_note' => trans(
+        'These working marks belong to the currently withdrawn enrollment. Reinstating it keeps its marks.'
+    ),
+    'marks_note' => trans(
+        'These working marks belong to the removed enrollment. They do not affect the current gradebook or transcript.'
+    ),
+    'marks_score_help' => trans('Assignment references and recorded points are shown without current grading rules.'),
+    'marks_loading' => trans('Checking retained marks…'),
+    'marks_failed' => trans('Could not load these marks. Try the same page again.'),
+    'marks_retry' => trans('Retry this page'),
+    'marks_empty' => trans('No retained marks were found for this enrollment.'),
+    'marks_page' => trans('Page {page} with {count} records'),
+    'marks_assignment' => trans('Assignment {id}'),
+    'marks_points' => trans('Recorded points: {points}'),
+    'marks_ungraded' => trans('No points recorded'),
+    'marks_version' => trans('Version {version}'),
+    'marks_present' => trans('Present'),
+    'marks_absent' => trans('Absent'),
+    'marks_late' => trans('Late'),
+    'marks_excused' => trans('Excused'),
+    'marks_next' => trans('Next page of marks'),
+    'marks_previous' => trans('Previous page of marks'),
+    'marks_close' => trans('Close retained marks'),
+    'archived_credit_find' => trans('Find an archived registered-credit correction by reference'),
+    'archived_credit_context' => trans('Registration history'),
     'archived_credit_correct' => trans('Correct archived registered credits'),
     'archived_credit_lookup' => trans('Find a saved correction for removed registered credits'),
     'eyebrow' => trans('REVIEWED REGISTRAR DECISION'),
@@ -68,6 +136,7 @@ return [
         'This review expires in twenty minutes. Retry the original confirmation after an interrupted response '
         . 'to recover its original result.'
     ),
+    'unavailable' => trans('Registration record unavailable'),
     'history_title' => trans('Registration history'),
     'history_eyebrow' => trans('RESTRICTED REGISTRAR HISTORY'),
     'history_loading' => trans('Loading record details…'),
@@ -105,6 +174,7 @@ return [
     'accepted_window' => trans(
         'Accepted registration window: {opens} through {closes}; maximum {limit} courses. {publication}'
     ),
+    'accepted_course_count' => trans('Term registrations counted before acceptance: {count}.'),
     'window_version' => trans('Published revision {version}.'),
     'unknown_window' => trans('Earlier publication history is not recorded.'),
     'nested_prerequisites' => trans(
@@ -118,6 +188,14 @@ return [
     'course_prerequisites' => trans(
         'Prerequisites at acceptance: {count} required {courses} matched to {records} verified academic {record}.'
     ),
+    'accepted_completion_requirement' => trans('Completion dates for requirement {number} at acceptance.'),
+    'accepted_completion_met' => trans('Coursework met this requirement.'),
+    'accepted_completion_unmet' => trans('Coursework did not meet this requirement.'),
+    'accepted_completion_from' => trans('Completed on or after {date}.'),
+    'accepted_completion_through' => trans('Completed on or before {date}.'),
+    'accepted_recency' => trans('Maximum age before section start: {months} months.'),
+    'accepted_recency_bounds' => trans('Section start: {start}. Earliest completion under the age limit: {earliest}.'),
+    'accepted_recency_unknown' => trans('No published section start was recorded for this requirement.'),
     'one_course' => trans('course'),
     'many_courses' => trans('courses'),
     'one_record' => trans('record'),
@@ -128,6 +206,9 @@ return [
     ),
     'no_prerequisites' => trans('No course prerequisites were required at acceptance.'),
     'unknown_prerequisites' => trans('Supporting prerequisite references were not recorded for this earlier decision.'),
+    'history_decision_range' => trans('Registration decisions {first}–{last} of {total}'),
+    'history_earlier_decisions' => trans('Earlier registration decisions'),
+    'history_later_decisions' => trans('Later registration decisions'),
     'decisions' => trans('Recorded registration decisions'),
     'decision' => trans('Decision'),
     'order' => trans('Section order'),
@@ -148,6 +229,14 @@ return [
     'withdrawal_charge_proposal' => trans(
         'The withdrawal proposed a tuition credit of {amount} for separate review. This is not an issued refund.'
     ),
+    'charge_compare' => trans('Compare early drop charges'),
+    'charge_compare_help' => trans('Check another early drop for the same student and section in registration order.'),
+    'charge_compare_reference' => trans('Later removed enrollment reference'),
+    'charge_compare_invalid' => trans('Enter a different 26-character enrollment reference.'),
+    'charge_compare_heading' => trans('Later course charge decision'),
+    'charge_compare_attempt' => trans('Later enrollment reference {reference}'),
+    'charge_compare_missing' => trans('No verified later early drop charge decision was found.'),
+    'charge_compare_clear' => trans('Clear charge comparison'),
     'charge_open' => trans('View original course charge decision'),
     'charge_evidence' => trans('Original course charge decision'),
     'charge_loading' => trans('Checking the charge decision for this attempt…'),

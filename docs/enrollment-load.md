@@ -42,6 +42,12 @@ The screen presents the registered credit total, applicable label, program, poli
 - No configured policy: verified credits with no classification.
 - Incomplete, inconsistent or excessive history: no partial total or classification; refer the review to the registrar.
 
+The working review shows the institutional date when registrations were checked.
+For a term that has ended, it labels those values as the registrations currently
+on record. **Recorded determinations for this term** opens retained observations
+when the reader has access. The working review verifies the selected student,
+pursuit and term before displaying academic information or offering actions.
+
 Early and late drops are excluded from active load. Early-drop details are not returned through this screen; their restricted history remains retained. Excluding a late drop does not reverse its charge. A retake counts only while active in the selected term and retains its distinct attempt/billing identity.
 
 ## Record a current-term determination
@@ -49,6 +55,12 @@ Early and late drops are excluded from active load. Early-drop details are not r
 Staff additionally need the independent `sis:load:determine` duty, which grants no policy or general student access. No roles or accounts receive it automatically. Open **Enrollment load**, review a currently running term under the student's current primary active pursuit, and enter **Reason for recording load**. Choose **Review load determination**, inspect the date, total, classification, exact published bands and registration quantities, then **Confirm load determination**. Back to editing preserves the reason. A rejected or stale confirmation leaves the review available for deliberate refresh; obtain a new review before confirming changed evidence.
 
 The server accepts only fully verified recorded inputs, a published institutional/program policy and at most fifty active registrations. No registrations yields zero with no label; an active zero-credit registration receives the zero-credit band. Unknown/limited inputs and past/future terms cannot become retained determinations. The date comes from the application clock; staff cannot supply a backdate or alternate credit quantity. A review lasts twenty minutes and binds its staff member, student, pursuit, term, reason, policy choice and evidence.
+
+The confirmation screen checks that the review matches the selected term and
+policy, and that the listed registration credits add up to the shown classification
+and total. If the institutional date changes before confirmation, return to editing
+and review again. The registrar’s reason stays in the draft. The fresh review records
+the new date.
 
 Confirmation records a separate immutable fact. A later determination does not replace an earlier one or designate a single official result. Changes to grades, registrations, program/catalog labels and published bands do not alter the original total or classification. An original accepted retry returns its receipt even after later changes or review expiry, subject to current staff authority and integrity checks. No registration, charge, standing, aid or eligibility decision follows automatically.
 
@@ -67,7 +79,14 @@ This choice applies to one new determination. It does not configure pursuit-leve
 
 Choose **Recorded determinations** to find a term, or **Recorded determinations for this term** from a working review. Ten-record pages show retained date, total, classification, active registration count and policy bands/program context. Earlier pursuits remain readable through staff and owner scope; advisors still need the existing current dated advising assignment. Working reviews and new determinations continue to require the current primary active pursuit.
 
-Students and assigned advisors use the same read-only history panel beside degree progress. Readers receive no staff reason, actor, per-course source detail or enrollment/credit source identity. Retaining a total does not reopen coursework restricted after an early drop. Source evidence remains in protected academic history. Detached screen responses cannot update another record, and private drafts/proofs stay in page memory.
+History shows the effective date separately from the recorded time, which uses the reader’s time zone. The reader checks that the retained classification label agrees with the recorded credit total and the policy bands in the same response. A determination with no active registrations must have zero credits and no classification. An inconsistent response clears private details without changing the recorded determination.
+
+Students and assigned advisors use the same read-only history panel beside degree progress.
+When the office provides a determination reference, select its term and choose **Find saved load
+determination** to open the exact retained result. A failed read can be retried with the same
+reference. **Return to recorded determinations** reloads the original page and restores focus to
+the finder. The student must still own the pursuit, and the advisor must still have an active
+assignment for it. Readers receive no staff reason, actor, per-course source detail or enrollment/credit source identity. Retaining a total does not reopen coursework restricted after an early drop. Source evidence remains in protected academic history. Detached screen responses cannot update another record, and private drafts/proofs stay in page memory.
 
 New records show whether the policy was current at determination or explicitly selected, with the publication number and date. Earlier records retain their original bands and policy reference; when selection basis/date were not separately recorded, the panel says so rather than inferring them. Students and advisors can read this explanation but cannot choose publications or record determinations. The chooser exposes no publication reasons or actors and does not require access to the separate audit timeline.
 
@@ -94,6 +113,8 @@ A definite refusal disables the obsolete confirmation and permits **Back to dete
 The [connected load/standing qualification](student-browser-qualification.md#registered-credits-load-and-standing-bundle) exercises registration, grading, original determinations, explicit quantity corrections, later determinations and standing. An earlier determination retains its original total and classification after a later correction; it is never silently recalculated or designated an official census.
 
 ## Recover load reads and navigation
+
+Each recorded page identifies the selected student, pursuit, term and requested position, including when there are no determinations. A mismatch clears private details in the surrounding workspace. Reopen the student and term to continue.
 
 Students, current assigned advisors and authorized staff open load evidence on demand. A failed term search offers **Retry enrollment-load terms**; failed current and retained reads offer **Retry current enrollment load** and **Retry recorded determinations**. Retry repeats the original term/query/page. Transient load failures keep the surrounding program/advising workspace available. **Back to load options** returns to its two entry points without discarding the current and recorded term pickers' separate search/page contexts.
 

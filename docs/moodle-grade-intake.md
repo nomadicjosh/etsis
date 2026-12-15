@@ -37,9 +37,15 @@ Use the deployment's usual console entry point outside DDEV. Each invocation tak
 5. Select the published SIS grade explicitly. Where required, choose the grading pursuit. Enter the effective date and evaluation reason, then choose **Review SIS grade**.
 6. Verify the proposed grade and choose **Confirm grade decision**. If institutional policy requires independent approval, this requests the existing grade-correction approval instead of replacing the current grade. Use **Review grade-correction request** to follow it.
 
+Staff with separate student-read access can choose **Check directory privacy** for one imported result. The notice loads only for that student and clears when staff load another page or leave the list. Opening the result or reviewing a proposed SIS grade checks the same candidate and student before showing the grade and the current privacy notice.
+
 The displayed total uses Moodle's original numeric scale; it is not assumed to be a percentage and does not automatically select an SIS grade. The existing grade writer retains the chosen published grading context, academic quantity, effective date, actor and reason. Earlier grades and imported source evidence remain in protected history. Corrections continue to honor independent approval, applicable pursuit/policy rules and existing academic notifications.
 
 **Revise grade decision** preserves the selected grade, pursuit, date and reason. A stale review stays editable and cannot claim success. **Back to record** returns to the section; **Back to imported results** returns to the queue. A grade-change-request status records what this intake requested; its linked correction record shows any later approval, rejection or cancellation.
+
+### Recover an interrupted grade confirmation
+
+If the confirmation reply or subsequent current read fails, choose **Retry original request**. The same reviewed proof stays in memory until the current result is verified. Revision, return and ordinary navigation controls stay guarded while the outcome is uncertain. A stale confirmation requires a fresh review and keeps the original draft available. If access is withdrawn during confirmation or the current read, the drawer clears the imported grade, confirmation proof and privacy notice.
 
 ## Unavailable or changed evidence
 

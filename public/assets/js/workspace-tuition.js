@@ -29,14 +29,60 @@ window.createWorkspaceTuition = function (ui) {
     const currentSchedule = (body, id) => call(body, `/sis/tuition/schedules/${encodeURIComponent(id)}/`, "GET", undefined, r => r.id === id);
     const currentAssignment = (body, scope, id) => call(body, `/sis/tuition/assignment/?${new URLSearchParams({ scope, scope_id: id })}`,
         "GET", undefined, r => r.scope === scope && r.scope_id === id);
+    const scope = value => /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value?.student_id)
+        && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value?.term_id);
+    const matches = (value, original) => scope(value) && (!original || value.student_id === original.student_id
+        && value.term_id === original.term_id && value.currency === original.currency);
     const currentBill = (body, id, original = null, after = null) => call(body,
         `/sis/tuition/bills/${encodeURIComponent(id)}/${after ? `?invoice_after=${encodeURIComponent(after)}` : ""}`, "GET", undefined,
-        r => r.id === id && (!original || r.student_id === original.student_id && r.term_id === original.term_id && r.currency === original.currency));
+        r => r?.id === id && matches(r, original));
     const currentInvoice = (body, id, original = null) => call(body, `/sis/tuition/invoices/${encodeURIComponent(id)}/`, "GET", undefined,
-        r => r.id === id && (!original || r.bill_id === original.id && r.currency === original.currency));
+        r => r?.id === id && matches(r, original) && (!original || r.bill_id === original.id));
+    async function receipt(body, data, operation, review = null) {
+        const { receipt: saved } = await call(body, `/sis/tuition/bills/${data.id}/receipt/`, 'POST',
+            { operation_id: operation }, result => {
+                const value = result?.receipt;
+                if (value === null) return true;
+                if (!value || value.operation_id !== operation || value.bill_id !== data.id
+                    || value.student_id !== data.student_id || value.term_id !== data.term_id
+                    || !Number.isFinite(Date.parse(value.recorded_at)) || (review && review.action !== value.action)) return false;
+                if (value.action === 'invoice') return /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value.invoice_id)
+                    && value.currency === data.currency && Number.isSafeInteger(value.total_minor) && value.total_minor >= 0
+                    && typeof value.reference === 'string' && value.reference.length > 0
+                    && (!review || (value.invoice_id === review.definition.invoice_id && value.reference === review.definition.reference
+                        && value.total_minor === review.definition.lines.reduce((sum, line) => sum + line.minor, 0)));
+                return value.action === 'reprice' && can('sis:finance:ledger')
+                    && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value.schedule_event_id) && typeof value.schedule_name === 'string'
+                    && (!review || value.schedule_event_id === review.definition.snapshot.schedule_event_id);
+            });
+        if (!saved) throw new Error(L.receipt_missing);
+        return saved;
+    }
+    function showReceipt(data, saved, back) {
+        const body = openDrawer(L.receipt_title, undefined, { studentId: data.student_id });
+        const issued = saved.action === 'invoice';
+        const heading = node('h3', { class: 'h5', tabindex: '-1' }, issued ? L.receipt_issued : L.receipt_repriced);
+        body.append(heading, text(L.receipt_history), card(data.student_label + ' · ' + data.term_label, listFacts([
+            [L.receipt_reference, saved.operation_id],
+            [L.receipt_date, new Date(saved.recorded_at).toLocaleString()],
+            ...(issued ? [[L.reference, saved.reference], [L.total, money(saved.total_minor, saved.currency)]]
+                : [[L.receipt_schedule, saved.schedule_name], [L.receipt_publication, saved.schedule_event_id]]),
+        ])));
+        if (issued) body.append(button(L.invoice, () => invoice(saved.invoice_id, () => showReceipt(data, saved, back),
+            L.receipt_back, null, data), 'file-earmark-text'));
+        body.append(button(L.back_bill, () => back(), 'arrow-left'));
+        heading.focus();
+    }
+    const checkSaved = (body, data, back) => ({
+        label: L.receipt_check, failed: L.receipt_missing,
+        read: review => receipt(body, data, review.operation_id, review),
+        show: saved => showReceipt(data, saved, back),
+    });
     function reviewForm(body, form, send, describe, done, options) {
         window.mountPrivateReviewForm({ node, task, button, root: body, form, controls: recovery(body), labels: L,
-            send, comparison: result => [card(L.review_title, text(L.review_help), ...describe(result), node("p", {}, result.reason))],
+            send, comparison: result => [card(L.review_title, text(L.review_help), ...describe(result), node("p", {}, result.reason),
+                ...(options.checkSaved && result.operation_id ? [node('p', { class: 'text-break' }, L.receipt_reference + ' · ',
+                    node('code', { class: 'text-body' }, result.operation_id)), text(L.receipt_help)] : []))],
             commit: proof => request("/sis/tuition/confirm/", "POST", { review_token: proof }),
             saved: async current => { ui.notify?.(L.saved); await done(current); }, ...options,
         });
@@ -47,7 +93,7 @@ window.createWorkspaceTuition = function (ui) {
         return list;
     }
     async function open(pending = true, after = null) {
-        const body = openDrawer(L.title); body.append(text(L.intro));
+        const body = openDrawer(L.title, undefined, { skipPrivacy: true, record: null }); body.append(text(L.intro));
         const nav = controls(button(pending ? L.all : L.pending, () => open(!pending), "list-ul"));
         if (setup()) nav.append(button(L.schedules, () => schedules(() => open(pending, after)), "collection"),
             button(L.assignment, () => assignment(() => open(pending, after)), "diagram-3"));
@@ -58,9 +104,12 @@ window.createWorkspaceTuition = function (ui) {
         body.append(nav);
         const result = await call(body, `/sis/tuition/bills/?pending=${pending ? "true" : "false"}${after ? `&after=${encodeURIComponent(after)}` : ""}`);
         if (!active(body)) return;
+        const privacy = window.createStudentPrivacyChecks(ui, body, active);
+        if (privacy) body.append(privacy.panel);
         for (const r of result.items) body.append(card(`${r.student_label} · ${r.term_label}`,
             text(r.schedule_name), node("p", {}, `${L.pending_total}: ${money(r.pending_minor, r.currency)}`),
-            button(L.view, () => bill(r.id, () => open(pending, after)), "receipt")));
+            privacy?.button(r.student_id, r.student_label),
+            button(L.view, () => bill(r.id, () => open(pending, after), null, null, r), "receipt")));
         if (!result.items.length) body.append(text(L.empty));
         if (result.next_after) body.append(button(L.more, () => open(pending, result.next_after), "chevron-right"));
         if (after) body.append(button(L.back, () => open(pending), "arrow-left"));
@@ -70,6 +119,8 @@ window.createWorkspaceTuition = function (ui) {
             button(L.new_schedule, () => schedule(null, () => schedules(back, after)), "plus-circle")));
         const result = await call(body, `/sis/tuition/schedules/${after ? `?after=${encodeURIComponent(after)}` : ""}`);
         if (!active(body)) return;
+        const privacy = window.createStudentPrivacyChecks(ui, body, active);
+        if (privacy) body.append(privacy.panel);
         for (const r of result.items) body.append(card(r.definition.name, text(r.definition.currency),
             button(L.edit, () => schedule(r, () => schedules(back, after)), "pencil"),
             button(ui.refundLabels.schedule_default, () => ui.refunds().assignment("schedule", r.id, () => schedules(back, after)), "cash-stack"),
@@ -196,16 +247,24 @@ window.createWorkspaceTuition = function (ui) {
                 },
             });
     }
-    async function bill(id, back = () => open(), after = null, observed = null) {
-        const body = openDrawer(L.title); body.append(button(L.back, back, "arrow-left"));
-        const data = observed ?? await currentBill(body, id, null, after);
+    async function bill(id, back = () => open(), after = null, observed = null, original = null) {
+        const body = openDrawer(L.title, undefined, { pendingPrivacy: true }); body.append(button(L.back, back, "arrow-left"));
+        const data = observed ?? await currentBill(body, id, original, after);
         if (!active(body)) return;
+        ui.setStudentPrivacy(body, data.student_id);
         body.append(card(`${data.student_label} · ${data.term_label}`, text(data.schedule_name),
             listFacts([[L.credits, data.credits_milli / 1000], [L.pending_total, money(data.pending_minor, data.currency)]])), text(L.pending_notice));
-        if (data.adjustment_minor > 0) body.append(node("p", { class: "alert alert-warning", role: "status" }, L.adjustment));
-        const again = (observed = null) => bill(id, back, after, observed);
-        body.append(button(ui.refundLabels.view_bill, () => ui.refunds().list(again, id), "cash-stack"));
-        body.append(button(ui.planLabels.title, () => ui.plans().show(id, again), "calendar-range"));
+        if (Number.isSafeInteger(data.adjustment_minor) && data.adjustment_minor > 0) {
+            body.append(node("p", { class: "alert alert-warning", role: "status" },
+                L.adjustment.replace("{amount}", money(data.adjustment_minor, data.currency))));
+        }
+        const again = (observed = null) => bill(id, back, after, observed, data);
+        if (can('sis:finance:post')) body.append(window.privateReceiptFinder({
+            node, task, body, labels: L, read: operation => receipt(body, data, operation),
+            show: saved => showReceipt(data, saved, again),
+        }));
+        body.append(button(ui.refundLabels.view_bill, () => ui.refunds().list(again, id, null, null, data), "cash-stack"));
+        body.append(button(ui.planLabels.title, () => ui.plans().show(id, again, null, null, data), "calendar-range"));
         if (data.account_id && setup()) body.append(button(ui.refundLabels.account_override,
             () => ui.refunds().assignment("account", data.account_id, again), "sliders"));
         if (data.lines.length && can("sis:finance:post")) {
@@ -215,16 +274,17 @@ window.createWorkspaceTuition = function (ui) {
         for (const line of data.lines) body.append(card(line.name, node("p", {}, money(line.minor, data.currency))));
         body.append(node("h3", { class: "h5" }, L.invoices));
         for (const inv of data.invoices) body.append(card(inv.reference, text(`${inv.issued_at.slice(0, 10)} · ${money(inv.total_minor, data.currency)}`),
-            button(L.invoice, () => invoice(inv.id, again), "file-earmark-text")));
-        if (data.next_invoice_after) body.append(button(L.more, () => bill(id, back, data.next_invoice_after), "chevron-right"));
+            button(L.invoice, () => invoice(inv.id, again, L.back_bill, null, data), "file-earmark-text")));
+        if (data.next_invoice_after) body.append(button(L.more, () => bill(id, back, data.next_invoice_after, null, data), "chevron-right"));
     }
     async function reprice(data, back) {
-        const body = openDrawer(L.reprice); body.append(button(L.back_bill, back, "arrow-left"), text(L.reprice_help));
+        const body = openDrawer(L.reprice, undefined, { studentId: data.student_id }); body.append(button(L.back_bill, back, "arrow-left"), text(L.reprice_help));
         const fields = [["reason", L.reason, "textarea"]], form = await buildForm(fields);
         if (!active(body)) return;
         reviewForm(body, form, () => call(body, `/sis/tuition/bills/${data.id}/reprice/`, "POST",
             { version: data.version, reason: form.elements.reason.value }), r => [text(r.definition.snapshot.definition.name)],
         current => back(current), {
+            checkSaved: checkSaved(body, data, back),
             capture: () => formData(form, fields), current: () => currentBill(body, data.id, data),
             refresh: async () => {
                 const current = await currentBill(body, data.id, data);
@@ -235,7 +295,7 @@ window.createWorkspaceTuition = function (ui) {
         });
     }
     async function invoiceForm(data, back, draft = null) {
-        const body = openDrawer(L.issue); body.append(button(L.back_bill, back, "arrow-left"), text(L.invoice_help));
+        const body = openDrawer(L.issue, undefined, { studentId: data.student_id }); body.append(button(L.back_bill, back, "arrow-left"), text(L.invoice_help));
         const fields = [["due_on", L.due_on, "date"], ["reason", L.reason, "textarea"]];
         const form = await buildForm(fields, { due_on: data.default_due_on, ...draft });
         if (!active(body)) return;
@@ -258,7 +318,8 @@ window.createWorkspaceTuition = function (ui) {
             version: data.version, ...capture() }), r => [
                 listFacts([[L.reference, r.definition.reference], [L.due_on, r.definition.due_on]]),
                 ...r.definition.lines.map(l => card(l.name, listFacts([[L.quoted, money(l.quoted_minor, data.currency)],
-                    [L.amount, money(l.minor, data.currency)]])))], result => invoice(result.id, back, L.back_bill, result), {
+                    [L.amount, money(l.minor, data.currency)]])))], result => invoice(result.id, back, L.back_bill, result, data), {
+                        checkSaved: checkSaved(body, data, back),
                         capture, current: result => currentInvoice(body, result.id, data),
                         refresh: async draft => {
                             const current = await currentBill(body, data.id, data);
@@ -266,17 +327,25 @@ window.createWorkspaceTuition = function (ui) {
                         },
                     });
     }
-    async function invoice(id, back, backLabel = L.back_bill, observed = null) {
-        const body = openDrawer(L.invoice); body.append(button(backLabel, back, "arrow-left"));
-        const r = observed ?? await currentInvoice(body, id);
+    async function invoice(id, back, backLabel = L.back_bill, observed = null, original = null) {
+        const body = openDrawer(L.invoice, undefined, { pendingPrivacy: true }); body.append(button(backLabel, back, "arrow-left"));
+        const r = observed ?? await currentInvoice(body, id, original);
         if (!active(body)) return;
+        ui.setStudentPrivacy(body, r.student_id);
         body.append(listFacts([[L.reference, r.reference], [L.student, r.recipient.name], [L.term, r.term_label],
             [L.issued, r.issued_at], [L.due_on, r.due_on], [L.total, money(r.total_minor, r.currency)]]));
-        for (const line of r.lines) body.append(card(line.name, node("p", {}, money(line.minor, r.currency))));
+        for (const line of r.lines) {
+            const amounts = [[L.invoiced_amount, money(line.minor, r.currency)]];
+            const adjusted = Number.isSafeInteger(line.quoted_minor) && line.quoted_minor >= 0
+                && line.quoted_minor !== line.minor;
+            if (adjusted) amounts.unshift([L.quoted, money(line.quoted_minor, r.currency)]);
+            body.append(card(line.name, listFacts(amounts),
+                ...(adjusted && line.minor === 0 ? [text(L.excluded_line)] : [])));
+        }
         const links = controls(node("a", { class: "btn btn-outline-primary", href: `/sis/tuition/invoices/${encodeURIComponent(id)}/print/`,
             target: "_blank", rel: "noopener" }, node("i", { class: "bi bi-printer me-2", "aria-hidden": "true" }), L.print));
-        if (r.account_id) links.append(button(L.open_account, () => openRecord("accounts", { id: r.account_id },
-            { backLabel: L.back_invoice, back: () => invoice(id, back, backLabel) }), "wallet2"));
+        if (r.account_id) links.append(button(L.open_account, () => openRecord("accounts", { id: r.account_id, student_id: r.student_id, term_id: r.term_id },
+            { backLabel: L.back_invoice, back: () => invoice(id, back, backLabel, null, { ...r, id: r.bill_id }) }), "wallet2"));
         body.append(links);
     }
     return { open, assignment, bill, invoice };

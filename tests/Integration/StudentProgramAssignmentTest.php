@@ -208,6 +208,10 @@ final class StudentProgramAssignmentTest extends TestCase
         $events = $f->sql->rows("sis_history_events");
         $receipts = $f->sql->rows("sis_history_operations");
         $f->clock->time = $f->clock->time->modify("+1 day");
+        $saved = $f->programAssignmentService()->receipt($student->id, new EntityId($preview['operation_id']));
+        self::assertSame($id->value, $saved['assignment_id']);
+        self::assertSame('assign', $saved['action']);
+        self::assertSame($preview['source']['program_code'], $saved['program_code']);
         self::assertSame(
             $receipt,
             $f->programAssignmentService()->commit($student->id, $preview["review_token"]),
@@ -435,6 +439,7 @@ final class StudentProgramAssignmentTest extends TestCase
             $f->audit,
             $f->dropCipher,
             $f->clock,
+            EventStoreFixture::history($f->connection->queryBuilder()),
         );
         $this->expectException(AccessDeniedException::class);
         $service->review(
@@ -466,6 +471,7 @@ final class StudentProgramAssignmentTest extends TestCase
             $f->audit,
             $f->dropCipher,
             $f->clock,
+            EventStoreFixture::history($f->connection->queryBuilder()),
         );
         try {
             $service->commit($student->id, $preview["review_token"]);

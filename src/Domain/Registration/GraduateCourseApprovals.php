@@ -77,6 +77,7 @@ final class GraduateCourseApprovals extends EventSourcedAggregate
             !($e instanceof GraduateCourseApprovalWasRecorded) ||
             !$e->aggregateId()->equals($this->aggregateId()) ||
             $e->playhead() !== $this->playhead() + 1 ||
+            $stored->operation?->value !== $p['operation_id'] ||
             $stored->context->origin !== "command" ||
             $stored->context->actor?->value !== $p["actor_id"] ||
             $stored->context->correlation?->value !== $p["operation_id"] ||

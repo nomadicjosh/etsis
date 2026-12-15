@@ -40,7 +40,7 @@ async function review(page) { await button(page, 'Review aid decision').click();
 for (const kind of flows) {
     for (const accepted of [false, true]) test(`${kind} locks its exact original ${accepted ? 'accepted command through required-current-read conflict' : 'uncertain command'} and recovers by keyboard`, async ({ page }) => {
         const s = await setup(page, kind); await review(page); s.faults[accepted ? s.stage : 'commit'] = accepted ? 409 : 503;
-        await button(page, 'Confirm reviewed aid decision').click(); const retry = button(page, 'Retry original request'); await expect(retry).toBeEnabled();
+        await button(page, 'Confirm reviewed aid decision').click(); const retry = button(page, accepted ? 'Reload recorded aid decision' : 'Retry original request'); await expect(retry).toBeEnabled();
         await expect(button(page, 'Refresh aid details')).toBeDisabled();
         await expect(body(page).getByLabel(s.owner ? decision : 'Private staff reason', { exact: true })).toBeDisabled();
         if (kind === 'offer') for (const input of await body(page).getByLabel('Award amount (USD)', { exact: true }).all()) await expect(input).toBeDisabled();
@@ -59,7 +59,9 @@ for (const kind of flows) {
         expect(await body(page).evaluate(e => e.scrollWidth <= e.clientWidth + 1)).toBe(true);
         if (accepted && ['accept', 'disburse'].includes(kind)) { await retry.scrollIntoViewIfNeeded(); await page.screenshot({ path: `/tmp/etsis-grant-${kind}-recovery.png` }); }
         s.faults = {}; await retry.focus(); await page.keyboard.press('Enter'); await expect(retry).toHaveCount(0);
-        const calls = s.calls.filter(c => c.path.endsWith('/aid/confirm/')); expect(calls).toHaveLength(2); expect(calls[1].data).toEqual(calls[0].data); expect(s.errors).toEqual([]);
+        const calls = s.calls.filter(c => c.path.endsWith('/aid/confirm/')); expect(calls).toHaveLength(accepted ? 1 : 2);
+        if (!accepted) expect(calls[1].data).toEqual(calls[0].data);
+        expect(s.errors).toEqual([]);
     });
     test(`${kind} preserves refused drafts and confirmations through failed explicit source refresh`, async ({ page }) => {
         const s = await setup(page, kind); await review(page); s.faults.commit = 409;
@@ -67,7 +69,7 @@ for (const kind of flows) {
         s.faults[kind === 'new' ? 'choices' : kind === 'offer' ? 'scope' : s.stage] = 503;
         await button(page, 'Refresh aid details').click(); await expect(button(page, 'Refresh aid details')).toBeEnabled();
         await expect(button(page, 'Confirm reviewed aid decision')).toBeDisabled(); await expect(button(page, 'Review aid decision')).toBeDisabled();
-        s.faults = {}; s.version++; s.fund.version++;
+        s.faults = {}; s.fund.version++;
         await button(page, 'Refresh aid details').click(); await expect(button(page, 'Review aid decision')).toBeEnabled();
         if (s.owner) await expect(body(page).getByLabel(decision, { exact: true })).toBeChecked();
         else await expect(body(page).getByLabel('Private staff reason', { exact: true })).toHaveValue(reason);
@@ -191,3 +193,74 @@ test('owner aid continuation keeps the accepted page and returns from the select
     await expect(body(page)).not.toContainText('Fictional terms');
     expect(s.errors).toEqual([]);
 });
+
+for (const mismatch of ['missing posting date', 'invalid transition']) {
+    test(`owner grant evidence rejects a ${mismatch}`, async ({ page }) => {
+        const state = await fixture(page, true, 'disbursed', { alter: { package: record => mismatch === 'missing posting date'
+            ? { ...record, definition: { ...record.definition, disbursed_on: null } }
+            : { ...record, history: record.history.map((entry, index) => index === 1
+                ? { ...entry, status: 'declined' } : entry) },
+        } });
+        await button(page, 'View aid package').click();
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        await expect(body(page)).not.toContainText('Applied to the term account');
+        expect(state.errors).toEqual([]);
+    });
+}
+
+for (const stage of ['scope', 'package', 'review']) test('staff aid clears a substituted student at ' + stage, async ({ page }) => {
+    const alter = { [stage]: source => stage === 'scope'
+        ? { ...source, student_id: id(91) }
+        : { ...source, definition: { ...source.definition, student_id: id(91) } } };
+    const s = await fixture(page, false, 'accepted', { alter });
+    if (stage !== 'scope') await button(page, 'View aid package').click();
+    if (stage === 'review') {
+        await button(page, 'Disburse accepted aid').click();
+        await body(page).getByLabel('Private staff reason', { exact: true }).fill(reason);
+        await body(page).getByLabel('Funding verification reference', { exact: true }).fill(reference);
+        await body(page).getByLabel(eligible, { exact: true }).check();
+        await button(page, 'Review aid decision').click();
+    }
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText('Fictional fall aid');
+    await expect(body(page).getByRole('button', { name: /^Check directory privacy for / })).toHaveCount(0);
+    expect(s.calls.some(c => c.path.endsWith('/confirm/'))).toBe(false);
+    const notices = s.calls.filter(c => c.path.endsWith('/directory-privacy/'));
+    expect([...new Set(notices.map(c => c.path))]).toEqual(['/sis/students/' + s.account.student_id + '/directory-privacy/']);
+    expect(s.errors).toEqual([]);
+});
+
+for (const [kind, field, value] of [
+    ['new', 'verify_enrollment', false],
+    ['edit', 'liability', { id: id(91), code: 'OTHER', title: 'Fictional substituted account' }],
+    ['accept', 'status', 'declined'],
+    ['decline', 'account_id', id(88)],
+    ['accept', 'terms', 'Fictional substituted terms'],
+    ['cancel', 'total_minor', 1],
+    ['offer', 'lines', []],
+    ['disburse', 'status', 'returned'],
+    ['return', 'currency', 'CAD'],
+]) test(kind + ' clears a grant review with substituted ' + field, async ({ page }) => {
+    const s = await setup(page, kind);
+    s.alter = { review: r => ({ ...r, definition: { ...r.definition, [field]: value } }) };
+    await button(page, 'Review aid decision').click();
+    await expect(body(page)).toContainText('Private workflow details have been cleared');
+    await expect(body(page)).not.toContainText('Fictional substituted terms');
+    await expect(button(page, 'Confirm reviewed aid decision')).toHaveCount(0);
+    expect(s.calls.filter(c => c.path.endsWith('/aid/confirm/'))).toHaveLength(0);
+    expect(s.errors).toEqual([]);
+});
+
+for (const kind of ['new', 'offer', 'accept', 'disburse', 'return']) {
+    test(kind + ' refuses a receipt for another revision before reading the current decision', async ({ page }) => {
+        const s = await setup(page, kind);
+        await review(page);
+        const previous = s.calls.length;
+        s.alter = { commit: r => ({ ...r, version: r.version + 1 }) };
+        await button(page, 'Confirm reviewed aid decision').click();
+        await expect(body(page)).toContainText('Private workflow details have been cleared');
+        expect(s.calls.slice(previous).filter(c => c.path.includes('/aid/')).map(c => c.path.split('/').at(-2)))
+            .toEqual(['confirm']);
+        expect(s.errors).toEqual([]);
+    });
+}

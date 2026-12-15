@@ -282,11 +282,12 @@ final class StudentSelectedCreditsTest extends TestCase
         $to->select($to->publish());
         $this->prices($s);
         $student = $s->student()->id;
-        $s->service->register($student, $from->section->id, true, creditsMilli: 1500);
+        $enrollment = $s->service->register($student, $from->section->id, true, creditsMilli: 1500);
         $selection = new \Domain\Registration\ValueObject\SectionChangeSelection(
             $student,
             $from->section->id,
             $to->section->id,
+            $enrollment->id,
             4500
         );
         $service = $s->sectionChanges();

@@ -245,21 +245,11 @@ final readonly class PdoAdmissionsRepository implements AdmissionsRepository
         string $search,
         EntityId $exclude,
         ?EntityId $after = null,
-        ?EntityId $sharedForm = null,
     ): array {
         $sql = new SqlRecords($this->db);
         $q = $sql->quote(...);
         $where = [$q('id') . ' <> ?'];
         $args = [$exclude->value];
-        if ($sharedForm !== null) {
-            $key = $q('sis_programs') . '.' . $q('id');
-            $where[] = 'EXISTS (SELECT 1 FROM ' . $q('sis_program_details') . ' d JOIN '
-            . $q('sis_level_forms') . ' f ON f.' . $q('academic_level_id') . ' = d.' . $q('academic_level_id')
-            . ' WHERE d.' . $q('id') . ' = ' . $key . ' AND f.' . $q('form_id') . ' = ?)';
-            $where[] = 'NOT EXISTS (SELECT 1 FROM ' . $q('sis_program_forms') . ' o WHERE o.'
-            . $q('program_id') . ' = ' . $key . ')';
-            $args[] = $sharedForm->value;
-        }
         if ($search !== '') {
             $where[] = '(' . $q('code') . " LIKE ? ESCAPE '~' OR " . $q('title') . " LIKE ? ESCAPE '~')";
             $like = '%' . strtr($search, ['~' => '~~', '%' => '~%', '_' => '~_']) . '%';

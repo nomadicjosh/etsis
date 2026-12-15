@@ -54,6 +54,16 @@ The original invoice remains the issued document. Its current account statement 
 
 Students see their own proposals and accepted amounts through **My campus → Student accounts → term bill → Withdrawal credits**. They have no approval controls. Ordinary owner responses omit staff reasons, account-source operation identifiers and internal publication references. Having a staff role does not bypass the owner boundary on a portal route.
 
+## Trace a refund after a paid invoice
+
+When a student withdraws after paying the invoice, the proposal leaves the statement unchanged until Finance decides it. An approved reduction can create a credit balance. Record money returned to the student separately against the payment that funded it. Use **Refund payment** on the original payment and check the amount and completed refund reference. After an interrupted confirmation, use **Check saved account decision** before attempting any further posting.
+
+In **Student accounts**, the student can choose **View statement**, open the payment link on the refund and return to the same statement row. **Review term bill → Withdrawal credits** shows the separate tuition decision. The issued invoice keeps its original figures.
+
+In the original invoice, **Open student account** opens the current statement when the account reference matches the selected term bill and is available in the student's account list. The statement shows posted credits and payments. **Back to invoice** reloads the issued document and restores focus to the account button.
+
+In the fictional browser example a $400.01 payment clears the bill. Finance approves $160.00 of the proposed $200.01 reduction. The statement then shows a $160.00 credit. The system rejects a $160.01 refund. Recording the completed $160.00 refund against the original payment brings the balance to zero while the withdrawal remains recorded.
+
 ## Recover a refund decision
 
 Policy publications, schedule/account assignments, credit approvals and declines share the same confirmation recovery. If a reply is interrupted, choose **Retry original request**. The exact original proof and draft remain locked, including amounts, periods, fee choices and policy selection. Return, refresh, native drawer closure and workspace navigation cannot abandon the uncertain confirmation. A successful command must also finish its required current-source read before leaving the review. A conflict or interruption during that read retains the original retry rather than enabling another decision.
@@ -64,9 +74,9 @@ Denied private reads clear the current owner or staff context; an expired owner 
 
 ### Recover the student’s withdrawal-credit view
 
-**Retry billing read** repeats the same term-bill list cursor or selected refund case. If a continuation fails, the last accepted page stays visible with its actions paused. Retry the continuation or keep that page. **Back to withdrawal credits** rereads the originating page and focuses the selected case if it is still present. Returning to the bill preserves its selected invoice page. Denied or mismatched data clears the private reader, and a closed dialog cannot be brought back by a delayed response.
+**Retry billing read** repeats the same term-bill list cursor or selected refund case. If a continuation fails, the last accepted page stays visible with its actions paused. Retry the continuation or keep that page. **Back to withdrawal credits** rereads the originating page and focuses the selected case if it is still present. Returning to the bill preserves its selected invoice page. The reader verifies the returned bill and cursor even when the page is empty. Denied or mismatched data clears the private reader, and a closed dialog cannot be brought back by a delayed response.
 
-The owner view keeps each charge’s original proposed amount separate from the approved amount. A pending or declined case has no approved line amount. An explicitly approved zero is shown as zero. A credit is a decision on the original charges, not a cash refund or a guarantee about the current balance. The view does not expose invoice or accounting source identifiers, internal evidence or staff reasons.
+The owner view keeps each charge’s proposed amount separate from the approved amount. Pending and declined cases have no approved line amount. An explicitly approved zero is shown as zero. **Open original invoice** on a charge opens the specific issued invoice through the private reader for the same bill. After a failed read, retry that invoice. **Back to withdrawal credit details** reloads the case and returns focus to the selected charge’s invoice action. The response supplies the invoice reference for that link and withholds accounting source identifiers, internal evidence and staff reasons.
 
 ## Permissions and preservation
 
@@ -75,3 +85,9 @@ Reads require `sis:finance:read` and `sis:student:read`. Reviewing/accepting cre
 Policy publications, assignments, proposals and credit decisions use the existing protected event table. Three ULID support tables hold verified policy/assignment headers and indexed case routing; they are not a second history store. Existing tuition streams and invoice facts remain unchanged. Invoice course bases are derived from their genuine accepted registration prefixes, not fabricated from current catalog rows. Required reasons, expected versions, original-operation receipts and person/student/finance locks protect acceptance. Ordinary reads do not mutate cases or replay side effects.
 
 Case directories use twenty-record keyset pages and a shared bounded replay allowance. Existing per-term limits remain 500 decisions, fifty current retained courses, one hundred proposal lines and two MiB retained state. Browser mutations retain CSRF protection; private reads and review responses are no-store with debug collectors suppressed. Private data and review tokens stay out of browser storage. No notification, report, external payment request or automatic cash refund is generated.
+
+## Recover a credit decision
+
+Save the **Refund decision reference** at review. If the confirmation reply is lost, use **Check saved refund decision**. To check later, open **All term bills and invoices → Review term bill → Withdrawal credits**, select the same credit, and use **Find refund decision receipt**. The original reviewer needs current student read, finance read and posting permissions.
+
+The receipt shows the recorded approval or decline, timestamp and amounts by original charge. Checking it never posts a second credit. A credit reduces the account balance. Any return of funds to the payer has its own payment refund record. If a receipt cannot be confirmed, verify the reference and current case before acting.

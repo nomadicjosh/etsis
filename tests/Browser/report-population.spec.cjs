@@ -29,14 +29,16 @@ async function fixture(page, options = {}) {
         } else if (path === `/sis/reports/${report}/`) result = { id: report, relational: true };
         else if (path === base) result = { id: report, name: 'Fictional advising population', version: state.version,
             can_manage: false, student_actions: ['registration', 'billing', 'messaging'], definition: { dataset: 'programs' } };
-        else if (path === `${base}run/`) result = { columns: ['Institutional ID'], items: [{ c0: 'S-1' }],
+        else if (path === `${base}run/`) result = { report_version: state.version, export_revision: 'a'.repeat(64),
+            columns: ['Institutional ID'], items: [{ c0: 'S-1' }],
             offset: 0, next_offset: null, grouped: false };
         else if (path === `${base}population/`) result = { items: options.many ? students : data.offset ? students.slice(2) : students.slice(0, 2),
-            offset: data.offset, next_offset: options.many || data.offset ? null : 50, report_version: state.version };
+            report_id: report, action: data.action, offset: data.offset, next_offset: options.many || data.offset ? null : 50, report_version: state.version };
         else if (path === `${base}population/select/`) {
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Access denied.' } });
             if (state.conflict) return route.fulfill({ status: 409, json: { error: 'The report membership changed.' } });
-            result = { items: students.filter(s => data.student_ids.includes(s.id)), report_version: state.version };
+            result = { items: students.filter(s => data.student_ids.includes(s.id)), report_version: state.version,
+                report_id: report, action: data.action, offset: 0, next_offset: null };
         } else if (path === '/sis/campaigns/recipients/students/') {
             if (state.resolutionFailure) return route.fulfill({ status: state.resolutionFailure,
                 json: { error: 'Please correct the highlighted fields.', errors: [{ field: 'students',
@@ -73,11 +75,14 @@ async function fixture(page, options = {}) {
                 account_id: null, currency: 'USD', balance_before_minor: 0, balance_after_minor: 250,
                 charge_minor: 250, new_charges: 1, already_posted: 0, previously_reversed: 0,
                 items: [{ rule_id: id(91), status: 'new' }], problems: [] })),
-            blocked: 0, new_charges: data.students.length,
+            operation_id: id(92), blocked: 0, new_charges: data.students.length,
             totals: [{ currency: 'USD', minor: data.students.length * 250 }], review_token: 'fictional-billing-review',
         };
         else if (path === '/sis/billing-batches/') result = {
-            posted: 2, accounts_created: 2, totals: [{ currency: 'USD', minor: 500 }], students: [],
+            batch_id: id(92), term_id: term, posted: 2, accounts_created: 2, totals: [{ currency: 'USD', minor: 500 }],
+            students: [students[0], students[2]].map((student, i) => ({
+                student_id: student.id, account_id: id(93 + i), created: true, posted: 1,
+            })),
         };
         else if (path === '/sis/registration-batches/review/') result = {
             operation_id: id(90), revision: 'a'.repeat(64), review_token: 'fictional-group-proof',
@@ -317,3 +322,112 @@ test('an unavailable student account stops messaging before any draft is created
     expect(f.calls.some(c => c.path.endsWith('/queue/'))).toBe(false);
     expect(f.errors).toEqual([]);
 });
+
+async function reviewedBill(page) {
+    const f = await fixture(page, { billingOnly: true });
+    const drawer = page.locator('#record-drawer');
+    const action = name => drawer.getByRole('button', { name, exact: true });
+    await page.getByRole('button', { name: 'Use students', exact: true }).click();
+    await page.getByRole('button', { name: 'Choose students for billing', exact: true }).click();
+    const studio = page.locator('dialog.report-studio');
+    await studio.getByRole('checkbox', { name: /^Select S-1 / }).check();
+    await studio.getByRole('button', { name: 'Review selected students for billing', exact: true }).click();
+    await drawer.getByLabel('Billing term').selectOption(f.term);
+    const reason = drawer.getByLabel('Reason for billing');
+    await reason.fill('Fictional term charge.');
+    await action('Review selected bills').click();
+    await expect(drawer.locator('code')).toHaveText(id(92));
+    const receipt = {
+        batch_id: id(92), term_id: f.term, posted: 1, accounts_created: 1, totals: [{ currency: 'USD', minor: 250 }],
+        students: [{ student_id: f.students[0].id, account_id: id(93), created: true, posted: 1 }],
+    };
+    return { drawer, action, reason, receipt, path: '**/sis/billing-batches/receipts/' + id(92) + '/' };
+}
+
+test('a stale billing review checks for a receipt before releasing the original selection', async ({ page }) => {
+    const { action, drawer, path, reason, receipt } = await reviewedBill(page);
+    let reads = 0;
+    await page.route('**/sis/billing-batches/', route => route.fulfill({ status: 409, json: {} }));
+    await page.route(path, route => route.fulfill(++reads === 1 ? { status: 404, json: {} } : { json: receipt }));
+    await action('Confirm reviewed charges').click();
+    await expect(drawer.getByText(/billing review is no longer current/)).toBeFocused();
+    await expect(reason).toHaveValue('Fictional term charge.');
+    await expect(reason).toBeEnabled();
+    await expect(action('Confirm reviewed charges')).toHaveCount(0);
+    await action('Review selected bills').click();
+    await expect(drawer.getByText(/billing review is no longer current/)).toHaveCount(0);
+    await action('Confirm reviewed charges').click();
+    await expect(drawer).toContainText('1 charge posted. 1 account opened.');
+    expect(reads).toBe(2);
+});
+
+test('unverified billing results lock the proof until recovery or access loss', async ({ page }) => {
+    const { action, drawer, path, reason, receipt } = await reviewedBill(page);
+    const writes = [];
+    const wrong = [
+        { term_id: id(80) }, { posted: 2 }, { totals: [{ currency: 'USD', minor: 251 }] },
+        { students: [{ ...receipt.students[0], student_id: id(81) }] },
+    ];
+    await page.route('**/sis/billing-batches/', route => {
+        writes.push(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        return route.abort();
+    });
+    await page.route(path, route => route.fulfill(wrong.length ? { json: { ...receipt, ...wrong.shift() } }
+        : { status: 403, json: {} }));
+    await action('Confirm reviewed charges').click();
+    await action('Retry original billing confirmation').press('Enter');
+    await expect(drawer.getByText(/billing outcome is uncertain/)).toBeFocused();
+    expect(writes).toEqual(Array(2).fill(JSON.stringify({ review_token: 'fictional-billing-review' })));
+    await page.setViewportSize({ width: 375, height: 812 });
+    await accessible(page);
+    for (let i = 0; i < 4; i++) {
+        await action('Check saved billing batch').press('Enter');
+        await expect(drawer.getByText(/saved charges could not be verified/)).toBeFocused();
+        await expect(reason).toBeDisabled();
+        await expect(drawer.getByRole('button', { name: /^Open account/ })).toHaveCount(0);
+    }
+    await action('Check saved billing batch').click();
+    await expect(drawer.getByRole('alert')).toContainText('Private student and billing details have been cleared');
+    await expect(drawer).not.toContainText('S-1');
+    await expect(reason).toHaveCount(0);
+    await expect(action('Back to report selection')).toHaveCount(0);
+    expect(writes).toHaveLength(2);
+});
+
+for (const mismatch of ['id', 'student_id', 'term_id']) {
+    test('a recovered bill hides a live statement with a different ' + mismatch, async ({ page }) => {
+        const { action, drawer, receipt } = await reviewedBill(page);
+        await page.route('**/sis/billing-batches/', route => route.fulfill({ json: receipt }));
+        await page.route('**/sis/accounts/' + id(93) + '/', route => route.fulfill({ json: {
+            id: id(93), term_id: receipt.term_id, student_id: receipt.students[0].student_id, [mismatch]: id(500),
+            institutional_id: 'UNRELATED-STUDENT', entries: [], currency: 'USD', balance_minor: 700,
+        } }));
+        await action('Confirm reviewed charges').click();
+        await drawer.getByRole('button', { name: /^Open account for/ }).press('Enter');
+        await expect(drawer.getByRole('alert').filter({ hasText: 'Private workflow details have been cleared' }).first()).toBeVisible();
+        await expect(drawer).not.toContainText('UNRELATED-STUDENT');
+        await expect(action('Post a transaction')).toHaveCount(0);
+    });
+}
+
+for (const action of ['registration', 'billing', 'messaging']) {
+    test(action + ' rejects a substituted student before leaving report selection', async ({ page }) => {
+        const f = await fixture(page);
+        const button = name => page.getByRole('button', { name, exact: true });
+        await button('Use students').click();
+        await button('Choose students for ' + action).click();
+        const studio = page.locator('dialog.report-studio');
+        const first = studio.getByRole('checkbox', { name: /^Select S-1 / });
+        await first.check();
+        await page.route('**/population/select/', route => route.fulfill({ json: {
+            report_id: f.report, offset: 0, next_offset: null, report_version: 0, action, items: [f.students[1]],
+        } }));
+        await button('Review selected students for ' + action).click();
+        await expect(studio).toContainText('Student selection is unavailable');
+        await expect(first).toHaveCount(0);
+        await expect(studio).toContainText('0 of 25 students selected');
+        await expect(button('Review selected students for ' + action)).toBeDisabled();
+        expect(f.calls.some(c => c.path.endsWith('/recipients/students/'))).toBe(false);
+        expect(f.errors).toEqual([]);
+    });
+}

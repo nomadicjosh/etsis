@@ -237,7 +237,7 @@ final class BankPaymentTest extends TestCase
         } catch (\DomainException) {
             self::assertSame(1, $f->setup->show($f->connection)['version']);
         }
-        $account = new EntityId($f->campus->service->me()['accounts'][0]['id']);
+        $account = new EntityId($f->campus->service->accountOverview()['accounts'][0]['id']);
         $id = EntityId::generate();
         $checkout->checkout($id, $account);
         $this->observe($f, $id, 'paid', 12345);

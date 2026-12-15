@@ -94,6 +94,23 @@ if (
 ) {
     throw new RuntimeException('A limited inventory was written as a complete checkpoint.');
 }
+$grades = new \Symfony\Component\Console\Tester\CommandTester($commands['sis:gradebook:checkpoint']);
+$marks = ['--file' => $private . '/marks', '--key-file' => $key, '--scope' => 'fictional-installation'];
+if ($grades->execute(['--action' => 'capture'] + $marks) !== 2 || file_exists($marks['--file'])) {
+    throw new RuntimeException('Gradebook capture requires an explicit pause of writers.');
+}
+$marks['--quiesced'] = true;
+if (
+    $grades->execute(['--action' => 'capture'] + $marks) !== 0 ||
+    $grades->execute(['--action' => 'compare'] + $marks) !== 0 ||
+    $grades->execute(['--action' => 'compare', '--scope' => 'another'] + $marks) !== 1 ||
+    $grades->execute(['--action' => 'capture'] + $marks) !== 1 ||
+    $grades->execute(['--action' => 'compare', '--file' => $path] + $marks) !== 1 ||
+    $test->execute(['--action' => 'compare', '--file' => $marks['--file']] + $options) !== 1 ||
+    $before !== $f->digest()
+) {
+    throw new RuntimeException('The read-only gradebook check failed scope, purpose or file isolation.');
+}
 $sealed = file_get_contents($path);
 $keyBytes = trim(file_get_contents($key));
 file_put_contents($path, 'fictional-private-invalid-checkpoint');

@@ -46,6 +46,28 @@ eligibility decision. When the waiver is revoked, staff can still verify the ear
 with its saved reduction and waiver. The older progress reference is refused for a new
 eligibility review because it no longer matches the current evidence.
 
+## Find an exception receipt
+
+Keep the **Exception decision reference** from the confirmation in a private institutional
+record. Every approval, replacement and revocation has its own reference. After an interrupted
+reply, choose **Check saved exception decision**. A verified match refreshes the current
+exceptions without sending the command again. If no match can be verified, keep the original
+review and check access before retrying. An unavailable receipt does not establish that a
+decision failed.
+
+After leaving the page, reopen the same student's program and select **Degree requirements →
+Student exceptions → Find an exception receipt**. Enter the reference and submit. The
+original reviewer needs current student-read and adjustment permissions. The receipt shows
+the decision number, recorded and effective dates, original subject and scope, and whether
+the approval remains on file. A revocation links to its original approval. For a minimum
+reduction, compare the published value with the approved value.
+
+An approval may remain on file after a curriculum change makes it inapplicable. Use current
+progress to check what applies today. The receipt does not expose staff reasons, actor IDs,
+review tokens or raw academic events. Lookup checks the selected pursuit's protected history,
+active approvals and operation receipt without modifying those records. The browser keeps
+the reference out of URLs and persistent storage.
+
 ## Group course-count and grade-point reductions
 
 A registrar can reduce **Required courses** for one published group in this student's selected degree. Enter the new whole-number total, including zero when explicitly approved. The required course lists and choose-count rules remain in force: reducing the group's total does not itself waive a named required course or change a card's rule. A separate course waiver still has its own pursuit-wide meaning.

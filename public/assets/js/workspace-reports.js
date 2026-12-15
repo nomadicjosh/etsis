@@ -73,9 +73,8 @@ window.createWorkspaceReports = function (ui) {
         const pendingView = openDrawer("Saved report", "REPORTING");
         pendingView.append(node("p", { role: "status", class: "form-text" }, "Loading report details…"));
         const report = await request(`/sis/reports/${id}/`);
-        if (!pendingView.isConnected) return;
+        if (!window.privateWorkflowActive(pendingView)) return;
         if (report.relational) return ui.builder().record(id);
-        if (!pendingView.isConnected) return;
         const body = openDrawer(report.name, "STUDENT REPORT");
         body.append(
             node(
@@ -115,15 +114,17 @@ window.createWorkspaceReports = function (ui) {
                 node(
                     "p",
                     { class: "form-text" },
-                    "Live results, 50 students per page. A CSV download re-runs the selected page; student records and membership may change.",
+                    ui.privacyLabels.report_help,
                 ),
+                node("p", { class: "form-text" }, ui.privacyLabels.report_export_help),
             );
-            const status = node("p", { role: "status", "aria-live": "polite" });
+            const status = node("p", { role: "status", "aria-live": "polite", tabindex: "-1" });
             const result = node("div");
             const navigation = node("div", { class: "inline-actions" });
             let after = "",
                 nextAfter = null,
                 cursors = [],
+                revision = null,
                 loaded = false,
                 loading = false;
             const refresh = button(
@@ -147,15 +148,29 @@ window.createWorkspaceReports = function (ui) {
             const download = button(
                 "Download this results page (CSV)",
                 async () => {
+                    if (loading || !revision || !window.privateWorkflowActive(download)) return;
+                    loading = true;
+                    controls();
                     try {
                         await requestFile(
                             `/sis/reports/${id}/export/`,
-                            { after },
+                            { after, export_revision: revision },
                             "student-report-page.csv",
+                            { active: () => window.privateWorkflowActive(download) },
                         );
                     } catch (error) {
-                        if (error.status === 403) forget();
+                        if (!window.privateWorkflowActive(download)) return;
+                        if (error.status === 409) {
+                            forget();
+                            status.textContent = ui.privacyLabels.report_changed;
+                            status.focus();
+                            return;
+                        }
+                        if ([401, 403, 404].includes(error.status)) forget();
                         throw error;
+                    } finally {
+                        loading = false;
+                        controls();
                     }
                 },
                 undefined,
@@ -165,10 +180,11 @@ window.createWorkspaceReports = function (ui) {
                 refresh.disabled = loading;
                 previous.disabled = loading || !loaded || !cursors.length;
                 next.disabled = loading || !loaded || !nextAfter;
-                download.disabled = loading || !loaded;
+                download.disabled = loading || !loaded || !revision;
             }
             function forget() {
                 result.replaceChildren();
+                revision = null;
                 loaded = false;
                 nextAfter = null;
                 cursors = [];
@@ -188,7 +204,9 @@ window.createWorkspaceReports = function (ui) {
                             after: cursor,
                         },
                     );
-                    if (!body.isConnected) return;
+                    if (!window.privateWorkflowActive(result)) return;
+                    if (!/^[a-f0-9]{64}$/.test(page.export_revision ?? "")) return forget();
+                    revision = page.export_revision;
                     after = cursor;
                     cursors = history;
                     nextAfter = page.next_after;
@@ -196,40 +214,22 @@ window.createWorkspaceReports = function (ui) {
                     status.textContent = `Page ${cursors.length + 1} · ${page.items.length} students.${nextAfter ? " More results are available." : " End of results."}`;
                     result.replaceChildren(
                         page.items.length
-                            ? node(
-                                  "div",
-                                  {
-                                      class: "table-responsive",
-                                      tabindex: "0",
-                                      role: "region",
-                                      "aria-label": "Scrollable report results",
-                                  },
-                                  table(
-                                      [
-                                          "Institutional ID",
-                                          "Primary program",
-                                          "Entry term",
-                                          "Activity",
-                                          "Action",
-                                      ],
-                                      page.items.map((item) => [
-                                          item.institutional_id,
-                                          item.program_code,
-                                          item.entry_term_code,
-                                          item.active ? "Active" : "Inactive",
-                                          can("sis:student:read")
-                                              ? button(
-                                                    "Open student academic record",
-                                                    () =>
-                                                        openRecord("students", {
-                                                            id: item.student_id,
-                                                        }),
-                                                )
-                                              : "—",
-                                      ]),
-                                      "Student report results",
-                                  ),
-                              )
+                            ? window.studentPrivacyRoster(
+                                ui, "Student report results",
+                                ["Institutional ID", "Primary program", "Entry term", "Activity", "Action"],
+                                page.items.map(item => [
+                                    item.institutional_id,
+                                    item.program_code,
+                                    item.entry_term_code,
+                                    item.active ? "Active" : "Inactive",
+                                    can("sis:student:read")
+                                        ? button("Open student academic record", () =>
+                                            openRecord("students", { id: item.student_id }))
+                                        : "—",
+                                ]),
+                                page.items.map(item => ({ student_id: item.student_id, current_name: item.institutional_id })),
+                                window.privateWorkflowActive,
+                            )
                             : node(
                                   "p",
                                   {},
@@ -237,7 +237,8 @@ window.createWorkspaceReports = function (ui) {
                               ),
                     );
                 } catch (error) {
-                    if (error.status === 403) forget();
+                    if (!window.privateWorkflowActive(result)) return;
+                    if ([401, 403, 404].includes(error.status)) forget();
                     throw error;
                 } finally {
                     loading = false;

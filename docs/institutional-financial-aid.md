@@ -23,6 +23,8 @@ The actual canonical account owner opens **View aid package** in the portal, rev
 
 This implementation accepts or declines the complete institutional grant package. To change one award or its terms, staff withdraws the unposted package and offers a replacement for a fresh student decision. A declined or withdrawn offer stays in history. An expired offer cannot be newly accepted; the student may still decline it, or staff may withdraw it and offer a current package if appropriate. There is no automatic acceptance, loan origination, email delivery or inferred consent.
 
+The [current directory notice](student-directory-privacy.md#institutional-grants-and-cost-estimates) follows the selected student from the account through package review. Staff should verify the student before discussing the award. A mismatched package or review clears the private view.
+
 ## Disburse accepted aid
 
 Staff opens an accepted package and chooses **Disburse accepted aid**. Give a private reason and a bounded funding-verification reference, and explicitly confirm institutional eligibility, award conditions and available funding. Required enrollment means at least one currently registered section in this account's term. This is an institutional registration gate, not a federal enrollment-intensity, satisfactory-academic-progress or need calculation.
@@ -60,17 +62,31 @@ The migration adds no grants, fixtures, institutional awards, opening balances, 
 
 If the aid list or a selected package cannot load, choose **Retry aid read** to request the same page or package. If a later page cannot load, the last loaded page stays visible and can be kept. **Back to aid packages** rereads the same page and returns keyboard focus to the selected package when it is still there. Denied or mismatched reads clear the private view. These controls do not submit a decision.
 
-Package detail shows the actual accounting dates once aid is applied to the term account or returned. These dates are separate from the offer's earliest disbursement date and from the dates on which the decisions were recorded.
+Package detail shows the actual accounting dates once aid is applied to the term account or returned. These dates are separate from the offer's earliest disbursement date and from the dates on which the decisions were recorded. The owner view checks that the dates agree with the recorded status and that the history follows the accepted grant decisions before displaying the package.
 
 ## Recover a grant decision
 
-New/revised award types, offers, student acceptance/decline, staff withdrawal, disbursement and return share the reviewed-form recovery used by billing and invoice refunds. After an interrupted response, choose **Retry original request**. The exact proof and original draft stay locked, including award choices/amounts, terms/dates, private funding reference and explicit acknowledgments. Refresh and return are paused. Native drawer/modal closure, owner navigation, replacement dialogs and page departure cannot silently abandon an uncertain confirmation. A successful command must also finish its current award/package read; a failed or conflicting read retains that original retry.
+New/revised award types, offers, student acceptance/decline, staff withdrawal, disbursement and return share the reviewed-form recovery used by billing and invoice refunds. After an interrupted response, choose **Retry original request**. The exact proof and original draft stay locked, including award choices/amounts, terms/dates, private funding reference and explicit acknowledgments. Refresh and return are paused. Native drawer/modal closure, owner navigation, replacement dialogs and page departure cannot silently abandon an uncertain confirmation. When the confirmation succeeds but the next read fails, choose **Reload recorded aid decision**. This reads the current award type or package without repeating confirmation. A later package decision stays in effect. The recorded revision must still match the original decision.
 
 A definite refusal disables the obsolete proof. Choose **Refresh aid details** to read the actual record before reviewing again. Failed reads retain the comparison and draft. Successful refresh preserves the funding reference, reason, eligibility/owner acknowledgment, distinct awards and amounts, including later-page selections without duplicate choices. Offer revision reads only its current account scope and up to ten selected award types. If another command has already decided the package, refresh returns to its current details instead of keeping an unavailable action. Pending source reads and earlier reviews pause new reviews; edits or choice loading invalidate obsolete comparisons.
 
 Staff comparisons display the server-normalized private reason. Owner previews and history continue to omit staff reasons, funding references, liabilities and actor IDs. A protected `GET /sis/aid/funds/{id}/` reads one verified current award publication under the existing independent read duties, with private/no-store responses and debug suppression. It creates no decision or audit-history backfill. Denied/mismatched private sources clear local context, expired owner sessions use the existing sign-in flow, and late replies cannot restore a closed task or initiate another current read. A blocked owner dialog replacement keeps focus in the recovery notice without a success toast covering the retry control.
 
 The [connected institutional grant qualification](student-browser-qualification.md#institutional-grants-owner-decisions-and-source-return-bundle) joins actual registration and invoices to published awards, the canonical owner's decisions, two-source disbursement and return, later decline/withdrawal and original-receipt recovery. It also verifies stale account activity and independently revoked disbursement, award and read duties. Original course/credit identities, charges and printable invoices remain intact. This is selected fictional qualification of institutional grants; real funding/accounting acceptance, external cash effects and the federal-aid boundaries below remain separate.
+
+## Verify an award publication
+
+When publishing or revising an award type, keep the **Award publication reference** in the protected case record. If confirmation is interrupted, choose **Check recorded award publication**. A successful check reads the recorded publication and reloads the current award type without posting it again.
+
+After closing the tab, open **Institutional award types** and choose **Find award publication receipt**. The original publisher must still have management and ledger duties. Compare the original name, liability account, currency, enrollment requirement and availability with the current publication. A later change to the liability affects new offers. It does not move an earlier grant to that liability. Package references cannot retrieve award publications.
+
+## Find a package receipt by reference
+
+At review, save the **Aid decision reference** privately. If the reply is interrupted, choose **Check recorded aid decision**. The check reads the receipt without sending another confirmation. A failed check leaves the original review locked. **Retry original request** uses the same reviewed command.
+
+After closing the tab, open the original term account and choose **Institutional financial aid** → **Find aid decision receipt**. Students can verify their own acceptance or decline. Staff can verify their own offer, withdrawal, disbursement or return while they retain the duties needed for the original action. An award type publication is separate from a package decision.
+
+The receipt shows the original amount, decision and date. Open the package for its current status. For example, a disbursement receipt remains available after a later return. The account must still contain each payment linked to the original award line and the corresponding return when one was recorded. The receipt omits private reasons, funding evidence and liability accounts.
 
 ## Research and the federal-aid boundary
 

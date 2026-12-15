@@ -8,7 +8,7 @@ window.createServiceFees = function (ui) {
     function staffControls(host) {
         if (!staffViews.has(host)) staffViews.set(host, window.createPrivateDecisionControls({ node, task, root: host,
             status: node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' }),
-            onDenied: () => { host.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(host); },
+            onDenied: () => { host.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(host, { retiredTitle: l.title }); },
         }));
         return staffViews.get(host);
     }
@@ -20,38 +20,100 @@ window.createServiceFees = function (ui) {
         const f = new Intl.NumberFormat(undefined, { style: 'currency', currency });
         return f.format(minor / 10 ** f.resolvedOptions().maximumFractionDigits);
     };
+    const validQuote = policy => Number.isSafeInteger(policy?.revision) && policy.revision >= 0
+        && Number.isSafeInteger(policy.minor) && policy.minor >= 0 && policy.minor <= 2000000000
+        && /^[A-Z]{3}$/.test(policy.currency) && typeof policy.waivers === 'boolean';
+    const sameQuote = (a, b) => validQuote(a) && validQuote(b)
+        && ['revision', 'minor', 'currency', 'waivers'].every(key => a[key] === b[key]);
+    const revisedQuote = (item) => validQuote(item.previous_policy) && validQuote(item.policy)
+        && item.policy.revision > item.previous_policy.revision;
+    const quoteComparison = item => node('dl', { class: 'detail-list text-break' },
+        ...[[l.reassess_previous, item.previous_policy], [l.reassess_new, item.policy]].map(([label, policy]) =>
+            node('div', {}, node('dt', {}, label),
+                node('dd', {}, money(policy.minor, policy.currency) + ' · ' +
+                    (policy.waivers ? l.reassess_waivers_allowed : l.reassess_waivers_disallowed)))));
     const heading = (data) => `${l[data.purpose]} · ${data.labels.title}${data.labels.term ? ` · ${data.labels.term}` : ''}`;
-    function summary(data) {
+    function activityAmount(items) {
+        if (!Array.isArray(items) || items.length === 0 ||
+            items.some(item => !Number.isSafeInteger(item?.minor) || item.minor <= 0)) return null;
+        const total = items.reduce((amount, item) => amount + item.minor, 0);
+        return Number.isSafeInteger(total) ? total : null;
+    }
+    function summary(data, publishedPolicy = null) {
         const box = node('section', { class: 'service-fee-summary bg-white border rounded p-3 mb-3', 'aria-label': l.title });
         box.append(node('h3', { class: 'h5' }, heading(data)));
         const list = node('dl', { class: 'row mb-0' });
-        for (const [label, value] of [[l.quoted, money(data.policy.minor, data.policy.currency)],
-            [l.paid, money(data.net_minor, data.policy.currency)],
-            [l.remaining, money(data.waived || (data.applied_to && !data.bank_returns?.length) ? 0 : Math.max(0, data.policy.minor - data.net_minor), data.policy.currency)]]) {
-            list.append(node('dt', { class: 'col-sm-5' }, label), node('dd', { class: 'col-sm-7' }, value));
+        const refunds = activityAmount(data.refunds);
+        const returns = activityAmount(data.bank_returns);
+        const excess = Math.max(0, data.net_minor - data.policy.minor);
+        const received = refunds !== null || returns !== null || excess > 0 ? activityAmount(data.payments) : null;
+        const remaining = data.waived || (data.applied_to && !data.bank_returns?.length)
+            ? 0 : Math.max(0, data.policy.minor - data.net_minor);
+        for (const [label, amount] of [
+            [l.quoted, data.policy.minor],
+            [l.gross_payments, received],
+            [l.completed_refund_total, refunds],
+            [l.bank_return_total, returns],
+            [l.paid, data.net_minor],
+            [l.excess_on_fee, excess > 0 ? excess : null],
+            [l.remaining, remaining],
+        ]) {
+            if (amount === null) continue;
+            list.append(node('dt', { class: 'col-sm-5' }, label),
+                node('dd', { class: 'col-sm-7' }, money(amount, data.policy.currency)));
         }
+        if (data.policy_changed === true && validQuote(publishedPolicy)) {
+            list.append(node('dt', { class: 'col-sm-5' }, l.published_quote),
+                node('dd', { class: 'col-sm-7' }, money(publishedPolicy.minor, publishedPolicy.currency) + ' · ' +
+                    (publishedPolicy.waivers ? l.reassess_waivers_allowed : l.reassess_waivers_disallowed)));
+        }
+        list.append(node('dt', { class: 'col-sm-5' }, l.assessment_reference),
+            node('dd', { class: 'col-sm-7 text-break' }, data.fee_id));
         box.append(list, node('p', { class: 'mb-0 fw-semibold' }, data.applied_to ? l.used : data.waived ? l.waived : data.cleared ? l.cleared : l.due));
+        if (data.policy_changed === true && !data.applied_to) {
+            box.append(node('p', { class: 'form-text mb-0 mt-2' }, l.retained_quote));
+        }
+        if (refunds !== null && data.applied_to) {
+            box.append(node('p', { class: 'form-text mb-0 mt-2' }, l.applied_refund_help));
+        }
         if (data.bank_returns?.length) box.append(node('p', { class: 'alert alert-warning mt-3 mb-0' }, l.return_help));
-        if (data.net_minor > data.policy.minor) box.append(node('p', { class: 'alert alert-warning mt-3' }, l.overpaid));
+        if (excess > 0) box.append(node('p', { class: 'alert alert-warning mt-3' }, l.overpaid));
         return box;
     }
-    async function ownerGate(host, data, onClear) {
+    async function ownerGate(host, data, onClear, matches, onDenied = null) {
         const generation = Symbol(); gates.set(host, generation);
         const current = () => host.isConnected && gates.get(host) === generation;
         const owned = async (...args) => {
             try { return await request(...args); }
             catch (error) {
-                if (current() && [401, 403].includes(error.status)) {
+                if (current() && [401, 403, 404].includes(error.status)) {
                     gates.set(host, Symbol());
+                    if (onDenied) {
+                        onDenied();
+                        throw error;
+                    }
                     host.replaceChildren(node('p', { role: 'status', class: 'alert alert-warning' }, l.denied));
                 }
                 throw error;
             }
         };
         host.replaceChildren(); host.removeAttribute('role'); host.removeAttribute('aria-label');
+        function valid() {
+            if (matches(data)) return true;
+            gates.set(host, Symbol());
+            if (onDenied) {
+                onDenied();
+                return false;
+            }
+            const deny = node('p', { role: 'alert', tabindex: '-1' }, l.owner_denied);
+            host.replaceChildren(deny);
+            deny.focus();
+            return false;
+        }
+        if (!valid()) return;
         if (data.required && !Object.hasOwn(data, 'methods')) {
             data = await owned(`/portal/api/service-fees/${data.fee_id}/`);
-            if (!current()) return;
+            if (!current() || !valid()) return;
         }
         if (!data.required || data.cleared) { await onClear(data); return; }
         host.setAttribute('role', 'region'); host.setAttribute('aria-label', l.due);
@@ -59,14 +121,15 @@ window.createServiceFees = function (ui) {
         host.append(summary(data), node('p', {}, l.checkout_help), node('p', { class: 'form-text' }, l.contact));
         const refresh = button(l.refresh, async () => {
             const fresh = await owned(`/portal/api/service-fees/${data.fee_id}/`);
-            if (current()) await ownerGate(host, fresh, onClear);
+            if (current()) await ownerGate(host, fresh, onClear, matches, onDenied);
         }, 'arrow-clockwise');
         const send = async choices => {
-            const result = await owned(`/portal/api/service-fees/${data.fee_id}/checkout/`, 'POST', choices);
+            const result = await owned(`/portal/api/service-fees/${data.fee_id}/checkout/`, 'POST',
+                { ...choices, ...(data.reassessed === true ? { policy_revision: data.policy.revision } : {}) });
             if (!current()) return null;
             if (result.cleared) {
                 const fresh = await owned(`/portal/api/service-fees/${data.fee_id}/`);
-                if (current()) await ownerGate(host, fresh, onClear);
+                if (current()) await ownerGate(host, fresh, onClear, matches, onDenied);
                 return null;
             }
             const url = new URL(result.url);
@@ -116,7 +179,80 @@ window.createServiceFees = function (ui) {
         });
         host.append(form, preview, refresh);
     }
-    function ownerList(host, purpose, resume, person) {
+    const historyItem = (item, before) => Number.isInteger(item?.version) && item.version >= 1 && item.version < before
+        && ['assess', 'reassess', 'payment', 'waive', 'void_waiver', 'refund', 'apply', 'capture_reserve', 'capture_progress', 'bank_return'].includes(item.action)
+        && (item.action !== 'reassess' || revisedQuote(item))
+        && Number.isSafeInteger(item.net_minor)
+        && (['payment', 'waive', 'void_waiver', 'refund', 'bank_return'].includes(item.action)
+            ? Number.isSafeInteger(item.minor) && item.minor > 0 : item.minor === null)
+        && (['refund', 'bank_return'].includes(item.action)
+            ? Number.isInteger(item.payment_version) && item.payment_version > 1 && item.payment_version < item.version
+            : item.payment_version === null)
+        && (item.action === 'void_waiver'
+            ? Number.isInteger(item.waiver_version) && item.waiver_version > 1 && item.waiver_version < item.version
+            : item.waiver_version == null)
+        && typeof item.recorded_at === 'string' && item.recorded_at.length <= 40 && Number.isFinite(Date.parse(item.recorded_at));
+    const historyPage = (r, fee, before) => r?.fee_id === fee && r.before === before
+        && Array.isArray(r.items) && r.items.length <= 20
+        && r.items.every((item, i) => historyItem(item, i === 0 ? before : r.items[i - 1].version))
+        && (r.next_before === null || r.items.length === 20 && r.next_before === r.items.at(-1).version && r.next_before > 1);
+    const validPaymentBreakdown = (result, fee, version) => result?.fee_id === fee
+        && historyItem(result.payment, version + 1) && result.payment.action === 'payment'
+        && result.payment.version === version
+        && Number.isSafeInteger(result.refund_minor) && result.refund_minor >= 0
+        && result.refund_minor <= result.payment.minor
+        && [0, result.payment.minor].includes(result.bank_return_minor);
+    const paymentAmounts = (result, currency) => node('dl', { class: 'record-summary record-summary-paired' },
+        ...[[l.payment_refunds, result.refund_minor], [l.payment_returns, result.bank_return_minor],
+            [l.payment_net, result.payment.minor - result.refund_minor - result.bank_return_minor]]
+            .map(([label, minor]) => node('div', {}, node('dt', {}, label), node('dd', {}, money(minor, currency)))));
+
+    function ownerPayment(host, fee, version, currency, back, backLabel) {
+        const { view } = window.createOwnerBillingReader({ node, request, task, labels: l, prefix: '/portal/api/service-fees/' });
+        const v = view(host, back, backLabel, l.payment_link);
+        const load = () => v.run(`${fee}/history/`, result => validPaymentBreakdown(result, fee, version), result => {
+            const title = node('h2', { class: 'h4', tabindex: '-1' }, l.payment_link);
+            v.content.replaceChildren(title, node('p', {}, historyText(result.payment, currency)), paymentAmounts(result, currency));
+            v.say(l.owner_loaded);
+            title.focus();
+        }, load, { payment_version: version });
+        v.start(load);
+    }
+    function historyText(item, currency) {
+        const label = l['decision_' + item.action] || l[item.action];
+        const date = item.recorded_at.slice(0, 10);
+        if (item.action === 'reassess') return [label, date,
+            l.reassess_previous + ' ' + money(item.previous_policy.minor, item.previous_policy.currency),
+            l.reassess_new + ' ' + money(item.policy.minor, item.policy.currency)].join(' · ');
+        if (item.minor === null) return label + ' · ' + date;
+        const number = item.action === 'payment' ? item.version : item.payment_version;
+        const waiver = item.action === 'waive' ? item.version : item.waiver_version;
+        return [label, date, money(item.minor, currency),
+            ...(number ? [l.payment_number + ' ' + number] : []),
+            ...(waiver ? [l.waiver_number + ' ' + waiver] : []),
+            l.decision_net + ' ' + money(item.net_minor, currency)].join(' · ');
+    }
+    function assessmentFinder(key, available, find) {
+        const input = node('input', { id: 'fee-search-' + key, type: 'text', autocomplete: 'off',
+            spellcheck: 'false', required: true, class: 'form-control' });
+        const form = node('form', { role: 'search', 'aria-label': l.find_assessment, class: 'mb-3' },
+            node('label', { for: input.id, class: 'form-label' }, l.assessment_reference), input,
+            node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, l.find_assessment));
+        input.addEventListener('input', () => input.setCustomValidity(''));
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (!available() || !form.isConnected || form.querySelector('button').disabled) return;
+            const value = input.value.trim().toUpperCase();
+            if (!reference(value)) {
+                input.setCustomValidity(l.assessment_invalid);
+                input.reportValidity();
+                return;
+            }
+            find(value);
+        });
+        return form;
+    }
+    function ownerList(host, purpose, resume, person, showApplication = null, initialFee = null) {
         const { view, navigation, focusRow, page, first, id } = window.createOwnerBillingReader({
             node, request, task, labels: l, prefix: '/portal/api/service-fees/',
         });
@@ -127,69 +263,197 @@ window.createServiceFees = function (ui) {
             return id(item.id) && d.required === true && label(d.labels?.title) && label(d.labels?.term ?? '')
                 && typeof d.cleared === 'boolean' && typeof d.waived === 'boolean' && (d.applied_to === null || id(d.applied_to))
                 && typeof d.policy?.currency === 'string' && /^[A-Z]{3}$/.test(d.policy.currency)
-                && nonnegative(d.policy.minor) && nonnegative(d.net_minor)
+                && nonnegative(d.policy.minor) && Number.isSafeInteger(d.net_minor)
+                && (d.net_minor >= 0 || d.bank_returns?.length > 0)
                 && (d.bank_returns === undefined || Array.isArray(d.bank_returns))
                 && (d.purpose === 'application' ? id(d.target?.program_id) && id(d.target?.term_id)
                     : d.purpose === 'transcript' && id(d.target?.student_id));
         };
-        const decision = (item, before) => Number.isInteger(item?.version) && item.version >= 1 && item.version < before
-            && ['assess', 'payment', 'waive', 'refund', 'apply', 'capture_progress', 'bank_return'].includes(item.action)
-            && typeof item.recorded_at === 'string' && item.recorded_at.length <= 40 && Number.isFinite(Date.parse(item.recorded_at));
-        const listView = (source = first(), selected = null) => {
+        const scope = { person_id: person, purpose };
+        const validScope = response => response?.person_id === person && response.purpose === purpose;
+        function feeCard(v, data, source) {
+            const box = summary(data);
+            const current = () => v.active() && box.isConnected;
+            const applied = data.applied_to;
+            const record = !applied ? null : purpose === 'transcript'
+                ? node('a', { class: 'btn btn-outline-primary text-wrap', target: '_blank', rel: 'noopener noreferrer',
+                    href: '/portal/student/transcripts/requests/' + applied + '/' }, l.open_request)
+                : showApplication && v.button(l.open_application, () => showApplication(applied, current));
+            box.append(node('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
+                ...(record ? [record] : []),
+                ...(ui.activity ? [v.button(l.payment_activity, () => ui.activity('fee', data.fee_id))] : []),
+                ...(!data.applied_to && resume ? [v.button(l.resume, () => resume(data, current))] : []),
+                v.button(l.history, () => timeline(data, source), false, { 'data-owner-billing-row': data.fee_id })));
+            return box;
+        }
+        function findFee(fee, source, focus = false) {
+            const v = view(host, () => listView(source, null, true), l.assessment_return);
+            const load = () => v.run('page/', response => validScope(response) && response.fee_id === fee
+                && response.after === null && response.next_after === null && Array.isArray(response.items)
+                && response.items.length <= 1 && response.items.every(data => data?.fee_id === fee
+                    && data.purpose === purpose && row({ id: fee, data })), response => {
+                v.controls.replaceChildren();
+                const data = response.items[0];
+                if (!data) {
+                    v.content.replaceChildren();
+                    v.say(l.assessment_missing, true);
+                    return;
+                }
+                const card = feeCard(v, data, { fee, source });
+                v.content.replaceChildren(card);
+                if (focus) focusRow(v, fee, l.owner_missing);
+                else {
+                    v.say(l.owner_loaded);
+                    const title = card.querySelector('h3');
+                    title.tabIndex = -1;
+                    title.focus();
+                }
+            }, load, { ...scope, fee_id: fee });
+            v.start(load);
+        }
+        function listView(source = first(), selected = null, returning = false) {
+            if (source.fee) return findFee(source.fee, source.source, true);
             const v = view(host);
             const load = (target = source, focus = null) => v.run('page/',
-                r => r?.person_id === person && r.after === target.after && Array.isArray(r.items) && r.items.length <= 10
-                    && page(r.items.map(data => ({ id: data?.fee_id, data })), r.next_after, target, row, false, 10),
+                r => validScope(r) && r.after === target.after && r.fee_id === undefined
+                    && Array.isArray(r.items) && r.items.length <= 10 && r.items.every(item => item?.purpose === purpose)
+                    && page(r.items.map(data => ({ id: data.fee_id, data })), r.next_after, target, row, false, 10),
                 r => {
-                    const items = r.items.filter(item => item.purpose === purpose);
-                    v.content.replaceChildren(node('h2', { class: 'h4' }, l.title), ...items.map(data => {
-                        const box = summary(data);
-                        box.append(node('div', { class: 'd-flex flex-wrap gap-2 mt-2' },
-                            ...(ui.activity ? [v.button(l.payment_activity, () => ui.activity('fee', data.fee_id))] : []),
-                            ...(!data.applied_to && resume ? [v.button(l.resume, () => resume(data))] : []),
-                            v.button(l.history, () => timeline(data, target), false, { 'data-owner-billing-row': data.fee_id })));
-                        return box;
-                    }), ...(items.length ? [] : [node('p', {}, r.next_after || target.after ? l.owner_empty_page : l.empty)]));
+                    const search = assessmentFinder(purpose, () => v.active(), fee => findFee(fee, target));
+                    v.content.replaceChildren(node('h2', { class: 'h4' }, l.title), search,
+                        ...r.items.map(data => feeCard(v, data, target)),
+                        ...(r.items.length ? [] : [node('p', {}, l.empty)]));
                     navigation(v, target, r.next_after, load);
                     focusRow(v, focus, l.owner_missing);
-                }, () => load(target, focus), { after: target.after });
+                    if (returning) {
+                        returning = false;
+                        search.querySelector('input').focus();
+                    }
+                }, () => load(target, focus), { ...scope, after: target.after });
             v.start(() => load(source, selected));
-        };
+        }
         function timeline(data, source) {
             const fee = data.fee_id;
             const v = view(host, () => listView(source, fee), l.owner_back, l.history);
-            const load = (target = { after: 201, previous: [] }) => v.run(`${fee}/history/`, r => r?.fee_id === fee
-                && r.before === target.after && Array.isArray(r.items) && r.items.length <= 20
-                && r.items.every((item, i) => decision(item, i === 0 ? target.after : r.items[i - 1].version))
-                && (r.next_before === null || r.items.length === 20 && r.next_before === r.items.at(-1).version && r.next_before > 1),
-                r => {
-                    v.content.replaceChildren(node('h2', { class: 'h4' }, l.history), node('h3', { class: 'h5 text-break' }, heading(data)),
-                        ...(r.items.length ? [node('ol', { class: 'list-group list-group-flush' }, ...r.items.map(item =>
-                            node('li', { class: 'list-group-item text-break' }, `${l[item.action]} · ${item.recorded_at.slice(0, 10)}`)))]
-                            : [node('p', {}, l.owner_no_history)]));
-                    navigation(v, target, r.next_before, load, l.more_history);
+            const text = item => historyText(item, data.policy.currency);
+            const payment = (item, target) => {
+                const version = item.payment_version ?? item.version;
+                return v.run(`${fee}/history/`, result => validPaymentBreakdown(result, fee, version)
+                    && (item.action !== 'payment' || result.payment.minor === item.minor)
+                    && (item.action !== 'refund' || result.refund_minor >= item.minor)
+                    && (item.action !== 'bank_return' || result.bank_return_minor === item.minor), result => {
+                    const title = node('h2', { class: 'h4', tabindex: '-1' }, l.payment_link);
+                    v.content.replaceChildren(title, node('h3', { class: 'h5 text-break' }, heading(data)),
+                        node('p', { class: 'text-break' }, text(result.payment)),
+                        paymentAmounts(result, data.policy.currency),
+                        ...(item.action === 'payment' ? [] : [node('p', { class: 'text-break' }, text(item))]));
+                    v.controls.replaceChildren(v.button(l.history_return, () => load(target, item.version)));
                     v.say(l.owner_loaded);
-                    v.status.focus();
-                }, () => load(target), { before: target.after });
+                    title.focus();
+                }, () => payment(item, target), { payment_version: version });
+            };
+            const original = (item, target) => {
+                if (item.action !== 'void_waiver') return payment(item, target);
+                const version = item.waiver_version;
+                const before = version + 1;
+                return v.run(`${fee}/history/`, page => historyPage(page, fee, before)
+                    && page.items[0]?.version === version && page.items[0].action === 'waive'
+                    && page.items[0].minor + page.items[0].net_minor === data.policy.minor
+                    && item.minor + item.net_minor === data.policy.minor, page => {
+                    const title = node('h2', { class: 'h4', tabindex: '-1' }, l.waiver_link);
+                    v.content.replaceChildren(title, node('h3', { class: 'h5 text-break' }, heading(data)),
+                        node('p', { class: 'text-break' }, text(page.items[0])), node('p', { class: 'text-break' }, text(item)));
+                    v.controls.replaceChildren(v.button(l.history_return, () => load(target, item.version)));
+                    v.say(l.owner_loaded);
+                    title.focus();
+                }, () => original(item, target), { before });
+            };
+            const load = (target = { after: 201, previous: [] }, focus = null) => v.run(`${fee}/history/`,
+                page => historyPage(page, fee, target.after), page => {
+                    let selected;
+                    const entries = page.items.map(item => {
+                        const row = node('li', { class: 'list-group-item text-break' }, node('p', {}, text(item)));
+                        if (item.action === 'payment' || item.payment_version || item.waiver_version) {
+                            const label = item.action === 'payment' ? l.payment_details + ' ' + item.version
+                                : item.waiver_version ? l.waiver_trace + ' ' + item.waiver_version
+                                : l.payment_trace + ' ' + item.payment_version;
+                            const link = v.button(label, () => original(item, target));
+                            row.append(link);
+                            if (focus === item.version) selected = link;
+                        }
+                        return row;
+                    });
+                    v.content.replaceChildren(node('h2', { class: 'h4' }, l.history),
+                        node('h3', { class: 'h5 text-break' }, heading(data)),
+                        entries.length ? node('ol', { class: 'list-group list-group-flush' }, ...entries)
+                            : node('p', {}, l.owner_no_history));
+                    navigation(v, target, page.next_before, load, l.more_history);
+                    v.say(focus && !selected ? l.owner_missing : l.owner_loaded);
+                    (selected || v.status).focus();
+                }, () => load(target, focus), { before: target.after });
             v.start(load);
         }
-        if (id(person)) listView();
+        if (id(person) && id(initialFee)) findFee(initialFee, first());
+        else if (id(person)) listView();
         else view(host).deny(false);
     }
-    async function history(host, data, before = null, list = null) {
+    async function staffPage(host, container, read, validate, render, focus = false) {
+        const controls = staffControls(host);
+        const status = node('p', { role: 'status', tabindex: '-1' }, l.owner_loading);
+        // Keep transient controls inside the task so a retry cannot retire its return navigation.
+        const feedback = node('div', {}, status);
+        container.append(feedback);
+        let loading = false;
+        async function load(retry = null) {
+            if (loading || !active(host) || !status.isConnected) return;
+            loading = true;
+            status.textContent = l.owner_loading;
+            try {
+                const page = await controls.guard(async () => {
+                    const result = await read();
+                    if (!validate(result)) throw Object.assign(new Error(controls.labels.denied), { status: 403 });
+                    return result;
+                });
+                if (!active(host) || !status.isConnected) return;
+                retry?.remove();
+                status.textContent = l.owner_loaded;
+                const rendered = render(page);
+                if (focus || retry) status.focus();
+                else status.remove();
+                return rendered;
+            } catch (error) {
+                if (!active(host) || !status.isConnected || [401, 403, 404].includes(error.status)) return;
+                status.textContent = l.owner_failed;
+                if (!retry) {
+                    const again = button(l.owner_retry, () => load(again), 'arrow-clockwise');
+                    feedback.append(again);
+                }
+                if (focus || retry) status.focus();
+            } finally {
+                loading = false;
+            }
+        }
+        await load();
+    }
+    async function history(host, data, before = 201, list = null) {
         if (!list) {
-            host.querySelector('[data-fee-history]')?.remove();
             list = node('section', { 'data-fee-history': '', class: 'mt-3', 'aria-label': l.history });
             list.append(node('h4', { class: 'h6' }, l.history)); host.append(list);
         }
-        const page = await staffControls(host).guard(() => request(`/sis/service-fees/${data.fee_id}/history/`, 'POST', { before }));
-        if (!active(host) || !list.isConnected) return;
-        for (const item of page.items) list.append(node('p', { class: 'border-top pt-2' },
-            `${l[item.action]} · ${item.recorded_at.slice(0, 10)}${item.reason ? ` · ${item.reason}` : ''}`));
-        if (page.next_before) {
-            const more = button(l.more_history, async () => { await history(host, data, page.next_before, list); more.remove(); }, 'chevron-down');
-            list.append(more);
-        }
+        await staffPage(host, list,
+            () => request(`/sis/service-fees/${data.fee_id}/history/`, 'POST', { before }),
+            page => historyPage(page, data.fee_id, before) && page.items.length > 0,
+            page => {
+                for (const item of page.items) list.append(node('p', { class: 'border-top pt-2 text-break' },
+                    `${historyText(item, data.policy.currency)}${item.reason ? ` · ${item.reason}` : ''}`));
+                if (page.next_before) {
+                    const more = button(l.more_history, () => {
+                        more.remove();
+                        return history(host, data, page.next_before, list);
+                    }, 'chevron-down');
+                    list.append(more);
+                }
+            }, before !== 201);
     }
     async function policies() {
         const host = ui.openDrawer(l.policies); host.classList.add('service-fee-workbench');
@@ -213,22 +477,58 @@ window.createServiceFees = function (ui) {
             }, save); });
         }
     }
-    async function person(personId, back, after = null, host = null) {
+    async function person(personId, back, after = null, host = null, privacy = null, fee = null, returning = false) {
         if (!host) {
             host = ui.openDrawer(l.title); host.append(button(l.back, back, 'arrow-left'), node('p', { class: 'mt-3' }, l.person_help));
             const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
             for (const purpose of ['application', 'transcript']) actions.append(button(l[purpose], () => prepare(personId, purpose, back), 'plus-circle'));
             host.append(actions);
+            privacy = window.createStudentPrivacyChecks(ui, host, active);
+            if (privacy) host.append(privacy.panel);
         }
-        const page = await staffControls(host).guard(() => request(`/sis/people/${personId}/service-fees/page/`, 'POST', { after }));
-        if (!active(host)) return;
-        for (const data of page.items) {
-            const box = summary(data); box.append(button(l.open, () => detail(data.fee_id, () => person(personId, back), back), 'receipt')); host.append(box);
-        }
-        if (!page.items.length && !after) host.append(node('p', {}, l.empty));
-        if (page.next_after) {
-            const more = button(l.more, async () => { await person(personId, back, page.next_after, host); more.remove(); }, 'chevron-down'); host.append(more);
-        }
+        const reset = () => person(personId, back, null, null, null, null, true);
+        const lookup = value => person(personId, back, null, null, null, value);
+        if (fee) host.append(button(l.back_fees, reset, 'arrow-left'));
+        const list = node('div');
+        host.append(list);
+        await staffPage(host, list,
+            () => request(`/sis/people/${personId}/service-fees/page/`, 'POST', fee ? { fee_id: fee } : { after }),
+            page => page?.person_id === personId && page.after === after && Array.isArray(page.items)
+                && (fee ? page.fee_id === fee && page.items.length <= 1 && page.next_after === null
+                    && page.items.every(row => row?.fee_id === fee) : page.fee_id === undefined)
+                && page.items.length <= 10 && page.items.every((row, i) =>
+                    /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(row?.fee_id)
+                    && row.person_id === personId && validTarget(row)
+                    && (i ? row.fee_id < page.items[i - 1].fee_id : !after || row.fee_id < after))
+                && (page.next_after === null || page.items.length === 10 && page.next_after === page.items.at(-1).fee_id),
+            page => {
+                if (!after && !fee) {
+                    const search = assessmentFinder('staff', () => active(host), lookup);
+                    list.append(search, findReceipt(host, { person_id: personId }, lookup, privacy));
+                    if (returning) search.querySelector('input').focus();
+                }
+                for (const data of page.items) {
+                    const box = summary(data);
+                    box.append(button(l.open, () => detail(data, fee ? () => lookup(fee) : reset, back), 'receipt'));
+                    if (privacy && noticeStudent(data)) {
+                        box.append(privacy.button(noticeStudent(data), heading(data), { person: data.person_id }));
+                    }
+                    list.append(box);
+                }
+                if (!page.items.length && !after) list.append(node('p', {}, fee ? l.person_fee_missing : l.empty));
+                if (fee) {
+                    const target = list.querySelector('h3') || list.lastElementChild;
+                    target.tabIndex = -1;
+                    target.focus();
+                }
+                if (page.next_after) {
+                    const more = button(l.more, () => {
+                        more.remove();
+                        return person(personId, back, page.next_after, host, privacy);
+                    }, 'chevron-down');
+                    list.append(more);
+                }
+            }, Boolean(after));
     }
     async function prepare(personId, purpose, back) {
         const host = ui.openDrawer(l.prepare); host.classList.add('service-fee-workbench');
@@ -240,28 +540,93 @@ window.createServiceFees = function (ui) {
         const save = node('button', { type: 'submit', class: 'btn btn-primary' }, l.prepare); form.append(save); host.append(form);
         form.addEventListener('submit', event => { event.preventDefault(); task(async () => {
             if (!active(host) || !form.isConnected || !form.reportValidity()) return;
-            const data = await staffControls(host).guard(() => request(`/sis/people/${personId}/service-fees/prepare/`, 'POST', { purpose, ...ui.formData(form, fields) }));
+            const target = ui.formData(form, fields);
+            const data = await staffControls(host).guard(async () => {
+                const result = await request(`/sis/people/${personId}/service-fees/prepare/`, 'POST', { purpose, ...target });
+                if (result?.required === false && result.fee_id === null && result.cleared === true) return result;
+                if (!sameTarget(result, { person_id: personId, purpose, target })) {
+                    throw Object.assign(new Error(staffControls(host).labels.denied), { status: 403 });
+                }
+                return result;
+            });
             if (!active(host)) return;
-            if (data.required) return detail(data.fee_id, () => person(personId, back), back);
+            if (data.required) return detail(data, () => person(personId, back), back);
             host.append(node('p', { role: 'status', class: 'alert alert-info' }, l.free));
         }, save); });
     }
-    async function detail(id, back, recordBack = null, backLabel = l.back_fees, observed = null) {
+    const studentOf = data => data.purpose === 'transcript' ? data.target?.student_id : null;
+    const noticeStudent = data => studentOf(data) || data.linked_student_id;
+    const reference = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
+    const validTarget = data => reference(data?.person_id) && reference(data.fee_id)
+        && (data.purpose === 'transcript' ? reference(data.target?.student_id)
+            : data.purpose === 'application' && reference(data.target?.program_id) && reference(data.target?.term_id)
+                && (data.linked_student_id === undefined || reference(data.linked_student_id)));
+    const sameTarget = (data, expected) => validTarget(data) && data.person_id === expected.person_id
+        && data.purpose === expected.purpose && (data.purpose === 'transcript'
+            ? data.target.student_id === expected.target.student_id
+            : data.target.program_id === expected.target.program_id && data.target.term_id === expected.target.term_id);
+    function bindPrivacy(host, data) {
+        const student = noticeStudent(data);
+        if (student && ui.can('sis:student:read')) ui.setStudentPrivacy?.(host, student, data.person_id);
+    }
+    function refundable(data) {
+        const remaining = new Map(data.payments.map(p => [p.payment_id, p.minor]));
+        for (const item of data.refunds) {
+            remaining.set(item.payment_id, remaining.get(item.payment_id) - item.minor);
+        }
+        for (const item of data.bank_returns ?? []) remaining.delete(item.payment_id);
+        return data.payments.map(p => ({ ...p, available: remaining.get(p.payment_id) }))
+            .filter(p => Number.isSafeInteger(p.available) && p.available > 0);
+    }
+    async function detail(expected, back, recordBack = null, backLabel = l.back_fees, observed = null) {
         const host = ui.openDrawer(l.title); host.classList.add('service-fee-workbench');
-        const data = observed ?? await staffControls(host).guard(() => currentFee(id));
-        if (!active(host)) return;
         if (recordBack) host.append(button(l.back, recordBack, 'arrow-left'));
-        host.append(node('section', { class: 'my-3', 'aria-label': backLabel },
-            button(backLabel, back, 'arrow-left')), summary(data));
+        host.append(node('section', { class: 'my-3', 'aria-label': backLabel }, button(backLabel, back, 'arrow-left')));
+        const render = data => showFee(host, data, back, recordBack, backLabel);
+        if (observed) return render(observed);
+        return staffPage(host, host, () => currentFee(expected), data => data.fee_id === expected.fee_id, render);
+    }
+    function waiverCorrection(data) {
+        if (!data?.waived || data.applied_to !== null || !data.cleared
+            || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(data.correctable_waiver_id)
+            || !Number.isSafeInteger(data.net_minor) || data.net_minor < 0
+            || !Number.isSafeInteger(data.policy?.minor) || data.net_minor >= data.policy.minor) return null;
+        return { waiver_id: data.correctable_waiver_id, minor: data.policy.minor - data.net_minor };
+    }
+    function correctionSummary(data, change) {
+        return node('section', { class: 'alert alert-warning text-break' },
+            node('p', {}, l.waiver_correction),
+            node('p', {}, l.waiver_reference + ' ', node('code', {}, change.waiver_id)),
+            node('p', { class: 'fw-semibold mb-0' }, l.waiver_reopen + ' · ' + money(change.minor, data.policy.currency)));
+    }
+    async function showFee(host, data, back, recordBack, backLabel) {
+        const id = data.fee_id;
+        bindPrivacy(host, data);
+        host.append(summary(data, data.published_policy));
         if (data.accounting) host.append(node('p', { class: 'form-text' }, l[`accounting_${data.accounting}`]));
-        if (ui.activity) host.append(button(l.payment_activity, () => ui.activity('fee', id, () => detail(id, back, recordBack, backLabel)), 'credit-card'));
+        const reassessmentBlock = {
+            applied: l.reassess_block_applied,
+            currency: l.reassess_block_currency,
+            owner: l.reassess_block_owner,
+            activity: l.reassess_block_activity,
+        };
+        if (Object.hasOwn(reassessmentBlock, data.reassessment_block)) {
+            host.append(node('p', { class: 'alert alert-info' }, reassessmentBlock[data.reassessment_block]));
+        }
+
+        if (ui.activity) host.append(button(l.payment_activity, () => ui.activity('fee', id,
+            () => detail(data, back, recordBack, backLabel), studentOf(data), data.person_id, data.linked_student_id), 'credit-card'));
         const actions = node('div', { class: 'd-flex flex-wrap gap-2 mb-3' });
+        if (data.can_reassess === true) actions.append(button(l.reassess,
+            () => decision(data, 'reassess', back, {}, recordBack, backLabel), 'arrow-repeat'));
         if (!data.cleared && (!data.applied_to || data.bank_returns?.length)) actions.append(button(l.payment, () => decision(data, 'payment', back, {}, recordBack, backLabel), 'cash-coin'));
         if (!data.cleared && !data.applied_to && data.policy.waivers) actions.append(button(l.waive, () => decision(data, 'waive', back, {}, recordBack, backLabel), 'shield-check'));
-        if (data.payments.some(p => !data.bank_returns?.some(r => r.payment_id === p.payment_id) && p.minor > data.refunds.filter(r => r.payment_id === p.payment_id).reduce((n, r) => n + r.minor, 0))) {
+        if (waiverCorrection(data)) actions.append(button(l.void_waiver,
+            () => decision(data, 'void_waiver', back, {}, recordBack, backLabel), 'shield-x'));
+        if (refundable(data).length) {
             actions.append(button(l.refund, () => decision(data, 'refund', back, {}, recordBack, backLabel), 'arrow-return-left'));
         }
-        host.append(actions);
+        host.append(actions, findReceipt(host, data));
         for (const key of ['payments', 'refunds', 'bank_returns']) {
             if (!data[key]?.length) continue;
             const section = node('section', { class: 'bg-white border rounded p-3 mb-3' }, node('h3', { class: 'h5' }, l[key]));
@@ -270,12 +635,104 @@ window.createServiceFees = function (ui) {
         }
         await history(host, data);
     }
+    function findReceipt(host, data, openAssessment = null, privacy = null) {
+        const path = openAssessment ? `/sis/people/${data.person_id}/service-fees/find-receipt/`
+            : `/sis/service-fees/${data.fee_id}/find-receipt/`;
+        const field = node('input', { class: 'form-control', required: true, maxlength: 26, autocomplete: 'off' });
+        const submit = node('button', { type: 'submit', class: 'btn btn-outline-primary' }, l.decision_find);
+        const result = node('div', { 'aria-live': 'polite', class: 'mt-2 text-break' });
+        const form = node('form', { class: 'border-top py-3' },
+            node('label', { class: 'form-label d-block' }, l.decision_reference, field), submit, result);
+        const reference = /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/;
+        const valid = (receipt, id) => receipt?.operation_id === id && reference.test(receipt.fee_id)
+            && (openAssessment ? receipt.person_id === data.person_id && /^[A-Z]{3}$/.test(receipt.currency)
+                && (receipt.linked_student_id === undefined || reference.test(receipt.linked_student_id))
+                : receipt.fee_id === data.fee_id && (receipt.action === 'reassess' || receipt.currency === data.policy.currency))
+            && ['waive', 'void_waiver', 'payment', 'refund', 'reassess'].includes(receipt.action)
+            && Number.isSafeInteger(receipt.version) && receipt.version > 1
+            && (receipt.action === 'reassess'
+                ? revisedQuote(receipt) && receipt.minor === receipt.policy.minor && receipt.currency === receipt.policy.currency
+                : Number.isSafeInteger(receipt.minor) && receipt.minor > 0)
+            && Number.isSafeInteger(receipt.net_minor)
+            && (receipt.action !== 'void_waiver' || reference.test(receipt.waiver_id))
+            && (receipt.action === 'refund' ? reference.test(receipt.payment_id) : receipt.payment_id === null)
+            && typeof receipt.recorded_at === 'string' && Number.isFinite(Date.parse(receipt.recorded_at));
+        const fail = text => result.replaceChildren(node('p', { role: 'alert' }, text));
+        let revision = 0;
+        const clear = () => {
+            revision++;
+            privacy?.clear();
+            result.replaceChildren();
+        };
+        field.addEventListener('input', clear);
+        form.addEventListener('submit', event => {
+            event.preventDefault();
+            if (!active(host) || submit.disabled) return;
+            clear();
+            const id = field.value.trim().toUpperCase(), current = revision;
+            if (!reference.test(id)) { fail(l.decision_missing); return; }
+            result.append(node('p', { role: 'status' }, l.owner_loading));
+            task(() => staffControls(host).guard(async () => {
+                let receipt;
+                try {
+                    receipt = await request(path, 'POST', { operation_id: id });
+                } catch (error) {
+                    if ([401, 403].includes(error.status)) throw error;
+                    if (active(host) && form.isConnected && current === revision)
+                        fail(error.status === 404 ? l.decision_missing : l.decision_failed);
+                    return;
+                }
+                if (!active(host) || !form.isConnected || current !== revision) return;
+                if (!valid(receipt, id)) {
+                    throw Object.assign(new Error(staffControls(host).labels.denied), { status: 403 });
+                }
+                const title = node('h3', { class: 'h5', tabindex: '-1' }, l.decision_saved);
+                result.replaceChildren(title, node('p', {}, l.decision_reference + ' ' + id),
+                    node('p', {}, l['decision_' + receipt.action] + ' · ' + money(receipt.minor, receipt.currency)),
+                    node('p', {}, l.decision_date + ' ' + new Date(receipt.recorded_at).toLocaleString()),
+                    node('p', {}, l.decision_net + ' · ' + money(receipt.net_minor, receipt.currency)));
+                if (receipt.action === 'reassess') result.append(quoteComparison(receipt));
+                if (receipt.action === 'void_waiver') result.append(node('p', {}, l.waiver_reference + ' ' + receipt.waiver_id));
+                if (receipt.payment_id) result.append(node('p', {}, l.receipt + ' ' + receipt.payment_id));
+                if (openAssessment) result.append(node('p', {}, l.assessment_reference + ' ' + receipt.fee_id),
+                    button(l.open_assessment, () => openAssessment(receipt.fee_id), 'receipt'));
+                if (privacy && receipt.linked_student_id) {
+                    result.append(privacy.button(receipt.linked_student_id, l.decision_saved, { person: data.person_id }));
+                }
+                result.append(node('p', { class: 'form-text' }, l.decision_original),
+                    button(l.decision_clear, () => { clear(); field.value = ''; field.focus(); }, 'x-lg'));
+                title.focus();
+            }), submit);
+        });
+        return form;
+    }
     async function decision(data, action, back, draft = {}, recordBack = null, backLabel = l.back_fees) {
-        const host = ui.openDrawer(l[action]); host.classList.add('service-fee-workbench'); host.append(button(l.edit, () => detail(data.fee_id, back, recordBack, backLabel), 'arrow-left'), summary(data));
-        if (action !== 'waive') host.append(node('p', { class: 'alert alert-info' }, action === 'refund' ? l.refund_help : l.receipt_help));
+        const host = ui.openDrawer(l[action]); host.classList.add('service-fee-workbench'); host.append(button(l.edit, () => detail(data, back, recordBack, backLabel), 'arrow-left'), summary(data));
+        bindPrivacy(host, data);
+        const correction = action === 'void_waiver' ? waiverCorrection(data) : null;
+        if (action === 'void_waiver') {
+            if (!correction || (draft.waiver_id && (draft.waiver_id !== correction.waiver_id || draft.minor !== correction.minor))) {
+                host.append(node('p', { role: 'alert' }, l.waiver_changed));
+                return;
+            }
+            host.append(correctionSummary(data, correction));
+        } else if (action === 'reassess') {
+            if (data.can_reassess !== true) {
+                host.append(node('p', { role: 'alert' }, l.reassess_changed));
+                return;
+            }
+            host.append(node('p', { class: 'form-text' }, l.reassess_help));
+        } else if (action !== 'waive') host.append(node('p', { class: 'alert alert-info' }, action === 'refund' ? l.refund_help : l.receipt_help));
+        const receipts = action === 'refund' ? refundable(data) : [];
+        if (action === 'refund' && (!receipts.length || draft.payment_id && !receipts.some(p => p.payment_id === draft.payment_id))) {
+            const notice = node('p', { role: 'alert', tabindex: '-1', class: 'alert alert-warning' }, l.refund_changed);
+            host.append(notice);
+            notice.focus();
+            return;
+        }
         const fields = action === 'payment' ? [['minor', l.amount, 'money'], ['method', l.method, 'choice', ['cash', 'check', 'card', 'bank_transfer', 'wire_transfer', 'money_order', 'paypal', 'other'].map(value => ({ value, label: l[value] }))], ['reference', l.reference, 'text', '', false]]
-            : action === 'refund' ? [['payment_id', l.receipt, 'choice', data.payments.map(p => ({ value: p.payment_id,
-                label: `${money(p.minor, p.currency)}${p.reference ? ` · ${p.reference}` : ''} · ${p.payment_id.slice(-6)}` }))], ['minor', l.amount, 'money'], ['reference', l.refund_reference]] : [];
+            : action === 'refund' ? [['payment_id', l.receipt, 'choice', receipts.map(p => ({ value: p.payment_id,
+                label: `${money(p.minor, p.currency)}${p.reference ? ` · ${p.reference}` : ''} · ${p.payment_id.slice(-6)} · ${l.refundable} ${money(p.available, data.policy.currency)}` }))], ['minor', l.amount, 'money'], ['reference', l.refund_reference]] : [];
         fields.push(['reason', l.reason, 'textarea']);
         const digits = new Intl.NumberFormat(undefined, { style: 'currency', currency: data.policy.currency }).resolvedOptions().maximumFractionDigits;
         const preset = { ...draft };
@@ -287,6 +744,34 @@ window.createServiceFees = function (ui) {
             form.elements.minor.min = form.elements.minor.step = String(10 ** -digits);
             form.elements.minor.max = String(2000000000 / 10 ** digits);
         }
+        if (action === 'refund') {
+            const select = form.elements.payment_id, amount = form.elements.minor;
+            if (draft.minor === undefined) amount.value = '';
+            const limit = node('p', { id: 'fee-refund-available', role: 'status', class: 'form-text' });
+            amount.setAttribute('aria-describedby', [amount.getAttribute('aria-describedby'), limit.id].filter(Boolean).join(' '));
+            amount.after(limit);
+            const updateLimit = () => {
+                const source = receipts.find(p => p.payment_id === select.value);
+                limit.textContent = source ? `${l.refundable}: ${money(source.available, data.policy.currency)}` : '';
+                if (source) amount.max = (source.available / 10 ** digits).toFixed(digits);
+                else amount.removeAttribute('max');
+            };
+            const refundReference = form.elements.reference;
+            const duplicate = node('p', { id: 'fee-refund-duplicate', role: 'status', class: 'form-text text-danger' });
+            refundReference.setAttribute('aria-describedby',
+                [refundReference.getAttribute('aria-describedby'), duplicate.id].filter(Boolean).join(' '));
+            refundReference.after(duplicate);
+            const checkReference = () => {
+                const value = refundReference.value.trim();
+                const repeated = data.refunds.some(item => item.payment_id === select.value && item.reference === value);
+                duplicate.textContent = repeated ? l.refund_duplicate : '';
+                refundReference.setCustomValidity(duplicate.textContent);
+            };
+            select.addEventListener('change', () => { updateLimit(); checkReference(); });
+            refundReference.addEventListener('input', checkReference);
+            updateLimit();
+            checkReference();
+        }
         form.elements.reason.maxLength = 1000;
         let revision = 0;
         form.addEventListener('input', () => { revision++; });
@@ -295,44 +780,103 @@ window.createServiceFees = function (ui) {
         form.addEventListener('submit', event => { event.preventDefault(); task(async () => {
             if (!active(host) || !form.isConnected || !form.reportValidity()) return;
             const values = ui.formData(form, fields), reason = values.reason; delete values.reason;
+            if (correction) Object.assign(values, correction);
             if (action === 'payment') values.reference ??= null;
             const ticket = ++revision, inputs = [...form.querySelectorAll('input, select, textarea')].map(input => [input, input.disabled]);
             inputs.forEach(([input]) => { input.disabled = true; });
-            let result;
+            let result, reviewedPayment;
             try { result = await staffControls(host).guard(async () => {
                 const reviewed = await request(`/sis/service-fees/${data.fee_id}/review/`, 'POST', { action, details: values, reason });
-                if (reviewed.fee_id !== data.fee_id || reviewed.summary.fee_id !== data.fee_id)
+                if (action === 'refund' && Array.isArray(reviewed?.summary?.payments) &&
+                    Array.isArray(reviewed.summary.refunds) &&
+                    (reviewed.summary.bank_returns === undefined || Array.isArray(reviewed.summary.bank_returns))) {
+                    reviewedPayment = refundable(reviewed.summary).find(payment => payment.payment_id === values.payment_id);
+                }
+                if (reviewed?.fee_id !== data.fee_id || reviewed.summary?.fee_id !== data.fee_id
+                    || !sameTarget(reviewed.summary, data) || noticeStudent(reviewed.summary) !== noticeStudent(data)
+                    || reviewed.action !== action || reviewed.reason !== reason.trim()
+                    || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(reviewed.operation_id)
+                    || !Number.isSafeInteger(reviewed.summary.version) || !reviewed.review_token
+                    || correction && (waiverCorrection(reviewed.summary)?.waiver_id !== correction.waiver_id
+                        || waiverCorrection(reviewed.summary)?.minor !== correction.minor
+                        || reviewed.summary.policy.currency !== data.policy.currency)
+                    || action === 'refund' && (!reviewedPayment || reviewedPayment.available < values.minor
+                        || reviewedPayment.currency !== data.policy.currency
+                        || reviewed.summary.policy?.currency !== data.policy.currency)
+                    || action === 'reassess' && (!Number.isSafeInteger(reviewed.summary.net_minor)
+                        || reviewed.summary.net_minor < 0 || !reviewed.details || !revisedQuote(reviewed.details)
+                        || !sameQuote(reviewed.details.previous_policy, reviewed.summary.policy)
+                        || !sameQuote(reviewed.details.previous_policy, data.policy))
+                    || !reviewed.details || Object.keys(values).some(key => reviewed.details[key] !== values[key]))
                     throw Object.assign(new Error(staffControls(host).labels.denied), { status: 403 });
                 return reviewed;
             }); } finally { if (active(host) && form.isConnected) inputs.forEach(([input, disabled]) => { input.disabled = disabled; }); }
             if (!active(host) || !form.isConnected || ticket !== revision) return;
             const confirmHost = ui.openDrawer(l.review); confirmHost.classList.add('service-fee-workbench');
+            bindPrivacy(confirmHost, data);
             const controls = staffControls(confirmHost);
             controls.protect();
             const revise = button(l.edit, async () => {
                 if (controls.pending || !active(confirmHost)) return;
-                const current = await controls.guard(() => currentFee(data.fee_id));
+                const current = await controls.guard(() => currentFee(data));
                 if (active(confirmHost)) await decision(current, action, back, { ...values, reason }, recordBack, backLabel);
             }, 'arrow-left');
             confirmHost.append(revise, summary(result.summary),
                 node('p', {}, l.review_help), node('p', { class: 'fw-semibold' }, l[action]), node('p', {}, result.reason));
-            if (result.details.minor) confirmHost.append(node('p', {}, money(result.details.minor, data.policy.currency)));
+            confirmHost.append(node('p', { class: 'text-break' }, l.decision_reference + ' ' + result.operation_id),
+                node('p', { class: 'form-text' }, l.decision_keep));
+            if (correction) confirmHost.append(correctionSummary(result.summary, correction));
+            else if (action === 'reassess') {
+                const remaining = result.details.policy.minor - result.summary.net_minor;
+                confirmHost.append(quoteComparison(result.details),
+                    node('p', {}, (remaining < 0 ? l.reassess_excess : l.reassess_due) + ' · ' +
+                        money(Math.abs(remaining), result.details.policy.currency)));
+            } else if (result.details.minor) confirmHost.append(node('p', {}, money(result.details.minor, data.policy.currency)));
             if (result.details.method) confirmHost.append(node('p', {}, `${l.method}: ${l[result.details.method] || result.details.method}`));
             if (action === 'refund') {
-                const original = data.payments.find(p => p.payment_id === result.details.payment_id);
-                if (original) confirmHost.append(node('p', {}, `${l.receipt}: ${money(original.minor, original.currency)}${original.reference ? ` · ${original.reference}` : ''}`));
+                const original = reviewedPayment;
+                confirmHost.append(node('p', { class: 'text-break' },
+                    `${l.receipt}: ${money(original.minor, data.policy.currency)}${original.reference ? ` · ${original.reference}` : ''} · ${original.payment_id}`),
+                    node('p', {}, `${l.refund_left}: ${money(original.available - result.details.minor, data.policy.currency)}`));
             }
             if (result.details.reference) confirmHost.append(node('p', {}, result.details.reference));
             if (action === 'refund') confirmHost.append(node('p', { class: 'alert alert-info' }, l.refund_help));
+            let recorded = false;
+            const { summary: reviewedFee, ...command } = result;
+            async function resolve(check) {
+                if (!recorded) {
+                    const path = check ? 'receipt' : 'confirm';
+                    const saved = await request(`/sis/service-fees/${data.fee_id}/${path}/`, 'POST', command);
+                    if (!active(confirmHost)) return null;
+                    if (saved?.status !== 'recorded' || saved.fee_id !== data.fee_id
+                        || saved.operation_id !== result.operation_id || saved.action !== action) {
+                        throw new Error(l.unverified);
+                    }
+                    recorded = true;
+                }
+                try {
+                    const fee = await currentFee(data);
+                    if (!Number.isSafeInteger(fee.version) || fee.version <= reviewedFee.version) {
+                        throw new Error(l.unverified);
+                    }
+                    return fee;
+                } catch (error) {
+                    if (error.status === 404) error.status = 403;
+                    if (![401, 403].includes(error.status)) error.status = 503;
+                    throw error;
+                }
+            }
             controls.mount(confirmHost, {
                 label: l.confirm, revise: [revise],
+                readRecovery: () => recorded ? { label: l.reload_fee, message: l.saved_fee } : null,
+                checkSaved: {
+                    label: l.check_saved, failed: l.unverified,
+                    available: () => !recorded, read: () => resolve(true),
+                },
                 commit: () => controls.guard(async () => {
                     confirmHost.setAttribute('data-private-confirmation-pending', '');
                     try {
-                        await request(`/sis/service-fees/${data.fee_id}/confirm/`, 'POST', result);
-                        if (!active(confirmHost)) return null;
-                        try { return await currentFee(data.fee_id); }
-                        catch (error) { if (![401, 403, 404].includes(error.status)) error.status = 503; throw error; }
+                        return await resolve(false);
                     } catch (error) {
                         if ([400, 401, 403, 404, 409, 410, 422].includes(error.status))
                             confirmHost.removeAttribute('data-private-confirmation-pending');
@@ -342,15 +886,16 @@ window.createServiceFees = function (ui) {
                 saved: async current => {
                     confirmHost.removeAttribute('data-private-confirmation-pending');
                     if (!active(confirmHost)) return;
-                    ui.notify?.(l.recorded); await detail(data.fee_id, back, recordBack, backLabel, current);
+                    ui.notify?.(l.recorded); await detail(data, back, recordBack, backLabel, current);
                 },
             });
         }, review); });
     }
-    async function currentFee(id) {
+    async function currentFee(expected) {
+        const id = expected.fee_id;
         const current = await request(`/sis/service-fees/${id}/`);
-        if (current.fee_id !== id) throw Object.assign(new Error(JSON.parse(document.getElementById('workflow-recovery-labels').textContent).denied), { status: 403 });
+        if (current?.fee_id !== id || !sameTarget(current, expected) || !Array.isArray(current.payments) || !Array.isArray(current.refunds)) throw Object.assign(new Error(JSON.parse(document.getElementById('workflow-recovery-labels').textContent).denied), { status: 403 });
         return current;
     }
-    return { policies, person, detail, ownerGate, ownerList, summary };
+    return { policies, person, detail, ownerGate, ownerList, ownerPayment, summary };
 };

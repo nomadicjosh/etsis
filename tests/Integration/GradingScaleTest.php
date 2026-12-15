@@ -9,6 +9,7 @@ use Domain\DegreeAudit\ValueObject\AuditRequirementsV3;
 use Domain\Shared\ValueObject\EntityId;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use PHPUnit\Framework\TestCase;
 final class GradingScaleTest extends TestCase
@@ -39,7 +40,7 @@ final class GradingScaleTest extends TestCase
     private function set(ReusableGroupFixture $f, ?EntityId $program, GradingScaleDefinition|null $d): array
     {
         $s = $f->gradingScales();
-        $r = $s->review($program, $d, "Fictional grading policy approval");
+        $r = $s->review($program, $d, "Fictional grading policy approval", $s->view($program)['revision']);
         return $s->commit($program, $r["review_token"]);
     }
     public function testARequiredReasonHasAFieldErrorAndCreatesNoPolicyHistory(): void
@@ -48,7 +49,7 @@ final class GradingScaleTest extends TestCase
         $before = $f->sis->sql->rows("sis_history_events");
         foreach (["", " \n", "invalid\0reason"] as $reason) {
             try {
-                $f->gradingScales()->review(null, $this->definition(), $reason);
+                $f->gradingScales()->review(null, $this->definition(), $reason, 'invalid');
                 self::fail("An absent or invalid reason was accepted.");
             } catch (\Domain\Shared\Exception\ValidationException $e) {
                 self::assertSame("reason", $e->errors[0]["field"]);
@@ -127,12 +128,106 @@ final class GradingScaleTest extends TestCase
             }
         }
     }
+    public function testAnUncommittedProofWithoutAnEditorRevisionCannotPublish(): void
+    {
+        $f = new ReusableGroupFixture();
+        $service = $f->gradingScales();
+        $data = $service->review(null, $this->definition(), 'Fictional draft', $service->view()['revision']);
+        unset($data['review_token'], $data['revision']);
+        $legacy = $f->catalog->fixture->cipher->seal(json_encode($data, JSON_THROW_ON_ERROR));
+        try {
+            $service->commit(null, $legacy);
+            self::fail('The earlier draft was accepted.');
+        } catch (InvalidArgumentException) {
+            self::assertSame('default', $service->resolve()['source']);
+        }
+    }
+
+    public function testReceiptRechecksTheReaderAfterRequiredAuditing(): void
+    {
+        $f = new ReusableGroupFixture();
+        $operation = new EntityId($this->set($f, null, $this->definition())['operation_id']);
+        $other = $f->sis->user();
+        $audit = $this->createMock(\Domain\Audit\Repository\AuditTrail::class);
+        $audit->expects(self::once())->method('record')->willReturnCallback(static function () use ($f, $other): void {
+            $f->sis->access->actor = $other;
+        });
+        $this->expectException(AccessDeniedException::class);
+        $f->gradingScales($audit)->receipt(null, $operation);
+    }
+
+    public function testEarlierDraftAndPendingInheritanceCannotAcceptAChangedGlobalScale(): void
+    {
+        $f = new ReusableGroupFixture();
+        $service = $f->gradingScales();
+        $program = $f->sis->program;
+        $this->set($f, null, $this->definition());
+        $this->set($f, $program, $this->definition(5000));
+        $revision = $service->view($program)['revision'];
+        $pending = $service->review($program, null, 'Fictional inheritance', $revision);
+        $this->set($f, null, $this->definition(4300));
+        try {
+            $service->commit($program, $pending['review_token']);
+            self::fail('A replacement global policy was inherited without review.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame(5000, $service->resolve($program)['maximum_milli']);
+        }
+        $this->expectException(ConcurrentModificationException::class);
+        $service->review($program, null, 'Fictional earlier draft', $revision);
+    }
+
+    public function testReceiptsRemainBoundToScopeAndApproverAfterOverrideAndInheritance(): void
+    {
+        $f = new ReusableGroupFixture();
+        $scales = $f->gradingScales();
+        $program = $f->sis->program;
+        $global = new EntityId($this->set($f, null, $this->definition())['operation_id']);
+        $override = new EntityId($this->set($f, $program, $this->definition(5000))['operation_id']);
+        $inherit = new EntityId($this->set($f, $program, null)['operation_id']);
+        $this->set($f, null, $this->definition(4300));
+        $before = $f->sis->sql->rows('sis_history_events');
+        $receipt = $scales->receipt(null, $global);
+        self::assertSame([
+            'operation_id' => $global->value,
+            'program_id' => null,
+            'version' => 1,
+            'recorded_at' => $receipt['recorded_at'],
+            'inherits_global' => false,
+            'grade_count' => 2,
+        ], $receipt);
+        self::assertSame(1, $scales->receipt($program, $override)['version']);
+        $returned = $scales->receipt($program, $inherit);
+        self::assertTrue($returned['inherits_global']);
+        self::assertSame(0, $returned['grade_count']);
+        self::assertSame(2, $returned['version']);
+        self::assertSame(4300, $scales->resolve($program)['maximum_milli']);
+        foreach ([[$program, $global], [null, $override], [$program, EntityId::generate()]] as [$scope, $id]) {
+            try {
+                $scales->receipt($scope, $id);
+                self::fail('Receipt escaped its grading scope.');
+            } catch (RecordNotFoundException) {
+                self::assertSame($before, $f->sis->sql->rows('sis_history_events'));
+            }
+        }
+        $f->sis->access->actor = $f->sis->user();
+        try {
+            $scales->receipt(null, $global);
+            self::fail('A different approver read the receipt.');
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $f->sis->sql->rows('sis_history_events'));
+        }
+        $f->sis->access->staff = false;
+        $f->sis->access->grants = [];
+        $this->expectException(AccessDeniedException::class);
+        $scales->receipt(null, $global);
+    }
+
     public function testReviewConcurrencyExactRetriesAndActorScopeChecks(): void
     {
         $f = new ReusableGroupFixture();
         $s = $f->gradingScales();
-        $a = $s->review(null, $this->definition(), "Fictional first review");
-        $b = $s->review(null, $this->definition(5000), "Fictional competing review");
+        $a = $s->review(null, $this->definition(), "Fictional first review", $s->view()['revision']);
+        $b = $s->review(null, $this->definition(5000), "Fictional competing review", $s->view()['revision']);
         $receipt = $s->commit(null, $a["review_token"]);
         $this->set($f, null, $this->definition(4300));
         self::assertSame($receipt, $s->commit(null, $a["review_token"]));
@@ -225,7 +320,7 @@ final class GradingScaleTest extends TestCase
             ->method("record")
             ->willThrowException(new RuntimeException("Fictional audit failure"));
         $s = $f->gradingScales($audit);
-        $r = $s->review(null, $this->definition(), "Fictional rollback check");
+        $r = $s->review(null, $this->definition(), "Fictional rollback check", $s->view()['revision']);
         try {
             $s->commit(null, $r["review_token"]);
             self::fail("Late failure was swallowed.");

@@ -26,10 +26,13 @@ async function programForm(page, changing = true) {
         if (!review && state.commitGate) await state.commitGate;
         const status = review ? state.reviewStatus : state.commitStatus;
         await route.fulfill({ status, json: status !== 200 ? { error: 'Fictional upstream private explanation.' }
-            : review ? { before: { program_code: 'BS.CS', program_title: 'Computing' },
+            : review ? { student_id: id(1), program_id: id(150), entry_term_id: id(11),
+                assignment_id: id(153), operation_id: changing ? id(154) : id(153),
+                before: changing ? { assignment_id: id(2), program_code: 'BS.CS', program_title: 'Computing' } : null,
                 source: { program_code: 'NEXT', program_title: 'Fictional new program', entry_term_code: '26/FA', cohort: null },
                 effective_on: '2026-08-10', review_token: 'fictional-original-proof' }
-                : { assignment_id: id(153), status: 'active' } });
+                : { assignment_id: id(153), status: 'active', operation_id: changing ? id(154) : id(153),
+                    ...(changing ? { from_assignment_id: id(2), previous_status: 'closed' } : {}) } });
     });
     await page.getByRole('button', { name: 'Alex Example', exact: true }).click();
     await drawer(page).getByRole('button', { name: changing ? 'Change program' : 'Assign an additional program', exact: true }).click();
@@ -121,12 +124,19 @@ async function reuseForm(page) {
     await page.route(`**${base}**`, async route => {
         const path = new URL(route.request().url()).pathname; s.calls.push(path);
         if (path === base) return route.fulfill({ json: { receiving: target, items: [work], next_after: null } });
+        if (path.endsWith('/reuse/receipt/')) {
+            return route.fulfill({ json: { receipt: { student_id: id(1), operation_id: id(123), grouped: true,
+                target, items: [{ credit_id: id(122), assignment_id: target.id, action: 'approve_reuse',
+                    course_code: 'OTHER', course_title: 'Different record', version: 2, applies_now: true,
+                    recorded_at: '2026-08-10T12:00:00Z' }], ...s.receipt } } });
+        }
         const review = path.endsWith('/review/');
         if (review && s.reviewGate) await s.reviewGate;
         if (!review && s.commitGate) await s.commitGate;
         const status = review ? s.reviewStatus : s.commitStatus;
         await route.fulfill({ status, json: status !== 200 ? { error: 'Fictional private upstream reason.' }
-            : review ? { target, items: [work], review_token: 'fictional-reuse-proof' } : { approved: 1 } });
+            : review ? { target, items: [work], ...s.override, review_token: 'fictional-reuse-proof', operation_id: id(123) }
+                : { approved: 1, assignment_id: target.id, operation_id: id(123) } });
     });
     await studio(page).getByRole('button', { name: 'Work attribution & reuse', exact: true }).click();
     await studio(page).getByRole('checkbox').check();
@@ -167,5 +177,35 @@ test('a late accepted reuse reply cannot restore a closed work selector', async 
     release(); await (await reply).finished();
     await expect(studio(page)).toHaveCount(0);
     expect(s.calls.filter(path => path.endsWith('/academic-work-pursuits/'))).toHaveLength(1);
+    expect(s.errors).toEqual([]);
+});
+
+test('a changed receiving pursuit clears the comparison before any approval', async ({ page }) => {
+    const s = await reuseForm(page);
+    s.override = { target: { id: id(153), program_title: 'Wrong pursuit' } };
+    await studio(page).getByRole('button', { name: 'Review reuse approvals', exact: true }).click();
+    await expect(studio(page)).not.toContainText('Fictional private reuse evidence.');
+    await expect(studio(page)).not.toContainText('Wrong pursuit');
+    await expect(studio(page).getByRole('button', { name: 'Confirm selected reuse approvals' })).toHaveCount(0);
+    expect(s.calls.filter(path => path.endsWith('/commit/'))).toHaveLength(0);
+    expect(s.errors).toEqual([]);
+});
+
+test('a different credit cannot settle an uncertain group and a foreign receipt clears private work', async ({ page }) => {
+    const s = await reuseForm(page);
+    const control = name => studio(page).getByRole('button', { name, exact: true });
+    s.commitStatus = 503;
+    await control('Review reuse approvals').click();
+    await control('Confirm selected reuse approvals').click();
+    await control('Check saved coursework decision').click();
+    await expect(studio(page)).toContainText('No matching coursework receipt could be verified.');
+    await expect(control('Revise reason')).toBeDisabled();
+    await expect(studio(page)).not.toContainText('Different record');
+    s.receipt = { student_id: id(109) };
+    await control('Check saved coursework decision').click();
+    await expect(control('Check saved coursework decision')).toHaveCount(0);
+    await expect(studio(page)).not.toContainText('Fictional private reuse evidence.');
+    await expect(studio(page)).not.toContainText('ENG.101');
+    expect(s.calls.filter(path => path.endsWith('/commit/'))).toHaveLength(1);
     expect(s.errors).toEqual([]);
 });

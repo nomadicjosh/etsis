@@ -8,7 +8,7 @@ const root = `/sis/moodle/grade-imports/${section}/`;
 async function fixture(page, options = {}) {
     await notificationPerson(page);
     const state = { calls: [], errors: [], collected: options.collected !== false, accepted: false,
-        dismissed: false, requested: false, job: null, notice: options.notice ? { id: notice, section_id: section,
+        dismissed: false, requested: false, writes: 0, lostReply: false, failedRead: false, job: null, notice: options.notice ? { id: notice, section_id: section,
             state: 'complete', processed: 1, ready: 1, revision: 1, unread: true, recorded_at: '2026-08-10T10:00:00Z' } : null };
     page.on('pageerror', e => state.errors.push(e.message));
     const record = () => ({ id: candidate, student_id: id(7), revision: 1,
@@ -32,16 +32,44 @@ async function fixture(page, options = {}) {
         else if (path === '/sis/moodle/sections/') result = { sync_enabled: true, items: [{ id: section, code: 'BIO.101.01', title: 'Fictional Biology', term_code: '26/FA', moodle_course_id: '42', issue: 'none', members_needing_setup: 0 }] };
         else if (path.endsWith('/record/')) result = { id: section, code: 'BIO.101.01', course_id: id(10), term_id: id(11), active: true, capacity: 20, revision: 'fictional' };
         else if (path === root + 'page/' && options.denied) return route.fulfill({ status: 403, json: { error: 'Fictional grade authority was withdrawn.' } });
-        else if (path === root + 'page/') result = { section: { code: 'BIO.101.01', title: 'Fictional Biology' }, enabled: true, revision: 1, request_id: operation, job: state.job, items: state.collected ? [record()] : [], next_after: null };
+        else if (path === root + 'page/') result = {
+            section: { code: 'BIO.101.01', title: 'Fictional Biology' }, enabled: true, revision: 1,
+            request_id: operation, job: state.job,
+            items: data.after ? [{ ...record(), id: id(8), student_id: id(10),
+                identity: { name: 'Fictional Next Student', institutional_id: 'S-NEXT' } }] : state.collected ? [record()] : [],
+            next_after: options.paged && !data.after ? candidate : null,
+        };
         else if (path === root + 'request/') { state.job = { state: 'queued', processed: 0, ready: 0, issue: 'none' }; result = { request_id: operation, state: 'queued' }; }
         else if (path === root + 'cancel/') { state.job.state = 'cancelled'; result = { state: 'cancelled' }; }
-        else if (path === root + candidate + '/') result = record();
+        else if (path === `/sis/students/${id(7)}/directory-privacy/`) result = {
+            student_id: id(7), name: 'Fictional Learner', institutional_id: 'S-FICTIONAL',
+            status: 'restricted', directory_sharing_restricted: false, as_of: '2026-08-10', timezone: 'UTC',
+        };
+        else if (path === root + candidate + '/') {
+            if (options.readDenied && state.accepted) {
+                return route.fulfill({ status: 403, json: { error: 'Fictional withdrawn duty.' } });
+            }
+            if (options.readConflict && state.accepted && !state.failedRead) {
+                state.failedRead = true;
+                return route.fulfill({ status: 409, json: { error: 'Fictional current read conflict.' } });
+            }
+            result = { ...record(), ...(options.mismatchedStudent ? { student_id: id(8) } : {}) };
+        }
         else if (path === root + candidate + '/review/') result = { record: record(), action: data.action, reason: data.reason,
             grade_review: data.action === 'dismiss' ? null : { grade: { code: data.grade_id === a ? 'A' : 'B' }, effective_at: '2026-08-10', requires_approval: !!options.approval }, review_token: 'fictional-private-grade-proof' };
         else if (path === root + candidate + '/confirm/') {
             if (options.stale) return route.fulfill({ status: 409, json: { error: 'The imported result changed. Review it again.' } });
             const review = state.calls.findLast(c => c.path.endsWith('/review/'));
-            state.dismissed = review.data.action === 'dismiss'; state.requested = !state.dismissed && !!options.approval; state.accepted = !state.dismissed && !state.requested;
+            if (!state.accepted && !state.dismissed && !state.requested) {
+                state.writes++;
+                state.dismissed = review.data.action === 'dismiss';
+                state.requested = !state.dismissed && !!options.approval;
+                state.accepted = !state.dismissed && !state.requested;
+            }
+            if (options.lostReply && !state.lostReply) {
+                state.lostReply = true;
+                return route.abort('failed');
+            }
             result = { candidate_id: candidate, operation_id: operation, state: state.dismissed ? 'dismissed' : state.requested ? 'requested' : 'accepted' };
         } else if (path === '/sis/moodle/grade-imports/notices/') result = { items: state.notice ? [state.notice] : [], next_after: null };
         else if (path === `/sis/moodle/grade-imports/notices/${notice}/read/`) { state.notice.unread = false; state.notice.revision++; result = { state: 'read' }; }
@@ -83,7 +111,16 @@ test('queue submission returns immediately and status can refresh after server c
     expect(state.errors).toEqual([]);
 });
 test('review preserves explicit grade and reason and renders source text safely at narrow width', async ({ page }) => {
-    const state = await fixture(page); await open(page); await review(page);
+    const state = await fixture(page); await open(page);
+    const notice = page.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(notice).toHaveCount(0);
+    const check = page.getByRole('button', { name: /^Check directory privacy for Fictional/ });
+    await check.press('Enter');
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    await page.getByRole('button', { name: 'Close privacy notice', exact: true }).press('Enter');
+    await expect(check).toBeFocused();
+    await review(page);
+    await expect(notice).toContainText('FERPA directory restriction recorded');
     await expect(page.locator('#drawer-body')).toContainText('Fictional <b>Learner</b>');
     await expect(page.locator('#drawer-body b')).toHaveCount(0);
     await page.getByRole('button', { name: 'Revise grade decision', exact: true }).click();
@@ -103,7 +140,8 @@ test('review preserves explicit grade and reason and renders source text safely 
 test('stale confirmation remains editable without claiming a grade was published', async ({ page }) => {
     const state = await fixture(page, { stale: true }); await open(page); await review(page);
     await page.getByRole('button', { name: 'Confirm grade decision', exact: true }).click();
-    await expect(page.locator('#drawer-error')).toContainText('The imported result changed.');
+    await expect(page.locator('#drawer-body').getByRole('alert')).toContainText('This review is no longer current.');
+    await expect(page.getByRole('button', { name: 'Confirm grade decision', exact: true })).toBeDisabled();
     expect(state.accepted).toBe(false);
     await page.getByRole('button', { name: 'Revise grade decision', exact: true }).click();
     await expect(page.getByLabel('Published SIS grade', { exact: false })).toHaveValue(a);
@@ -152,4 +190,64 @@ test('authority loss after opening a notification produces an accessible drawer 
     await expect(page.locator('#drawer-error')).toContainText('This task needs additional access.');
     await expect(page.getByRole('button', { name: 'View imported result', exact: true })).toHaveCount(0);
     expect(state.errors).toEqual([]);
+});
+
+
+test('a different student result leaves imported grade and privacy details unavailable', async ({ page }) => {
+    const state = await fixture(page, { mismatchedStudent: true });
+    await open(page);
+    await page.getByRole('button', { name: 'View imported result', exact: true }).click();
+    await expect(page.locator('#drawer-body').getByRole('alert')).toBeVisible();
+    await expect(page.locator('#drawer-body')).not.toContainText('91.25000');
+    await expect(page.getByRole('button', { name: 'Review SIS grade', exact: true })).toHaveCount(0);
+    expect(state.calls.filter(c => c.path.endsWith('/directory-privacy/'))).toHaveLength(0);
+});
+
+
+for (const failure of ['lostReply', 'readConflict']) {
+    test(`Moodle grade confirmation recovers the exact proof after ${failure}`, async ({ page }) => {
+        const state = await fixture(page, { [failure]: true });
+        await open(page);
+        await review(page);
+        await page.getByRole('button', { name: 'Confirm grade decision', exact: true }).click();
+        const retry = page.getByRole('button', { name: 'Retry original request', exact: true });
+        await expect(retry).toBeEnabled();
+        await expect(page.getByRole('button', { name: 'Revise grade decision', exact: true })).toBeDisabled();
+        await page.keyboard.press('Escape');
+        await expect(retry).toBeVisible();
+        await retry.press('Enter');
+        await expect(page.locator('#drawer-body')).toContainText('SIS grade recorded');
+        const confirmations = state.calls.filter(call => call.path === root + candidate + '/confirm/');
+        expect(confirmations).toHaveLength(2);
+        expect(confirmations[1].data).toEqual(confirmations[0].data);
+        expect(state.writes).toBe(1);
+        expect(state.errors).toEqual([]);
+    });
+}
+
+
+test('withdrawn grade access after confirmation clears the source, proof and privacy notice', async ({ page }) => {
+    const state = await fixture(page, { readDenied: true });
+    await open(page);
+    await review(page);
+    await page.getByRole('button', { name: 'Confirm grade decision', exact: true }).click();
+    const drawer = page.locator('#drawer-body');
+    await expect(drawer.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(drawer).not.toContainText('91.25000');
+    await expect(drawer.getByRole('region', { name: 'Student directory privacy', exact: true })).toHaveCount(0);
+    await expect(drawer.getByRole('button', { name: 'Retry original request', exact: true })).toHaveCount(0);
+    expect(state.writes).toBe(1);
+});
+
+
+test('loading more imported results clears the selected privacy notice', async ({ page }) => {
+    const state = await fixture(page, { paged: true });
+    await open(page);
+    await page.getByRole('button', { name: /^Check directory privacy for Fictional/ }).press('Enter');
+    const notice = page.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(notice).toContainText('FERPA directory restriction recorded');
+    await page.getByRole('button', { name: /more imported results/i }).click();
+    await expect(page.getByRole('heading', { name: 'Fictional Next Student', exact: true })).toBeVisible();
+    await expect(notice).toHaveCount(0);
+    expect(state.calls.filter(c => c.path.endsWith('/directory-privacy/'))).toHaveLength(1);
 });

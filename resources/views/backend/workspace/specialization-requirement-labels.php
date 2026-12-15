@@ -5,6 +5,10 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Specialization decision reference'),
+    'receipt_check' => trans('Check saved specialization decision'),
+    'receipt_missing' => trans('No decision could be verified for this reviewer and pursuit.'),
+    'receipt_keep' => trans('Keep this reference privately for lookup in Specialization history.'),
     '{name} · Assigned publication {version}' => trans('{name} · Assigned publication {version}'),
     // phpcs:ignore Generic.Files.LineLength -- Keep the translated message together.
     'No requirements publication has been assigned to this specialization.' => trans('No requirements publication has been assigned to this specialization.'),

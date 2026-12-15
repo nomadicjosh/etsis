@@ -92,6 +92,9 @@
                 try {
                     const data = await request(`/sis/applications/${application}/documents/`);
                     if (!active()) return;
+                    if (data?.application_id !== application || data.channel !== 'staff') {
+                        throw Object.assign(new Error(E.denied), { status: 403 });
+                    }
                     if (!valid(data)) throw new Error();
                     files = data.items; loading = false; paint(); status.focus();
                 } catch (error) {
@@ -130,6 +133,15 @@
             if (label) toggle.setAttribute('aria-label', `Documents for ${label}`);
             let serial = 0, expanded = false, pending = false, opening = null, leave = () => true;
             const alive = ticket => ticket === serial && (window.privateWorkflowActive?.(container) ?? container.isConnected);
+            function deny() {
+                serial++;
+                leave = () => true;
+                const file = content.querySelector('input[type="file"]');
+                if (file) file.value = '';
+                const notice = node('p', { role: 'status', tabindex: '-1' }, uploadLabels.denied);
+                content.replaceChildren(notice);
+                notice.focus();
+            }
             async function load(uploaded = null, announce = true) {
                 const ticket = serial;
                 const loading = node('p', { role: 'status', class: 'form-text' }, 'Loading application documents…');
@@ -137,7 +149,15 @@
                 try {
                     const data = await request(base);
                     if (!alive(ticket)) return;
-                    if (!Array.isArray(data?.items) || typeof data.enabled !== 'boolean') {
+                    if (data?.application_id !== application || data.channel !== (staff ? 'staff' : 'owner')
+                        || !Array.isArray(data.items) || data.items.length > 20
+                        || new Set(data.items.map(item => item?.id)).size !== data.items.length
+                        || data.items.some(item => typeof item?.id !== 'string' || (!staff && item.applicant_visible !== true))
+                        || (!staff && (data.can_retain || data.retention_holds !== undefined))) {
+                        deny();
+                        return;
+                    }
+                    if (typeof data.enabled !== 'boolean') {
                         throw new Error(holdLabels.documents_read_failed);
                     }
                     draw(data, ticket + 1, uploaded);
@@ -146,9 +166,7 @@
                 } catch (error) {
                     if (!alive(ticket)) return;
                     if ([401, 403, 404].includes(error.status)) {
-                        const notice = node('p', { role: 'status', tabindex: '-1' }, 'Application documents are no longer available with your current access.');
-                        serial++;
-                        content.replaceChildren(notice); leave = () => true; notice.focus();
+                        deny();
                         return;
                     }
                     throw error;
@@ -193,21 +211,18 @@
                     return true;
                 };
                 async function write(run, recoverUpload = false) {
-                    if (pending || uploadIntent && !recoverUpload) return;
+                    if (!alive(ticket) || pending || uploadIntent && !recoverUpload) return;
                     pending = true; controls.disabled = true; toggle.disabled = true;
                     try { await run(); } catch (error) {
                         if (!alive(ticket)) return;
-                        if (alive(ticket)) {
-                            status.textContent = [401, 403, 404].includes(error.status)
-                                ? 'Application documents are no longer available with your current access.'
-                                : 'We couldn’t finish this request. Your selections are still here.';
-                            if ([401, 403, 404].includes(error.status)) {
-                                if (fileInput) fileInput.value = '';
-                                fileInput = null; controls.replaceChildren(); holdLeave = categoryLeave = () => true;
-                                drafts.splice(0); status.setAttribute('tabindex', '-1'); status.focus();
-                                return;
-                            }
+                        if ([401, 403, 404].includes(error.status)) {
+                            uploadIntent = null;
+                            drafts.length = 0;
+                            controlEpoch++;
+                            deny();
+                            return;
                         }
+                        status.textContent = 'We couldn’t finish this request. Your selections are still here.';
                         throw error;
                     } finally { pending = false; controls.disabled = false; toggle.disabled = false; }
                 }
@@ -218,6 +233,56 @@
                             beforeRequest: () => categoryLeave() && documentDraftsGuard(), status },
                     );
                 }
+                const labels = { quarantined: 'Waiting for safety scan', scanning: 'Safety scan in progress', ready: 'Available',
+                    rejected: uploadLabels.scan_rejected, purging: 'Removal pending' };
+                const receipt = node('div', { class: 'mt-2 text-break', tabindex: '-1', 'aria-live': 'polite' });
+                const savedId = `admission-upload-reference-${++sequence}`;
+                const saved = node('input', { id: savedId, type: 'text', class: 'form-control', required: true,
+                    autocomplete: 'off', spellcheck: 'false' });
+                const lookup = node('form', { class: 'mt-3 mb-3' },
+                    node('label', { for: savedId, class: 'form-label' }, uploadLabels.find_reference), saved,
+                    node('button', { type: 'submit', class: 'btn btn-outline-primary mt-2' }, uploadLabels.find));
+                const report = text => { receipt.replaceChildren(node('p', {}, text)); receipt.focus(); };
+                const verify = async (id, accepted = null) => {
+                    report(uploadLabels.checking);
+                    let response;
+                    try {
+                        response = await request(base + 'receipt/', 'POST', { upload_id: id });
+                    } catch (error) {
+                        if (!alive(ticket)) return;
+                        if ([401, 403, 404].includes(error.status)) return deny();
+                        report(uploadLabels.failed);
+                        return;
+                    }
+                    if (!alive(ticket)) return;
+                    if (response?.application_id !== application || response.channel !== (staff ? 'staff' : 'owner')
+                        || response.upload_id !== id) return deny();
+                    const proof = response.receipt;
+                    if (proof === null) return report(uploadLabels.missing);
+                    if (!proof || proof.status === 'purging' || !Object.hasOwn(labels, proof.status) || typeof proof.uploaded_at !== 'string'
+                        || !Number.isFinite(Date.parse(proof.uploaded_at))) return deny();
+                    if (accepted) return accepted();
+                    receipt.replaceChildren(node('h4', { class: 'h6' }, uploadLabels.confirmed),
+                        node('p', {}, uploadLabels.reference + ' · ' + id),
+                        node('p', {}, new Date(proof.uploaded_at).toLocaleString()),
+                        node('p', {}, uploadLabels.scan + ' · ' + labels[proof.status]),
+                        node('button', { type: 'button', class: 'btn btn-outline-secondary', onclick: () => {
+                            receipt.replaceChildren(); saved.value = ''; saved.focus();
+                        } }, uploadLabels.clear));
+                    receipt.focus();
+                };
+                saved.addEventListener('input', () => receipt.replaceChildren());
+                lookup.addEventListener('submit', event => {
+                    event.preventDefault();
+                    if (!alive(ticket) || pending || uploadIntent) return;
+                    const reference = saved.value.trim().toUpperCase();
+                    if (!/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(reference)) {
+                        report(uploadLabels.invalid);
+                        saved.focus();
+                        return;
+                    }
+                    task(() => write(() => verify(reference)));
+                });
                 if (data.enabled) {
                     const form = node('form'), id = `admission-document-file-${++sequence}`;
                     fileInput = node('input', { type: 'file', name: 'document', id, class: 'form-control',
@@ -231,14 +296,26 @@
                         fileInput.value = ''; fileInput.focus();
                     } }, 'Clear selection');
                     uploadRetry = node('button', { type: 'button', class: 'btn btn-outline-primary mt-2 text-wrap', hidden: true });
-                    form.append(node('label', { for: id, class: 'form-label' }, 'Choose a document'), fileInput, upload, clear, uploadRetry);
+                    const reference = node('p', { class: 'text-break mt-2' }, uploadLabels.reference + ' · ' + uploadId);
+                    const check = node('button', { type: 'button', class: 'btn btn-outline-primary mt-2', hidden: true,
+                        onclick: () => {
+                            if (alive(ticket) && !pending && uploadIntent && !uploadIntent.accepted)
+                                task(() => write(() => verify(uploadIntent.id, () => {
+                                    uploadIntent.accepted = true;
+                                    return sendOriginal();
+                                }), true));
+                        } }, uploadLabels.check);
+                    form.append(node('label', { for: id, class: 'form-label' }, 'Choose a document'), fileInput,
+                        reference, node('p', { class: 'form-text' }, uploadLabels.keep_reference), upload, clear, check, uploadRetry);
                     if (uploadVisibility) form.append(node('div', { class: 'form-check mt-2' }, uploadVisibility,
                         node('label', { for: visibilityId, class: 'form-check-label' }, 'Show uploaded file to applicant')));
                     if (staff) form.append(node('p', { class: 'form-text' }, 'Staff uploads start as staff-only. Records staff control applicant access.'));
                     const lockSelection = lock => {
+                        lookup.hidden = lock;
                         for (const control of [fileInput, upload, clear, uploadVisibility].filter(Boolean)) control.disabled = lock;
                     };
                     const offerRetry = (label, message) => {
+                        check.hidden = uploadIntent.accepted;
                         uploadRetry.textContent = label; uploadRetry.hidden = false;
                         status.textContent = message; status.setAttribute('role', 'alert');
                         status.tabIndex = -1; status.focus();
@@ -246,7 +323,8 @@
                     const sendOriginal = async () => {
                         const intent = uploadIntent;
                         if (!intent || !alive(ticket)) return;
-                        uploadRetry.hidden = true;
+                        uploadRetry.hidden = check.hidden = true;
+                        receipt.replaceChildren();
                         status.setAttribute('role', 'status');
                         if (!intent.accepted) {
                             status.textContent = 'Uploading document…';
@@ -292,7 +370,14 @@
                         if (file.size > data.max_bytes) { status.textContent = 'Choose a document of up to 5 MiB.'; fileInput.focus(); return; }
                         task(() => write(async () => {
                             const visible = staff ? !!uploadVisibility?.checked : true;
-                            if (originalFile && (originalFile !== file || originalVisibility !== visible)) uploadId = (await request(base)).upload_id;
+                            if (originalFile && (originalFile !== file || originalVisibility !== visible)) {
+                                const next = await request(base);
+                                if (!alive(ticket)) return;
+                                if (next?.application_id !== application || next.channel !== (staff ? 'staff' : 'owner')
+                                    || !next.enabled || !next.upload_id || next.upload_id === uploadId) return deny();
+                                uploadId = next.upload_id;
+                                reference.textContent = uploadLabels.reference + ' · ' + uploadId;
+                            }
                             if (!alive(ticket)) return;
                             originalFile = file; originalVisibility = visible;
                             uploadIntent = { id: uploadId, file, visible, accepted: false };
@@ -302,13 +387,20 @@
                     });
                     controls.append(form);
                 } else controls.append(node('p', { class: 'alert alert-info' }, 'New uploads are not enabled. Follow the admissions office’s document-delivery instructions.'));
-                const labels = { quarantined: 'Waiting for safety scan', scanning: 'Safety scan in progress', ready: 'Available',
-                    rejected: 'Not available — contact admissions or upload a replacement', purging: 'Removal pending' };
+                controls.append(lookup, receipt);
                 for (const item of data.items) {
                     const card = node('article', { class: 'admission-document-card border rounded p-3 mb-3' }, node('h3', { class: 'h6 private-text text-break' }, item.name),
                         node('p', {}, item.status === 'ready' && !item.can_download ? 'No longer available — contact admissions' : labels[item.status] || 'Contact admissions'),
                         node('p', { class: 'form-text' }, `Uploaded ${new Date(item.created_at).toLocaleDateString()}${item.bytes ? ' · ' + Math.ceil(item.bytes / 1024) + ' KiB' : ''}`));
-                    if (item.can_download) card.append(node('a', { href: `${base}${item.id}/download/`, class: 'btn btn-outline-primary', download: '' }, 'Download'));
+                    if (item.status === 'ready' && item.can_download === true) card.append(node('a', { href: `${base}${item.id}/download/`, class: 'btn btn-outline-primary', download: '' }, 'Download'));
+                    if (!staff && item.status === 'rejected') {
+                        card.append(fileInput ? node('button', {
+                            type: 'button', class: 'btn btn-outline-primary',
+                            onclick: () => {
+                                if (alive(ticket) && !pending && !uploadIntent && !fileInput.disabled) fileInput.focus();
+                            },
+                        }, uploadLabels.scan_rejected_upload) : node('p', {}, uploadLabels.scan_rejected_contact));
+                    }
                     if (staff && (['ready', 'rejected'].includes(item.status) || (data.enabled && item.status === 'quarantined'))) card.append(node('button', {
                         type: 'button', class: 'btn btn-outline-secondary ms-2', onclick: event => { if (!leave()) return; task(() => write(async () => {
                             await request(`${base}${item.id}/rescan/`, 'POST', { version: item.version });
@@ -316,7 +408,7 @@
                         }), event.currentTarget); },
                     }, item.status === 'quarantined' ? 'Retry scan' : 'Quarantine for recheck'));
                     if (staff && item.status !== 'purging') card.append(node('p', { class: 'form-text' }, item.applicant_visible ? 'Shared with applicant' : 'Staff only'));
-                    if (staff && item.retained_evidence) card.append(node('p', { class: 'form-text' }, 'Used in an admissions decision. Ordinary file removal is unavailable.'));
+                    if (staff && item.retained_evidence) card.append(node('p', { class: 'form-text' }, uploadLabels.retained));
                     if (staff && item.scope_held) {
                         const label = 'A case or person hold protects this file from removal.';
                         card.append(node('p', { class: 'form-text' }, holdLabels.protected_file || label));
@@ -327,7 +419,6 @@
                         card.append(node('p', { class: 'form-text' }, retentionLabels.applicant_access_ends || label, ': ',
                             new Date(item.applicant_expires_at).toLocaleString(undefined, { timeZone: 'UTC' })));
                     }
-                    if (staff && item.retained_evidence) card.append(node('p', { class: 'form-text' }, 'Retained for an admissions decision. Ordinary file removal is unavailable.'));
                     if (data.can_retain && item.status !== 'purging') {
                         const settingsId = `document-controls-${++sequence}`;
                         const manage = node('button', { type: 'button', class: 'btn btn-outline-secondary ms-2',
@@ -443,6 +534,7 @@
                 leave = () => holdLeave() && categoryLeave() && documentDraftsGuard();
                 content.replaceChildren(controls, status, refresh);
                 if (uploaded !== null) {
+                    saved.value = uploaded;
                     status.textContent = data.items.some(item => item.id === uploaded) ? uploadLabels.uploaded : uploadLabels.absent;
                     status.tabIndex = -1; status.focus();
                 } else controls.querySelector('legend')?.focus();
@@ -460,7 +552,7 @@
             toggle.addEventListener('click', () => {
                 if (pending || (expanded && !leave())) return;
                 if (!expanded) return open();
-                expanded = false; serial++; content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); content.replaceChildren();
+                expanded = false; serial++; leave = () => true; content.hidden = true; toggle.setAttribute('aria-expanded', 'false'); content.replaceChildren();
             });
             if (toggleTarget) { toggleTarget.append(toggle); container.replaceChildren(content); }
             else container.replaceChildren(toggle, content);

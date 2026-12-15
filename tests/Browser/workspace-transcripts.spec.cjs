@@ -157,7 +157,8 @@ for (const [academicCheck, dates, gpaMode] of [["verified", true], ["history_gap
             else if (path.endsWith("/deliver/")) {
                 status = "fulfilled";
                 evidence = { evidence: data.evidence, delivered_at: data.delivered_at };
-                result = { status };
+                result = { status, request_id: request, document_id: document, operation_id: data.operation_id,
+                    delivered_at: data.delivered_at };
             } else if (path === `/sis/transcript-requests/${request}/documents/${document}/`)
                 result = {
                     ...metadata,

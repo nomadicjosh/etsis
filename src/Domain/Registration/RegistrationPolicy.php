@@ -9,6 +9,8 @@ use Domain\Student\Restriction;
 use Domain\Student\Student;
 use DomainException;
 
+use function Codefy\Framework\Helpers\trans;
+
 final class RegistrationPolicy
 {
     /** @param list<Restriction> $restrictions */
@@ -141,7 +143,13 @@ final class RegistrationPolicy
                 "course_limit",
                 "Term course limit",
                 $enrolledCourses >= 0 && $courseLimit > 0 && $enrolledCourses < $courseLimit,
-                "The term course limit has been reached.",
+                $enrolledCourses >= 0 && $courseLimit > 0
+                    ? sprintf(
+                        trans("The term course limit has been reached. Term registrations counted: %d of %d."),
+                        $enrolledCourses,
+                        $courseLimit,
+                    )
+                    : trans("The term course limit could not be verified."),
                 "Review the term schedule with the registration office before adding another course.",
             ),
         ];

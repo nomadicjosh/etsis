@@ -5,6 +5,33 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'Find recorded handoff' => trans(
+        'Find recorded handoff'
+    ),
+    'Your recorded handoffs' => trans(
+        'Your recorded handoffs'
+    ),
+    'Handoff decision reference' => trans(
+        'Handoff decision reference'
+    ),
+    'Enter the 26-character handoff decision reference.' => trans(
+        'Enter the 26-character handoff decision reference.'
+    ),
+    'Checking this handoff…' => trans(
+        'Checking this handoff…'
+    ),
+    'Recorded handoff {reference}' => trans(
+        'Recorded handoff {reference}'
+    ),
+    'At the time of this decision, {from} handed the hold to {to}.' => trans(
+        'At the time of this decision, {from} handed the hold to {to}.'
+    ),
+    'No matching handoff of yours was found for this hold.' => trans(
+        'No matching handoff of yours was found for this hold.'
+    ),
+    'The handoff could not be read. Try the same reference again.' => trans(
+        'The handoff could not be read. Try the same reference again.'
+    ),
     'Hold history' => trans('Hold history'),
     'Hold details' => trans('Hold details'),
     'Back to restriction' => trans('Back to restriction'),

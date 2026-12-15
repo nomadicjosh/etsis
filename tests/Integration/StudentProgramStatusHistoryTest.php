@@ -142,6 +142,9 @@ final class StudentProgramStatusHistoryTest extends TestCase
         $events = $f->sql->rows("sis_history_events");
         $receipts = $f->sql->rows("sis_history_operations");
         $f->clock->time = $f->clock->time->modify("+1 day");
+        $operation = new EntityId($first['operation_id']);
+        self::assertSame($first, $f->programStatusService()->receipt($p->studentId, $p->id, $operation));
+        self::assertNull($f->programStatusService()->receipt($p->studentId, $p->id, EntityId::generate()));
         self::assertSame(
             $first,
             $f->programStatusService()->commit($p->studentId, $p->id, $review["review_token"]),

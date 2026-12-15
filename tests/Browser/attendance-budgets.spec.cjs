@@ -22,9 +22,9 @@ async function fixture(page, portal = false, standard = false, need = false) {
     function record(d) {
         const version = (state.budget?.version || 0) + 1;
         return { id: id(6), version, definition: d,
-            history: [...(state.budget?.history || []), { version, definition: d, recorded_at: '2026-08-10', reason: 'FICTIONAL.PRIVATE.REASON' }] };
+            history: [...(state.budget?.history || []), { version, event_id: id(20 + version), operation_id: id(9), definition: d, recorded_at: '2026-08-10', reason: 'FICTIONAL.PRIVATE.REASON' }] };
     }
-    if (portal || need) state.budget = record({ ...preset.definition, kind: 'student', account_id: account.id,
+    if (portal || need) state.budget = record({ ...preset.definition, kind: 'student', account_id: account.id, ...(portal ? {} : { student_id: account.student_id }),
         ...(need ? { need_review: needDefinition({}, preset.definition.costs) } : {}),
         preset: { id: preset.id, version: 1, definition: preset.definition }, adjustment_reference: 'FICTIONAL.PRIVATE.REFERENCE' });
     function visible(r) {
@@ -61,29 +61,31 @@ async function fixture(page, portal = false, standard = false, need = false) {
                 return route.fulfill({ status: 409, json: { error: 'Fictional temporary budget read conflict.' } });
             }
             if (state.denied) return route.fulfill({ status: 403, json: { error: 'Fictional access lost.' } });
-            if (path.endsWith('/terms/')) result.items = [term];
+            if (path.endsWith('/receipt/')) {
+                result.receipt = { id: id(6), account_id: account.id, version: 1, operation_id: id(9), event_id: id(21) };
+            } else if (path.endsWith('/terms/')) result.items = [term];
             else if (path.endsWith('/need-sources/')) result.items = u.searchParams.get('kind') === 'pursuits' ?
                 [{ id: id(10), program, status: 'active' }] : [{ id: id(12), year: 2026, number: 1, sai: -1500, disposition: 'reviewed' }];
             else if (path.endsWith('/review/')) {
                 if (state.late) await new Promise(resolve => setTimeout(resolve, 180));
                 const costs = Object.fromEntries(data.costs.map(c => [c.component, c.minor]));
-                state.proposal = data.account_id ? { ...preset.definition, kind: 'student', account_id: account.id,
+                state.proposal = data.account_id ? { ...preset.definition, kind: 'student', account_id: account.id, ...(portal ? {} : { student_id: account.student_id }),
                     ...(data.need_enabled ? { need_review: needDefinition(data, costs) } :
                         data.active === false && state.budget?.definition.need_review ? { need_review: state.budget.definition.need_review } : {}),
                     costs, active: data.active, adjustment_reference: data.adjustment_reference,
                     preset: { id: preset.id, version: preset.version, definition: preset.definition } } :
                     { ...preset.definition, name: data.name, year: data.year, currency: data.currency, costs, active: data.active };
-                result = { proposal: { id: data.account_id ? id(6) : preset.id, definition: state.proposal, reason: data.reason },
+                result = { proposal: { version: data.version, id: data.account_id ? id(6) : preset.id, definition: state.proposal, reason: data.reason },
                     operation_id: id(9), review_token: 'fictional-cost-review' };
             } else if (path.endsWith('/confirm/')) {
                 if (state.stale) { state.stale = false; return route.fulfill({ status: 409, json: { error: 'Fictional source changed.' } }); }
                 if (data.account_id) state.budget = record(state.proposal);
-                else { preset.definition = state.proposal; ++preset.version; }
-                result = { id: data.account_id ? id(6) : preset.id, version: data.account_id ? state.budget.version : preset.version };
+                else { preset.definition = state.proposal; preset.version = data.version + 1; }
+                result = { event_id: id(21 + data.version), id: data.account_id ? id(6) : preset.id, version: data.account_id ? state.budget.version : preset.version };
             } else if (portal && state.paged && path !== '/portal/api/attendance-budgets/') {
                 result = { ...visible(state.budget), id: path.split('/').at(-2) };
             } else if (path.endsWith(`/${id(6)}/`)) result = visible(state.budget);
-            else if (path.endsWith(`/${preset.id}/`)) result = { ...preset, history: [{ version: preset.version, definition: preset.definition, recorded_at: '2026-08-10', reason: 'FICTIONAL.PRESET.REASON' }] };
+            else if (path.endsWith(`/${preset.id}/`)) result = { ...preset, history: [{ version: preset.version, operation_id: id(9), event_id: id(20 + preset.version), definition: preset.definition, recorded_at: '2026-08-10', reason: 'FICTIONAL.PRESET.REASON' }] };
             else if (u.searchParams.get('choices') || !u.searchParams.has('account_id')) result.items = [preset];
             else {
                 result.items = state.budget ? [visible(state.budget)] : [];
@@ -96,6 +98,10 @@ async function fixture(page, portal = false, standard = false, need = false) {
                 }
             }
         }
+        if (!portal && path.includes('/attendance-budgets/') && u.searchParams.has('account_id')) {
+            Object.assign(result, { account_id: account.id, student_id: account.student_id, term_id: account.term_id, currency: account.currency });
+        }
+        if (state.alter && path.startsWith('/sis/attendance-budgets/')) state.alter(result);
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });
     });
     if (portal) {
@@ -298,3 +304,62 @@ test('owner budget paging keeps the accepted page on conflict, retries the curso
     await expect(control('Back to attendance budgets')).toHaveCount(0);
     expect(s.errors).toEqual([]);
 });
+
+for (const stage of ['publication', 'sources', 'review', 'history']) test('private budget rejects changed ' + stage + ' context', async ({ page }) => {
+    const s = await fixture(page, false, false, stage === 'history');
+    const press = name => page.getByRole('button', { name, exact: true }).press('Enter');
+    if (stage === 'publication') {
+        s.alter = result => { result.term_id = id(95); };
+        await press('Assign a term budget');
+    } else if (stage === 'history') {
+        s.alter = result => { result.history[0].definition = { ...result.definition, account_id: id(96) }; };
+        await press('View budget');
+    } else {
+        await assign(page);
+        if (stage === 'sources') {
+            await page.getByLabel('Include a term financial-need review', { exact: true }).check();
+            s.alter = result => { result.student_id = id(97); };
+            await press('Load program pursuits');
+        } else {
+            await reason(page);
+            s.alter = result => { result.proposal.definition.student_id = id(98); };
+            await press('Review attendance budget');
+        }
+    }
+    await expect(page.getByText('This attendance budget is no longer available to your account.')).toBeVisible();
+    await expect(page.locator('#drawer-body')).not.toContainText('Fictional fall budget');
+    await expect(page.getByLabel('Private staff reason', { exact: true })).toHaveCount(0);
+    expect(s.calls.some(call => call.path.endsWith('/confirm/'))).toBe(false);
+    expect(s.errors).toEqual([]);
+});
+
+for (const mismatch of ['id', 'account_id', 'operation_id', 'event_id', 'version', 'denied']) {
+    test('budget lookup withholds the earlier decision after ' + mismatch, async ({ page }) => {
+        const state = await fixture(page);
+        await assign(page);
+        await reason(page);
+        await accept(page);
+        const finder = page.locator('#drawer-body details').filter({ hasText: 'Find recorded budget decision' });
+        await finder.locator('summary').press('Enter');
+        const input = finder.getByLabel('Budget decision reference');
+        await input.fill(id(9));
+        await input.press('Enter');
+        await expect(finder.locator('section[tabindex="-1"]')).toBeFocused();
+        const lookup = state.calls.find(c => c.path.endsWith('/receipt/'));
+        expect(lookup.csrf).toBeTruthy();
+        expect(lookup.data).toEqual({ account_id: state.account.id, operation_id: id(9) });
+        state.denied = mismatch === 'denied';
+        state.alter = result => { if (result.receipt) result.receipt[mismatch] = mismatch === 'version' ? 2 : id(99); };
+        await input.press('Enter');
+        const drawer = page.locator('#drawer-body');
+        if (['version', 'event_id'].includes(mismatch)) {
+            await expect(finder.getByRole('status')).toContainText('could not be verified');
+        } else {
+            await expect(drawer.getByRole('status').filter({ hasText: 'This attendance budget is no longer' })).toBeVisible();
+            await expect(drawer).not.toContainText('FICTIONAL.PRIVATE.REASON');
+        }
+        await expect(drawer).not.toContainText('Original budget decision');
+        expect(state.calls.filter(c => c.path.endsWith('/confirm/'))).toHaveLength(1);
+        expect(state.errors).toEqual([]);
+    });
+}

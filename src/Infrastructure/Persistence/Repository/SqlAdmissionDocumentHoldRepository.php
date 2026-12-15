@@ -32,12 +32,19 @@ final readonly class SqlAdmissionDocumentHoldRepository implements AdmissionDocu
     public function receipt(EntityId $operation): ?array
     {
         $q = $this->sql->quote(...);
-        return $this->sql->fetch(
+        $matches = $this->sql->fetch(
             'SELECT * FROM ' . $q(self::TABLE) . ' WHERE ' . $q('id') . ' = ? OR '
             . $q('release_operation_id') . ' = ?',
             [$operation->value, $operation->value],
-            1,
-        )[0] ?? null;
+            2,
+        );
+        if ($matches === []) {
+            return null;
+        }
+        if (count($matches) !== 1 || $matches[0]['release_operation_id'] === $matches[0]['id']) {
+            throw new ConcurrentModificationException('The document hold reference is ambiguous.');
+        }
+        return $matches[0];
     }
 
     public function history(EntityId $person, EntityId $application, ?EntityId $before = null): array

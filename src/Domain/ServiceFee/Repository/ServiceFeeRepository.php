@@ -11,6 +11,7 @@ use Domain\Shared\ValueObject\EntityId;
 interface ServiceFeeRepository
 {
     public function policy(string $purpose): FeePolicy;
+    public function lockPolicy(string $purpose): void;
     public function savePolicy(
         string $purpose,
         FeePolicy $policy,
@@ -28,5 +29,6 @@ interface ServiceFeeRepository
         EntityId $person,
         ?EntityId $owner,
         ?EntityId $after = null,
+        ?string $purpose = null,
     ): array;
 }

@@ -2,7 +2,7 @@ window.createPaymentPlans = function (ui) {
     "use strict";
     const { node, request, task, labels: L } = ui;
     let surface = null, generation = 0;
-    function open(title) { generation++; surface = ui.open(title); return surface; }
+    function open(title, student) { generation++; surface = ui.open(title, student); return surface; }
     const active = body => window.privateWorkflowActive(body) && ui.active(body);
     const views = new WeakMap();
     function recovery(body) {
@@ -60,7 +60,10 @@ window.createPaymentPlans = function (ui) {
         r => r?.bill_id === bill && integer(r.version) && /^[A-Z]{3}$/.test(r.currency) && date(r.today)
             && typeof r.student_label === "string" && typeof r.term_label === "string"
             && (ui.staff || id(r.request_operation_id) && typeof r.can_request === "boolean")
+            && (!ui.staff || id(r.student_id) && id(r.term_id) && (!original ||
+                r.student_id === original.student_id && r.term_id === original.term_id))
             && (!original || r.currency === original.currency)
+            && (!original?.request_id || r.account_id === original.account_id && r.request?.request_id === original.request_id)
             && (r.request === null || id(r.request?.request_id) && integer(r.request.version)
                 && ["pending","accepted","declined"].includes(r.request.status) && date(r.request.first_due_on))
             && (r.plan === null || ["active","satisfied","cancelled"].includes(r.plan?.status)
@@ -70,7 +73,7 @@ window.createPaymentPlans = function (ui) {
     const currentTemplate = (body, key) => read(body, `templates/${key}/`, "GET", undefined,
         r => r?.id === key && integer(r.version) && label(r.definition?.name) && validPeriods(r.definition.periods));
     const currentAssignment = (body, key) => read(body, `assignment/${key}/`, "GET", undefined, r => r?.schedule_id === key);
-    async function reader(body, fetch, render) {
+    async function reader(body, fetch, render, moveFocus = false) {
         const host = node("div"), status = node("p", { role:"status",tabindex:"-1","aria-live":"polite" });
         body.append(host); let busy = false;
         const retry = button(L.retry_read, () => load(true), "arrow-clockwise");
@@ -90,7 +93,7 @@ window.createPaymentPlans = function (ui) {
                 if (target.isConnected) { target.tabIndex = -1; target.focus(); }
             }
         }
-        await load();
+        await load(moveFocus);
     }
     function reviewed(body, form, send, describe, done, options) {
         window.mountPrivateReviewForm({ node, task, button, root:body, form, controls:recovery(body), labels:L,
@@ -102,7 +105,8 @@ window.createPaymentPlans = function (ui) {
                     || options.kind === "templates" && (!label(result.definition.name) || !validPeriods(result.definition.periods)))) invalid();
                 return result;
             }),
-            comparison: result => [card(L.review_title,...describe(result.definition),text(result.reason))],
+            comparison: result => [card(L.review_title, ...describe(result.definition), text(result.reason),
+                ...(options.checkSaved && id(result.operation_id) ? reference(result.operation_id) : []))],
             commit: proof => read(body,"confirm/","POST",{review_token:proof},r => id(r?.id) && r.kind === options.kind
                 && (!options.expectedId || r.id === options.expectedId)
                 && (options.bill ? r.bill_id === options.bill : r.bill_id === null)),
@@ -115,13 +119,66 @@ window.createPaymentPlans = function (ui) {
             ...(r.outstanding_minor === undefined ? [] : [text(`${L.covered}: ${money(r.covered_minor, currency)}`),
                 text(`${L.outstanding}: ${money(r.outstanding_minor, currency)}`), text(L[r.status])])));
     }
-    async function show(bill, back, observed = null, invoice = null) {
-        const body = open(L.title); body.append(actions(button(L.back, back, "arrow-left")));
-        await reader(body, () => observed || currentBill(body,bill), (r, host) => {
+    const reference = operation => [
+        node('p', { class: 'text-break' }, L.receipt_reference + ' · ', node('code', { class: 'text-body' }, operation)),
+        text(L.receipt_help),
+    ];
+    async function receipt(body, r, operation, review = null) {
+        const data = ui.staff || !review ? { operation_id: operation } : review;
+        const result = await read(body, 'bills/' + r.bill_id + '/receipt/', 'POST', data, response => {
+            const item = response?.receipt;
+            if (item === null) return true;
+            if (!item || item.bill_id !== r.bill_id || item.operation_id !== operation || item.currency !== r.currency
+                || !Number.isFinite(Date.parse(item.recorded_at))
+                || (ui.staff && (item.student_id !== r.student_id || item.term_id !== r.term_id))) return false;
+            const expected = ui.staff ? review?.definition : review;
+            if (!ui.staff || item.action === 'declined') {
+                return item.action === (ui.staff ? 'declined' : 'submitted') && id(item.request_id)
+                    && (ui.staff || item.request_id === operation)
+                    && date(item.first_due_on) && integer(item.installment_count)
+                    && item.installment_count >= 1 && item.installment_count <= 12
+                    && (!expected || ((!ui.staff || expected.request_id === item.request_id)
+                        && item.first_due_on === expected.first_due_on && item.installment_count === expected.installment_count));
+            }
+            return ['active', 'cancelled'].includes(item.action) && label(item.name)
+                && integer(item.scheduled_minor) && validInstallments(item.installments)
+                && item.installments.reduce((sum, row) => sum + row.minor, 0) === item.scheduled_minor
+                && (!expected || (expected.status === item.action && expected.remaining_minor === item.scheduled_minor
+                    && expected.template.definition.name === item.name && expected.installments.length === item.installments.length
+                    && expected.installments.every((row, i) => item.installments[i].minor === row.minor
+                        && item.installments[i].due_on === row.due_on)));
+        });
+        if (!result?.receipt) throw new Error(L.receipt_missing);
+        return result.receipt;
+    }
+    function showReceipt(r, saved, back) {
+        const body = open(L.receipt_title, r.student_id);
+        const heading = node('h3', { class: 'h5', tabindex: '-1' }, L['receipt_' + saved.action]);
+        body.append(heading, text(r.student_label + ' · ' + r.term_label), text(L.receipt_history),
+            text(L.receipt_reference + ' · ' + saved.operation_id), text(new Date(saved.recorded_at).toLocaleString()));
+        if (saved.installments) body.append(card(saved.name, text(L.scheduled + ' · ' + money(saved.scheduled_minor, r.currency))),
+            ...schedule(saved.installments, r.currency));
+        else body.append(text(L.count + ' · ' + saved.installment_count), text(L.first + ' · ' + saved.first_due_on));
+        body.append(button(L.receipt_back, () => back(), 'arrow-left'));
+        heading.focus();
+    }
+    const checkSaved = (body, r, back) => ({
+        label: L.receipt_check, failed: L.receipt_missing,
+        read: review => receipt(body, r, review.operation_id, review),
+        show: saved => showReceipt(r, saved, back),
+    });
+    async function show(bill, back, observed = null, invoice = null, original = null) {
+        const body = open(L.title); body.append(actions(button(ui.staff ? L.back : L.back_bill, back, "arrow-left")));
+        await reader(body, () => observed || currentBill(body, bill, original), (r, host) => {
             observed = null;
+            if (ui.staff) ui.setStudentPrivacy(body, r.student_id);
             let sourceControl = null;
-            const done = current => show(bill,back,current);
+            const done = current => show(bill, back, current, null, r);
             host.append(card(`${r.student_label} · ${r.term_label}`, text(L.calculation)));
+            if (!ui.staff || write()) host.append(window.privateReceiptFinder({
+                node, task, body, labels: L, read: operation => receipt(body, r, operation),
+                show: saved => showReceipt(r, saved, done),
+            }));
             if (r.request) {
                 const q = r.request;
                 host.append(card(L.request_title, text(L[q.status]), text(`${L.count}: ${q.installment_count}`), text(`${L.first}: ${q.first_due_on}`),
@@ -134,20 +191,26 @@ window.createPaymentPlans = function (ui) {
             if (!r.plan) host.append(text(L.empty));
             else {
                 const p = r.plan;
-                host.append(card(p.name, text(`${L.status}: ${L[p.status]}`), text(`${L.scheduled}: ${money(p.scheduled_minor, r.currency)}`),
-                    text(`${L.remaining}: ${money(p.current_minor, r.currency)}`)), text(L.coverage));
-                if (p.outside_plan_minor > 0) host.append(node("p", { class: "alert alert-warning", role: "status" }, L.outside));
-                if (p.unscheduled_minor > 0) host.append(node("p", { class: "alert alert-warning", role: "status" }, L.unscheduled));
-                if (p.status !== "cancelled") host.append(...schedule(p.installments, r.currency));
+                const cancelled = p.status === "cancelled";
+                const scheduled = cancelled ? L.cancelled_scheduled : L.scheduled;
+                host.append(card(p.name, text(`${L.status}: ${L[p.status]}`), text(`${scheduled}: ${money(p.scheduled_minor, r.currency)}`),
+                    text(`${L.remaining}: ${money(p.current_minor, r.currency)}`)));
+                if (!cancelled || ui.staff) {
+                    host.append(text(L.coverage));
+                    if (p.outside_plan_minor > 0) host.append(node("p", { class: "alert alert-warning", role: "status" }, L.outside));
+                    if (p.unscheduled_minor > 0) host.append(node("p", { class: "alert alert-warning", role: "status" }, L.unscheduled));
+                }
+                if (!cancelled) host.append(...schedule(p.installments, r.currency));
                 if (ui.openInvoice && p.sources.length) {
                     const groups = new Map();
                     for (const line of p.sources) {
                         if (!groups.has(line.invoice_id)) groups.set(line.invoice_id, []);
                         groups.get(line.invoice_id).push(line);
                     }
-                    host.append(node("h3", { class: "h6" }, L.invoice_sources), text(L.invoice_source_help));
+                    host.append(node("h3", { class: "h6" }, cancelled ? L.cancelled_invoice_sources : L.invoice_sources),
+                        text(L.invoice_source_help));
                     for (const [key, entries] of groups) {
-                        const control = button(L.open_invoice, () => ui.openInvoice(key, () => show(bill, back, null, key)),
+                        const control = button(L.open_invoice, () => ui.openInvoice(key, () => show(bill, back, null, key, r), { ...r, id: bill }),
                             "file-earmark-text");
                         if (key === invoice) sourceControl = control;
                         const detailsId = `plan-invoice-charges-${key}`;
@@ -163,7 +226,11 @@ window.createPaymentPlans = function (ui) {
                     for (const line of p.sources) host.append(card(line.name, text(money(line.minor, r.currency))));
                 }
             }
-            if (!ui.staff) host.append(text(L.pay_help));
+            if (!ui.staff) {
+                if (r.plan?.status === "cancelled") {
+                    host.append(text(L.cancelled_help));
+                } else host.append(text(r.plan?.status === "active" ? L.pay_help : L.no_installments_help));
+            }
             if (write() && r.account_id) host.append(actions(button(r.plan ? L.adjust : L.activate, () => editor(r, done), "calendar-range"),
                 ...(r.plan && r.plan.status !== "cancelled" ? [button(L.cancel, () => cancel(r, done), "x-circle")] : [])));
             if (write() && !r.account_id) host.append(text(L.no_account));
@@ -178,13 +245,41 @@ window.createPaymentPlans = function (ui) {
             return false;
         });
     }
-    async function requests(back, after = null) {
-        const body = open(L.requests); body.append(button(L.back, back, "arrow-left"));
-        const r = await read(body, `requests/${after ? `?after=${encodeURIComponent(after)}` : ""}`); if (!active(body)) return;
-        for (const q of r.items) body.append(card(`${q.student_label} · ${q.term_label}`, text(`${q.installment_count} · ${q.first_due_on}`),
-            button(L.view, () => show(q.bill_id, () => requests(back, after)), "calendar-range")));
-        if (!r.items.length) body.append(text(L.empty_requests));
-        if (r.next_after) body.append(button(L.more, () => requests(back, r.next_after), "chevron-right"));
+    async function requests(back, after = null, previous = [], selected = null, moveFocus = false) {
+        const body = open(L.requests);
+        body.append(button(L.back, back, "arrow-left"));
+        const verify = result => result?.after === after && Array.isArray(result.items) && result.items.length <= 20
+            && result.items.every((row, index) => id(row?.account_id) && id(row.request_id) && id(row.bill_id) && id(row.student_id)
+                && id(row.term_id) && /^[A-Z]{3}$/.test(row.currency) && label(row.student_label) && label(row.term_label)
+                && integer(row.installment_count) && row.installment_count >= 1 && row.installment_count <= 12
+                && date(row.first_due_on) && (index > 0 ? row.account_id > result.items[index - 1].account_id
+                    : after === null || row.account_id > after))
+            && (result.next_after === null || result.items.length === 20 && result.next_after === result.items.at(-1).account_id);
+        await reader(body, () => read(body, `requests/${after ? `?after=${encodeURIComponent(after)}` : ""}`, "GET", undefined, verify), (r, host) => {
+            const privacy = window.createStudentPrivacyChecks(ui, body, active);
+            if (privacy) host.append(privacy.panel);
+            let selectedControl = null;
+            for (const row of r.items) {
+                const view = button(L.view, () => show(row.bill_id,
+                    () => requests(back, after, previous, row.request_id, true), null, null, row), "calendar-range");
+                if (row.request_id === selected) selectedControl = view;
+                host.append(card(`${row.student_label} · ${row.term_label}`, text(`${row.installment_count} · ${row.first_due_on}`),
+                    privacy?.button(row.student_id, row.student_label), view));
+            }
+            if (!r.items.length) {
+                const empty = text(L.empty_requests);
+                empty.setAttribute("role", "status");
+                host.append(empty);
+                if (moveFocus) { empty.tabIndex = -1; empty.focus(); }
+            }
+            host.append(actions(
+                ...(previous.length ? [button(L.previous_page,
+                    () => requests(back, previous.at(-1), previous.slice(0, -1), null, true), "chevron-left")] : []),
+                ...(r.next_after ? [button(L.more,
+                    () => requests(back, r.next_after, [...previous, after], null, true), "chevron-right")] : [])));
+            selectedControl?.focus();
+            return !!selectedControl || !r.items.length && moveFocus;
+        }, moveFocus);
     }
     async function choices(body, select, selected = null) {
         let next = null;
@@ -257,7 +352,7 @@ window.createPaymentPlans = function (ui) {
     }
     async function editor(r, back, pending = null) {
         pending ||= r.request?.status === "pending" ? r.request : null;
-        const body = open(L.title); body.append(button(L.back, back, "arrow-left"),
+        const body = open(L.title, r.student_id); body.append(button(L.back, back, "arrow-left"),
             node("h3", {class:"h6 text-break"}, r.plan ? L.adjust : L.activate), text(L.calculation), text(L.coverage));
         if (pending) body.append(card(L.request_title, text(L.request_warning), text(`${L.count}: ${pending.installment_count}`), text(pending.first_due_on), text(pending.note)));
         const fields = [["selection", L.selection, "choice", ["retained", "default", "template"].filter(v => v !== "retained" || r.has_retained_template)
@@ -323,7 +418,7 @@ window.createPaymentPlans = function (ui) {
                 reason: form.elements.reason.value });
         }, d => [text(d.template.definition.name), text(money(d.remaining_minor, d.currency)),
             ...d.sources.map(source => card(source.name, text(money(source.minor, d.currency)))), ...schedule(d.installments, d.currency)], back, {
-                kind:"plans", bill:r.bill_id, currency:r.currency, current: () => currentBill(body,r.bill_id,r),
+                kind:"plans", checkSaved: checkSaved(body, r, back), bill:r.bill_id, currency:r.currency, current: () => currentBill(body,r.bill_id,r),
                 refresh: async () => {
                     const fresh = await currentBill(body,r.bill_id,r);
                     if ((fresh.request?.status === "pending" ? fresh.request.request_id : null) !== (pending?.request_id || null))
@@ -333,20 +428,20 @@ window.createPaymentPlans = function (ui) {
             });
     }
     async function cancel(r, back) {
-        const body = open(L.cancel); body.append(button(L.back, back, "arrow-left"), text(L.cancel_help));
+        const body = open(L.cancel, r.student_id); body.append(button(L.back, back, "arrow-left"), text(L.cancel_help));
         const form = await ui.buildForm([["reason", L.reason, "textarea"]]); if (!active(body)) return;
         reviewed(body, form, () => read(body, `bills/${r.bill_id}/cancel/`, "POST", { version: r.version, reason: form.elements.reason.value }),
             d => [text(d.template.definition.name), text(L.cancel_help)], back, {
-                kind:"cancel", bill:r.bill_id, currency:r.currency, current: () => currentBill(body,r.bill_id,r),
+                kind:"cancel", checkSaved: checkSaved(body, r, back), bill:r.bill_id, currency:r.currency, current: () => currentBill(body,r.bill_id,r),
                 refresh: async () => { r = await currentBill(body,r.bill_id,r); },
             });
     }
     async function decline(r, back) {
-        const body = open(L.decline_request); body.append(button(L.back, back, "arrow-left"));
+        const body = open(L.decline_request, r.student_id); body.append(button(L.back, back, "arrow-left"));
         const form = await ui.buildForm([["reason", L.shared_reason, "textarea"]]); if (!active(body)) return;
         reviewed(body, form, () => read(body, `bills/${r.bill_id}/decline/`, "POST", { request_id: r.request.request_id, version: r.request.version,
             reason: form.elements.reason.value }), () => [text(L.declined)], back, {
-                kind:"decline", bill:r.bill_id, current: () => currentBill(body,r.bill_id,r),
+                kind:"decline", checkSaved: checkSaved(body, r, back), bill:r.bill_id, current: () => currentBill(body,r.bill_id,r),
                 refresh: async () => {
                     const fresh = await currentBill(body,r.bill_id,r);
                     if (fresh.request?.status !== "pending" || fresh.request.request_id !== r.request.request_id)
@@ -376,8 +471,12 @@ window.createPaymentPlans = function (ui) {
             if (fresh.can_request) return requestForm(fresh,back,draft);
             status.textContent = L.request_changed; status.setAttribute("role","alert"); status.focus();
         }, "arrow-clockwise");
-        body.append(refresh,form,status); const guard = recovery(body); guard.protect();
+        body.append(...reference(r.request_operation_id), refresh, form, status); const guard = recovery(body); guard.protect();
         const confirm = guard.mount(form, {
+            checkSaved: {
+                label: L.receipt_check, failed: L.receipt_missing,
+                read: async () => ({ checked: await receipt(body, r, original.operation_id, original) }),
+            },
             label:L.submit, revise:[...body.querySelectorAll("button")],
             beforeConfirm: () => !saving && !refused && (original !== null || form.reportValidity()),
             commit: () => guard.guard(async () => {
@@ -398,6 +497,7 @@ window.createPaymentPlans = function (ui) {
             }),
             saved: async current => {
                 body.removeAttribute("data-private-confirmation-pending");
+                if (active(body) && current?.checked) return showReceipt(r, current.checked, back);
                 if (active(body)) { ui.notify?.(L.submitted); await back(current); }
             },
         });

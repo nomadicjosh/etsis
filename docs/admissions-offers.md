@@ -14,13 +14,23 @@ A deadline includes the entire selected date in the institution’s timezone. A 
 
 Staff with offer authority can record an acceptance or decline received outside the portal. They must supply a documented response and reason. History distinguishes this staff-recorded action from an applicant’s own portal response. An applicant cannot replace a letter, change institutional policy or perform a staff action through an owner endpoint.
 
+## Check what to do after an offer changes
+
+While the application is accepted and awaiting matriculation, use
+**Application correction requests → Admission offer** to ask about the letter
+or response instructions. **Check my admission offer** opens the current
+letter and keeps the unsent question. The existing response deadline still
+applies. [Applicant follow-up](admissions-workbench.md#applicant-program-and-entry-term-correction-requests)
+
+Open **Admission offer** from the application’s progress guidance. The offer panel verifies the application and the owner or staff view before displaying the letter. It clears the letter and any draft if the response identifies a different application or view. The current letter shows whether an acceptance or decline was recorded and where to ask about a cancelled letter. A pending withdrawal or intake review takes precedence over response guidance. Refresh the offer after admissions issues a replacement. After matriculation, open **My campus** from the linked student application.
+
 ## Recover an interrupted offer confirmation
 
 Issuing, replacing, cancelling and accepting/declining an offer retain the original reviewed proof through confirmation and the required current-offer read. If either response is unavailable, **Retry original request** recovers that exact action. This includes a conflict from the read after an already accepted command. The reviewed fields remain locked; **Revise**, refresh, the panel toggle and competing offer actions stay unavailable until recovery. Staff drawer closure, ordinary navigation links and unload are guarded while the original result is uncertain. Successful recovery loads current offer state rather than applying an earlier response over a later letter or matriculation.
 
 A definite stale, expired or validation refusal disables the earlier confirmation. Choose **Revise** to read the current offer before reviewing again. An access refusal clears the private letter and draft. Reopen after authority is restored. Initial reads, review failures and failed revision reads show local generic errors, without server diagnostics. A delayed result cannot restore a closed/replaced task or begin a current-offer read there. Proofs, letter drafts and reasons remain in page memory, without browser storage.
 
-An applicant can also open the letter from **Next steps** for the same application. If the initial read or an independent refresh fails, **Retry admission offer read** checks the current letter without presenting the previous letter as actionable. This reads the offer only; responding still requires a separate review and confirmation.
+**Next steps** for the same application reflects the verified offer status. A pending offer directs the applicant to the letter for its deadline and available actions. After the response deadline, the guidance directs the applicant to admissions. A newly issued replacement restores the pending-offer guidance. A recorded acceptance explains the wait for matriculation. A decline or cancellation directs the applicant to admissions. An open **Next steps** section refreshes after a saved offer response, including a recovered confirmation. If the initial letter read or an independent refresh fails, **Retry admission offer read** checks the current letter without presenting the previous letter as actionable. Responding still requires a separate review and confirmation.
 
 The [connected withdrawal/return bundle](student-browser-qualification.md#applicant-withdrawal-return-and-fresh-offer-bundle) verifies actual lost issue/acceptance replies, paused matriculation during applicant withdrawal, a fresh letter after a new admissions decision, revoked offer authority and original receipts preserving a later charged registration. Returning an application to review, admissions acceptance, the applicant's offer acceptance and matriculation remain separately authorized actions. Institution-specific approval, delivery, retention and independent acceptance remain open.
 

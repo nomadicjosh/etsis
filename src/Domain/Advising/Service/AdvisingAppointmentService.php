@@ -135,7 +135,7 @@ final readonly class AdvisingAppointmentService
             $after,
             $actor,
             $selected,
-): array {
+        ): array {
             $context = $this->context($student, $pursuit);
             $hosts = $channel !== 'owner' && $context['current']
                 ? $this->advisors->appointmentHosts($student, $pursuit, $channel) : [];
@@ -194,7 +194,11 @@ final readonly class AdvisingAppointmentService
                     'Active appointments changed. Refresh the current list.'
                 ));
             }
-            return ['items' => $views, 'next_after' => count($rows) > 10 ? end($items)->facts()['id'] : null,
+            return [
+                'student_id' => $student->value,
+                'pursuit_id' => $pursuit->value,
+                'items' => $views,
+                'next_after' => count($rows) > 10 ? end($items)->facts()['id'] : null,
                 'booking_policy' => $policy->facts(),
                 'capacity_reached' => $capacity,
                 'new_id' => EntityId::generate()->value,
@@ -539,9 +543,18 @@ final readonly class AdvisingAppointmentService
         string $channel,
         EntityId $id,
         EntityId $operation,
+        #[\SensitiveParameter] ?array $submission = null,
     ): array {
         $actor = $this->authorize($student, $pursuit, $channel);
-        return $this->transactions->run(function () use ($student, $pursuit, $channel, $id, $operation, $actor): array {
+        return $this->transactions->run(function () use (
+            $student,
+            $pursuit,
+            $channel,
+            $id,
+            $operation,
+            $actor,
+            $submission,
+        ): array {
             $this->lockStudent($student);
             $missing = static fn() => new RecordNotFoundException(trans('Saved appointment action not found.'));
             $item = $this->records->find($student, $pursuit, $id) ?? throw $missing();
@@ -578,6 +591,27 @@ final readonly class AdvisingAppointmentService
                 }
             };
             $checkAccess();
+            if ($submission !== null) {
+                $time = $entry['time'];
+                $expectedTime = $time === null ? null : [
+                    'start' => $time['start'],
+                    'end' => $time['end'],
+                    'timezone' => $time['timezone'],
+                ];
+                if (
+                    $submission['appointment_id'] !== $id->value
+                    || $submission['operation_id'] !== $operation->value
+                    || $submission['action'] !== $action
+                    || $submission['version'] !== $entry['expected_version']
+                    || $submission['host_person_id'] !== ($action === 'schedule' ? $host->value : null)
+                    || $submission['time'] !== $expectedTime
+                    || AdvisingAppointment::message($submission['message']) !== $entry['message']
+                ) {
+                    throw new ConcurrentModificationException(trans(
+                        'The saved appointment action does not match the original request.'
+                    ));
+                }
+            }
             $this->audit->record($actor, 'advising.appointment_action_receipt_read', $id);
             $this->verify($item);
             $this->finish($student, $pursuit, $channel, $actor, $context, $budget);
@@ -688,10 +722,8 @@ final readonly class AdvisingAppointmentService
             if (!$export) {
                 $this->audit->record($actor, 'advising.appointment_calendar_read', $student ?? $actor);
             }
-            if (
-                array_map(static fn(AdvisingAppointment $i): array => $i->facts(), $records)
-                !== array_map(static fn(AdvisingAppointment $i): array => $i->facts(), $read())
-            ) {
+            $recordFacts = array_map(static fn(AdvisingAppointment $i): array => $i->facts(), $records);
+            if ($recordFacts !== array_map(static fn(AdvisingAppointment $i): array => $i->facts(), $read())) {
                 throw new ConcurrentModificationException(trans('Appointments changed. Refresh the calendar.'));
             }
             foreach ($contexts as [$s, $p, $context]) {
@@ -714,8 +746,19 @@ final readonly class AdvisingAppointmentService
             if ($student !== null) {
                 $this->authorize($student, $pursuit, $channel, $actor);
             }
-            return $period->summarize($rows, ['scheduled', 'held', 'no_show', 'cancelled'])
+            $summary = $period->summarize($rows, ['scheduled', 'held', 'no_show', 'cancelled'])
                 + ['today' => $this->clock->now()->format('Y-m-d'), 'include_cancelled' => $includeCancelled];
+            if ($student === null) {
+                $appointments = array_map(static fn(array $facts): array => [
+                    $facts['id'], $facts['version'], $facts['status'], $facts['updated_at'],
+                    $facts['time']['starts_at'], $facts['time']['ends_at'],
+                ], $recordFacts);
+                $summary['revision'] = hash('sha256', json_encode([
+                    $actor->value, $summary['from'], $summary['through'], $summary['view'], $summary['timezone'],
+                    $includeCancelled, $appointments, $hosts, $programs,
+                ], JSON_THROW_ON_ERROR));
+            }
+            return $summary;
         });
     }
 

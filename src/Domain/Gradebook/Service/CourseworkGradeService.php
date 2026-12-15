@@ -18,16 +18,15 @@ final readonly class CourseworkGradeService
     public function __construct(
         private GradebookRepository $repository,
         private GradeComparisonPolicyService $comparisonPolicies,
-    )
-    {
+    ) {
     }
 
     /** @param list<array<string,mixed>> $grades
      * @return array<string,mixed> Evidence stays internal; browser responses remove it.
      */
-    public function assess(EntityId $student, EntityId $section, array $grades): array
+    public function assess(EntityId $student, EntityId $section, EntityId $enrollment, array $grades): array
     {
-        $scores = $this->repository->scores($student, $section, limit: GradebookCalculation::LIMIT + 1);
+        $scores = $this->repository->scores($student, $section, $enrollment, limit: GradebookCalculation::LIMIT + 1);
         if (count($scores) > GradebookCalculation::LIMIT) {
             return self::unavailable(
                 "This gradebook exceeds the calculation limit. Choose a grade manually.",

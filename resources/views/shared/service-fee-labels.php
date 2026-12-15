@@ -5,6 +5,62 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'assisted_pending' => trans(
+        'The original fee still needs attention. Keep this drawer open while the fee is resolved in another tab, '
+        . 'then check again.'
+    ),
+    'assisted_back' => trans('Return to application setup'),
+    'application_used' => trans(
+        'This fee was already used for a submitted application. Refresh your application status to check it.'
+    ),
+    'application_recheck' => trans('Recheck application fee'),
+    'application_changed' => trans(
+        'Your application has not been submitted. The fee needs attention. '
+        . 'Keep this page open to retain your answers until you can review them again.'
+    ),
+    'application_checking' => trans('Checking your application fee…'),
+    'application_unavailable' => trans('The fee could not be checked. Try again from this page.'),
+    'application_resumed' => trans('The fee is cleared. Review your answers again before submitting.'),
+    'waiver_number' => trans('Waiver number'),
+    'waiver_trace' => trans('View original waiver'),
+    'waiver_link' => trans('Original fee waiver'),
+    'payment_number' => trans('Payment number'),
+    'payment_trace' => trans('View original payment'),
+    'payment_link' => trans('Original fee payment'),
+    'payment_details' => trans('View payment breakdown'),
+    'payment_refunds' => trans('Completed refunds for this payment'),
+    'payment_returns' => trans('Verified bank returns for this payment'),
+    'payment_net' => trans('Net from this payment'),
+    'history_return' => trans('Back to fee history'),
+    'decision_reference' => trans('Fee decision reference'),
+    'decision_keep' => trans('Keep this reference to verify the decision after closing this tab.'),
+    'decision_find' => trans('Find recorded fee decision'),
+    'decision_clear' => trans('Clear fee receipt'),
+    'decision_missing' => trans('No matching recorded decision was found for this fee and reference.'),
+    'decision_failed' => trans('The receipt could not be verified. Check this reference again.'),
+    'decision_saved' => trans('Recorded fee decision'),
+    'decision_payment' => trans('Payment received'),
+    'decision_void_waiver' => trans('Waiver corrected and balance reopened'),
+    'void_waiver' => trans('Correct a mistaken waiver'),
+    'waiver_reference' => trans('Original waiver reference'),
+    'waiver_reopen' => trans('Balance after correction'),
+    'waiver_changed' => trans('The waiver has changed. Open the current fee and review the waiver again.'),
+    'waiver_correction' => trans(
+        'This removes the waiver from an unused fee. The student or applicant must clear the remaining balance '
+        . 'before submission. All payments and the original waiver stay in history.'
+    ),
+    'decision_waive' => trans('Balance waived'),
+    'decision_refund' => trans('Refund recorded'),
+    'decision_net' => trans('Payments less refunds and returns at that time'),
+    'decision_date' => trans('Recorded on'),
+    'decision_original' => trans('This receipt shows the original decision. Check the current fee for later changes.'),
+    'refundable' => trans('Available to refund'),
+    'refund_left' => trans('Remaining on this receipt after the refund'),
+    'refund_changed' => trans('The original receipt is no longer available for a refund. Review the current fee.'),
+    'check_saved' => trans('Check recorded fee decision'),
+    'unverified' => trans('Could not verify this decision. Check again or retry the original request.'),
+    'reload_fee' => trans('Reload current fee'),
+    'saved_fee' => trans('The decision was recorded. Reload the current fee to see the updated balance.'),
     'method_choose' => trans('Choose a payment method'),
     'method_card' => trans('Credit or debit card'),
     'method_ach' => trans('ACH bank debit'),
@@ -31,7 +87,7 @@ return [
     'accounting_unmapped' => trans(
         'This quote has no automatic GL mapping. Later setup does not change its accounting.'
     ),
-    'capture_reserve' => trans('Online capture reserved'),
+    'capture_reserve' => trans('Online payment reserved'),
     'capture_progress' => trans('Online capture verification'),
     "title" => trans("Application and transcript fees"),
     "policies" => trans("Service fee policies"),
@@ -60,7 +116,14 @@ return [
     "free" => trans("No fee is required for this selection."),
     "more" => trans("Load more fees"),
     "open" => trans("View fee"),
+    "retained_quote" => trans("The fee policy has changed. This assessment keeps its original amount and currency."),
     "quoted" => trans("Quoted fee"),
+    'gross_payments' => trans('Total payments received'),
+    'completed_refund_total' => trans('Total completed refunds'),
+    'bank_return_total' => trans('Total verified bank returns'),
+    'applied_refund_help' => trans(
+        'The accepted application or transcript request is still recorded after the refund.'
+    ),
     "paid" => trans("Net payments"),
     "remaining" => trans("Remaining payment"),
     "cleared" => trans("Fee cleared"),
@@ -94,12 +157,42 @@ return [
     "owner_denied" => trans("Private workflow details have been cleared because access is unavailable."),
     "owner_back" => trans("Back to fee list"),
     "owner_no_history" => trans("No fee decisions on this page."),
-    "owner_empty_page" => trans("No fees for this service on this page. You can still browse available pages."),
+    'application_selected' => trans('Showing the current status of the application linked to this fee.'),
+    'open_application' => trans('View the application for this fee'),
+    'open_request' => trans('View transcript request status in a new tab'),
+    'assessment_reference' => trans('Fee assessment reference'),
+    'open_assessment' => trans('Open original fee assessment'),
+    'find_assessment' => trans('Find fee by reference'),
+    'assessment_invalid' => trans('Enter a 26-character fee assessment reference.'),
+    'person_fee_missing' => trans('No matching fee was found for this person.'),
+    'assessment_missing' => trans('No matching fee was found for this service.'),
+    'assessment_return' => trans('Return to the previous fee page'),
     "payment" => trans("Record received payment"),
     "waive" => trans("Review fee waiver"),
     "refund" => trans("Record completed refund"),
     "method" => trans("Payment method"),
     "reference" => trans("Receipt reference (optional)"),
+    "reassess" => trans("Review fee reassessment"),
+    "decision_reassess" => trans("Fee reassessed"),
+    "reassess_help" => trans(
+        "Use the current published policy for this unapplied assessment. Existing receipts stay recorded. "
+        . "Any excess stays on this fee until a separate completed refund is recorded."
+    ),
+    "reassess_due" => trans("Remaining fee after reassessment"),
+    'reassess_block_applied' => trans('The accepted service keeps its original fee assessment.'),
+    'reassess_block_currency' => trans(
+        'Recorded payments keep their original currency. This fee cannot be reassessed.'
+    ),
+    'reassess_block_owner' => trans('Reassessment requires the account that was linked when the fee was assessed.'),
+    'reassess_block_activity' => trans('Checkout, provider payment or waiver history prevents fee reassessment.'),
+    "reassess_excess" => trans("Excess payment after reassessment"),
+    "reassess_previous" => trans("Previous quote"),
+    "reassess_new" => trans("New quote"),
+    "published_quote" => trans("Currently published fee"),
+    "reassess_waivers_allowed" => trans("Waivers allowed"),
+    "reassess_waivers_disallowed" => trans("Waivers unavailable"),
+    "reassess_changed" => trans("The fee or newer policy is no longer available for reassessment. Return to the fee."),
+    "refund_duplicate" => trans("This completed refund reference is already recorded for the selected payment."),
     "refund_reference" => trans("Completed refund reference"),
     "refund_help" => trans(
         "Record a refund already completed through the institution's payment process. This does " .
@@ -136,7 +229,8 @@ return [
         " then reviews your request and arranges delivery.",
     ),
     "minor_error" => trans("Enter a valid amount in this currency."),
+    'excess_on_fee' => trans('Excess payment on this fee'),
     "overpaid" => trans(
-        "Payments exceed the quoted fee. Contact the institution to review the excess.",
+        "The excess remains on this fee. Contact the institution to review it for a refund.",
     ),
 ];

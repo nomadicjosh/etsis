@@ -9,6 +9,8 @@ use Domain\Gradebook\ValueObject\PublishedGradeId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
+use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ValidationException;
@@ -156,27 +158,24 @@ final readonly class StudentActivityLedger
      * @return array<string,mixed>|null */
     public function receipt(Student $student, EntityId $operation, EntityId $actor): ?array
     {
-        $this->load($student);
-        $root = StudentActivity::root(new StudentActivityId($student->id->value));
-        $cursor = null;
         $found = null;
-        do {
-            $page = $this->history->page($this->stream($student->id), $cursor, 20);
-            foreach ($page->events as $stored) {
-                $root->acceptHistorical($stored->event);
-                $p = $stored->event->payload();
-                if (
-                    $stored->event instanceof StudentActivityWasDecided &&
-                    $p["decision_id"] === $operation->value
-                ) {
-                    if ($stored->context->actor?->value !== $actor->value) {
-                        throw new AccessDeniedException("This receipt belongs to another actor.");
-                    }
-                    $found = $this->result($root, $operation, $p["active"], $p["effective_on"]);
-                }
+        $this->load($student, function (StudentActivity $root, StoredEvent $stored) use ($operation, $actor, &$found) {
+            $p = $stored->event->payload();
+            if (!$stored->event instanceof StudentActivityWasDecided || $p['decision_id'] !== $operation->value) {
+                return;
             }
-            $cursor = $page->nextCursor;
-        } while ($cursor !== null);
+            if ($stored->context->actor?->value !== $actor->value || $p['source'] !== 'registrar') {
+                throw new AccessDeniedException();
+            }
+            if (
+                $found !== null || $stored->operation?->value !== $operation->value
+                || $stored->context->correlation?->value !== $operation->value || $stored->context->origin !== 'command'
+                || $stored->context->reason === null || $this->history->verifyOperation($operation) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $found = $this->result($root, $operation, $p['active'], $p['effective_on']);
+        });
         return $found;
     }
     /** Curated staff read; freeform reasons and raw event/context fields are deliberately excluded.
@@ -216,10 +215,10 @@ final readonly class StudentActivityLedger
         ];
     }
 
-    private function load(Student $student): StudentActivity
+    private function load(Student $student, ?callable $observe = null): StudentActivity
     {
         $current = $this->records->current($student->id);
-        $root = $this->replay($student->id);
+        $root = $this->replay($student->id, observe: $observe);
         $marker = $this->records->marker($student->id);
         if (
             $current["person_id"] !== $student->personId->value ||
@@ -234,20 +233,30 @@ final readonly class StudentActivityLedger
         }
         return $root;
     }
-    private function replay(EntityId $id, ?string $cutoff = null): StudentActivity
-    {
+    private function replay(
+        EntityId $id,
+        ?string $cutoff = null,
+        ?callable $observe = null,
+    ): StudentActivity {
+        $budget = new HistoryReadBudget(maximumBytes: 8_388_608, maximumMilliseconds: 5000);
         $root = StudentActivity::root(new StudentActivityId($id->value));
         if ($cutoff !== null) {
             $root->effectiveThrough($cutoff);
         }
         $cursor = null;
         do {
-            $page = $this->history->page($this->stream($id), $cursor, 20);
+            $page = $budget->page($this->history, $this->stream($id), $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event);
+                if ($observe !== null) {
+                    $observe($root, $stored);
+                }
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
+        if ($root->playhead() !== $page->throughVersion) {
+            throw new CorruptHistoryException();
+        }
         return $root;
     }
     /** @return list<\Codefy\Domain\EventSourcing\DomainEvent> */

@@ -29,9 +29,11 @@ for (const [portal, conflict] of [[false, false], [true, false], [true, true]]) 
             else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person },
                 ownerUserId: { value: user }, givenName: 'Fictional', familyName: 'Person', institutionalId: { value: 'S-FICTIONAL' } },
                 students: [], employees: [], accounts: [], applications: [] };
-            else if (path === '/portal/api/me/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Person',
+            else if (path === '/portal/api/profile-context/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Person',
                 institutional_id: 'S-FICTIONAL' }, contact, students: [], programs: [], applications: [], holds: [],
                 accounts: [], transcript: [], registrations: [], transcript_requests: [] };
+            else if (path === '/portal/api/contact/' + person + '/') result = { person_id: person,
+                contact: { mailing_managed: false, ...contact } };
             else if (path.endsWith('/contact/')) {
                 if (data) {
                     events.push({ path, data });

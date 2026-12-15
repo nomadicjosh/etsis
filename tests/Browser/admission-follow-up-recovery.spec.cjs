@@ -51,10 +51,16 @@ async function fixture(page, action = 'request', staff = false) {
                     return s.receipts[intent];
                 }
                 if (s.malformed) return { items: [{ message: 'Fictional unverified private reply.' }] };
-                return structuredClone({ items: (url.includes('after=') ? s.older : s.items).filter(item =>
+                return structuredClone({ application_id: 'fictional', channel: staff ? 'staff' : 'owner',
+                    finished: url.includes('finished=1'), after: new URL(url, location.origin).searchParams.get('after'),
+                    items: (url.includes('after=') ? s.older : s.items).filter(item =>
                     (item.status !== 'requested') === url.includes('finished=1')), next_after: url.includes('after=') ? null : 'older',
                     application_revision: s.revision, application_status: s.status, new_id: `new-${s.revision}`,
-                    areas: s.areas || ['program', 'entry_term', 'answers'] });
+                    requestable_areas: staff ? [] :
+                        (s.areas || ['program', 'entry_term', 'checklist', 'documents', 'answers'])
+                            .filter(area => s.status === 'submitted' || s.status === 'accepted' && area === 'entry_term')
+                            .filter(area => !s.items.some(item => item.area === area && item.status === 'requested')),
+                    areas: s.areas || ['program', 'entry_term', 'checklist', 'documents', 'answers'], ...s.override });
             } });
         if (staff) bootstrap.Offcanvas.getOrCreateInstance(document.getElementById('record-drawer')).show();
         window.followEditor = editor.mount(document.getElementById('requests'), 'fictional', { staff });
@@ -177,10 +183,35 @@ for (const change of ['status', 'area']) test(`a refused new request preserves i
     const s = await fixture(page); await draft(page, 'request');
     await panel(page).getByLabel('What needs attention?', { exact: true }).selectOption('answers');
     await page.evaluate(change => { const s = window.followState; s.faults.write = 409;
-        if (change === 'status') s.status = 'accepted'; else s.areas = ['program', 'entry_term']; }, change);
+        if (change === 'status') s.status = 'accepted'; else s.areas = ['program', 'entry_term', 'checklist', 'documents']; }, change);
     await button(page, 'Send request').click(); await expect(panel(page)).toContainText('Your draft is retained');
     await button(page, 'Refresh requests').click();
-    await expect(panel(page).getByLabel('Unsent follow-up message')).toHaveValue('Fictional retained follow-up wording.');
-    await expect(button(page, 'Send request')).toHaveCount(0); expect((await calls(page, 'write'))[0].body.area).toBe('answers');
+    if (change === 'status') {
+        const area = panel(page).getByLabel('What needs attention?', { exact: true });
+        await expect(area).toHaveValue('answers');
+        await expect(panel(page).getByLabel('Describe the correction you would like', { exact: true }))
+            .toHaveValue('Fictional retained follow-up wording.');
+        await expect(button(page, 'Send request')).toBeDisabled();
+        await area.selectOption('entry_term');
+        await expect(button(page, 'Send request')).toBeEnabled();
+    } else {
+        await expect(panel(page).getByLabel('Unsent follow-up message')).toHaveValue('Fictional retained follow-up wording.');
+        await expect(button(page, 'Send request')).toHaveCount(0);
+    }
+    expect((await calls(page, 'write'))[0].body.area).toBe('answers');
     expect(await calls(page, 'write')).toHaveLength(1); expect(s.errors).toEqual([]);
 });
+
+for (const [key, value] of Object.entries({ application_id: 'other', channel: 'owner', finished: true, after: 'wrong' })) {
+    test('staff discard a follow-up reply on a different ' + key, async ({ page }) => {
+        const state = await fixture(page, 'close', true);
+        await draft(page, 'close');
+        await page.evaluate(([key, value]) => { window.followState.override = { [key]: value }; }, [key, value]);
+        await button(page, 'Refresh requests').click();
+        await expect(panel(page)).toContainText('no longer available');
+        await expect(panel(page)).not.toContainText('Fictional original request.');
+        await expect(panel(page).locator('textarea')).toHaveCount(0);
+        expect(await calls(page, 'write')).toHaveLength(0);
+        expect(state.errors).toEqual([]);
+    });
+}

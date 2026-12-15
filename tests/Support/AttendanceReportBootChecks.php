@@ -49,6 +49,7 @@ if (isset($attendanceGraph['dataset']['fields']['registration_status'])) {
     throw new RuntimeException('Attendance reporting acquired an undeclared field.');
 }
 $mark = $attendanceRead($base . "/attendance/", [
+    "enrollment_id" => $courseworkEnrollment->id->value,
     "student_id" => $student->id->value,
     "held_on" => "2026-08-12",
     "status" => "absent",
@@ -100,6 +101,7 @@ if (count($recipients["items"]) !== 1 || str_contains(json_encode($recipients), 
     throw new RuntimeException("The attendance message handoff widened recipient details.");
 }
 $attendanceRead($base . "/attendance/", [
+    "enrollment_id" => $courseworkEnrollment->id->value,
     "student_id" => $student->id->value,
     "held_on" => "2026-08-12",
     "status" => "excused",

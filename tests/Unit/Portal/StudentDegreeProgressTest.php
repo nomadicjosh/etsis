@@ -158,6 +158,23 @@ final class StudentDegreeProgressTest extends TestCase
             ],
         ];
     }
+    public function testPortalDistinguishesPublicationAcceptanceFromSubstitutionWithoutExposingCourseKeys(): void
+    {
+        $review = $this->review();
+        $placement = &$review['allocation']['groups'][0]['placements'][0];
+        $placement['via_substitution'] = true;
+        $placement['target_course_id'] = $placement['course_id'];
+        $same = new StudentDegreeProgress($review)->describe()['allocation']['groups'][0]['placements'][0];
+        self::assertTrue($same['via_course_publication_acceptance']);
+        self::assertArrayNotHasKey('course_id', $same);
+        self::assertArrayNotHasKey('target_course_id', $same);
+
+        $placement['target_course_id'] = 'fictional-other-course';
+        $different = new StudentDegreeProgress($review)->describe()['allocation']['groups'][0]['placements'][0];
+        self::assertFalse($different['via_course_publication_acceptance']);
+        self::assertTrue($different['via_substitution']);
+    }
+
     public function testPortalSnapshotPreservesUnknownsWithoutLeakingStaffAndSourceReferences(): void
     {
         $view = new StudentDegreeProgress($this->review());
@@ -190,6 +207,15 @@ final class StudentDegreeProgressTest extends TestCase
         $data = new StudentDegreeProgress($this->review("undetermined"))->describe();
         self::assertSame([], $data["allocation"]["groups"][0]["placements"]);
         self::assertNull($data['allocation']['groups'][0]['coverage']);
+    }
+    public function testUnsupportedAverageGpaRetainsItsThresholdWithoutClaimingCoverage(): void
+    {
+        $review = $this->review('unsupported');
+        $review['allocation']['groups'][0]['minimum_average_gpa_milli'] = 2750;
+        $group = new StudentDegreeProgress($review)->describe()['allocation']['groups'][0];
+        self::assertSame(2750, $group['minimum_average_gpa_milli']);
+        self::assertSame([], $group['placements']);
+        self::assertNull($group['coverage']);
     }
     public function testMissingDuplicateAndUnboundedEvidenceReferencesAreRejected(): void
     {
@@ -584,6 +610,18 @@ final class StudentDegreeProgressTest extends TestCase
                 self::assertTrue(true);
             }
         }
+    }
+
+    public function testGroupReductionsDiscloseOnlyThePublishedAndRequiredAmounts(): void
+    {
+        $review = $this->review();
+        $change = ['key' => 'min_courses', 'published_milli' => 2000, 'required_milli' => 1000];
+        $review['allocation']['groups'][0]['minimum_reductions'] = [$change + ['reason' => 'private']];
+        $public = new StudentDegreeProgress($review)->describe();
+        self::assertSame([$change], $public['allocation']['groups'][0]['minimum_reductions']);
+        $review['allocation']['groups'][0]['minimum_reductions'][0]['key'] = 'private';
+        $this->expectException(\Domain\Shared\EventSourcing\CorruptHistoryException::class);
+        new StudentDegreeProgress($review);
     }
 
     public function testCardGradeFloorsExposePublicOrdinalsAndValidateRetainedValues(): void

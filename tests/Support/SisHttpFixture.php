@@ -163,3 +163,4 @@ $registrationPost = static function (array $data) use (
         ],
     );
 };
+$exportStudioPage = require __DIR__ . '/ReportPageFixture.php';

@@ -67,6 +67,7 @@ final readonly class SectionChangeService
     public function choices(
         EntityId $student,
         EntityId $from,
+        EntityId $enrollment,
         bool $byStaff,
         string $search = "",
         ?EntityId $after = null,
@@ -79,7 +80,7 @@ final readonly class SectionChangeService
         ) {
             throw new ValidationException([["field" => "search", "message" => "Enter up to 80 characters."]]);
         }
-        $source = $this->drops->review($student, $from);
+        $source = $this->drops->review($student, $from, expectedEnrollment: $enrollment);
         $this->early($source);
         $section = $this->repository->section($from);
         $rows = $this->search->page($section->courseId, $section->termId, $from, trim($search), $after);
@@ -99,6 +100,7 @@ final readonly class SectionChangeService
         return [
             "items" => $rows,
             "next_after" => $more ? $rows[19]["id"] : null,
+            "from_enrollment_id" => $enrollment->value,
             "from_code" => $section->code,
             "grace_ends_on" => $source["outcome"]["grace_ends_on"],
         ];
@@ -150,7 +152,7 @@ final readonly class SectionChangeService
         $receipt = $this->receipts->receipt($operation);
         $this->proof($selection, $byStaff, $actor, $operation, $revision, $token, $receipt !== null);
         if ($receipt !== null) {
-            return $this->replay($receipt, $actor, $hash);
+            return $this->replay($receipt, $actor, $hash, $selection->enrollment);
         }
         $routing = $this->routing($selection);
         return $this->transactions->run(function () use (
@@ -167,7 +169,7 @@ final readonly class SectionChangeService
             $receipt = $this->receipts->receipt($operation);
             $this->proof($selection, $byStaff, $actor, $operation, $revision, $token, $receipt !== null);
             if ($receipt !== null) {
-                return $this->replay($receipt, $actor, $hash);
+                return $this->replay($receipt, $actor, $hash, $selection->enrollment);
             }
             $budget = new HistoryReadBudget();
             $quote = null;
@@ -332,8 +334,9 @@ final readonly class SectionChangeService
                     $selection->student,
                     $selection->to
                 ),
-                $this->repository
-            )
+                $this->repository,
+            ),
+            expectedEnrollment: $selection->enrollment,
         );
         $this->early($drop);
         unset($drop["operation_id"]);
@@ -488,12 +491,16 @@ final readonly class SectionChangeService
         );
     }
 
-    private function replay(array $receipt, EntityId $actor, string $hash): array
+    private function replay(array $receipt, EntityId $actor, string $hash, EntityId $enrollment): array
     {
         if ($receipt["actor_id"] !== $actor->value) {
             throw new AccessDeniedException("This confirmation belongs to another account.");
         }
-        if (!hash_equals($receipt["request_hash"], $hash)) {
+        // The original revision already binds the source. Preserve saved hashes and check its receipt too.
+        if (
+            !hash_equals($receipt["request_hash"], $hash)
+            || ($receipt["result"]["removed_enrollment_id"] ?? null) !== $enrollment->value
+        ) {
             throw new ConcurrentModificationException("This confirmation belongs to another section change.");
         }
         return $receipt["result"];

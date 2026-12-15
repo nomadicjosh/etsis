@@ -1,4 +1,5 @@
 'use strict';
+const { calendarDays } = require('./support/calendar-days.cjs');
 const { test, expect } = require('@playwright/test');
 const AxeBuilder = require('@axe-core/playwright').default;
 const fs = require('node:fs/promises');
@@ -29,7 +30,8 @@ async function fixture(page, theme = 'campus-harbor') {
             if (['denied', 'stale'].includes(state.mode)) return route.fulfill({ status: state.mode === 'denied' ? 403 : 409,
                 json: { error: 'PRIVATE upstream details must not be shown' } });
             if (state.mode === 'delay') { state.arrived = true; await new Promise(resolve => { state.release = resolve; }); }
-            result = { calendar: state.mode === 'malformed' ? '<html>PRIVATE</html>' : state.mode === 'oversize'
+            result = { revision: state.mode === 'wrong_revision' ? 'b'.repeat(64) : data.revision,
+                calendar: state.mode === 'malformed' ? '<html>PRIVATE</html>' : state.mode === 'oversize'
                 ? 'BEGIN:VCALENDAR\r\n' + 'a'.repeat(2097153) + 'END:VCALENDAR\r\n' : file,
                 source: 'Never render private source evidence' };
         } else {
@@ -47,8 +49,7 @@ async function fixture(page, theme = 'campus-harbor') {
             const items = from <= '2026-08-11' && through.toISOString().slice(0, 10) >= '2026-08-11' ? [item] : [];
             result = { from, through: through.toISOString().slice(0, 10), previous: previous.toISOString().slice(0, 10),
                 next: next.toISOString().slice(0, 10), view: month ? 'month' : 'week', timezone: 'America/Los_Angeles',
-                include_cancelled: Boolean(data.include_cancelled), items, days: items.length ? [{ date: '2026-08-11',
-                    items: [{ id: item.id, continues_before: false, continues_after: false }] }] : [] };
+                include_cancelled: Boolean(data.include_cancelled), revision: 'a'.repeat(64), items, days: calendarDays(from, next.toISOString().slice(0, 10), items, '-07:00') };
         }
         await route.fulfill({ json: result }).catch(() => {});
     });
@@ -72,7 +73,7 @@ for (const theme of ['campus-harbor', 'campus-quad', 'campus-horizon']) {
         expect(download.suggestedFilename()).toBe('my-advising-appointments.ics');
         expect(await fs.readFile(await download.path(), 'utf8')).toBe(file);
         expect(state.exports).toEqual([{ path: '/portal/api/advising-appointments/export/',
-            data: { date: '2026-08-01', view: 'month', include_cancelled: true }, csrf: 'fictional-test-token' }]);
+            data: { date: '2026-08-01', view: 'month', include_cancelled: true, revision: 'a'.repeat(64) }, csrf: 'fictional-test-token' }]);
         await expect(card).toContainText('Calendar download started.');
         await expect.poll(() => page.evaluate(() => advisingBlobs.revoked)).toBe(1);
         await expect(control).toBeEnabled();
@@ -119,14 +120,16 @@ test('leaving the calendar cannot turn a late response into a download', async (
     expect(state.errors).toEqual([]);
 });
 
-for (const mode of ['stale', 'denied', 'malformed', 'oversize']) {
+for (const mode of ['stale', 'denied', 'malformed', 'oversize', 'wrong_revision']) {
     test(`${mode} export clears or preserves the current view safely and permits deliberate recovery`, async ({ page }) => {
         const state = await fixture(page);
         state.mode = mode;
         await page.getByRole('button', { name: action, exact: true }).click();
-        if (mode === 'denied') {
+        if (['denied', 'stale'].includes(mode)) {
             await expect(page.getByRole('region', { name: title })).toBeHidden();
             await expect(page.getByRole('button', { name: /View appointment · Fictional Advisor/ })).toHaveCount(0);
+            if (mode === 'stale') await expect(page.getByRole('alert'))
+                .toContainText('Appointments changed. Refresh the calendar before downloading.');
         } else {
             await expect(page.getByRole('region', { name: title })).toContainText(failed);
             await expect(page.getByRole('button', { name: /View appointment · Fictional Advisor/ })).toBeVisible();

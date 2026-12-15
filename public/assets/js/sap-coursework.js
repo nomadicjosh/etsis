@@ -82,6 +82,7 @@ window.createSapCoursework = function (ui) {
             const evidence = await call(body, 'coursework/', 'POST', { ...selectionValues(), student_id: student,
                 pursuit_id: controls.pursuit_id.value, term_id: controls.term_id.value, policy_id, policy_version: Number(version) });
             if (!body.isConnected || n !== revision || !enabled.checked) return;
+            if (!ui.verifyScope(body, evidence, student, controls, { policy_id, policy_version: Number(version) })) return;
             hash = evidence.source_hash;
             controls.evaluated_on.value = evidence.calculated_on;
             for (const key of ['attempted_milli', 'completed_milli', 'gpa_milli']) {

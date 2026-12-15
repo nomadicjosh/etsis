@@ -5,6 +5,24 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    "reference" => trans("Receiving decision reference"),
+    "find_decision" => trans("Find a saved receiving decision"),
+    "check_decision" => trans("Check saved receiving decision"),
+    "original" => trans("Original receiving decision"),
+    "original_help" => trans("This shows the original decision. Open the current evaluation to check later changes."),
+    "decision_type" => trans("Decision"),
+    "recorded" => trans("Recorded"),
+    "current" => trans("Open current evaluation"),
+    "not_found" => trans("The saved decision could not be verified. Check the reference or try again."),
+    "saving" => trans("Recording the receiving decision…"),
+    "uncertain" => trans("The result is uncertain. Check the saved decision or retry the original confirmation."),
+    "retry_confirm" => trans("Retry original confirmation"),
+    "changed" => trans("The original evidence changed. Revise the evaluation before confirming again."),
+
+    "read_failed" => trans("This transfer information could not be loaded. Retry the same request."),
+    "read_denied" => trans("This transfer is unavailable. Private details have been cleared."),
+    "retry_read" => trans("Retry transfer read"),
+    "loading" => trans("Loading transfer information…"),
     "student" => trans("Student"),
     "institutional_id" => trans("Institutional ID"),
     "gpa_treatment" => trans("Grade policy for GPA"),

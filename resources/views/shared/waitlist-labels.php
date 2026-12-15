@@ -16,6 +16,7 @@ return [
     ),
     'title' => trans('Your waitlist requests'),
     'options' => trans('Waitlist options'),
+    'plan_options' => trans('Waitlist options for {section}'),
     'explanation' => trans(
         'Places are ordered by accepted server decisions. Joining records interest without enrollment or charges. '
         . 'Registration requires your turn, an available seat and the normal eligibility-and-fee confirmation. '
@@ -80,6 +81,8 @@ return [
     'removed' => trans('Removed by registrar review'),
     'registered' => trans('Completed by registration'),
     'back' => trans('Back to registration'),
+    'back_schedule' => trans('Back to schedule review'),
+    'back_registration' => trans('Back to registration review'),
     'checking' => trans('Checking your waitlist request…'),
     'options_failed' => trans(
         'Waitlist options could not be read. Retry this same section; your credit draft is retained.'
@@ -91,7 +94,28 @@ return [
     'join' => trans('Join section waitlist'),
     'withdraw' => trans('Withdraw waitlist request'),
     'full' => trans('This section’s waitlist has reached its request limit. Refresh later or contact the registrar.'),
+    'history_capacity' => trans(
+        'This waitlist is closed to new requests. Existing requests keep their place. Contact the registrar for help.'
+    ),
     'available' => trans('A seat is available. Use the normal registration review to check eligibility and fees.'),
+    'section_inactive' => trans(
+        'This course or section is inactive. Existing waitlist requests can still be withdrawn.'
+    ),
+    'section_staff_only' => trans('This section requires staff assistance. Contact the registration office.'),
+    'section_window_closed' => trans(
+        'Self-service registration is closed for this term. Contact the registration office.'
+    ),
+    'section_unverified' => trans('Registration availability could not be verified. Refresh or contact the registrar.'),
+    'student_inactive' => trans('This student record is inactive. Existing waitlist requests can still be withdrawn.'),
+    'student_enrolled' => trans('An active enrollment already exists for this section.'),
+    'student_prior_enrollment' => trans('An earlier enrollment in this section requires registrar review.'),
+    'student_unverified' => trans(
+        'Student activity or enrollment could not be verified. Refresh or contact the registrar.'
+    ),
+    'seat_waiting' => trans('All seats are currently taken. Refresh to check whether a seat has opened.'),
+    'seat_earlier_priority' => trans(
+        'An earlier request has priority for registration. Refresh for your current place and available seats.'
+    ),
     'register' => trans('Review registration and fees'),
     'refresh_options' => trans('Refresh waitlist'),
     'review_join' => trans('Review waitlist request'),

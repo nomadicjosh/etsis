@@ -25,7 +25,7 @@ async function fixture(page) {
             if (state.readFailure) return route.fulfill({status:state.readFailure,json:{error:'Fictional private current-read detail'}});
             result = { person_id: person, student_id: state.mismatch ? id(99) : student, name: 'Fictional Student', institutional_id: 'F-1',
                 identity_version: 0, version: state.version, revision: 'a'.repeat(64), operation_id: id(10 + state.reads), today: '2026-08-10',
-                online_status: 'none_recorded', legacy_status: 'none_recorded', external: state.stack.at(-1) || null };
+                online_status: 'none_recorded', legacy_status: 'none_recorded', legacy_review_required: false, external: state.stack.at(-1) || null };
         } else if (path.includes('/received/receipts/')) {
             const reference = path.split('/').at(-2), accepted = state.accepted?.get(reference);
             if (!accepted) return route.fulfill({status:404,json:{}});
@@ -124,6 +124,8 @@ for (const failure of [409, 422, 403, 404]) test(`confirmation ${failure} remove
     if (failure < 409) {
         await expect(drawer(page)).not.toContainText('Fictional private evidence');
         await expect(drawer(page)).toContainText('no longer available');
+        await expect(drawer(page)).not.toContainText('Fictional Student');
+        await expect(drawer(page).locator('.record-task-navigation')).toHaveCount(0);
     } else {
         await expect(drawer(page)).toContainText('This review is no longer current');
         await expect(drawer(page).getByLabel('Reason for recording or correcting this receipt', { exact: true })).toHaveValue('Fictional verified request.');

@@ -62,7 +62,7 @@ test('private academic records recover a closed read and connect original-pursui
     const original = await copy(page, false, scope, true); expect(original.href).toContain(`assignment_ids[]=${scope}`);
     expect(original.href).toContain('layout_code=modern-a4');
     expect(original.text).toContain(s.ids.course_code); expect(await facts(page)).toEqual(before);
-    const base = `/sis/sections/${s.ids.section}/`, grades = await json(s.office, base + `students/${s.ids.student}/grade-choices/`, {}, staff);
+    const base = `/sis/sections/${s.ids.section}/`, grades = await json(s.office, base + `students/${s.ids.student}/grade-choices/`, { enrollment_id: s.registered.enrollment_id }, staff);
     const review = await json(s.office, base + 'final-grades/review/', { student_id: s.ids.student, enrollment_id: before.enrollment_id,
         grade_id: grades.items.find(item => item.code === 'P').id, version: 0, reason: 'Fictional private verified academic completion evidence.' }, staff);
     await json(s.office, base + 'final-grades/commit/', { student_id: s.ids.student, review_token: review.review_token }, staff);
@@ -80,8 +80,8 @@ test('private academic records recover a closed read and connect original-pursui
     await s.office.getByRole('button', { name: 'Print or download', exact: true }).click(); await expect.poll(() => choices).toBe(1);
     await s.office.keyboard.press('Escape'); await expect(s.office.locator('#record-drawer')).toBeHidden(); waiting.release();
     await s.office.waitForLoadState('networkidle'); await expect(s.office.locator('#drawer-body')).toBeEmpty();
-    const me = await json(page, '/portal/api/me/'); expect(me.transcript_requests).toEqual([]);
-    expect((await json(page, '/portal/api/service-fees/page/', {})).items).toEqual([]); expect(await facts(page)).toEqual(graded);
+    const me = await json(page, '/portal/api/transcript-context/'); expect(me.transcript_requests).toEqual([]);
+    expect((await json(page, '/portal/api/service-fees/page/', { purpose: 'transcript', person_id: me.person.id })).items).toEqual([]); expect(await facts(page)).toEqual(graded);
     expect((await page.request.get(`/portal/api/students/${'0'.repeat(25)}9/transcript/`)).status()).toBe(404);
     expect((await page.request.get(`/sis/students/${s.ids.student}/transcript/layouts/`, { headers: { 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); expect(s.errors).toEqual([]);
@@ -110,6 +110,6 @@ test('independent CEU copies preserve an explicit zero then reflect revocation w
     for (const accepted of [award, zero, revoked]) await json(s.office, base + 'confirm/', { command: accepted.command, review_token: accepted.review_token }, staff);
     expect(await facts(page)).toEqual(final); expect(final.financial_digest).toBe(s.registered.financial_digest); expect(final.credit_id).toBe(s.registered.credit_id);
     await open(page); await expect(modal(page)).toContainText('Not yet graded'); expect((await copy(page)).text).not.toMatch(/CEUs|confidential/);
-    expect((await json(page, '/portal/api/me/')).transcript_requests).toEqual([]); expect(await facts(page)).toEqual(final);
+    expect((await json(page, '/portal/api/transcript-context/')).transcript_requests).toEqual([]); expect(await facts(page)).toEqual(final);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0); expect(s.errors).toEqual([]);
 });

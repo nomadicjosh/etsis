@@ -25,10 +25,17 @@ final class StudentSpecializationTest extends TestCase
         $f->sis->clock->time = $f->sis->clock->time->modify('+2 minutes');
         $receipt = $f->service->commit($f->student, $f->assignment, $review['review_token']);
         self::assertSame(1, $receipt['last_version']);
+        $id = new EntityId($receipt['operation_id']);
+        $saved = $f->service->receipt($f->student, $f->assignment, $id);
+        self::assertSame('choices', $saved['kind']);
+        self::assertSame($review['after'], $saved['selection']);
+        self::assertArrayNotHasKey('actor_id', $saved);
+        self::assertArrayNotHasKey('reason', $saved);
         $choice = $f->choices[0];
         $f->choiceService()->save($f->sis->program, new EntityId($choice['id']), 1, 'ART', 'New current title', null, false);
         $f->policies()->saveProgram($f->sis->program, 1, 0, 0);
         $f->publish();
+        self::assertSame($saved, $f->service->receipt($f->student, $f->assignment, $id));
         $view = $f->service->view($f->student, $f->assignment);
         self::assertSame(2, $view['program']['specializations']['effective']['maximum']);
         self::assertSame('Fictional ART', $view['selection']['specializations'][0]['title']);

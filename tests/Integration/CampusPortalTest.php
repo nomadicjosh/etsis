@@ -37,6 +37,35 @@ final class CampusPortalTest extends TestCase
         self::assertCount(1, $c->service->news(false, new EntityId($news[23]['id'])));
     }
 
+    public function testCampusUpdatesAreSummariesAndOpeningOneRechecksCurrentPublicationAndOwner(): void
+    {
+        $campus = new CampusFixture();
+        $student = $campus->sis->student();
+        $body = str_repeat('Fictional notice. ', 20) . 'Only in the current detail.';
+        $id = $campus->content->save(null, 'news', 'owner-news', 'Campus update', $body, 'campus', null);
+        $campus->publish($id, true, 0);
+        $page = $campus->service->campusNews();
+        self::assertSame($student->personId->value, $page['person_id']);
+        self::assertSame(['id', 'code', 'title', 'excerpt'], array_keys($page['items'][0]));
+        self::assertStringNotContainsString('Only in the current detail.', json_encode($page));
+        $opened = $campus->service->campusArticle('owner-news', $student->personId);
+        self::assertSame($id->value, $opened['id']);
+        self::assertSame($body, $opened['content']);
+        self::assertArrayNotHasKey('content_html', $opened);
+        foreach (['campusNews', 'campusArticle'] as $method) {
+            try {
+                $campus->service->$method($method === 'campusNews' ? null : 'owner-news', EntityId::generate());
+                self::fail('A stale campus update reader switched owners.');
+            } catch (AccessDeniedException) {
+                self::assertSame($page, $campus->service->campusNews());
+            }
+        }
+        $campus->publish($id, false, 1);
+        self::assertSame([], $campus->service->campusNews()['items']);
+        $this->expectException(RecordNotFoundException::class);
+        $campus->service->campusArticle('owner-news', $student->personId);
+    }
+
     public function testPublicNewsRequiresExplicitAudienceAndPublicationAndEditsReturnToDraft(): void
     {
         $c = new CampusFixture();
@@ -104,20 +133,125 @@ final class CampusPortalTest extends TestCase
         $stored = $f->sql->one('sis_portal_contacts', ['person_id' => $student->personId->value]);
         self::assertStringNotContainsString('Fictional campus address', $stored['encrypted_contact']);
         $me = $c->service->me();
-        self::assertSame('Fictional campus address', $me['contact']['address']);
-        self::assertSame(1, $me['contact']['version']);
+        self::assertSame(['person', 'students', 'contact'], array_keys($me));
+        self::assertSame([['id' => $student->id->value]], $me['students']);
+        self::assertSame(['preferred_name' => 'Alex'], $me['contact']);
+        $profile = $c->service->profileContext($student->personId);
+        self::assertSame(['person', 'students', 'contact'], array_keys($profile));
+        self::assertSame($me['person'], $profile['person']);
+        self::assertSame('Fictional campus address', $profile['contact']['address']);
+        self::assertSame([['id' => $student->id->value]], $profile['students']);
+        try {
+            $c->service->profileContext(EntityId::generate());
+            self::fail('A stale profile could load another person’s contact details.');
+        } catch (AccessDeniedException) {
+            self::assertSame($profile, $c->service->profileContext());
+        }
+        self::assertSame(1, $profile['contact']['version']);
         self::assertArrayNotHasKey('password', $me['person']);
         try {
             $c->service->saveContact('Stale', '', '', 0);
             self::fail('Stale profile update was accepted.');
         } catch (ConcurrentModificationException) {
-            self::assertSame('Alex', $c->service->me()['contact']['preferred_name']);
+            self::assertSame('Alex', $c->service->profileContext()['contact']['preferred_name']);
         }
         $f->access->actor = $f->user();
         $f->student();
-        self::assertSame('', $c->service->me()['contact']['address']);
+        self::assertSame('', $c->service->profileContext()['contact']['address']);
         $this->expectException(AccessDeniedException::class);
         $c->service->transcript($student->id);
+    }
+
+    public function testCourseworkPagesRequireOwnershipAndActiveEnrollmentBoundaries(): void
+    {
+        require_once dirname(__DIR__) . '/Support/StudentRegistrationJourneySetup.php';
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $student = $f->student();
+        $other = $f->student($f->user());
+        $foreign = $f->service->register($other->id, $f->section(20, 0)->id, true)->id;
+        $first = Tests\Support\StudentRegistrationJourneySetup::pagedRegistrations(
+            $f,
+            $student->id,
+            $f->section(20, 0)->id,
+            active: true,
+        );
+        $owner = $student->personId;
+        $latest = $c->service->gradeContext($owner)['students'][0];
+        self::assertCount(100, $latest['enrollments']);
+        self::assertSame($latest['enrollments'], $c->service->courseworkChoices($owner, $student->id)['enrollments']);
+        $after = new EntityId($latest['next_after']);
+        self::assertSame($latest['enrollments'][99]['id'], $after->value);
+        $older = $c->service->courseworkChoices($owner, $student->id, $after);
+        self::assertSame([$first->value], array_column($older['enrollments'], 'id'));
+        self::assertNull($older['next_after']);
+        foreach ([[$owner, $other->id], [$other->personId, $student->id]] as [$person, $id]) {
+            try {
+                $c->service->courseworkChoices($person, $id);
+                self::fail('Coursework choices were available outside the signed-in student.');
+            } catch (AccessDeniedException) {
+                self::assertSame($older, $c->service->courseworkChoices($owner, $student->id, $after));
+            }
+        }
+        $f->sql->update('sis_enrollments', ['status' => 'W'], ['id' => $after->value]);
+        foreach ([$after, $foreign] as $invalid) {
+            try {
+                $c->service->courseworkChoices($owner, $student->id, $invalid);
+                self::fail('An unrelated or withdrawn enrollment was accepted as a boundary.');
+            } catch (ConcurrentModificationException) {
+                self::assertNull($c->service->courseworkChoices($owner, $student->id)['next_after']);
+            }
+        }
+    }
+
+    public function testRegisteredPagesAndExactLinksRemainBoundToTheStudentAndOwner(): void
+    {
+        require_once dirname(__DIR__) . '/Support/StudentRegistrationJourneySetup.php';
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $student = $f->student();
+        $other = $f->student($f->user());
+        $foreign = $f->service->register($other->id, $f->section(20, 0)->id, true)->id;
+        $first = Tests\Support\StudentRegistrationJourneySetup::pagedRegistrations(
+            $f,
+            $student->id,
+            $f->section(20, 0)->id,
+        );
+        $owner = $student->personId;
+        $before = $f->sql->rows('sis_history_events');
+        $latest = $c->service->registrationContext($owner)['students'][0];
+        self::assertCount(100, $latest['enrollments']);
+        self::assertSame($latest['enrollments'][99]['id'], $latest['next_after']);
+        $after = new EntityId($latest['next_after']);
+        $older = $c->service->registeredSections($owner, $student->id, $after);
+        self::assertSame($after->value, $older['after']);
+        self::assertNull($older['next_after']);
+        self::assertSame([$first->value], array_column($older['enrollments'], 'id'));
+        $selected = $c->service->registeredSections($owner, enrollment: $first);
+        self::assertSame($older['enrollments'], $selected['enrollments']);
+        self::assertSame($student->id->value, $selected['student_id']);
+        self::assertArrayNotHasKey('title', $selected['enrollments'][0]);
+        foreach ([$foreign, EntityId::generate()] as $unknown) {
+            $miss = $c->service->registeredSections($owner, enrollment: $unknown);
+            self::assertSame([], $miss['enrollments']);
+            self::assertNull($miss['student_id']);
+            try {
+                $c->service->registeredSections($owner, $student->id, $unknown);
+                self::fail('An unrelated boundary returned registration records.');
+            } catch (ConcurrentModificationException) {
+                self::assertSame($before, $f->sql->rows('sis_history_events'));
+            }
+        }
+        foreach ([[$owner, $other->id], [$other->personId, $student->id]] as [$person, $id]) {
+            try {
+                $c->service->registeredSections($person, $id);
+                self::fail('A staff permission bypassed ownership of a registration page.');
+            } catch (AccessDeniedException) {
+                self::assertSame($before, $f->sql->rows('sis_history_events'));
+            }
+        }
+        $this->expectException(InvalidArgumentException::class);
+        $c->service->registeredSections($owner, after: $after, enrollment: $first);
     }
 
     public function testPortalNeverUsesStaffOverridesToRegisterOrReadOtherStudents(): void
@@ -136,6 +270,7 @@ final class CampusPortalTest extends TestCase
             }
         }
         $own = $f->admissions->student(new EntityId($c->service->me()['students'][0]['id']));
+        self::assertSame(['students' => [['id' => $own->id->value]]], $c->service->studentLinks());
         $f->access->staff = false;
         $review = $c->service->reviewRegistration($own->id, $section->id);
         $c->service->register(
@@ -146,9 +281,44 @@ final class CampusPortalTest extends TestCase
             $review["review_token"],
         );
         self::assertCount(1, $c->service->transcript($own->id));
-        self::assertCount(1, $c->service->me()['students'][0]['enrollments']);
+        self::assertCount(1, $c->service->registrationContext()['students'][0]['enrollments']);
+        $registration = $c->service->registrationContext($own->personId);
+        self::assertSame(['person', 'students'], array_keys($registration));
+        self::assertSame(['id' => $own->personId->value], $registration['person']);
+        self::assertSame([$own->id->value], array_column($registration['students'], 'id'));
+        self::assertSame(
+            ['id', 'primary_program_id', 'enrollments', 'next_after'],
+            array_keys($registration['students'][0])
+        );
+        $attempt = $registration['students'][0]['enrollments'][0];
+        self::assertSame($section->id->value, $attempt['section_id']);
+        self::assertArrayNotHasKey('credits_milli', $attempt);
+        try {
+            $c->service->registrationContext($student->personId);
+            self::fail('A changed owner could read the earlier registration workspace.');
+        } catch (AccessDeniedException) {
+            self::assertSame($registration, $c->service->registrationContext());
+        }
+        $context = $c->service->gradeContext($own->personId);
+        self::assertSame(['person_id', 'students', 'restrictions'], array_keys($context));
+        self::assertSame([$own->id->value], array_column($context['students'], 'id'));
+        self::assertSame(
+            ['id', 'primary_program_id', 'entry_term_id', 'active', 'enrollments', 'next_after'],
+            array_keys($context['students'][0]),
+        );
+        $choices = $context['students'][0]['enrollments'];
+        self::assertCount(1, $choices);
+        self::assertSame(['id', 'section_id', 'status', 'section_code', 'course_code'], array_keys($choices[0]));
+        self::assertSame($section->id->value, $choices[0]['section_id']);
+        try {
+            $c->service->gradeContext($student->personId);
+            self::fail('Grades were refreshed for a different owner.');
+        } catch (AccessDeniedException) {
+            self::assertSame($context, $c->service->gradeContext());
+        }
         $c->service->drop($own->id, $section->id);
-        self::assertSame([], $c->service->me()['students'][0]['enrollments']);
+        self::assertSame([], $c->service->registrationContext()['students'][0]['enrollments']);
+        self::assertSame([], $c->service->gradeContext()['students'][0]['enrollments']);
         self::assertSame([], $f->sql->rows('sis_academic_credits'));
     }
 
@@ -162,7 +332,7 @@ final class CampusPortalTest extends TestCase
         $grade = new GradeDefinition(EntityId::generate(), 'A', 4000, true, true);
         $f->legacyGrade($grade);
         $c->gradebook->finalGrade($student->id, $section->id, $grade->id, 0);
-        $account = new AccountId($c->service->me()['accounts'][0]['id']);
+        $account = new AccountId($c->service->accountOverview()['accounts'][0]['id']);
         $f->access->staff = false;
         self::assertSame('A', $c->service->transcript($student->id)[0]['grade_code']);
         self::assertSame(3000, $c->service->transcript($student->id)[0]['completed_milli']);
@@ -187,7 +357,7 @@ final class CampusPortalTest extends TestCase
         self::assertCount(1, $f->sql->rows('sis_transcript_requests'));
         self::assertStringNotContainsString('records@example.invalid', $f->sql->one('sis_transcript_requests', ['id' => $id->value])['encrypted_recipient']);
         self::assertSame('records@example.invalid', $c->service->transcriptRequest($id)['recipient']);
-        self::assertArrayNotHasKey('encrypted_recipient', $c->service->me()['transcript_requests'][0]);
+        self::assertArrayNotHasKey('encrypted_recipient', $c->service->transcriptContext()['transcript_requests'][0]);
         $f->access->actor = $f->user();
         try {
             $c->service->transcriptRequest($id);
@@ -208,6 +378,35 @@ final class CampusPortalTest extends TestCase
         $f->access->actor = $owner;
         $f->access->grants = [];
         self::assertSame('pending', $c->service->transcriptRequest($id)['status']);
+    }
+
+    public function testOriginalAccountCannotSeeOrCancelARequestWhenStudentOwnershipNoLongerMatches(): void
+    {
+        $c = new CampusFixture();
+        $f = $c->sis;
+        $student = $f->student();
+        $owner = $f->access->actor;
+        $id = EntityId::generate();
+        $c->service->requestTranscript($id, $student->id, 'pickup', '');
+        $f->access->actor = $f->user();
+        $other = $f->student();
+        $f->access->actor = $owner;
+        $f->access->staff = false;
+        $f->sql->update('sis_transcript_requests', ['student_id' => $other->id->value], ['id' => $id->value]);
+        self::assertSame([], $c->service->transcriptContext()['transcript_requests']);
+        self::assertNull($c->service->transcriptReceipt($id, $student->id, 'pickup', ''));
+        $actions = [
+            fn () => $c->service->transcriptRequest($id),
+            fn () => $c->service->transitionTranscript($id, 'cancelled', 0),
+        ];
+        foreach ($actions as $action) {
+            try {
+                $action();
+                self::fail('The former student context was accepted.');
+            } catch (AccessDeniedException) {
+                self::assertSame('pending', $f->sql->one('sis_transcript_requests', ['id' => $id->value])['status']);
+            }
+        }
     }
 
     public function testOnlyTheOwnerCanCancelAPendingTranscriptRequest(): void

@@ -9,13 +9,15 @@ window.createStandingProposals = function (ui) {
     const card = (...children) => node('section', { class: 'record-section bg-white border rounded p-3 mb-3' }, ...children);
     const scopeName = scope => scope ? `${t(scope.kind)}${scope.title ? ` · ${scope.code} · ${scope.title}` : ''}` : t('scope_unknown');
 
-    function summary(data, historical = false) {
+    function summary(data, historical = false, period = null) {
         return card(node('h3', { class: 'h6' }, t(historical ? 'history' : 'calculated')),
             fact(t('applied_scope'), scopeName(data.scope)),
             fact(t('gpa_basis'), t(data.assessment?.basis || 'cumulative')),
             data.assessment?.term_code ? fact(t('choose_term'), data.assessment.term_code) : null,
             fact(t('gpa'), number(data.gpa_milli)), fact(t('credits'), number(data.gpa_credits_milli)),
             fact(t('as_of'), data.as_of), fact(t('current_version'), data.policy_version),
+            period ? fact(t('effective_from'), period.starts_on) : null,
+            period?.starts_on < data.as_of ? node('p', { class: 'alert alert-info' }, t('earlier_effective_date')) : null,
             data.load ? loadSummary(data.load) : null,
             historical ? null : node('p', { class: 'form-text mb-0' }, t('proposal_help')));
     }

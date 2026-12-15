@@ -27,10 +27,26 @@ window.createAttendanceBudgets = function (ui) {
             ...(n.coa_reference ? [text(`${L.coa_reference}: ${n.coa_reference}`),
                 text(`${L.assistance_reference}: ${n.assistance_reference}`)] : []), text(L.need_help));
     }
-    async function call(body, path = '', method = 'GET', data) {
-        try { return await request(base + path, method, data); }
-        catch (error) {
-            if ([401, 403, 404].includes(error.status) && body.isConnected) body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'status' }, L.denied));
+    const sameAccount = (r, scope) => /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(scope?.student_id)
+        && r?.account_id === scope.account_id && r.student_id === scope.student_id
+        && r.term_id === scope.term_id && r.currency === scope.currency;
+    function matches(d, scope, preset = !scope) {
+        if (d?.kind !== (preset ? 'preset' : 'student')) return false;
+        if (!scope) return true;
+        return d.currency === scope.currency && d.term?.id === scope.term_id
+            && (preset || (d.account_id === scope.account_id && d.student_id === scope.student_id));
+    }
+    async function call(body, path = '', method = 'GET', data, verify = () => true) {
+        try {
+            const result = await request(base + path, method, data);
+            if (!verify(result)) throw Object.assign(new Error(L.denied), { status: 403 });
+            return result;
+        } catch (error) {
+            if ([401, 403, 404].includes(error.status) && ui.active(body)) {
+                body.removeAttribute('data-private-confirmation-pending');
+                ui.invalidate(body);
+                body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'status' }, L.denied));
+            }
             throw error;
         }
     }
@@ -125,7 +141,7 @@ window.createAttendanceBudgets = function (ui) {
         if (id(account) && scope?.id === account && id(scope.term_id) && /^[A-Z]{3}$/.test(scope.currency)) readList();
         else view(body).deny(false);
     }
-    async function list(account = null, back = () => {}, after = null, choose = false, old = null) {
+    async function list(account = null, back = () => {}, after = null, choose = false, old = null, scope = null) {
         if (!ui.staff) return ownerList(account, back);
         const body = ui.open(account && !choose ? L.title : L.presets);
         body.append(button(choose ? (old ? L.back_budget : L.back_budgets) : account ? L.back_account : L.back_workspace, back, 'arrow-left'), text(L.help));
@@ -133,35 +149,81 @@ window.createAttendanceBudgets = function (ui) {
         if (account) qs.set('account_id', account);
         if (after) qs.set('after', after);
         if (choose) qs.set('choices', '1');
-        const r = await call(body, `?${qs}`);
-        if (!body.isConnected) return;
-        const again = () => list(account, back, after, choose, old);
+        const r = await call(body, `?${qs}`, 'GET', undefined, result =>
+            (!account || (account === scope?.account_id && sameAccount(result, scope)))
+            && Array.isArray(result?.items) && result.items.every(item => matches(item.definition, scope, choose || !account)));
+        if (!ui.active(body)) return;
+        if (scope) ui.setStudentPrivacy(body, scope.student_id);
+        const again = () => list(account, back, after, choose, old, scope);
         if (ui.staff && !choose) {
             if (!account && allowed('sis:aid:costs:manage')) body.append(button(L.create, () => edit(null, null, null, again), 'plus-circle'));
-            if (account && allowed('sis:aid:costs:assign')) body.append(button(L.assign, () => list(account, again, null, true), 'calculator'));
+            if (account && allowed('sis:aid:costs:assign')) body.append(button(L.assign, () => list(account, again, null, true, null, scope), 'calculator'));
         }
         if (!r.items.length) body.append(text(L.empty));
         for (const item of r.items) {
             const d = ui.staff ? item.definition : item.current;
-            body.append(details(d), choose ? button(L.choose, () => edit(account, item, old, back), 'check2-circle') :
-                button(L.view, () => show(item.id, again), 'eye'));
+            body.append(details(d), choose ? button(L.choose, () => edit(account, item, old, back, false, scope), 'check2-circle') :
+                button(L.view, () => show(item.id, again, scope), 'eye'));
         }
-        if (r.next_after) body.append(button(L.next, () => list(account, back, r.next_after, choose, old), 'chevron-right'));
+        if (r.next_after) body.append(button(L.next, () => list(account, back, r.next_after, choose, old, scope), 'chevron-right'));
     }
-    async function show(id, back) {
+    function readBudgetRecord(body, id, scope, receipt = null, operation = null) {
+        return call(body, `${encodeURIComponent(id)}/`, 'GET', undefined, result =>
+            result?.id === id && matches(result.definition, scope) && Array.isArray(result.history)
+            && result.history.every(row => matches(row.definition, scope))
+            && (!receipt || result.history.some(row => row.version === receipt.version
+                && row.event_id === receipt.event_id && row.operation_id === operation)));
+    }
+    function receiptFinder(body, budget, scope) {
+        const output = node('div');
+        const finder = window.privateReceiptFinder({
+            node, task, body, labels: L,
+            read: async operation => {
+                const account = scope?.account_id ?? null;
+                const result = await call(body, budget.id + '/receipt/', 'POST',
+                    { account_id: account, operation_id: operation }, response => {
+                        const saved = response?.receipt;
+                        return saved === null || (saved?.id === budget.id && saved.account_id === account
+                            && saved.operation_id === operation && Number.isSafeInteger(saved.version)
+                            && saved.version > 0 && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(saved.event_id));
+                    });
+                const saved = result.receipt;
+                const item = saved && budget.history.find(row => row.version === saved.version
+                    && row.operation_id === operation && row.event_id === saved.event_id);
+                if (!item) throw new Error(L.receipt_missing);
+                return item;
+            },
+            show: item => {
+                const result = card(L.receipt_title, text(L.receipt_history), node('code', {}, item.operation_id),
+                    text(item.recorded_at), details(item.definition), text(item.reason),
+                    ...(item.definition.adjustment_reference ? [text(item.definition.adjustment_reference)] : []));
+                result.tabIndex = -1;
+                output.replaceChildren(result);
+                result.focus();
+            },
+        });
+        finder.addEventListener('input', () => output.replaceChildren());
+        finder.addEventListener('submit', () => output.replaceChildren(), true);
+        finder.addEventListener('toggle', () => { if (!finder.open) output.replaceChildren(); });
+        finder.append(output);
+        body.append(finder);
+    }
+    async function show(id, back, scope = null, observed = null) {
         const body = ui.open(L.title); body.append(button(L.back_budgets, back, 'arrow-left'), text(L.help));
-        const r = await call(body, `${encodeURIComponent(id)}/`);
-        if (!body.isConnected) return;
-        const d = ui.staff ? r.definition : r.current, again = () => show(id, back);
+        const r = observed ?? await readBudgetRecord(body, id, scope);
+        if (!ui.active(body)) return;
+        if (scope) ui.setStudentPrivacy(body, scope.student_id);
+        const d = r.definition, again = () => show(id, back, scope);
         body.append(details(d));
         if (d.active && r.need_source_current === false) body.append(node('p', { class: 'alert alert-warning', role: 'status' }, L.need_changed));
         if (r.need_restricted) body.append(text(L.need_restricted));
         if (ui.staff) {
+            if (allowed(scope ? 'sis:aid:costs:assign' : 'sis:aid:costs:manage')) receiptFinder(body, r, scope);
             if (d.kind === 'preset' && allowed('sis:aid:costs:manage')) body.append(button(L.edit, () => edit(null, r, null, again), 'pencil-square'));
             if (d.kind === 'student' && allowed('sis:aid:costs:assign')) {
                 body.append(node('div', { class: 'd-flex flex-wrap gap-2 mb-3' },
-                    ...(!r.need_restricted ? [button(L.adjust, () => list(d.account_id, again, null, true, r), 'pencil-square')] : [])));
-                if (d.active && !r.need_restricted) body.append(button(L.withdraw, () => edit(d.account_id, null, r, again, true), 'x-circle'));
+                    ...(!r.need_restricted ? [button(L.adjust, () => list(d.account_id, again, null, true, r, scope), 'pencil-square')] : [])));
+                if (d.active && !r.need_restricted) body.append(button(L.withdraw, () => edit(d.account_id, null, r, again, true, scope), 'x-circle'));
             }
             if (d.preset) body.append(card(L.source, text(`${d.preset.definition.name} · ${d.preset.version}`)),
                 ...(d.adjustment_reference ? [text(d.adjustment_reference)] : []));
@@ -179,7 +241,7 @@ window.createAttendanceBudgets = function (ui) {
             class: 'form-control', required, ...(type === 'textarea' ? { rows: 3, maxLength: 1000 } : { type, maxLength: 120 }), value });
         form.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, label), input)); return input;
     }
-    function needEditor(form, body, account, year, saved, costFields) {
+    function needEditor(form, body, account, year, saved, costFields, scope) {
         const generation = { pursuits: 0, isir: 0 };
         const id = `attendance-${++serial}`, enabled = node('input', { id, type: 'checkbox', class: 'form-check-input', checked: !!saved?.need_review });
         form.append(node('div', { class: 'form-check mb-3' }, enabled, node('label', { for: id, class: 'form-check-label' }, L.need_enable)));
@@ -200,8 +262,9 @@ window.createAttendanceBudgets = function (ui) {
         const loadNote = node('p', { class: 'small text-body-secondary', role: 'status' }); section.append(loadNote);
         async function load(kind, after = null) {
             const at = ++generation[kind];
-            const r = await call(body, `need-sources/?${new URLSearchParams({ account_id: account, year: String(year), kind, ...(after ? { after } : {}) })}`);
-            if (!body.isConnected || !enabled.checked || at !== generation[kind]) return;
+            const r = await call(body, `need-sources/?${new URLSearchParams({ account_id: account, year: String(year), kind, ...(after ? { after } : {}) })}`,
+                'GET', undefined, result => sameAccount(result, scope));
+            if (!ui.active(body) || !enabled.checked || at !== generation[kind]) return;
             const c = kind === 'pursuits' ? pursuit : source;
             for (const item of r.items) {
                 const option = [...c.options].find(o => o.value === item.id) || node('option', { value: item.id });
@@ -246,9 +309,10 @@ window.createAttendanceBudgets = function (ui) {
                     return { label: r.label.value, minor }; }) };
         };
     }
-    async function edit(account, preset, old, back, withdraw = false) {
+    async function edit(account, preset, old, back, withdraw = false, scope = null) {
         const body = ui.open(withdraw ? L.withdraw : account ? L.adjust : L.create);
         body.append(button(account ? (old ? L.back_budget : L.back_budgets) : preset ? L.back_budget : L.back_standard, back, 'arrow-left'), text(L.help), text(account ? L.student_help : L.scope_help));
+        if (scope) ui.setStudentPrivacy(body, scope.student_id);
         const d = preset?.definition, saved = old?.definition;
         const form = node('form', { class: 'card card-body bg-white border mb-3', autocomplete: 'off' });
         let name, year, currency, term;
@@ -263,11 +327,11 @@ window.createAttendanceBudgets = function (ui) {
                 form.append(node('div', { class: 'mb-3' }, node('label', { for: id, class: 'form-label' }, L.term), term));
                 async function more(after = null) {
                     const r = await call(body, `terms/${after ? `?after=${encodeURIComponent(after)}` : ''}`);
-                    if (!body.isConnected) return;
+                    if (!ui.active(body)) return;
                     for (const t of r.items) term.append(node('option', { value: t.id }, t.code));
                     if (r.next_after) { const next = button(L.next, async () => { await more(r.next_after); next.remove(); }); form.append(next); }
                 }
-                await more(); if (!body.isConnected) return;
+                await more(); if (!ui.active(body)) return;
             }
         } else {
             body.append(details(withdraw ? saved : d));
@@ -285,7 +349,7 @@ window.createAttendanceBudgets = function (ui) {
         let reference = null;
         if (account && !withdraw) { reference = field(form, L.reference, saved?.adjustment_reference || '', 'text', false); reference.maxLength = 100; form.append(text(L.reference_help)); }
         const needValues = account && !withdraw && currency.value === 'USD' && allowed('sis:isir:read') ?
-            needEditor(form, body, account, d.year, saved, fields) : () => ({});
+            needEditor(form, body, account, d.year, saved, fields, scope) : () => ({});
         let active = null;
         if (!account) {
             const id = `attendance-${++serial}`;
@@ -296,13 +360,22 @@ window.createAttendanceBudgets = function (ui) {
         const reason = field(form, L.reason, '', 'textarea'); form.append(text(L.no_tax));
         const preview = node('div', { 'aria-live': 'polite' }), submit = node('button', { type: 'submit', class: 'btn btn-primary' }, L.review);
         form.append(submit); body.append(form, preview);
-        let generation = 0, proof = null;
-        const invalidate = () => { ++generation; proof = null; preview.replaceChildren(); };
+        const recovery = window.createPrivateDecisionControls({
+            node, task, root: body, status: node('p'), deniedMessage: L.denied,
+            onDenied: () => { body.removeAttribute('data-private-confirmation-pending'); ui.invalidate(body); },
+        });
+        recovery.protect(undefined, { navigation: true });
+        let generation = 0, reviewing = false;
+        const invalidate = () => { if (!recovery.pending) { ++generation; preview.replaceChildren(); } };
+        const revise = [...body.querySelectorAll('button')].filter(control => !form.contains(control));
         form.addEventListener('input', invalidate); form.addEventListener('change', invalidate);
         for (const input of Object.values(fields)) input.addEventListener('input', () => input.setCustomValidity(''));
         form.addEventListener('submit', event => {
-            event.preventDefault(); if (!form.reportValidity()) return;
+            event.preventDefault();
+            if (reviewing || recovery.pending || !ui.active(body) || !form.reportValidity()) return;
             task(async () => {
+                if (reviewing || recovery.pending || !ui.active(body)) return;
+                invalidate();
                 const at = generation, f = factor(currency.value), digits = Math.log10(f), costs = [];
                 for (const key of keys) {
                     const v = fields[key].value.trim(), match = /^(\d+)(?:\.(\d+))?$/.exec(v);
@@ -315,15 +388,55 @@ window.createAttendanceBudgets = function (ui) {
                 if (account) Object.assign(input, { preset_id: withdraw ? saved.preset.id : preset.id,
                     adjustment_reference: withdraw ? saved.adjustment_reference : reference.value.trim() || null });
                 else Object.assign(input, { name: name.value, year: Number(year.value), currency: currency.value, term_id: term.value });
-                const r = await call(body, 'review/', 'POST', input);
-                if (!body.isConnected || generation !== at) return;
-                proof = { ...input, id: r.proposal.id, operation_id: r.operation_id, review_token: r.review_token };
-                const confirm = button(L.confirm, async () => {
-                    if (!proof) return;
-                    try { const result = await call(body, 'confirm/', 'POST', proof); invalidate(); if (body.isConnected) await show(result.id, back); }
-                    catch (error) { invalidate(); throw error; }
-                }, 'check2-circle');
-                preview.replaceChildren(details(r.proposal.definition), text(r.proposal.reason), confirm); confirm.focus();
+                let r;
+                reviewing = true;
+                try {
+                    r = await call(body, 'review/', 'POST', input, result =>
+                        matches(result?.proposal?.definition, scope) && (!input.id || result.proposal.id === input.id)
+                        && result.proposal.version === input.version && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(result.operation_id)
+                        && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(result.proposal.id) && !!result.review_token);
+                } finally { reviewing = false; }
+                if (!ui.active(body) || generation !== at) return;
+                const proof = { ...input, id: r.proposal.id, operation_id: r.operation_id, review_token: r.review_token };
+                let receipt = null, locked = null;
+                preview.replaceChildren(details(r.proposal.definition), text(r.proposal.reason),
+                    text(L.receipt_reference), node('code', { class: 'text-break' }, r.operation_id), text(L.receipt_help));
+                const confirm = recovery.mount(preview, {
+                    label: L.confirm, revise,
+                    beforeConfirm: () => ui.active(body) && generation === at && !reviewing,
+                    readRecovery: () => receipt ? { label: L.reload_budget, message: L.recorded } : null,
+                    commit: async () => {
+                        body.setAttribute('data-private-confirmation-pending', '');
+                        locked ??= [...form.elements].map(field => [field, field.disabled]);
+                        for (const [field] of locked) field.disabled = true;
+                        try {
+                            if (!receipt) {
+                                const accepted = await request(base + 'confirm/', 'POST', proof);
+                                if (accepted?.id !== proof.id || accepted.version !== proof.version + 1
+                                    || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(accepted.event_id)) {
+                                    throw Object.assign(new Error(L.denied), { status: 403 });
+                                }
+                                receipt = accepted;
+                            }
+                            if (!ui.active(body)) return;
+                            return await readBudgetRecord(body, proof.id, scope, receipt, proof.operation_id);
+                        } catch (error) {
+                            if (receipt && ![401, 403, 404].includes(error.status)) error.status = 503;
+                            if ([400, 409, 410, 422].includes(error.status)) {
+                                body.removeAttribute('data-private-confirmation-pending');
+                                for (const [field, disabled] of locked) field.disabled = disabled;
+                                preview.replaceChildren(node('p', { role: 'alert' }, recovery.labels.review_changed));
+                                submit.focus();
+                            }
+                            throw error;
+                        }
+                    },
+                    saved: current => {
+                        body.removeAttribute('data-private-confirmation-pending');
+                        if (ui.active(body)) return show(proof.id, back, scope, current);
+                    },
+                });
+                confirm.focus();
             }, submit);
         });
     }

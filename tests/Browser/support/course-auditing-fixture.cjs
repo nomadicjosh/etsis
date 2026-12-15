@@ -31,7 +31,7 @@ async function fixture(page, options = {}) {
             state.change(data.allowed ? { fee_minor: data.fee_minor, self_service: data.self_service } : null);
             result = current();
             if (state.lost) { state.lost = false; return route.abort('failed'); }
-        } else if (path === '/portal/api/me/') result = { person: student, students: [student],
+        } else if (['/portal/api/me/', '/portal/api/registration-context/'].includes(path)) result = { person: student, students: [student],
             applications: [], accounts: [], news: [], restrictions: [], transcript_requests: [] };
         else if (path.endsWith('/degree-programs/')) result = { items: [{ id: id(11), program_code: 'SCI',
             program_title: 'Fictional science', term_code: '26/FA', status: 'active' }], next_after: null };

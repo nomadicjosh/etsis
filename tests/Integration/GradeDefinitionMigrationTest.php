@@ -141,6 +141,8 @@ final class GradeDefinitionMigrationTest extends TestCase
         self::assertSame(5000, $f->gradingScales()->resolve()["maximum_milli"]);
         self::assertSame($first["receipt"], $f->gradingScales()->commit(null, $first["token"]));
         self::assertSame($second["receipt"], $f->gradingScales()->commit(null, $second["token"]));
+        self::assertSame(1, $f->gradingScales()->receipt(null, $first['id'])['version']);
+        self::assertSame(2, $f->gradingScales()->receipt(null, $second['id'])['version']);
         $old = $f->gradingScales()->publication(null, $first["id"]);
         self::assertSame(4000, $old["grades"][0]["points_milli"]);
         self::assertSame(PublishedGradeId::forVersion($first["id"], "A+")->value, $old["grades"][0]["id"]);

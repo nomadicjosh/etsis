@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Tests\Integration;
 
+use DateTimeImmutable;
 use Domain\AcademicRecord\Service\AcademicUpdatesService;
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Gradebook\Assignment;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\ValueObject\EntityId;
@@ -111,8 +113,13 @@ final class AcademicUpdatesTest extends TestCase
         self::assertSame([], $f->sql->rows("sis_academic_updates"));
         $record = $updates->ownerRecord(new EntityId($row["credit_id"]));
         self::assertSame("B", $record["grade"]);
+        self::assertIsBool($record['term_label_retained']);
+        self::assertSame($detail['term_label_retained'], $record['term_label_retained']);
         self::assertSame(
-            ["credit_id", "course_code", "course_title", "grade", "status", "term_code", "completed_milli"],
+            [
+                "credit_id", "course_code", "course_title", "grade", "status", "term_code",
+                "term_label_retained", "completed_milli",
+            ],
             array_keys($record),
         );
         $f->access->actor = $staff;
@@ -123,6 +130,66 @@ final class AcademicUpdatesTest extends TestCase
             $f->academicCredits()->commit($student->id, $section->id, $review["review_token"]),
         );
         self::assertSame([], $f->sql->rows("sis_academic_updates"));
+    }
+
+    public function testOwnerCalculationFollowsTheAcceptedGradeThroughIndependentCorrection(): void
+    {
+        $fixture = [$f, $student, $section, , $grades] = $this->fixture();
+        $book = $f->gradebook();
+        $assignment = new Assignment(
+            EntityId::generate(),
+            $section->id,
+            'Fictional exam',
+            10000,
+            new DateTimeImmutable('2026-09-01'),
+        );
+        $book->addAssignment($assignment);
+        $book->score($assignment->id, $student->id, 8500, 0);
+        $choices = $book->gradeChoices($student->id, $section->id);
+        $review = $book->reviewFinalGrade(
+            $student->id,
+            $section->id,
+            new EntityId($grades['B']),
+            0,
+            courseworkRevision: $choices['coursework']['revision'],
+        );
+        $book->commitFinalGrade($student->id, $section->id, $review['review_token']);
+        $book->score($assignment->id, $student->id, 9700, 1);
+        $row = $f->sql->rows('sis_academic_updates')[0];
+        $credit = new EntityId($row['credit_id']);
+        $ledger = $f->academicCredits();
+        $ledger->saveGradeChangePolicy('approval', 0);
+        [, $receipt] = $this->post($fixture, 'A', 1);
+        $requester = $f->access->actor;
+        $owner = $f->admissions->person($student->personId)->ownerUserId;
+        $f->access->actor = $owner;
+        $f->access->staff = false;
+        $updates = $this->updates($f);
+        $summary = [
+            'rounding' => 'none',
+            'decimal_places' => null,
+            'cap_at_hundred' => false,
+            'mode' => 'points',
+            'assignment_count' => 1,
+            'score_display' => '85%',
+            'grading_display' => '85%',
+        ];
+        self::assertSame($summary, $updates->ownerRecord($credit)['coursework_summary']);
+        self::assertSame($summary, $updates->detail(new EntityId($row['id']))['coursework_summary']);
+        $f->access->actor = $f->user();
+        $f->access->staff = true;
+        $id = new EntityId($receipt['operation_id']);
+        $review = $ledger->reviewGradeChange($id, 'approved', 'Fictional independent approval');
+        $ledger->resolveGradeChange($id, $review['review_token']);
+        $f->access->actor = $requester;
+        $saved = $ledger->finalGradeReceipt($student->id, $section->id, $fixture[3]->id, $id);
+        self::assertSame('requested', $saved['action']);
+        self::assertSame('A', $saved['grade_code']);
+        $f->access->actor = $owner;
+        $f->access->staff = false;
+        $corrected = $updates->ownerRecord($credit);
+        self::assertSame('A', $corrected['grade']);
+        self::assertArrayNotHasKey('coursework_summary', $corrected);
     }
 
     public function testPendingChangesDoNotNotifyButApprovalReplacesTheNotice(): void

@@ -39,9 +39,11 @@ for (const channel of ['owner', 'office', 'advisor']) {
         await expect(page.getByLabel('Show cancelled appointments', { exact: true })).toBeChecked(); expect(f.errors).toEqual([]);
     });
 }
-for (const damage of ['period', 'bounds', 'navigation', 'view', 'filter', 'timezone', 'cancelled', 'reference', 'identity', 'duplicate', 'overflow']) {
+for (const damage of ['period', 'bounds', 'navigation', 'view', 'filter', 'timezone', 'cancelled', 'reference', 'wrong_day', 'missing_day', 'missing_continuation', 'continuation_flag', 'identity', 'duplicate', 'overflow']) {
     test(`${damage}: malformed or mismatched calendar context clears summaries and export eligibility`, async ({ page }) => {
-        const f = await fixture(page, damage === 'identity' ? 'office' : 'owner');
+        const overnight = ['missing_continuation', 'continuation_flag'].includes(damage);
+        const f = await fixture(page, damage === 'identity' ? 'office' : 'owner', { overnight });
+        if (overnight) await expect(open(page)).toHaveCount(2);
         await page.evaluate(value => { calendarState.damage = value; }, damage); await refresh(page).click();
         await expect(root(page)).toContainText('Appointment access is unavailable'); await expect(open(page)).toHaveCount(0);
         await expect(download(page)).toBeHidden(); expect(await page.evaluate(() => calendarState.denied)).toBe(1); expect(f.errors).toEqual([]);
@@ -67,7 +69,9 @@ test('failed reads never leave the old period exportable and changing fields dis
     await date(page).fill('2026-08-24'); await expect(retry(page)).toBeHidden();
     await page.evaluate(() => { delete calendarState.faults.calendar; }); await refresh(page).click();
     await expect(date(page)).toHaveValue('2026-08-24'); await download(page).click();
-    expect(await page.evaluate(() => calendarState.calls.find(c => c.stage === 'export').body)).toEqual({ date: '2026-08-24', view: 'week', include_cancelled: false }); expect(f.errors).toEqual([]);
+    expect(await page.evaluate(() => calendarState.calls.find(c => c.stage === 'export').body)).toEqual({
+        date: '2026-08-24', view: 'week', include_cancelled: false, revision: 'a'.repeat(64),
+    }); expect(f.errors).toEqual([]);
 });
 test('return after a selected appointment disappears focuses refresh', async ({ page }) => {
     await fixture(page); await open(page).click(); await expect(root(page)).toContainText('Fictional private appointment instructions.');

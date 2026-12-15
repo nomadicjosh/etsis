@@ -19,13 +19,20 @@ final class TimetableExportTest extends TestCase
         require_once dirname(__DIR__) . '/Support/TimetableExportFixture.php';
     }
 
+    private function prepare(TimetableExportFixture $x, ?string $date = null, ?AuditTrail $audit = null): string
+    {
+        $term = $x->school->sis->term;
+        $view = $x->school->service()->timetable($term, $date);
+        return $x->export($audit)->prepare($term, $view['revision'], $date);
+    }
+
     public function testOwnerLearningAndTeachingExportsOnePrivateBusyMeetingAndOnlyMinimalPreparationAudit(): void
     {
         $x = new TimetableExportFixture();
         $f = $x->school->sis;
         $before = $x->facts();
         $audits = $f->sql->rows('sis_audit');
-        $file = str_replace("\r\n ", '', $x->export()->prepare($f->term, '2026-08-10'));
+        $file = str_replace("\r\n ", '', $this->prepare($x, '2026-08-10'));
         self::assertSame(1, preg_match_all('/^BEGIN:VEVENT\r$/m', $file));
         self::assertStringContainsString('CLASS:PRIVATE', $file);
         self::assertStringContainsString('TRANSP:OPAQUE', $file);
@@ -62,7 +69,7 @@ final class TimetableExportTest extends TestCase
             } else {
                 $f->sql->update('sis_enrollments', ['status' => 'D'], ['student_id' => $x->school->student->id->value]);
             }
-            self::assertStringContainsString('BEGIN:VEVENT', $x->export()->prepare($f->term));
+            self::assertStringContainsString('BEGIN:VEVENT', $this->prepare($x));
         }
     }
 
@@ -73,19 +80,19 @@ final class TimetableExportTest extends TestCase
         $f->access->actor = $f->user();
         $f->access->staff = true;
         $this->expectException(AccessDeniedException::class);
-        $x->export()->prepare($f->term);
+        $x->export()->prepare($f->term, str_repeat('a', 64));
     }
 
     public function testMissingAndExplicitlyEmptyPlansExportAnEmptyCalendarWithoutInventingTimes(): void
     {
         $x = new TimetableExportFixture(false);
         $f = $x->school->sis;
-        self::assertStringNotContainsString('BEGIN:VEVENT', $x->export()->prepare($f->term));
+        self::assertStringNotContainsString('BEGIN:VEVENT', $this->prepare($x));
         $f->access->staff = true;
         $f->sql->update('sis_bookings', ['status' => 'cancelled'], ['owner_user_id' => $f->access->actor->value]);
         $x->school->publish();
         $f->access->staff = false;
-        self::assertStringNotContainsString('BEGIN:VEVENT', $x->export()->prepare($f->term));
+        self::assertStringNotContainsString('BEGIN:VEVENT', $this->prepare($x));
     }
 
     public function testRequiredAuditFailureReturnsNoFileAndRollsBackPreparation(): void
@@ -95,7 +102,7 @@ final class TimetableExportTest extends TestCase
         $audit = $this->createStub(AuditTrail::class);
         $audit->method('record')->willThrowException(new RuntimeException('Fictional audit failure.'));
         try {
-            $x->export($audit)->prepare($x->school->sis->term);
+            $this->prepare($x, audit: $audit);
             self::fail('An unaudited private calendar was released.');
         } catch (RuntimeException $error) {
             self::assertSame('Fictional audit failure.', $error->getMessage());
@@ -131,7 +138,7 @@ final class TimetableExportTest extends TestCase
                 }
             });
             try {
-                $x->export($audit)->prepare($f->term);
+                $this->prepare($x, audit: $audit);
                 self::fail('A changed private timetable escaped its final checks.');
             } catch (AccessDeniedException | ConcurrentModificationException | CorruptHistoryException) {
                 self::assertSame($before, $x->facts());
@@ -144,7 +151,8 @@ final class TimetableExportTest extends TestCase
     {
         $x = new TimetableExportFixture();
         $f = $x->school->sis;
-        $first = $x->export()->prepare($f->term);
+        $reviewed = $x->school->service()->timetable($f->term);
+        $first = $x->export()->prepare($f->term, $reviewed['revision']);
         preg_match('/^UID:(.+)$/m', str_replace("\r\n ", '', $first), $uid);
         $f->access->staff = true;
         $booking = $x->school->bookings->request(null, 'Another PRIVATE source meeting', [
@@ -156,7 +164,14 @@ final class TimetableExportTest extends TestCase
         $x->school->bookings->approve($booking->id, 0);
         $x->school->publish();
         $f->access->staff = false;
-        $second = $x->export()->prepare($f->term);
+        $audits = $f->sql->rows('sis_audit');
+        try {
+            $x->export()->prepare($f->term, $reviewed['revision']);
+            self::fail('A changed publication must require a new timetable read.');
+        } catch (ConcurrentModificationException) {
+            self::assertSame($audits, $f->sql->rows('sis_audit'));
+        }
+        $second = $this->prepare($x);
         self::assertStringContainsString(trim($uid[1]), str_replace("\r\n ", '', $second));
         self::assertStringContainsString('SEQUENCE:1', $first);
         self::assertStringContainsString('SEQUENCE:2', $second);

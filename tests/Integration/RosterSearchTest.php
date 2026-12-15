@@ -132,7 +132,10 @@ final class RosterSearchTest extends TestCase
             ),
         );
         $response = new SisOperationsController($service)->rosterCsv(
-            new ServerRequest([], [], "/fixture/", "POST")->withParsedBody(["grade_status" => "graded"]),
+            new ServerRequest([], [], "/fixture/", "POST")->withParsedBody([
+                "grade_status" => "graded",
+                "export_revision" => $service->page("roster", $section->id, gradeStatus: "graded")["export_revision"],
+            ]),
             $section->id->value,
         );
         $csv = (string) $response->getBody();
@@ -172,9 +175,22 @@ final class RosterSearchTest extends TestCase
             $section->id->value,
         );
     }
+    public function testRemovingOnlyRegistrationAccessDuringAStudentReadWithholdsEnrollmentRows(): void
+    {
+        [$s, $section, $service] = $this->fixture(static function (\SisFixture $s): void {
+            $s->access->grants = ['admin:dashboard', 'sis:student:read'];
+        });
+        $student = $s->student($s->user());
+        $s->service->register($student->id, $section->id, true);
+        $s->access->staff = false;
+        $s->access->grants = ['admin:dashboard', 'sis:student:read', 'sis:registration:manage'];
+        $this->expectException(AccessDeniedException::class);
+        $service->page('enrollments', $student->id);
+    }
+
     public function testActorOrTeachingAssignmentChangesDuringReadCannotReleaseRows(): void
     {
-        foreach (["actor", "assignment"] as $mode) {
+        foreach (["actor", "assignment", "assignments"] as $mode) {
             [$s, $section, $service] = $this->fixture(static function (
                 \SisFixture $s,
                 EntityId $section,
@@ -194,8 +210,12 @@ final class RosterSearchTest extends TestCase
             $s->access->staff = false;
             $s->access->grants = ["admin:dashboard"];
             try {
-                $service->page("roster", $section->id, gradeStatus: "needs_grade");
-                self::fail("Changed authority returned private roster rows.");
+                if ($mode === "assignments") {
+                    $service->page("assignments", $section->id);
+                } else {
+                    $service->page("roster", $section->id, gradeStatus: "needs_grade");
+                }
+                self::fail("Changed authority returned private teaching rows.");
             } catch (AccessDeniedException) {
                 self::assertTrue(true);
             }

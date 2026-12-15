@@ -49,7 +49,8 @@ final class FeeAccounting
     private static function income(array $s): int
     {
         $a = $s['assessment'];
-        $enabled = $a['accounting']['definition']['recognition'] === 'receipt' || $s['applied_to'] !== null;
+        $recognition = $a['accounting']['definition']['recognition'] ?? null;
+        $enabled = $recognition === 'receipt' || $recognition !== null && $s['applied_to'] !== null;
         return $enabled ? min($a['policy']['minor'], max(0, $s['net_minor'])) : 0;
     }
 
@@ -58,7 +59,7 @@ final class FeeAccounting
     {
         $a = $after['assessment'];
         $map = $a['accounting']['definition'] ?? null;
-        if ($map === null || !in_array($p['action'], ['payment', 'refund', 'bank_return', 'apply'], true)) {
+        if ($map === null || !in_array($p['action'], ['payment', 'refund', 'bank_return', 'apply', 'reassess'], true)) {
             return [];
         }
         $d = $p['details'];

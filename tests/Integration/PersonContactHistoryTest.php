@@ -90,7 +90,7 @@ final class PersonContactHistoryTest extends TestCase
         self::assertSame($before->eventId()->__toString(), $events[0]->event->eventId()->__toString());
         self::assertSame('created', $events[1]->event->payload()['provenance']);
         self::assertSame([], $s->sql->rows('sis_students'));
-        self::assertSame('Fictional prospect address', $c->service->me()['contact']['address']);
+        self::assertSame('Fictional prospect address', $c->service->profileContext()['contact']['address']);
     }
 
     public function testAuthorizedStaffEditTheSamePersonContactWithoutReceivingCredentialAccess(): void
@@ -313,7 +313,12 @@ final class PersonContactHistoryTest extends TestCase
         $person = $s->student()->personId;
         $c->contacts->save('First', '', 'Fictional first address', 0);
         $c->contacts->save('Later', '', 'Fictional later address', 1);
-        $s->admissionsService()->updateInstitutionalId($person, 'PERSON-RETAINED', 0);
+        $s->admissionsService()->updateInstitutionalId(
+            $person,
+            'PERSON-RETAINED',
+            0,
+            'Fictional ID correction.',
+        );
         $before = $s->sql->rows('sis_history_events');
         $c->contacts->save('First', '', 'Fictional first address', 0);
         self::assertSame($before, $s->sql->rows('sis_history_events'));
@@ -338,7 +343,12 @@ final class PersonContactHistoryTest extends TestCase
         self::assertSame(2, $c->contacts->view($person)['version']);
         $events = $this->events($c, $person);
         self::assertSame('Fictional address', $events[1]->event->payload()['facts']['address']);
-        $s->admissionsService()->updateInstitutionalId($person, 'SAME-PERSON', 0);
+        $s->admissionsService()->updateInstitutionalId(
+            $person,
+            'SAME-PERSON',
+            0,
+            'Fictional ID correction.',
+        );
         self::assertSame(2, $c->contacts->view($person)['version']);
         self::assertSame(4, $s->profileLedger()->verify($s->admissions->person($person)));
     }

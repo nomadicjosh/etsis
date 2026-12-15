@@ -9,10 +9,14 @@ use Domain\Admissions\Repository\ApplicationFormRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Catalog\Repository\CatalogYearRepository;
 use Domain\Gradebook\ValueObject\PublishedGradeId;
+use Domain\Portal\Repository\PaymentRepository;
+use Domain\ServiceFee\ServiceFee;
+use Domain\ServiceFee\Event\ServiceFeeDecisionWasRecorded;
 use Domain\ServiceFee\Repository\ServiceFeeRepository;
 use Domain\ServiceFee\ValueObject\FeePolicy;
 use Domain\ServiceFee\ValueObject\FeeSchema;
 use Domain\Shared\EventSourcing\EventContext;
+use Domain\Shared\EventSourcing\HistoricalEventEvidence;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -33,6 +37,7 @@ final readonly class ServiceFeeService
     public function __construct(
         private ServiceFeeRepository $records,
         private ServiceFeeLedger $ledger,
+        private HistoricalEventEvidence $evidence,
         private AdmissionsRepository $admissions,
         private StudentRecordRepository $students,
         private CatalogYearRepository $catalogs,
@@ -43,6 +48,7 @@ final readonly class ServiceFeeService
         private Clock $clock,
         private ReviewProof $proofs,
         private \Domain\User\Service\OwnerEmailVerification $verification,
+        private PaymentRepository $payments,
     ) {
     }
     public function policies(): array
@@ -189,6 +195,49 @@ final readonly class ServiceFeeService
             return $this->show($id, $channel);
         });
     }
+
+    /** Read only the original application fee clearance for the open staff intake. */
+    public function applicationClearance(
+        EntityId $person,
+        EntityId $fee,
+        EntityId $program,
+        EntityId $term,
+    ): array {
+        $actor = $this->authorize($person, 'staff');
+        if ($this->access->requirePermission('sis:admissions:manage')->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $this->transactions->run(function () use ($person, $fee, $program, $term, $actor): array {
+            $this->admissions->lockPerson($person);
+            $owner = $this->admissions->person($person)->ownerUserId ?? throw new AccessDeniedException();
+            $target = ['program_id' => $program->value, 'term_id' => $term->value];
+            $active = $this->records->active($person, $owner, 'application', $target);
+            if (($active['id'] ?? null) !== $fee->value) {
+                throw new AccessDeniedException();
+            }
+            $root = $this->ledger->load($fee);
+            $state = $root->state();
+            $assessment = $state['assessment'];
+            if (
+                $assessment['person_id'] !== $person->value
+                || $assessment['owner_id'] !== $owner->value
+                || $assessment['purpose'] !== 'application'
+                || FeeSchema::hash($assessment['target']) !== FeeSchema::hash($target)
+                || $state['applied_to'] !== null
+                || $this->access->requirePermission('sis:admissions:manage')->value !== $actor->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            $this->authorize($person, 'staff', $actor);
+            return [
+                'person_id' => $person->value,
+                'fee_id' => $fee->value,
+                'target' => $target,
+                'cleared' => $root->cleared(),
+            ];
+        });
+    }
+
     public function show(EntityId $fee, string $channel): array
     {
         $row =
@@ -212,16 +261,38 @@ final readonly class ServiceFeeService
             ) {
                 throw new AccessDeniedException();
             }
+            $context = [];
+            if ($channel === 'staff') {
+                $context['person_id'] = $person->value;
+                if ($a['purpose'] === 'application') {
+                    $student = $this->linkedStudent($person, $actor);
+                    if ($student !== null) {
+                        $context['linked_student_id'] = $student->value;
+                    }
+                }
+            }
+            $currentPolicy = $this->records->policy($a['purpose']);
+            $policyChanged = $currentPolicy->revision !== $a['policy']['revision'];
+            if ($channel === 'staff' && $policyChanged) {
+                $context['published_policy'] = $currentPolicy->values();
+                $block = $this->reassessmentBlock($root, $fee, $person, $currentPolicy);
+                $context += $block === null ? ['can_reassess' => true] : ['reassessment_block' => $block];
+            }
             $this->authorize($person, $channel, $actor);
             return [
+                ...$context,
                 "required" => true,
                 "fee_id" => $fee->value,
                 "purpose" => $a["purpose"],
                 "target" => $a["target"],
                 "labels" => $a["labels"],
                 "policy" => $a["policy"],
+                'policy_changed' => $policyChanged,
+                ...($root->reassessed() ? ['reassessed' => true] : []),
                 "cleared" => $s["cleared"],
                 "waived" => $s["waived"],
+                ...($channel === 'staff' && $root->correctableWaiver() !== null
+                    ? ['correctable_waiver_id' => $root->correctableWaiver()] : []),
                 "net_minor" => $s["net_minor"],
                 'bank_returns' => array_map(static fn (array $r): array => [
                     'payment_id' => $r['payment_id'], 'minor' => $r['minor'],
@@ -273,60 +344,125 @@ final readonly class ServiceFeeService
         EntityId $person,
         string $channel,
         ?EntityId $after = null,
+        ?string $purpose = null,
+        ?EntityId $fee = null,
     ): array {
         $actor = $this->authorize($person, $channel);
-        $rows = $this->records->page(
-            $person,
-            $channel === "owner" ? $actor : null,
-            $after,
-        );
+        $owner = $channel === 'owner' ? $actor : null;
+        if ($purpose !== null) {
+            FeeSchema::purpose($purpose);
+        }
+        if ($after !== null && $fee !== null) {
+            throw new \InvalidArgumentException('Choose a fee or a page boundary.');
+        }
+        $rows = [];
+        $reference = $fee ?? $after;
+        if ($reference !== null) {
+            $record = $this->records->find($reference);
+            $matches = (
+                $record !== null && $record['person_id'] === $person->value
+                && ($owner === null || $record['owner_user_id'] === $owner->value)
+                && ($purpose === null || $record['purpose'] === $purpose)
+            );
+            if (!$matches && $after !== null) {
+                throw new AccessDeniedException();
+            }
+            if ($fee !== null && $matches) {
+                $rows[] = $record;
+            }
+        }
+        if ($fee === null) {
+            $rows = $this->records->page($person, $owner, $after, $purpose);
+        }
         $items = [];
         foreach (array_slice($rows, 0, 10) as $row) {
-            $items[] = $this->show(new EntityId($row["id"]), $channel);
+            $data = $this->show(new EntityId($row['id']), $channel);
+            if (
+                $row['person_id'] !== $person->value || ($owner !== null && $row['owner_user_id'] !== $owner->value)
+                || ($purpose !== null && $data['purpose'] !== $purpose)
+            ) {
+                throw new AccessDeniedException();
+            }
+            $items[] = $data;
         }
         $this->authorize($person, $channel, $actor);
         return [
-            "items" => $items,
-            "next_after" => count($rows) > 10 ? $rows[9]["id"] : null,
-            ...($channel === "owner" ? ["person_id" => $person->value, "after" => $after?->value] : []),
+            'items' => $items,
+            'next_after' => count($rows) > 10 ? $rows[9]['id'] : null,
+            'person_id' => $person->value,
+            'after' => $after?->value,
+            ...($purpose === null ? [] : ['purpose' => $purpose]),
+            ...($fee === null ? [] : ['fee_id' => $fee->value]),
         ];
     }
+
     public function timeline(
         EntityId $fee,
         string $channel,
         int $before = 201,
+        ?int $paymentVersion = null,
     ): array {
-        if ($before < 1 || $before > 201) {
+        if (
+            $before < 1 || $before > 201 ||
+            ($paymentVersion !== null && ($before !== 201 || $paymentVersion < 2 || $paymentVersion >= $before))
+        ) {
             throw new \InvalidArgumentException("Invalid fee history page.");
         }
-        $this->show($fee, $channel);
-        $items = [];
-        foreach ($this->ledger->decisions($fee) as $stored) {
-            $e = $stored->event;
-            if ($e->playhead() >= $before) {
-                continue;
+        $row = $this->records->find($fee) ?? throw new RecordNotFoundException();
+        $person = new EntityId($row['person_id']);
+        $actor = $this->authorize($person, $channel);
+        return $this->transactions->run(function () use (
+            $fee,
+            $channel,
+            $before,
+            $person,
+            $actor,
+            $paymentVersion,
+        ): array {
+            $this->admissions->lockPerson($person);
+            $this->authorize($person, $channel, $actor);
+            [$root, $events] = $this->ledger->decisions($fee, $before, $channel === 'staff', $paymentVersion);
+            $assessment = $root->state()['assessment'];
+            if (
+                ($assessment['person_id'] ?? null) !== $person->value
+                || ($channel === 'owner' && $assessment['owner_id'] !== $actor->value)
+            ) {
+                throw new AccessDeniedException();
             }
-            $p = $e->payload();
-            $items[] = [
-                "version" => $e->playhead(),
-                "action" => $p["action"],
-                "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
-                "reason" =>
-                    $channel === "staff" ? $stored->context->reason : null,
+            $items = array_slice($events, 0, 20);
+            if ($channel === 'staff') {
+                $this->audit->record($actor, 'service_fee.history_read', $fee);
+            }
+            $this->authorize($person, $channel, $actor);
+            if ($paymentVersion !== null) {
+                $payment = array_pop($events);
+                if (($payment['action'] ?? null) !== 'payment' || $payment['version'] !== $paymentVersion) {
+                    throw new RecordNotFoundException();
+                }
+                $refund = $return = 0;
+                foreach ($events as $item) {
+                    if ($item['action'] === 'refund') {
+                        $refund += $item['minor'];
+                    } else {
+                        $return += $item['minor'];
+                    }
+                }
+                return [
+                    'fee_id' => $fee->value,
+                    'payment' => $payment,
+                    'refund_minor' => $refund,
+                    'bank_return_minor' => $return,
+                ];
+            }
+            return [
+                'fee_id' => $fee->value,
+                'before' => $before,
+                'items' => $items,
+                'next_before' => count($events) > 20 ? $items[19]['version'] : null,
             ];
-        }
-        usort(
-            $items,
-            static fn(array $a, array $b): int => $b["version"] <=>
-                $a["version"],
-        );
-        $this->show($fee, $channel);
-        return [
-            "items" => array_slice($items, 0, 20),
-            "next_before" => count($items) > 20 ? $items[19]["version"] : null,
-            ...($channel === "owner" ? ["fee_id" => $fee->value, "before" => $before] : []),
-        ];
+        });
     }
+
     public function review(
         EntityId $fee,
         string $action,
@@ -334,7 +470,7 @@ final readonly class ServiceFeeService
         string $reason,
     ): array {
         $this->reason($reason);
-        if (!in_array($action, ["payment", "waive", "refund"], true)) {
+        if (!in_array($action, ["payment", "waive", "void_waiver", "refund", "reassess"], true)) {
             throw new AccessDeniedException();
         }
         $data = $this->show($fee, "staff");
@@ -354,12 +490,22 @@ final readonly class ServiceFeeService
             $data = $this->show($fee, "staff");
             $root = $this->ledger->load($fee);
             $operation = EntityId::generate();
-            $details = $this->details(
-                $action,
-                $details,
-                $operation,
-                $root->state()["assessment"]["policy"]["currency"],
-            );
+            if ($action === 'reassess' && $details !== []) {
+                throw new ValidationException([['field' => 'fee',
+                    'message' => trans('Review the current published fee policy.')]]);
+            }
+            $details = $action === 'reassess'
+                ? $this->reassessment($root, $fee, $person)
+                : $this->details(
+                    $action,
+                    $details,
+                    $operation,
+                    $root->state()["assessment"]["policy"]["currency"],
+                );
+            $this->probe($root, $operation, $action, $details, $reason, $actor);
+            if ($action === 'reassess') {
+                $details = $this->publicReassessment($details);
+            }
             $revision = FeeSchema::hash($root->state());
             $intent = FeeSchema::hash([
                 $fee->value,
@@ -367,7 +513,6 @@ final readonly class ServiceFeeService
                 $details,
                 trim($reason),
             ]);
-            $this->probe($root, $operation, $action, $details, $reason, $actor);
             return [
                 "fee_id" => $fee->value,
                 "operation_id" => $operation->value,
@@ -396,9 +541,89 @@ final readonly class ServiceFeeService
         string $revision,
         string $token,
     ): array {
+        return $this->decision($fee, $operation, $action, $details, $reason, $revision, $token, false);
+    }
+
+    public function findReceipt(EntityId $fee, EntityId $operation): array
+    {
+        $actor = $this->access->requirePermission(self::MANAGE);
+        $row = $this->records->find($fee) ?? throw new RecordNotFoundException();
+        $person = new EntityId($row['person_id']);
+        return $this->readReceipt($person, $operation, $actor, $fee);
+    }
+
+    public function findPersonReceipt(EntityId $person, EntityId $operation): array
+    {
+        $actor = $this->authorize($person, 'staff');
+        return $this->readReceipt($person, $operation, $actor);
+    }
+
+    private function readReceipt(
+        EntityId $person,
+        EntityId $operation,
+        EntityId $actor,
+        ?EntityId $fee = null,
+    ): array {
+        $this->authorize($person, 'staff', $actor);
+        return $this->transactions->run(function () use ($fee, $operation, $person, $actor): array {
+            $this->admissions->lockPerson($person);
+            $this->authorize($person, 'staff', $actor);
+            $byPerson = $fee === null;
+            if ($byPerson) {
+                $events = $this->evidence->operationEvents($operation);
+                $this->authorize($person, 'staff', $actor);
+                if (
+                    $events === null || count($events) !== 1
+                    || !$events[0]->event instanceof ServiceFeeDecisionWasRecorded
+                    || $events[0]->context->actor?->value !== $actor->value
+                    || $events[0]->operation?->value !== $operation->value
+                ) {
+                    throw new RecordNotFoundException();
+                }
+                $fee = new EntityId((string) $events[0]->event->aggregateId());
+                if (($this->records->find($fee)['person_id'] ?? null) !== $person->value) {
+                    throw new RecordNotFoundException();
+                }
+            }
+            $result = $this->ledger->staffReceipt($fee, $person, $operation, $actor);
+            $this->audit->record($actor, 'service_fee.receipt_read', $fee);
+            if ($byPerson) {
+                $result['person_id'] = $person->value;
+                $student = $this->linkedStudent($person, $actor);
+                if ($student !== null) {
+                    $result['linked_student_id'] = $student->value;
+                }
+            }
+            $this->authorize($person, 'staff', $actor);
+            return $result;
+        });
+    }
+
+    public function receipt(
+        EntityId $fee,
+        EntityId $operation,
+        string $action,
+        array $details,
+        string $reason,
+        string $revision,
+        string $token,
+    ): array {
+        return $this->decision($fee, $operation, $action, $details, $reason, $revision, $token, true);
+    }
+
+    private function decision(
+        EntityId $fee,
+        EntityId $operation,
+        string $action,
+        array $details,
+        string $reason,
+        string $revision,
+        string $token,
+        bool $readOnly,
+    ): array {
         $this->reason($reason);
         if (
-            !in_array($action, ["payment", "waive", "refund"], true) ||
+            !in_array($action, ["payment", "waive", "void_waiver", "refund", "reassess"], true) ||
             ($action === "payment" &&
                 (($details["channel"] ?? null) !== "staff" ||
                     ($details["payment_id"] ?? null) !== $operation->value))
@@ -418,12 +643,16 @@ final readonly class ServiceFeeService
             $reason,
             $revision,
             $token,
+            $readOnly,
             $person,
             $actor,
         ): array {
             $this->admissions->lockPerson($person);
             $this->authorize($person, "staff", $actor);
             $root = $this->ledger->load($fee);
+            if ($root->state()['assessment']['person_id'] !== $person->value) {
+                throw new AccessDeniedException();
+            }
             $intent = FeeSchema::hash([
                 $fee->value,
                 $action,
@@ -441,13 +670,56 @@ final readonly class ServiceFeeService
                 FeeSchema::hash([$intent, $revision]),
                 $accepted,
             );
+            $result = [
+                'fee_id' => $fee->value,
+                'operation_id' => $operation->value,
+                'action' => $action,
+                'status' => 'recorded',
+            ];
+            if ($action === 'reassess' && $accepted) {
+                $events = $this->evidence->operationEvents($operation);
+                $event = $events[0]->event ?? null;
+                if (
+                    count($events ?? []) !== 1
+                    || !$event instanceof ServiceFeeDecisionWasRecorded
+                    || (string) $event->aggregateId() !== $fee->value
+                    || $event->payload()['action'] !== $action
+                ) {
+                    throw new RecordNotFoundException();
+                }
+                $recorded = $event->payload()['details'];
+                $this->same(FeeSchema::hash($details), FeeSchema::hash($this->publicReassessment($recorded)));
+                $details = $recorded;
+            }
+            if ($readOnly) {
+                $receipt = $root->receipt($operation->value);
+                if ($receipt === null) {
+                    throw new RecordNotFoundException();
+                }
+                $posted = $this->ledger->details($root, $action, $details);
+                $recorded = FeeSchema::hash([$fee->value, $action, $posted, trim($reason)]);
+                if ($receipt['actor'] !== $actor->value || $receipt['intent'] !== $recorded) {
+                    throw new AccessDeniedException();
+                }
+                $this->ledger->verifyReceipt($operation);
+                $this->audit->record($actor, 'service_fee.receipt_read', $fee);
+                $this->authorize($person, 'staff', $actor);
+                return $result;
+            }
             if (!$accepted) {
+                if ($action === 'reassess') {
+                    $this->records->lockPolicy($root->state()['assessment']['purpose']);
+                }
                 $this->same($revision, FeeSchema::hash($root->state()));
+                $posted = $action === 'reassess' ? $this->reassessment($root, $fee, $person) : $details;
+                if ($action === 'reassess') {
+                    $this->same(FeeSchema::hash($details), FeeSchema::hash($this->publicReassessment($posted)));
+                }
                 $this->probe(
                     $root,
                     $operation,
                     $action,
-                    $details,
+                    $posted,
                     $reason,
                     $actor,
                 );
@@ -467,6 +739,11 @@ final readonly class ServiceFeeService
                     FeeSchema::hash($this->ledger->load($fee)->state()),
                 );
             }
+            if (!$accepted && $action === 'reassess') {
+                $posted = $this->reassessment($root, $fee, $person);
+                $this->same(FeeSchema::hash($details), FeeSchema::hash($this->publicReassessment($posted)));
+                $details = $posted;
+            }
             $s = $root->state();
             $this->ledger->record(
                 $fee,
@@ -483,10 +760,7 @@ final readonly class ServiceFeeService
                 ),
             );
             $this->authorize($person, "staff", $actor);
-            return [
-                "operation_id" => $operation->value,
-                "status" => "recorded",
-            ];
+            return $result;
         });
     }
     private function target(
@@ -521,6 +795,23 @@ final readonly class ServiceFeeService
             "term" => $this->students->term($term)["code"],
         ];
     }
+    private function linkedStudent(EntityId $person, EntityId $actor): ?EntityId
+    {
+        try {
+            $reader = $this->access->requirePermission('sis:student:read');
+        } catch (AccessDeniedException) {
+            return null;
+        }
+        if ($reader->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        $student = $this->admissions->studentForPerson($person);
+        if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
+            throw new AccessDeniedException();
+        }
+        return $student;
+    }
+
     private function authorize(
         EntityId $person,
         string $channel,
@@ -552,6 +843,60 @@ final readonly class ServiceFeeService
         }
         return $actor;
     }
+    private function reassessmentBlock(
+        ServiceFee $root,
+        EntityId $fee,
+        EntityId $person,
+        FeePolicy $policy,
+    ): ?string {
+        $state = $root->state();
+        $assessment = $state['assessment'];
+        if ($state['applied_to'] !== null) {
+            return 'applied';
+        }
+        if ($state['payments'] !== [] && $assessment['policy']['currency'] !== $policy->currency) {
+            return 'currency';
+        }
+        if (!$root->canReassess($policy->currency)) {
+            return 'activity';
+        }
+        if ($this->admissions->person($person)->ownerUserId?->value !== $assessment['owner_id']) {
+            return 'owner';
+        }
+        return $this->payments->hasFeeAttempt($fee) ? 'activity' : null;
+    }
+
+    private function reassessment(ServiceFee $root, EntityId $fee, EntityId $person): array
+    {
+        $assessment = $root->state()['assessment'];
+        $policy = $this->records->policy($assessment['purpose']);
+        if (
+            $this->reassessmentBlock($root, $fee, $person, $policy) !== null
+            || $policy->revision <= $assessment['policy']['revision']
+        ) {
+            throw new ValidationException([[
+                'field' => 'fee',
+                'message' => trans(
+                    'Reassessment requires an unapplied fee and a newer policy. A checkout or waiver prevents it. '
+                    . 'Existing manual receipts must keep their currency.'
+                ),
+            ]]);
+        }
+        return $this->ledger->details($root, 'reassess', [
+            'previous_policy' => $assessment['policy'],
+            'policy' => $policy->values(),
+        ]);
+    }
+
+    private function publicReassessment(array $details): array
+    {
+        return [
+            'previous_policy' => $details['previous_policy'],
+            'policy' => $details['policy'],
+            'accounting_hash' => FeeSchema::hash($details['accounting']),
+        ];
+    }
+
     private function details(
         string $action,
         array $details,
@@ -591,6 +936,22 @@ final readonly class ServiceFeeService
         string $reason,
         EntityId $actor,
     ): void {
+        if (
+            $action === 'refund'
+            && array_any(
+                $root->state()['refunds'],
+                static fn(array $recorded): bool => $recorded['payment_id'] === ($details['payment_id'] ?? null)
+                    && $recorded['reference'] === ($details['reference'] ?? null),
+            )
+        ) {
+            throw new ValidationException([
+                [
+                    'field' => 'reference',
+                    'message' => trans('This completed refund reference is already recorded for the selected payment.'),
+                ],
+            ]);
+        }
+
         $copy = clone $root;
         $p = [
             "operation_id" => $operation->value,

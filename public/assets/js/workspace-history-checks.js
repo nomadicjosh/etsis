@@ -1,6 +1,6 @@
 /* Explicit, bounded support observations. No polling, payload display or browser persistence. */
 'use strict';
-window.createWorkspaceHistoryChecks = ({ node, request, task, openDrawer, labels = {} }) => {
+window.createWorkspaceHistoryChecks = ({ node, request, task, openDrawer, invalidate, labels = {} }) => {
     const R = JSON.parse(document.getElementById('history-check-recovery-labels').textContent);
     const message = (key, values = {}) => R[key].replace(/\{([a-z_]+)\}/g, (_, name) => String(values[name] ?? ''));
     const fallbackLabels = {
@@ -105,16 +105,17 @@ window.createWorkspaceHistoryChecks = ({ node, request, task, openDrawer, labels
     const validReceipt = value => value && validId(value.reference) && Object.hasOwn(statuses, value.status)
         && integer(value.events_checked, 200) && stamp(value.checked_at);
     let session = null;
-    function open(kind, id, back, { onDenied = null } = {}) {
+    function open(kind, id, back, { onDenied = null, studentId = null } = {}) {
         if (!Object.hasOwn(kinds, kind) || !validId(id) || session && !session.beforeLeave()) return;
         session?.dispose();
         let running = false, reading = false, canRun = false, uncertain = false, acknowledged = false, acceptedStatus = null, acceptedReference = null;
         let view = { after: null, stack: [] };
         const result = node('section', { 'aria-label': R.result, class: 'mb-4 text-break' });
         const history = node('section', { 'aria-label': R.history, class: 'text-break' });
-        session = window.createRegistrationChangeSession({ node, request, task: run => task(run), open: () => openDrawer(R.title, kinds[kind].toUpperCase()),
+        session = window.createRegistrationChangeSession({ node, request, task: run => task(run), open: () => openDrawer(R.title, kinds[kind].toUpperCase(), { studentId }),
             clear: () => { result.replaceChildren(); history.replaceChildren(); view = null; },
             onDenied: () => {
+                invalidate?.(s.root, { retiredTitle: R.title });
                 onDenied?.();
                 if (!back) return;
                 const control = node('button', { type: 'button', class: 'btn btn-outline-primary' }, R.back);

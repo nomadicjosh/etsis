@@ -10,7 +10,7 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
         code: index ? `HOLD.${index}` : 'ADVISING', severity: 99, starts_on: '2026-08-01', ends_on: '2026-08-20', blocks_staff: true, version: 0 }));
     const notes = new Map([[id(60), Array.from({ length: 51 }, (_, index) => ({ id: id(200 + index), actor_id: id(9),
         actor_name: 'Taylor Example', created_at: '2026-08-10T12:00:00+00:00', content: `Fictional staff note ${index}` })).reverse()]]);
-    const describe = hold => ({ ...hold, office_id: id(600), office_name: 'Registrar', state: hold.ends_on && hold.ends_on < '2026-08-10' ? 'ended' : 'active',
+    const describe = hold => ({ ...hold, student_id: student, office_id: id(600), office_name: 'Registrar', state: hold.ends_on && hold.ends_on < '2026-08-10' ? 'ended' : 'active',
         follow_up: null, revision: hold.version.toString(16).padStart(64, '0'), today: '2026-08-10', timezone: 'UTC' });
     page.on('pageerror', error => errors.push(error.message));
     await page.route('**/sis/**', async route => {
@@ -47,12 +47,12 @@ test('registrars review paged holds, retry notes safely and end a restriction wi
                 }
                 notes.get(holdId).unshift({ id: data.operation_id, actor_id: id(9), actor_name: 'Taylor Example',
                     created_at: '2026-08-10T12:05:00+00:00', content: data.note });
-                result = { status: 'saved' };
+                result = { status: 'saved', id: holdId, operation_id: data.operation_id, action: 'note' };
             } else if (path.endsWith('/notes/')) {
                 const rows = notes.get(holdId) || [];
                 result = { items: data.after ? rows.slice(50) : rows.slice(0, 50), next_after: !data.after && rows.length > 50 ? rows[49].id : null };
             } else if (path.endsWith('/history/')) result = { items: [{ action: 'placed', facts: hold, office_name: 'Registrar', effective_on: hold.starts_on, recorded_at: '2026-08-10T12:00:00+00:00' }], next_cursor: null };
-            else if (path.endsWith('/end/')) { hold.ends_on = data.ends_on; hold.version++; result = { status: 'saved' }; }
+            else if (path.endsWith('/end/')) { hold.ends_on = data.ends_on; hold.version++; result = { status: 'saved', id: holdId, operation_id: data.operation_id, action: 'end' }; }
             else result = describe(hold);
         }
         await route.fulfill({ json: result, headers: { 'Cache-Control': 'private, no-store' } });

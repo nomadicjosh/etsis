@@ -17,14 +17,15 @@ window.createRestrictionFollowUp = function (ui) {
     const same = (a, b) => a.assigned_user_id === b.assigned_user_id && a.follow_up_on === b.follow_up_on;
     const actions = (...controls) => node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, ...controls);
     let session = null;
-    function open(hold, back) {
+    function open(hold, back, studentId = null) {
         if (!id(hold) || session && !session.beforeLeave()) return;
         session?.dispose();
         let source = null, draft = null, needsRead = false, acknowledged = null, saving = false, lookupSerial = 0;
         let lookup = { raw: '', search: '', after: null, trail: [], page: null };
-        session = window.createRegistrationChangeSession({ node, request, task: run => task(run), open: () => openDrawer(T('Follow-up & assignment'), T('OFFICE WORK')),
+        session = window.createRegistrationChangeSession({ node, request, task: run => task(run), open: () => openDrawer(T('Follow-up & assignment'), T('OFFICE WORK'), { studentId }),
             clear: () => { source = draft = acknowledged = lookup = null; lookupSerial++; needsRead = saving = false; },
-            onDenied: () => {
+            onDenied: root => {
+                ui.invalidate?.(root);
                 const exit = node('button', { type: 'button', class: 'btn btn-outline-primary' }, T('Back to restriction'));
                 exit.addEventListener('click', () => { if (exit.isConnected && window.privateWorkflowActive(exit)) task(back); });
                 session.root.append(exit);

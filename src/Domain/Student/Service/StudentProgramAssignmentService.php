@@ -8,7 +8,10 @@ use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Catalog\Repository\CatalogYearRepository;
 use Domain\Communications\Service\MessageCipher;
+use Domain\Gradebook\ValueObject\PublishedGradeId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
+use Domain\Shared\EventSourcing\HistoricalEventEvidence;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -17,6 +20,9 @@ use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\Service\Clock;
 use Domain\Shared\ValueObject\EntityId;
+use Domain\Student\Event\PrimaryProgramWasSelected;
+use Domain\Student\Event\StudentProgramWasAssigned;
+use Domain\Student\Event\StudentProgramWasReplaced;
 use Domain\Student\Repository\StudentRecordRepository;
 use Domain\Student\Student;
 use Domain\Student\StudentProgram;
@@ -38,6 +44,7 @@ final readonly class StudentProgramAssignmentService
         private AuditTrail $audit,
         private MessageCipher $cipher,
         private Clock $clock,
+        private HistoricalEventEvidence $evidence,
     ) {
     }
 
@@ -76,6 +83,7 @@ final readonly class StudentProgramAssignmentService
             }
             $this->ledger->assertCanAssign($student, $program, $term);
             $source = $this->entry->proposal($program, $term);
+            $assignment = EntityId::generate();
             $token = $this->cipher->seal(
                 json_encode(
                     [
@@ -83,7 +91,7 @@ final readonly class StudentProgramAssignmentService
                         "student" => $student->value,
                         "program" => $program->value,
                         "term" => $term->value,
-                        "assignment" => EntityId::generate()->value,
+                        "assignment" => $assignment->value,
                         "actor" => $actor->value,
                         "reason" => trim($reason),
                         "context" => $this->context($s, $source),
@@ -93,6 +101,11 @@ final readonly class StudentProgramAssignmentService
                 ),
             );
             return [
+                'operation_id' => $assignment->value,
+                'assignment_id' => $assignment->value,
+                'student_id' => $student->value,
+                'program_id' => $program->value,
+                'entry_term_id' => $term->value,
                 "source" => $source,
                 "review_token" => $token,
                 "effective_on" => $this->clock->now()->format("Y-m-d"),
@@ -208,7 +221,9 @@ final readonly class StudentProgramAssignmentService
                 'assignment_review' => $assignment['review_token'], 'operation' => EntityId::generate()->value,
                 'expires' => $inner['expires']];
             $this->changeActor($actor);
-            return ['before' => $before, 'source' => $assignment['source'], 'student_active' => $s->active,
+            return ['operation_id' => $data['operation'], 'assignment_id' => $data['assignment_id'],
+                'student_id' => $student->value, 'program_id' => $program->value, 'entry_term_id' => $term->value,
+                'before' => $before, 'source' => $assignment['source'], 'student_active' => $s->active,
                 'effective_on' => $assignment['effective_on'],
                 'review_token' => $this->cipher->seal(json_encode($data, JSON_THROW_ON_ERROR))];
         });
@@ -297,6 +312,103 @@ final readonly class StudentProgramAssignmentService
             $this->audit->record($actor, 'student.program_changed', $student);
             $this->changeActor($actor);
             return self::changeResult($receipt, $oldId, $newId);
+        });
+    }
+
+    private function recordedPart(EntityId $id, EntityId $actor, EntityId $operation): ?StoredEvent
+    {
+        $events = $this->evidence->operationEvents($id);
+        $stored = $events[0] ?? null;
+        if (
+            $stored === null || count($events) !== 1 || $stored->context->actor?->value !== $actor->value
+            || $stored->context->correlation?->value !== $operation->value
+        ) {
+            return null;
+        }
+        if (
+            $stored->operation?->value !== $id->value || $stored->context->origin !== 'command'
+            || $stored->context->reason === null || $stored->context->effectiveAt === null
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return $stored;
+    }
+
+    public function receipt(EntityId $student, EntityId $operation): ?array
+    {
+        $actor = $this->access->requirePermission('sis:registration:manage');
+        return $this->transactions->run(function () use ($student, $operation, $actor): ?array {
+            $this->students->lock($student);
+            $this->changeActor($actor);
+            if ($this->access->requirePermission('sis:student:read')->value !== $actor->value) {
+                throw new AccessDeniedException();
+            }
+            $selectedStudent = $this->admissions->student($student);
+            $stored = $this->recordedPart($operation, $actor, $operation);
+            if (
+                $stored === null || (!$stored->event instanceof StudentProgramWasReplaced
+                    && !$stored->event instanceof StudentProgramWasAssigned)
+            ) {
+                return null;
+            }
+            $change = $stored->event instanceof StudentProgramWasReplaced;
+            $first = new EntityId((string) $stored->event->aggregateId());
+            $original = $this->students->assignment($first);
+            if ($original->studentId->value !== $student->value) {
+                return null;
+            }
+            $payload = $stored->event->payload();
+            $id = $change ? new EntityId($payload['replacement_assignment_id']) : $first;
+            $assigned = $change ? $this->recordedPart($id, $actor, $operation) : $stored;
+            $target = $change ? $this->students->assignment($id) : $original;
+            if (
+                $assigned === null || !$assigned->event instanceof StudentProgramWasAssigned
+                || (string) $assigned->event->aggregateId() !== $id->value
+                || $assigned->event->payload()['decision_id'] !== $id->value
+                || $payload['decision_id'] !== $operation->value || $target->studentId->value !== $student->value
+                || $assigned->context->reason !== $stored->context->reason
+                || ($this->ledger->receipt($target, $id, $actor)['status'] ?? null) !== 'active'
+            ) {
+                throw new CorruptHistoryException();
+            }
+            if ($change) {
+                $primaryId = PublishedGradeId::forVersion($operation, 'program.change.primary');
+                $primary = $this->recordedPart($primaryId, $actor, $operation);
+                $selection = $this->primary->receipt($selectedStudent, $primaryId, $actor);
+                if (
+                    $primary === null || !$primary->event instanceof PrimaryProgramWasSelected
+                    || (string) $primary->event->aggregateId() !== $student->value
+                    || $primary->event->payload()['decision_id'] !== $primaryId->value
+                    || $primary->context->reason !== $stored->context->reason
+                    || ($this->ledger->receipt($original, $operation, $actor)['status'] ?? null) !== 'closed'
+                    || ($selection['selection']['assignment_id'] ?? null) !== $id->value
+                ) {
+                    throw new CorruptHistoryException();
+                }
+            }
+            $source = $assigned->event->payload()['source'];
+            $this->audit->record($actor, 'student.program_assignment_receipt_read', $student);
+            $this->changeActor($actor);
+            if (
+                $this->access->requirePermission('sis:student:read')->value !== $actor->value
+                || $this->admissions->student($student)->personId->value !== $selectedStudent->personId->value
+            ) {
+                throw new AccessDeniedException();
+            }
+            return [
+                'student_id' => $student->value,
+                'person_id' => $selectedStudent->personId->value,
+                'operation_id' => $operation->value,
+                'action' => $change ? 'change' : 'assign',
+                'from_assignment_id' => $change ? $first->value : null,
+                'assignment_id' => $id->value,
+                'program_id' => $target->programId->value,
+                'entry_term_id' => $target->entryTermId->value,
+                'program_code' => $source['program_code'],
+                'program_title' => $source['program_title'],
+                'entry_term_code' => $source['entry_term_code'],
+                'effective_at' => $stored->context->effectiveAt->format(DATE_ATOM),
+            ];
         });
     }
 

@@ -10,7 +10,10 @@ use Domain\Audit\Repository\AuditTrail;
 use Domain\Person\Exception\InstitutionalIdUnavailableException;
 use Domain\Person\Person;
 use Domain\Person\Service\InstitutionalIdGenerator;
+use Domain\Person\Service\ProfileLedger;
 use Domain\Person\ValueObject\InstitutionalId;
+use Domain\Person\ValueObject\ProfileCorrectionReason;
+use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Security\StudentAccess;
@@ -102,10 +105,66 @@ final readonly class AdmissionsService
         return $this->repository->personByInstitutionalId(new InstitutionalId($value));
     }
 
-    public function updateInstitutionalId(EntityId $id, ?string $value, int $expectedVersion): Person
+    private function identityEditor(): EntityId
     {
-        $actor = $this->access->requirePermission("sis:person:assign-id");
-        $assigned = $value === null || trim($value) === "" ? null : new InstitutionalId($value);
+        $actor = $this->access->requirePermission('sis:person:assign-id');
+        if ($this->access->requirePermission('sis:person:manage')->value !== $actor->value) {
+            throw new AccessDeniedException('The identity editor changed.');
+        }
+        return $actor;
+    }
+
+    public function institutionalIdReceipt(
+        EntityId $id,
+        int $version,
+        #[\SensitiveParameter] ?array $submission = null,
+    ): ?array {
+        $actor = $this->identityEditor();
+        $intent = null;
+        if ($submission !== null) {
+            if (
+                ($submission['identity_version'] ?? null) !== $version - 1
+                || !array_key_exists('institutional_id', $submission)
+                || !is_string($submission['reason'] ?? null)
+                || ($submission['institutional_id'] !== null && !is_string($submission['institutional_id']))
+            ) {
+                throw new \InvalidArgumentException('Supply the original institutional ID correction.');
+            }
+            $value = $submission['institutional_id'];
+            $intent = ProfileLedger::intent([
+                $version - 1,
+                $value === null ? null : (new InstitutionalId($value))->value,
+                ProfileCorrectionReason::normalize($submission['reason']),
+            ]);
+        }
+        return $this->transactions->run(function () use ($id, $actor, $version, $intent): ?array {
+            $this->profileRows->lock($id);
+            $person = $this->repository->person($id);
+            if ($person->ownerUserId === null || $this->identityEditor()->value !== $actor->value) {
+                throw new AccessDeniedException('The identity editor or account changed.');
+            }
+            $receipt = $this->profiles->profileCorrection($person, $actor, $version, $intent, identification: true);
+            if ($receipt !== null) {
+                $this->audit->record($actor, 'person.institutional_id_receipt', $id);
+            }
+            if ($this->identityEditor()->value !== $actor->value) {
+                throw new AccessDeniedException('The identity editor changed.');
+            }
+            return $receipt;
+        });
+    }
+
+    public function updateInstitutionalId(
+        EntityId $id,
+        ?string $value,
+        int $expectedVersion,
+        #[\SensitiveParameter] string $reason,
+    ): Person {
+        $actor = $this->identityEditor();
+        $reason = ProfileCorrectionReason::normalize($reason);
+        $assigned = $value === null ? null : new InstitutionalId($value);
+        $intent = ProfileLedger::intent([$expectedVersion, $assigned?->value, $reason]);
+        $operation = ProfileLedger::operation($id, $actor, $intent);
         for ($attempt = 0; $attempt < 8; ++$attempt) {
             try {
                 return $this->transactions->run(function () use (
@@ -113,30 +172,39 @@ final readonly class AdmissionsService
                     $assigned,
                     $expectedVersion,
                     $actor,
+                    $reason,
+                    $intent,
+                    $operation,
                 ): Person {
                     $this->profileRows->lock($id);
-                    if ($this->access->requirePermission('sis:person:assign-id')->value !== $actor->value) {
-                        throw new \Domain\Shared\Exception\AccessDeniedException('The identity editor changed.');
-                    }
-                    $intent = \Domain\Person\Service\ProfileLedger::intent([$expectedVersion, $assigned?->value]);
-                    $operation = \Domain\Person\Service\ProfileLedger::operation($id, $actor, $intent);
-                    $receipt = $this->profiles->receipt($id, $operation, $actor, $intent);
-                    if ($receipt !== null) {
-                        return $receipt;
+                    if ($this->identityEditor()->value !== $actor->value) {
+                        throw new AccessDeniedException('The identity editor changed.');
                     }
                     $person = $this->repository->person($id);
                     if ($person->ownerUserId === null) {
                         throw new \DomainException('A person must have a sign-in account.');
                     }
                     $this->profiles->verify($person);
+                    $receipt = $this->profiles->receipt($id, $operation, $actor, $intent);
+                    if ($receipt !== null) {
+                        return $receipt;
+                    }
                     if ($person->identityVersion !== $expectedVersion) {
                         throw new ConcurrentModificationException("The person identity changed. Reload it.");
                     }
                     $changed = $person->withInstitutionalId($assigned ?? $this->identifiers->next());
                     if ($changed !== $person) {
                         $this->repository->saveInstitutionalId($changed, $expectedVersion);
-                        $this->profiles->record($person, $changed, $operation, $actor, $intent);
+                        $this->profiles->record($person, $changed, $operation, $actor, $intent, $reason);
                         $this->audit->record($actor, "person.institutional_id_changed", $id);
+                        if ($this->identityEditor()->value !== $actor->value) {
+                            throw new AccessDeniedException('The identity editor changed.');
+                        }
+                        $current = $this->repository->person($id);
+                        $this->profiles->verify($current);
+                        if ($current->identityVersion !== $changed->identityVersion) {
+                            throw new ConcurrentModificationException('The identity changed during the correction.');
+                        }
                     }
 
                     return $changed;
@@ -190,6 +258,28 @@ final readonly class AdmissionsService
                 "person" => $this->repository->person($application->personId),
             ];
         });
+    }
+
+    public function linkedStudentForReview(EntityId $application, EntityId $person): ?EntityId
+    {
+        $actor = $this->access->requirePermission('sis:admissions:manage');
+        if ($this->repository->application($application)->personId->value !== $person->value) {
+            throw new AccessDeniedException();
+        }
+        try {
+            $reader = $this->access->requirePermission('sis:student:read');
+        } catch (AccessDeniedException) {
+            return null;
+        }
+        $student = $this->repository->studentForPerson($person);
+        if (
+            $reader->value !== $actor->value
+            || $this->access->requirePermission('sis:student:read')->value !== $actor->value
+            || $this->repository->application($application)->personId->value !== $person->value
+        ) {
+            throw new AccessDeniedException();
+        }
+        return $student;
     }
 
     public function student(EntityId $studentId): Student

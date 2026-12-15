@@ -117,7 +117,10 @@ test('discounts and excluded invoice charges stay settled through later registra
     await json(p, account + 'entries/commit/', payment); expect(await facts(page)).toEqual(final);
     for (const copy of [original, laterInvoice]) {
         expect(await (await p.request.get(copy.path)).text()).toBe(copy.original);
-        expect(await json(page, `/portal/api/tuition/invoices/${copy.id}/`, undefined, {})).toEqual(copy.recorded);
+        const { student_id, term_id, ...issued } = copy.recorded;
+        expect(student_id).toBe(s.ids.student);
+        expect(term_id).toBe(s.ids.term);
+        expect(await json(page, `/portal/api/tuition/invoices/${copy.id}/`, undefined, {})).toEqual(issued);
     }
     // The original invoice remains readable on its exact billing route after the later issued charge and drop.
     const ownerBillPath = `/portal/api/tuition/bills/${s.bill}/`;
@@ -143,7 +146,14 @@ test('discounts and excluded invoice charges stay settled through later registra
     await expect(dialog.getByRole('link', { name: 'Print invoice' })).toHaveCount(0);
     await retry.press('Enter');
     await expect(dialog.getByRole('link', { name: 'Print invoice' })).toHaveAttribute('href', ownerInvoicePath + 'print/');
-    await expect(dialog).toContainText('$250.00');
+    const excluded = dialog.locator('.card').filter({ hasText: 'Excluded from this invoice' });
+    await expect(excluded).toContainText('Quoted amount');
+    await expect(excluded.getByText('Invoiced amount', { exact: true }).locator('xpath=following-sibling::dd[1]'))
+        .toHaveText('$0.00');
+    const billed = dialog.locator('.card').filter({ hasText: '$250.00' });
+    await expect(billed).toContainText('Quoted amount');
+    await expect(billed.getByText('Invoiced amount', { exact: true }).locator('xpath=following-sibling::dd[1]'))
+        .toHaveText('$250.00');
     await expect(dialog).not.toContainText(reason);
     await dialog.getByRole('button', { name: 'Back to term bill', exact: true }).press('Enter');
     await expect(selected).toBeFocused();
@@ -155,6 +165,17 @@ test('discounts and excluded invoice charges stay settled through later registra
     expect((await post(page, base + 'confirm/', first.command)).status()).toBe(403);
     expect((await post(p, base + 'confirm/', second.command, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await page.request.get(`/portal/api/tuition/invoices/${original.id}/`, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
+    await page.route('**' + ownerInvoicePath, async route => {
+        const response = await route.fetch();
+        const data = await response.json();
+        expect(data.account_id).toBe(final.account_id);
+        await route.fulfill({ response, json: { ...data, account_id: s.ids.student } });
+    });
+    await listButton.press('Enter');
+    await selected.press('Enter');
+    await expect(dialog.getByRole('alert')).toContainText('Private workflow details have been cleared');
+    await expect(dialog.getByRole('button', { name: 'Open student account', exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole('link', { name: 'Print invoice', exact: true })).toHaveCount(0);
     expect(await facts(page)).toEqual(final);
 });
 test('explicit unissued repricing requires current publication and independent ledger authority, while a zero invoice stays settled before a later positive invoice', async ({ page }) => {
@@ -182,4 +203,160 @@ test('explicit unissued repricing requires current publication and independent l
     const frozen = await bill(s); await expect(button(p, 'Review current schedule repricing')).toHaveCount(0);
     await json(p, base + `bills/${s.bill}/reprice/`, { version: frozen.version, reason }, staff, 409);
     expect(await facts(page)).toEqual(final); for (const view of [page, p]) expect(await view.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
+});
+
+test('a lower current tuition estimate describes the reviewed quote even when no tuition was charged', async ({ page }) => {
+    const s = await setup(page);
+    const initial = await invoice(s, () => 0);
+    const tuitionQuote = initial.lines.find(line => line.key === 'tuition').quoted_minor;
+    const accepted = await recover(s);
+    const issued = await artifact(s, accepted);
+    expect(issued.recorded.total_minor).toBe(0);
+
+    await page.goto('/portal/student/registration/');
+    await page.getByRole('button', { name: 'Drop / withdraw', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await dialog.getByRole('button', { name: 'Confirm drop / withdrawal', exact: true }).click();
+    await expect(dialog).toBeHidden();
+    const final = await facts(page);
+    expect(final).toMatchObject({ credits: 0, balance_minor: null });
+    const current = await bill(s);
+    expect(current).toMatchObject({ adjustment_minor: tuitionQuote, pending_minor: 0 });
+    await expect(body(s.office).getByRole('status').filter({ hasText: 'This difference compares quotes.' }))
+        .toContainText('Previously reviewed tuition quotes exceed the current estimate by $300.00.');
+    expect(await (await s.office.request.get(issued.path)).text()).toBe(issued.original);
+    expect(await facts(page)).toEqual(final);
+});
+
+test('a selected tuition bill carries the current directory restriction through issue, invoice and account', async ({ page }) => {
+    test.setTimeout(180000);
+    const s = await setup(page);
+    const p = s.office, scope = body(p);
+    await page.goto('/portal/student/profile/');
+    const choice = page.getByRole('region', { name: 'Your directory-information choice' });
+    await choice.getByRole('button', { name: 'Request directory restriction', exact: true }).click();
+    await choice.getByRole('checkbox').check();
+    await choice.getByRole('button', { name: 'Confirm directory restriction', exact: true }).click();
+    await expect(choice).toContainText('Your online directory-information restriction is recorded.');
+    const reads = [];
+    p.on('request', request => {
+        const path = new URL(request.url()).pathname;
+        if (path.endsWith('/directory-privacy/')) reads.push(path);
+    });
+    await finance(p);
+    const check = scope.getByRole('button', { name: /^Check directory privacy for / });
+    const notice = scope.getByRole('region', { name: 'Student directory privacy' });
+    const restricted = () => expect(notice).toContainText('FERPA directory restriction recorded');
+    await expect(check).toBeVisible();
+    expect(reads).toHaveLength(0);
+    await check.press('Enter');
+    await restricted();
+    await button(p, 'Close privacy notice').press('Enter');
+    await expect(check).toBeFocused();
+    await button(p, 'Review term bill').click();
+    await expect(button(p, 'Review and issue invoice')).toBeVisible();
+    await restricted();
+    await invoice(s, line => line.key === 'tuition' ? 25000 : 0);
+    await restricted();
+    await button(p, 'Confirm billing decision').click();
+    await expect(scope.getByRole('link', { name: 'Print invoice' })).toBeVisible();
+    await expect(scope.locator('.card').filter({ hasText: 'Excluded from this invoice' })).toContainText('Quoted amount');
+    await restricted();
+    await button(p, 'Open student account').click();
+    await expect(button(p, 'Back to invoice')).toBeVisible();
+    await restricted();
+    await button(p, 'Back to invoice').click();
+    await expect(scope.getByRole('link', { name: 'Print invoice' })).toBeVisible();
+    await restricted();
+    const before = await facts(page);
+    await bill(s);
+    await p.route('**/sis/tuition/invoices/*/', async route => {
+        const response = await route.fetch();
+        const data = await response.json();
+        await route.fulfill({ json: { ...data, student_id: s.ids.section,
+            recipient: { name: 'Unrelated fictional invoice name' } } });
+    }, { times: 1 });
+    await button(p, 'Student invoice').click();
+    await expect(scope).toContainText('Private workflow details have been cleared');
+    await expect(scope).not.toContainText('Unrelated fictional invoice name');
+    await expect(scope.getByRole('link', { name: 'Print invoice' })).toHaveCount(0);
+    await expect(scope).not.toContainText('FERPA directory restriction recorded');
+    expect(new Set(reads)).toEqual(new Set([`/sis/students/${s.ids.student}/directory-privacy/`]));
+    expect(await facts(page)).toEqual(before);
+});
+
+test('invoice issue and repricing recover by original reference after interruption and later invoice issue', async ({ page }) => {
+    test.setTimeout(200000);
+    const s = await setup(page);
+    const p = s.office;
+    const lookup = '**/tuition/bills/*/receipt/';
+    const writes = [];
+    await schedule(s, 350);
+    await button(p, 'Confirm billing decision').click();
+    await expect(button(p, 'Confirm billing decision')).toHaveCount(0);
+    p.on('request', request => {
+        if (request.url().endsWith('/tuition/confirm/')) writes.push(request.method());
+    });
+    async function recoverDecision(action, title) {
+        const operation = await body(p).locator('code').last().textContent();
+        const path = base + 'bills/' + s.bill + '/receipt/';
+        const data = { operation_id: operation };
+        expect(await json(p, path, data)).toEqual({ receipt: null });
+        await p.route('**/tuition/confirm/', async route => {
+            const response = await route.fetch();
+            expect(response.status()).toBe(200);
+            await route.abort('failed');
+        }, { times: 1 });
+        await button(p, 'Confirm billing decision').press('Enter');
+        const check = button(p, 'Check saved billing decision');
+        await p.route(lookup, route => route.abort('failed'), { times: 1 });
+        await check.press('Enter');
+        await expect(body(p).getByText(/billing decision could not be confirmed/)).toBeFocused();
+        const read = p.waitForResponse(lookup);
+        await check.press('Enter');
+        const response = await read;
+        expect(response.headers()['cache-control']).toContain('no-store');
+        expect(response.headers()['phpdebugbar-id']).toBeUndefined();
+        expect(payload(response.request())).toEqual(data);
+        const { receipt } = await response.json();
+        expect(receipt).toMatchObject({ operation_id: operation, bill_id: s.bill, action,
+            student_id: s.ids.student, term_id: s.ids.term });
+        for (const key of ['reason', 'recipient', 'lines', 'actor', 'definition']) expect(receipt).not.toHaveProperty(key);
+        await expect(body(p).getByRole('heading', { name: title })).toBeFocused();
+        await expect(body(p)).not.toContainText(reason);
+        return receipt;
+    }
+    await reprice(s);
+    const pricing = await recoverDecision('reprice', 'Term repricing confirmed');
+    await invoice(s, line => line.key === 'tuition' ? 25000 : 0);
+    const issued = await recoverDecision('invoice', 'Invoice issue confirmed');
+    expect(issued.total_minor).toBe(25000);
+    await button(p, 'Student invoice').click();
+    await expect(body(p).getByRole('link', { name: 'Print invoice' })).toHaveAttribute('href',
+        base + 'invoices/' + issued.invoice_id + '/print/');
+    await button(p, 'Back to billing receipt').click();
+    await expect(body(p)).toContainText(issued.reference);
+    const before = await facts(page);
+    expect(before.balance_minor).toBe(25000);
+    async function reopen(receipt) {
+        await bill(s);
+        await body(p).locator('summary').filter({ hasText: 'Find billing decision receipt' }).press('Enter');
+        const input = body(p).getByRole('textbox', { name: 'Billing decision reference' });
+        await input.fill(receipt.operation_id.toLowerCase());
+        const read = p.waitForResponse(lookup);
+        await input.press('Enter');
+        return read;
+    }
+    expect(await (await reopen(pricing)).json()).toEqual({ receipt: pricing });
+    await expect(body(p)).toContainText(pricing.schedule_event_id);
+    const path = base + 'bills/' + s.bill + '/receipt/';
+    await json(page, path, { operation_id: issued.operation_id }, {}, 403);
+    await json(p, path, { operation_id: issued.operation_id }, { ...staff, 'X-CSRF-Token': '' }, 403);
+    await page.request.post('/fixture/account-authority/?ledger=1');
+    expect(await (await reopen(issued)).json()).toEqual({ receipt: issued });
+    expect((await reopen(pricing)).status()).toBe(403);
+    await expect(body(p)).toContainText('Private workflow details have been cleared');
+    await expect(body(p)).not.toContainText(pricing.schedule_event_id);
+    expect(writes).toHaveLength(2);
+    expect(await facts(page)).toEqual(before);
 });

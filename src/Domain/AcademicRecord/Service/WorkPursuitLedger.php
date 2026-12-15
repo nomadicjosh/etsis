@@ -8,6 +8,10 @@ use Domain\AcademicRecord\Event\AcademicWorkPursuitWasRecorded;
 use Domain\AcademicRecord\Repository\WorkPursuitRepository;
 use Domain\AcademicRecord\ValueObject\WorkPursuitId;
 use Domain\AcademicRecord\WorkPursuit;
+use Domain\AcademicRecord\WorkReuseGroup;
+use Domain\AcademicRecord\Event\WorkReuseGroupWasRecorded;
+use Domain\AcademicRecord\ValueObject\WorkReuseGroupId;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Gradebook\ValueObject\PublishedGradeId;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
@@ -31,8 +35,11 @@ final readonly class WorkPursuitLedger
     ) {
     }
 
-    public function load(EntityId $credit, ?HistoryReadBudget $budget = null): WorkPursuit
-    {
+    public function load(
+        EntityId $credit,
+        ?HistoryReadBudget $budget = null,
+        ?\Closure $observe = null,
+    ): WorkPursuit {
         $budget ??= new HistoryReadBudget();
         $root = WorkPursuit::root(new WorkPursuitId($credit->value));
         $cursor = null;
@@ -40,6 +47,7 @@ final readonly class WorkPursuitLedger
             $page = $budget->page($this->history, $this->stream($credit), $cursor);
             foreach ($page->events as $stored) {
                 $root->acceptHistorical($stored->event);
+                $observe?->__invoke($stored);
             }
             $cursor = $page->nextCursor;
         } while ($cursor !== null);
@@ -173,6 +181,98 @@ final readonly class WorkPursuitLedger
         }
         return $value;
     }
+    /** Caller holds the student lock and the transaction containing all member approvals. */
+    public function recordGroup(EntityId $operation, array $members, EventContext $context): void
+    {
+        if (
+            $context->actor === null || $context->effectiveAt === null ||
+            $context->correlation?->value !== $operation->value || trim($context->reason ?? '') === ''
+        ) {
+            throw new CorruptHistoryException();
+        }
+        WorkReuseGroup::validate($members);
+        $stream = $this->groupStream($operation);
+        $event = WorkReuseGroupWasRecorded::occur(
+            $stream->aggregateId,
+            $members,
+            ['__aggregate_type' => WorkReuseGroup::TYPE],
+        )->withPlayhead(1);
+        $receipt = $this->history->append($stream, $operation, 0, $context, [$event]);
+        if ($receipt['event_ids'] !== [(string) $event->eventId()]) {
+            throw new CorruptHistoryException();
+        }
+    }
+
+    private function groupStream(EntityId $operation): StreamReference
+    {
+        return new StreamReference(new WorkReuseGroupId($operation->value), WorkReuseGroup::TYPE);
+    }
+
+    public function group(EntityId $operation, EntityId $student, EntityId $actor): ?array
+    {
+        $stored = $this->history->latest($this->groupStream($operation));
+        if ($stored === null || $stored->context->actor?->value !== $actor->value) {
+            return null;
+        }
+        $payload = $stored->event->payload();
+        if (
+            !$stored->event instanceof WorkReuseGroupWasRecorded || $stored->event->playhead() !== 1 ||
+            $stored->operation?->value !== $operation->value ||
+            $stored->context->correlation?->value !== $operation->value ||
+            $this->history->verifyOperation($operation) !== 1
+        ) {
+            throw new CorruptHistoryException();
+        }
+        WorkReuseGroup::validate($payload);
+        return $payload['student_id'] === $student->value ? $payload : null;
+    }
+
+    public function decision(
+        EntityId $credit,
+        EntityId $operation,
+        EntityId $actor,
+        EntityId $correlation,
+        array $source,
+        HistoryReadBudget $budget,
+    ): ?array {
+        // Creation records establish ownership without a staff review or a recoverable review reference.
+        if ($operation->value === PublishedGradeId::forVersion($credit, 'academic.work.pursuit')->value) {
+            return null;
+        }
+        $found = null;
+        $observe = static function (StoredEvent $stored) use ($operation, $actor, $correlation, &$found): void {
+            if (
+                $stored->operation?->value !== $operation->value ||
+                $stored->context->actor?->value !== $actor->value ||
+                $stored->context->correlation?->value !== $correlation->value
+            ) {
+                return;
+            }
+            $payload = $stored->event->payload();
+            if ($found !== null || $payload['decision_id'] !== $operation->value) {
+                throw new CorruptHistoryException();
+            }
+            $found = [
+                'action' => $payload['action'],
+                'assignment_id' => $payload['assignment_id'],
+                'version' => $stored->event->playhead(),
+                'effective_at' => $stored->context->effectiveAt->format(DATE_ATOM),
+                'recorded_at' => $stored->recordedAt->format(DATE_ATOM),
+            ];
+        };
+        $root = $this->load($credit, $budget, $observe);
+        if ($found === null) {
+            return null;
+        }
+        if (
+            self::fingerprint($root->projection()['source']) !== self::fingerprint($source) ||
+            $this->history->verifyOperation($operation) !== 1
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return $found + ['applies_now' => $root->appliesTo($found['assignment_id'])];
+    }
+
     public function stream(EntityId $credit): StreamReference
     {
         return new StreamReference(new WorkPursuitId($credit->value), 'work_pursuit');

@@ -28,7 +28,7 @@ async function fixture(page, manage = false, run = true) {
             status = 403; result = { error: 'Access denied.' };
         } else if (path.endsWith('/run/')) result = { items: [{ student_id: data.after ? second : first,
             institutional_id: data.after ? 'S-LAST' : 'S-FIRST<script>fictional</script>', program_code: 'BS.MATH', entry_term_code: '26/FA', active: false }],
-            next_after: data.after ? null : first, limit: 50 };
+            export_revision: (data.after ? "a" : "b").repeat(64), next_after: data.after ? null : first, limit: 50 };
         else if (path.endsWith('/export/')) {
             await route.fulfill({ body: 'Institutional ID,Primary program,Entry term,Student activity\r\nS-LAST,BS.MATH,26/FA,Inactive\r\n',
                 contentType: 'text/csv; charset=UTF-8', headers: { 'Cache-Control': 'private, no-store', 'Content-Disposition': 'attachment; filename="student-report-page.csv"' } });
@@ -67,7 +67,7 @@ test('shared reports replace result pages, export only the selected page and cle
     expect(download.suggestedFilename()).toBe('student-report-page.csv');
     expect(await fs.readFile(await download.path(), 'utf8')).toContain('S-LAST,BS.MATH,26/FA,Inactive');
     await download.delete();
-    expect(f.sent.find(item => item.path.endsWith('/export/'))).toMatchObject({ data: { after: f.first }, csrf: 'fictional-test-token' });
+    expect(f.sent.find(item => item.path.endsWith('/export/'))).toMatchObject({ data: { after: f.first, export_revision: "a".repeat(64) }, csrf: 'fictional-test-token' });
     await page.getByRole('button', { name: 'Previous results page', exact: true }).click();
     await expect(page.getByRole('table', { name: 'Student report results', exact: true })).toContainText('S-FIRST');
     await page.getByRole('button', { name: 'Run report', exact: true }).click();

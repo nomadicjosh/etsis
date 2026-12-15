@@ -37,7 +37,14 @@ If a confirmation is interrupted, retrying that same accepted review returns its
 
 ### Recover coursework decisions
 
-Individual attribution/reuse decisions and grouped reuse share the student-decision recovery control. An uncertain confirmation locks **Change review**, **Revise reason**, **Change work selection** and other revision controls until an exact **Retry original academic decision** resolves the original proof. A definite changed or invalid decision disables that confirmation and leaves revision available for a fresh review. Grouped selections and evidence remain in memory; no proof or private reason is written to browser storage.
+Save the **Coursework decision reference** shown before confirmation. After a lost reply, choose **Check saved coursework decision**. After closing the drawer or tab, return to the same student and choose one of these paths.
+
+- For a group, open **Work attribution & reuse** for the receiving pursuit and choose **Find a grouped reuse receipt**. A recovered program change also offers **Review earlier coursework** for that exact pursuit.
+- For an individual decision, open the record’s **Attribution & reuse history** and choose **Find a coursework decision receipt**.
+
+Only the original reviewer with current student read and coursework scope permissions can recover the decision. Each row distinguishes the recorded action from current attribution. Current course and pursuit labels can change. A closed pursuit cannot receive a new approval. An unavailable receipt does not prove the original confirmation failed. Check the restricted history before making another decision. Earlier groups without a recorded membership list cannot be recovered as a group.
+
+Individual attribution/reuse decisions and grouped reuse share the student-decision recovery control. An uncertain confirmation locks **Change review**, **Revise reason**, **Change work selection** and other revision controls until a saved decision check or **Retry original academic decision** resolves the original proof. A definite changed or invalid decision disables that confirmation and leaves revision available for a fresh review. Grouped selections and evidence remain in memory; no proof or private reason is written to browser storage.
 
 The review captures the submitted evidence text before reading the server. Editing while that read is pending makes the reply obsolete. Closing or replacing the work selector suppresses late reads, comparisons and accepted replies. Denied review/confirmation clears private work and reason details. An accepted retry can return its original receipt after a genuine later revocation; it does not restore applicability or replace current work history.
 

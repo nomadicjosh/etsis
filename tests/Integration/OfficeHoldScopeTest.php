@@ -104,6 +104,26 @@ final class OfficeHoldScopeTest extends TestCase
         $f->access->grants = [OfficeScope::HOLD_MANAGE];
     }
 
+    public function testOnlyStudentReadersCanFollowAnOfficeHoldToItsStudent(): void
+    {
+        $f = new SisFixture();
+        $student = $f->student();
+        $user = $f->user();
+        $hold = $this->hold($student->personId);
+        $service = $this->holds($f);
+        $service->create($hold, 'Fictional reason.', $f->office);
+        $this->delegate($f, $f->office, $user);
+        $this->becomeDelegate($f, $user);
+        self::assertArrayNotHasKey('student_id', $service->queue()['items'][0]);
+        self::assertArrayNotHasKey('student_id', $service->view($hold->id));
+        $f->access->grants[] = 'sis:student:read';
+        self::assertSame($student->id->value, $service->queue()['items'][0]['student_id']);
+        self::assertSame($student->id->value, $service->view($hold->id)['student_id']);
+        $f->access->grants = ['sis:student:read'];
+        $this->expectException(AccessDeniedException::class);
+        $service->queue();
+    }
+
     public function testDelegationAndPermissionAreBothRequiredAndOtherOfficePrivatePathsAreDenied(): void
     {
         $f = new SisFixture();
@@ -131,6 +151,15 @@ final class OfficeHoldScopeTest extends TestCase
             fn() => $service->view($foreign->id),
             fn() => $service->history($foreign->id),
             fn() => $service->notes($foreign->id),
+            fn() => $service->placementReceipt($foreign, 'Fictional library reason.', $other),
+            fn() => $service->noteReceipt($foreign->id, EntityId::generate(), 'Private note'),
+            fn() => $service->endReceipt(
+                $foreign->id,
+                new DateTimeImmutable('2026-08-10'),
+                $foreignRevision,
+                EntityId::generate(),
+                'Private reason',
+            ),
             fn() => $service->appendNote(
                 $foreign->id,
                 EntityId::generate(),
@@ -534,6 +563,23 @@ final class OfficeHoldScopeTest extends TestCase
         self::assertSame(['observed'], array_column($service->history($hold->id)['items'], 'action'));
         $before = [$f->sql->rows('sis_history_events'), $service->notes($hold->id), $service->view($hold->id)];
         $other = $this->otherOffice($f);
+        $reason = 'Fictional original routing.';
+        $service->routingReceipt($hold->id, $f->office, $operation, $revision, $reason);
+        self::assertCount(1, $f->sql->rows('sis_audit', ['action' => 'restriction.routing_receipt_read']));
+        $invalid = [
+            fn() => $service->routingReceipt($hold->id, $other, $operation, $revision, $reason),
+            fn() => $service->routingReceipt($hold->id, $f->office, $operation, $revision, 'Another reason'),
+            fn() => $service->routingReceipt($hold->id, $f->office, $operation, str_repeat('0', 64), $reason),
+            fn() => $service->noteReceipt($hold->id, $operation, $reason),
+        ];
+        foreach ($invalid as $lookup) {
+            try {
+                $lookup();
+                self::fail('A matching office or note alone does not prove the request.');
+            } catch (\Domain\Shared\Exception\RecordNotFoundException) {
+                self::assertSame($beforeRouting, $f->sql->rows('sis_history_events'));
+            }
+        }
         foreach ([$f->office, $other] as $office) {
             foreach ([$operation, EntityId::generate()] as $retry) {
                 try {

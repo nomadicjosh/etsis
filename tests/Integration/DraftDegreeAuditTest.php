@@ -526,7 +526,14 @@ final class DraftDegreeAuditTest extends TestCase
         self::assertSame($before, $this->digest($f));
         $private = new \Domain\Portal\ValueObject\StudentDegreeProgress($published)->describe();
         self::assertArrayNotHasKey('rule_eligibility', $private);
-        self::assertStringNotContainsString('"eligibility":', json_encode($private));
+        self::assertSame(
+            [['requirement' => 1, 'record_index' => 0, 'outcome' => 'matches']],
+            $private['allocation']['groups'][0]['course_rule_checks'],
+        );
+        $json = json_encode($private, JSON_THROW_ON_ERROR);
+        self::assertStringNotContainsString('"eligibility":', $json);
+        self::assertStringNotContainsString($saved['code'], $json);
+        self::assertStringNotContainsString($published['rule_eligibility'][0]['work_id'], $json);
     }
 
     public function testRepeatedAcceptedPublicationsKeepTheirOwnRuleCreditsInDraftAndPublishedTests(): void
@@ -572,7 +579,7 @@ final class DraftDegreeAuditTest extends TestCase
                     ),
                 );
             }
-            $this->work($f);
+            $this->work($f, lowerGrade: $index === 1);
             $saved = $this->savedCourseRule(
                 $f,
                 [
@@ -635,6 +642,17 @@ final class DraftDegreeAuditTest extends TestCase
         );
         self::assertSame($before, $this->digest($f));
         $private = new \Domain\Portal\ValueObject\StudentDegreeProgress($published)->describe();
+        $checks = $private['allocation']['groups'][0]['course_rule_checks'];
+        $seen = [];
+        foreach ($checks as $check) {
+            $grade = $private['records'][$check['record_index']]['retained_grade']['code'];
+            $seen[$check['requirement']][$grade] = $check['outcome'];
+        }
+        self::assertCount(4, $checks);
+        self::assertEquals([
+            1 => ['A' => 'matches', 'B' => 'does_not_match'],
+            2 => ['A' => 'does_not_match', 'B' => 'matches'],
+        ], $seen);
         self::assertStringNotContainsString("rule_credits_milli", json_encode($private, JSON_THROW_ON_ERROR));
         foreach ($cards as $card) {
             self::assertStringNotContainsString($card["id"], json_encode($private, JSON_THROW_ON_ERROR));

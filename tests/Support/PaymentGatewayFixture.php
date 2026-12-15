@@ -129,7 +129,7 @@ final class PaymentGatewayFixture
         $s = $this->sis;
         $student = $s->student();
         $s->service->register($student->id, $s->section(fee: 12345)->id);
-        $id = new EntityId($this->campus->service->me()['accounts'][0]['id']);
+        $id = new EntityId($this->campus->service->accountOverview()['accounts'][0]['id']);
         $hosted = new \Domain\Portal\Service\HostedCheckout(
             $this->campus->payments,
             $this->gateway,

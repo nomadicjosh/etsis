@@ -12,8 +12,10 @@ use Domain\Person\Person;
 use Domain\Person\Repository\PersonAccountRepository;
 use Domain\Registration\Repository\EnrollmentUpdatesRepository;
 use Domain\Registration\Repository\RegistrationRepository;
+use Domain\Registration\Waitlist\WaitlistLedger;
 use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
 use Domain\Shared\Exception\RecordNotFoundException;
@@ -37,6 +39,7 @@ final readonly class EnrollmentUpdatesService
         private UnitOfWork $transactions,
         private AuditTrail $audit,
         private Clock $clock,
+        private WaitlistLedger $waitlists,
     ) {
     }
 
@@ -114,27 +117,49 @@ final readonly class EnrollmentUpdatesService
                 $source = $this->ledger->ownerOutcomeFacts($enrollment, $student, new HistoryReadBudget());
                 $facts = $source['facts'];
                 $offering = $this->records->section($section);
-                $course = $this->records->courseForSection($offering);
                 if ($facts['section_id'] !== $section->value || $facts['term_id'] !== $offering->termId->value) {
                     throw new CorruptHistoryException();
                 }
+                $course = $this->records->course(new EntityId($source['course_id']));
+                $published = $source['course_code'] !== null;
                 $canReviewNewRegistration = $source['status'] === 'dropped' && $source['provenance'] === 'registered' &&
-                    $offering->active && $course->active && $offering->webRegistration &&
-                    $this->records->enrollment($student, $section) === null;
+                    $offering->courseId->value === $course->id->value && $offering->active && $course->active &&
+                    $offering->webRegistration && $this->records->enrollment($student, $section) === null;
+                $waitlist = $this->waitlistEntry($source['provenance'], $enrollment, $section, $student, $person->id);
                 $this->requireOwner($actor, $person, $student);
                 return [
                     'enrollment_id' => $enrollment->value,
                     'student_id' => $student->value,
-                    'course_code' => $course->code,
-                    'course_title' => $course->title,
-                    'section_code' => $offering->code,
+                    'course_code' => $source['course_code'] ?? $course->code,
+                    'course_title' => $source['course_title'] ?? $course->title,
+                    'section_code' => $source['section_code'],
+                    'label_source' => $source['provenance'] === 'observed_existing'
+                        ? 'observed' : ($published ? 'accepted' : 'current_course'),
                     'term_code' => $source['term_code'],
                     'status' => $source['status'],
                     'effective_at' => str_replace(' ', 'T', $facts['status_at']) . 'Z',
-                ] + ($canReviewNewRegistration ? ['new_registration_section_id' => $section->value] : []);
+                ] + ($canReviewNewRegistration ? ['new_registration_section_id' => $section->value] : [])
+                    + ($waitlist === null ? [] : ['waitlist_entry_id' => $waitlist->value]);
             });
         } catch (RecordNotFoundException) {
             throw new AccessDeniedException();
+        }
+    }
+
+    private function waitlistEntry(
+        ?string $provenance,
+        EntityId $enrollment,
+        EntityId $section,
+        EntityId $student,
+        EntityId $person,
+    ): ?EntityId {
+        if ($provenance !== 'registered') {
+            return null;
+        }
+        try {
+            return $this->waitlists->completedEntryFor($enrollment, $section, $student, $person);
+        } catch (CorruptHistoryException | ConcurrentModificationException | HistoryReadLimitException) {
+            return null;
         }
     }
 

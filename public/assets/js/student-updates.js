@@ -5,12 +5,13 @@ window.standingPresentation = (() => {
     const text = (value, max) => typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= max;
     const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
         && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
+    const validPeriods = rows => Array.isArray(rows) && rows.length <= 50 && rows.every(row =>
+        row && text(row.code, 32) && text(row.title, 120) && date(row.starts_on)
+        && (row.ends_on === null || date(row.ends_on) && row.ends_on >= row.starts_on));
     const valid = data => id(data?.student_id) && id(data.pursuit_id)
         && ['active', 'closed'].includes(data.pursuit_status) && date(data.as_of)
         && text(data.program_code, 100) && text(data.program_title, 300)
-        && Array.isArray(data.items) && data.items.length <= 50 && data.items.every(row =>
-            row && text(row.code, 32) && text(row.title, 120) && date(row.starts_on)
-            && (row.ends_on === null || date(row.ends_on) && row.ends_on >= row.starts_on));
+        && validPeriods(data.items);
     const periods = (node, t, rows) => node('ul', { class: 'list-unstyled' },
         ...[...rows].sort((a, b) => a.starts_on.localeCompare(b.starts_on)).map(period => {
             const dates = node('dl', { class: 'record-summary record-summary-paired' });
@@ -21,18 +22,38 @@ window.standingPresentation = (() => {
             return node('li', { class: 'portal-progress-card border rounded p-3 mb-3' },
                 node('p', { class: 'fw-semibold text-break' }, `${period.code} · ${period.title}`), dates);
         }));
-    return { id, valid, periods };
+    return { id, valid, validPeriods, periods };
 })();
 window.academicRecordPresentation = (() => {
     const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
     const label = (value, max) => typeof value === 'string' && value.trim() !== '' && Array.from(value).length <= max;
+    const percent = value => typeof value === 'string' && /^(?:≈ )?\d{1,12}(?:\.\d{1,6})?%$/.test(value);
+    const validSummary = data => data && ['points', 'weighted', 'category'].includes(data.mode)
+        && Number.isSafeInteger(data.assignment_count) && data.assignment_count > 0 && data.assignment_count <= 500
+        && typeof data.cap_at_hundred === 'boolean'
+        && (data.rounding === 'none' ? data.decimal_places === null
+            : ['half_up', 'half_even', 'floor', 'ceiling'].includes(data.rounding)
+                && Number.isInteger(data.decimal_places) && data.decimal_places >= 0 && data.decimal_places <= 3)
+        && percent(data.score_display) && percent(data.grading_display);
     const valid = record => id(record?.credit_id) && label(record.course_code, 100) && label(record.course_title, 300)
-        && label(record.term_code, 100) && (record.grade === null || label(record.grade, 100))
-        && ['A', 'N', 'W'].includes(record.status) && Number.isSafeInteger(record.completed_milli) && record.completed_milli >= 0;
-    const facts = (node, t, record) => node('dl', { class: 'record-summary record-summary-paired' },
-        ...[['academic_grade', record.grade ?? t('academic_ungraded')], ['academic_term', record.term_code],
-            ['academic_credits', String(record.completed_milli / 1000)]].map(([key, value]) =>
+        && label(record.term_code, 100) && typeof record.term_label_retained === 'boolean'
+        && (record.grade === null || label(record.grade, 100))
+        && ['A', 'N', 'W'].includes(record.status) && Number.isSafeInteger(record.completed_milli) && record.completed_milli >= 0
+        && (record.coursework_summary === undefined || record.grade !== null && validSummary(record.coursework_summary));
+    const facts = (node, t, record) => {
+        const rows = [['academic_grade', record.grade ?? t('academic_ungraded')],
+            [record.term_label_retained ? 'academic_term' : 'academic_term_current', record.term_code],
+            ['academic_credits', String(record.completed_milli / 1000)]];
+        const summary = record.coursework_summary;
+        if (summary) rows.push(['academic_average', summary.score_display], ['academic_comparison', summary.grading_display],
+            ...(summary.cap_at_hundred ? [['academic_cap', '100%']] : []),
+            ['academic_rounding', t('academic_rounding_' + summary.rounding)],
+            ...(summary.decimal_places === null ? [] : [['academic_places', String(summary.decimal_places)]]),
+            ['academic_method', t('academic_method_' + summary.mode)], ['academic_assignments', String(summary.assignment_count)],
+            ['academic_posting', t('academic_posting_help')]);
+        return node('dl', { class: 'record-summary record-summary-paired' }, ...rows.map(([key, value]) =>
             node('div', {}, node('dt', {}, t(key)), node('dd', {}, value))));
+    };
     return { id, valid, facts };
 })();
 window.readRegistrationOutcomeNotice = async (request, item, kind = 'registration') => {
@@ -222,7 +243,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             const receipt = await request(path + 'read/', 'POST', { revision: item.revision });
             if (!active(turn)) return;
             if (receipt?.unread !== false) throw new Error('Invalid notice read receipt.');
-            const title = render(result, back);
+            const title = render(result, back());
             status.textContent = ''; title.focus(); changed();
         } catch (error) {
             if (!active(turn)) return;
@@ -240,8 +261,12 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
     function openGraduation(item) {
         return openDetail(item, result => result.version === item.revision && result.status === item.status
             && ['eligibility', 'confer', 'correct', 'revoke'].includes(result.status)
+            && (result.evaluation_version === undefined || (result.status === 'confer'
+                && Number.isSafeInteger(result.evaluation_version) && result.evaluation_version > 0
+                && result.evaluation_version < result.version))
             && [result.student_id, result.pursuit_id].every(window.standingPresentation.id), (result, back) => {
             const historyUrl = `/portal/student/${result.student_id}/programs/${result.pursuit_id}/graduation/`;
+            const evaluationVersion = result.status === 'eligibility' ? result.version : result.evaluation_version;
             const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, text(`graduation_${result.status}`));
             const award = result.credential;
             const proposal = award?.proposal || result.eligibility?.proposal;
@@ -252,7 +277,7 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                     if (value) details.append(node('div', {}, node('dt', {}, text(label)), node('dd', {}, value)));
                 }
             }
-            content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back(),
+            content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back,
                 button('registration_delete', 'trash', () => mutate(item, 'delete'))), title,
                 node('p', { class: 'fw-semibold text-break' }, award
                     ? `${award.program.code} · ${award.program.title}` : `${result.program_code} · ${result.program_title}`),
@@ -260,19 +285,22 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
                 details, node('p', { class: 'form-text' }, text('graduation_history_help')),
                 node('div', { class: 'd-flex flex-wrap gap-2' },
                     node('a', { class: 'btn btn-sm btn-outline-secondary', href: historyUrl }, text('graduation_history')),
-                    ...(result.status === 'eligibility' ? [node('a', { class: 'btn btn-sm btn-outline-secondary',
-                        href: `${historyUrl}?evaluation=${result.version}` }, text('graduation_original_evaluation'))] : [])));
+                    ...(evaluationVersion ? [node('a', { class: 'btn btn-sm btn-outline-secondary',
+                        href: `${historyUrl}?evaluation=${evaluationVersion}` }, text('graduation_original_evaluation'))] : [])));
             return title;
         });
     }
     function openStanding(item) {
         return openDetail(item, result => window.standingPresentation.valid(result)
+            && (result.decision_reference === undefined || window.standingPresentation.id(result.decision_reference))
             && result.revision === item.revision && result.status === item.status, (result, back) => {
             const title = node('h3', { class: 'h6 text-break', tabindex: '-1' }, text('standing_current'));
             content.replaceChildren(node('div', { class: 'd-flex flex-wrap gap-2 my-3' }, back,
                 button('registration_delete', 'trash', () => mutate(item, 'delete'))), title,
                 node('p', { class: 'fw-semibold text-break' }, `${result.program_code} · ${result.program_title}`),
                 node('p', { class: 'form-text' }, text('standing_current_help')),
+                result.decision_reference ? node('p', { class: 'text-break' },
+                    text('standing_saved_number').replace('{reference}', () => result.decision_reference)) : null,
                 ...(result.pursuit_status === 'closed' ? [node('p', { class: 'alert alert-info' }, text('standing_closed'))] : []),
                 result.items.length ? window.standingPresentation.periods(node, text, result.items)
                     : node('p', {}, text('standing_no_periods')),
@@ -341,7 +369,8 @@ window.createStudentUpdates = ({ node, request, labels = {}, notify, kind = 'reg
             selected.append(title); title.focus();
             checkInEditor = window.createAdvisingCheckIns({ node, request }).mount(selected,
                 `/portal/api/students/${item.student_id}/programs/${item.pursuit_id}/checkins/`,
-                { owner: true, selectedCheckIn: item.checkin_id, onDenied: error => failed(turn, error) });
+                { student: item.student_id, pursuit: item.pursuit_id, owner: true,
+                    selectedCheckIn: item.checkin_id, onDenied: error => failed(turn, error) });
         } catch (error) { failed(turn, error); }
         finally { if (active(turn)) controls(false); }
     }

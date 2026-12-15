@@ -537,6 +537,10 @@ final readonly class HistoricalSchemaRegistry
                 'root' => \Domain\AcademicRecord\RemovedAttemptArchive::class,
                 'fields' => \Domain\AcademicRecord\RemovedAttemptArchive::FIELDS,
             ],
+            \Domain\AcademicRecord\Event\WorkReuseGroupWasRecorded::class => [
+                'type' => 'work_reuse_group', 'root' => \Domain\AcademicRecord\WorkReuseGroup::class,
+                'fields' => ['student_id', 'assignment_id', 'credit_ids'],
+            ],
             \Domain\AcademicRecord\Event\AcademicWorkPursuitWasRecorded::class => [
                 'type' => 'work_pursuit', 'root' => \Domain\AcademicRecord\WorkPursuit::class,
                 'fields' => ['decision_id', 'previous_decision_id', 'action', 'source', 'assignment_id',
@@ -1163,6 +1167,9 @@ final readonly class HistoricalSchemaRegistry
                 \Domain\Registration\Event\SectionDropPolicyWasPublished::class], true)
             ) {
                 \Domain\Registration\DropPolicyPublication::validate($payload);
+                if (array_key_exists('requires_finance', $payload)) {
+                    $definition['fields'][] = 'requires_finance';
+                }
                 $section = $class === \Domain\Registration\Event\SectionDropPolicyWasPublished::class;
                 if (
                     isset($payload['definition']['section_id']) !== $section ||
@@ -1379,6 +1386,9 @@ final readonly class HistoricalSchemaRegistry
                 if ($payload['source']['enrollment_id'] !== (string) $stream->aggregateId) {
                     throw new CorruptHistoryException();
                 }
+            }
+            if ($stream->type === 'work_reuse_group') {
+                \Domain\AcademicRecord\WorkReuseGroup::validate($payload);
             }
             if ($stream->type === 'work_pursuit') {
                 \Domain\AcademicRecord\ValueObject\WorkPursuitSchema::validate($payload);
@@ -2633,6 +2643,7 @@ final readonly class HistoricalSchemaRegistry
             \Domain\Person\ProfileHistory::class => 'person_profile',
             \Domain\AcademicRecord\ArchivedCeuAward::class => \Domain\AcademicRecord\ArchivedCeuAward::STREAM,
             \Domain\AcademicRecord\RemovedAttemptArchive::class => \Domain\AcademicRecord\RemovedAttemptArchive::STREAM,
+            \Domain\AcademicRecord\WorkReuseGroup::class => 'work_reuse_group',
             \Domain\AcademicRecord\WorkPursuit::class => 'work_pursuit',
             \Domain\Student\StudentSpecializations::class => 'student_specializations',
             \Domain\Gradebook\GradingScale::class => "grading_scale",
@@ -2738,6 +2749,7 @@ final readonly class HistoricalSchemaRegistry
             new \Domain\AcademicRecord\ValueObject\ArchivedCeuAwardId($id),
             \Domain\AcademicRecord\RemovedAttemptArchive::STREAM =>
             new \Domain\AcademicRecord\ValueObject\RemovedAttemptArchiveId($id),
+            'work_reuse_group' => new \Domain\AcademicRecord\ValueObject\WorkReuseGroupId($id),
             'work_pursuit' => new \Domain\AcademicRecord\ValueObject\WorkPursuitId($id),
             'student_specializations' => new \Domain\Student\ValueObject\StudentSpecializationsId($id),
             "grading_scale" => new \Domain\Gradebook\ValueObject\GradingScaleId($id),

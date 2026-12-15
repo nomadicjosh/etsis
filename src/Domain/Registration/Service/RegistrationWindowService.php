@@ -19,6 +19,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -145,6 +146,7 @@ final readonly class RegistrationWindowService
             return [
                 "definition" => $definition->data,
                 "version" => $version + 1,
+                "publication_id" => $data["operation_id"],
                 "review_token" => $this->cipher->seal(
                     json_encode($data, JSON_THROW_ON_ERROR),
                 ),
@@ -198,24 +200,10 @@ final readonly class RegistrationWindowService
             $this->records->lock($term);
             $this->authorize($actor);
             $state = $this->state($term);
-            $root = RegistrationWindowHistory::root(
-                new RegistrationWindowId($term->value),
-            );
-            $cursor = null;
-            $budget = new HistoryReadBudget(50, 1000);
-            do {
-                $page = $budget->page(
-                    $this->history,
-                    self::stream($term),
-                    $cursor,
-                );
-                foreach ($page->events as $stored) {
-                    $root->acceptHistorical($stored->event);
-                }
-                $cursor = $page->nextCursor;
-            } while ($cursor !== null);
+            [$root, $accepted] = $this->replay($term, $operation, $actor);
             $hash = hash("sha256", json_encode($data, JSON_THROW_ON_ERROR));
-            if (($old = $root->operation($operation->value)) !== null) {
+            if ($accepted !== null) {
+                $old = $root->operation($operation->value) ?? throw new CorruptHistoryException();
                 if (!hash_equals($old["review_hash"], $hash)) {
                     throw new ConcurrentModificationException(
                         "This operation belongs to another review.",
@@ -290,6 +278,60 @@ final readonly class RegistrationWindowService
             ];
         });
     }
+    /** @return array<string, mixed> */
+    public function receipt(EntityId $term, EntityId $publication): array
+    {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($term, $publication, $actor): array {
+            $this->records->lock($term);
+            $this->authorize($actor);
+            [, $accepted] = $this->replay($term, $publication, $actor);
+            if ($accepted === null) {
+                throw new RecordNotFoundException();
+            }
+            $this->audit->record($actor, 'registration.window_receipt_read', $term);
+            $this->authorize($actor);
+            return [
+                'publication_id' => $publication->value,
+                'version' => $accepted->event->playhead(),
+                'definition' => $accepted->event->payload()['definition'],
+            ];
+        });
+    }
+
+    /** @return array{RegistrationWindowHistory, ?StoredEvent} */
+    private function replay(EntityId $term, EntityId $operation, EntityId $actor): array
+    {
+        $root = RegistrationWindowHistory::root(new RegistrationWindowId($term->value));
+        $cursor = null;
+        $budget = new HistoryReadBudget(50, 1000);
+        $accepted = null;
+        do {
+            $page = $budget->page($this->history, self::stream($term), $cursor);
+            foreach ($page->events as $stored) {
+                $root->acceptHistorical($stored->event);
+                if ($stored->event->payload()['publication_id'] === $operation->value) {
+                    $accepted = $stored;
+                }
+            }
+            $cursor = $page->nextCursor;
+        } while ($cursor !== null);
+        if ($accepted !== null) {
+            if ($accepted->context->actor?->value !== $actor->value) {
+                throw new RecordNotFoundException();
+            }
+            if (
+                $accepted->operation?->value !== $operation->value || $accepted->context->origin !== 'command'
+                || $accepted->context->correlation?->value !== $operation->value
+                || $accepted->context->reason === null || $this->history->verifyOperation($operation) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
+        }
+        $this->authorize($actor);
+        return [$root, $accepted];
+    }
+
     public function page(EntityId $term, ?string $cursor = null): array
     {
         $actor = $this->authorize();

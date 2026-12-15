@@ -16,8 +16,8 @@ async function officeView(page) {
     await page.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
     await expect(page.locator('#drawer-body')).toContainText('Fictional original plans and targets remain recorded.');
 }
-async function setup(page, deferred = false) {
-    const ids = await start(page, '?applicant=1&target_intake=1' + (deferred ? '&deferred=1' : ''));
+async function setup(page, query = '') {
+    const ids = await start(page, '?applicant=1&target_intake=1' + query);
     await page.goto('/portal/apply/');
     await page.getByLabel('Choose your academic program').selectOption(ids.program);
     await page.getByLabel('When would you like to begin?').selectOption(ids.term);
@@ -32,6 +32,58 @@ async function setup(page, deferred = false) {
     const office = await page.context().newPage(); await officeView(office);
     return { ids, application, original, office, baseline: await facts(page) };
 }
+
+test('a different published form requires fresh applicant answers and a separate admission review', async ({ page }) => {
+    const { ids, application, original, office, baseline } = await setup(page, '&separate_target_form=1');
+    await recordAction(office, 'Correct application program');
+    await office.getByRole('button', { name: 'Find programs', exact: true }).click();
+    await expect(office.locator('#drawer-body')).toContainText('A new application is required.');
+    await expect(office.getByRole('radio', { name: /FICT-ARTS/ })).toHaveCount(0);
+    await json(office, `/sis/applications/${application}/program/review/`,
+        { target_program: ids.target_program, reason: 'Fictional attempted reuse.' }, staff, 422);
+    expect(await facts(page)).toEqual(baseline);
+
+    await page.goto('/portal/apply/');
+    await page.getByLabel('Choose your academic program').selectOption(ids.target_program);
+    await page.getByLabel('When would you like to begin?').selectOption(ids.target_term);
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    const portfolio = page.getByRole('textbox', { name: 'Your portfolio plans', exact: true });
+    await expect(portfolio).toHaveValue('');
+    await expect(page.getByRole('textbox', { name: 'Your study plans', exact: true })).toHaveCount(0);
+    await portfolio.fill('Fictional fresh answers for the target program.');
+    await page.getByRole('button', { name: 'Review answers', exact: true }).click();
+    await page.getByRole('button', { name: 'Submit application', exact: true }).click();
+    await expect(page.getByRole('table', { name: 'Your admissions applications' })).toContainText('Fictional target arts');
+    const applications = (await json(page, '/portal/api/applications/')).items;
+    expect(applications).toHaveLength(2);
+    const target = applications.find(item => item.id !== application).id;
+    const history = await json(page, `/portal/api/applications/${target}/history/`);
+    expect(history.original).toMatchObject({ program: { code: 'FICT-ARTS' }, entry_term: { code: '28/FA' } });
+    const oldPath = `/portal/api/applications/${application}/`;
+    expect((await json(page, oldPath + 'history/')).original).toEqual(original);
+    expect((await json(page, oldPath + 'answers/?original=1')).answers)
+        .toEqual({ statement: 'Fictional original plans and targets remain recorded.' });
+    expect((await json(page, `/portal/api/applications/${target}/answers/?original=1`)).answers)
+        .toEqual({ portfolio: 'Fictional fresh answers for the target program.' });
+    await admit(office, target);
+    expect((await json(page, oldPath + 'next-steps/')).application_status).toBe('submitted');
+    expect((await json(page, `/portal/api/applications/${target}/next-steps/`)).application_status).toBe('accepted');
+    expect(await facts(page)).toMatchObject({ persons: baseline.persons, students: 0, credits: 0 });
+
+    const offerPath = `/sis/applications/${target}/offer/`;
+    const letter = await json(office, offerPath + 'review/', {
+        action: 'issue', title: 'Fictional offer for the new application', message: 'Fictional program offer.',
+        respond_by: '', reason: 'Fictional review of the new target submission.',
+    }, staff);
+    await json(office, offerPath + 'commit/', { review_token: letter.review_token }, staff);
+    const responsePath = `/portal/api/applications/${target}/offer/`;
+    const response = await json(page, responsePath + 'review/', { action: 'accept' });
+    await json(page, responsePath + 'commit/', { review_token: response.review_token });
+    await matriculate(page, office, target, 'FICT-ARTS', '28/FA', '2028-2029',
+        { program_id: ids.target_program, entry_term_id: ids.target_term });
+    expect((await json(page, oldPath + 'next-steps/')).application_status).toBe('submitted');
+    expect((await json(page, oldPath + 'history/')).original).toEqual(original);
+});
 async function interrupted(page, path, confirm, revise = 'Revise') {
     const state = { command: null, attempts: 0 };
     await page.route(path, async route => {
@@ -142,14 +194,28 @@ test('owner target follow-up reaches compatible program and intake corrections, 
     const history = await json(page, `/portal/api/applications/${application}/history/`);
     expect(history.original).toEqual(original); expect(history.current).toMatchObject({ program: { code: 'FICT-ARTS' }, entry_term: { code: '28/FA' } });
     expect((await json(page, `/portal/api/applications/${application}/answers/?original=1`)).answers.statement).toBe('Fictional original plans and targets remain recorded.');
-    expect((await json(page, '/portal/api/me/')).students[0]).toMatchObject({ entry_term_id: ids.target_term });
+    expect((await json(page, '/portal/api/grade-context/')).students[0]).toMatchObject({ entry_term_id: ids.target_term });
 });
 
 test('deferment and calendar reapproval require current authority and a fresh offer while old receipts preserve the later intake and cohort', async ({ page }) => {
     test.setTimeout(150000);
-    const { ids, application, original, office } = await setup(page, true);
+    const { ids, application, original, office } = await setup(page, '&deferred=1');
     await admit(office, application); const oldOffer = await letter(page, office, application);
     const oldMatriculation = await json(office, `/sis/applications/${application}/matriculate/review/`, { reason: 'Fictional original intake matriculation review.' }, staff);
+    const beforeFollowUp = await facts(page);
+    await page.getByRole('button', { name: /^Application correction requests/ }).click();
+    const topic = follow(page).getByLabel('What needs attention?', { exact: true });
+    await expect(topic).toHaveValue('entry_term');
+    await expect(topic.locator('option')).toHaveText(['Entry term', 'Admission offer']);
+    const question = 'Fictional request to move my accepted intake.';
+    await follow(page).getByLabel('Describe the correction you would like', { exact: true }).fill(question);
+    const submitted = page.waitForResponse(response => response.url().includes('/change-requests/request/'));
+    await follow(page).getByRole('button', { name: 'Send request', exact: true }).click();
+    const sent = await submitted;
+    expect(sent.status()).toBe(200);
+    const originalQuestion = JSON.parse(new URLSearchParams(sent.request().postData()).get('_workspace_json'));
+    await expect(follow(page).getByRole('article')).toContainText(question);
+    expect(await facts(page)).toEqual(beforeFollowUp);
     await officeView(office); await recordAction(office, 'Entry term'); await intakeReview(office, 'defer', '29/FA');
     const before = await facts(page);
     await page.request.post('/fixture/target-intake-authority/?defer=1');
@@ -157,8 +223,19 @@ test('deferment and calendar reapproval require current authority and a fresh of
     await expect(office.locator('#drawer-body')).toContainText('Private workflow details have been cleared');
     await expect(office.getByLabel('Reason for approval', { exact: true })).toHaveCount(0); expect(await facts(page)).toEqual(before);
     await page.request.post('/fixture/target-intake-authority/?defer=1&restore=1');
-    await officeView(office); await recordAction(office, 'Entry term'); await intakeReview(office, 'defer', '29/FA');
+    await officeView(office);
+    await office.getByRole('button', { name: /^Application correction requests/ }).click();
+    const staffQuestion = follow(office).getByRole('article').filter({ hasText: question });
+    const reply = 'Fictional later intake approved. Check the fresh admission offer.';
+    await staffQuestion.getByLabel('Reply visible to the applicant', { exact: true }).fill(reply);
+    await staffQuestion.getByRole('button', { name: 'Review intake deferment', exact: true }).click();
+    await intakeReview(office, 'defer', '29/FA');
     const deferred = await interrupted(office, '**/entry/commit/', 'Approve intake');
+    await expect(staffQuestion.getByLabel('Reply visible to the applicant', { exact: true })).toHaveValue(reply);
+    const afterDeferment = await facts(page);
+    await staffQuestion.getByRole('button', { name: 'Reply and close follow-up', exact: true }).click();
+    await expect(staffQuestion).toHaveCount(0);
+    expect(await facts(page)).toEqual(afterDeferment);
     expect((await post(office, `/sis/applications/${application}/matriculate/commit/`, { review_token: oldMatriculation.review_token }, staff)).status()).toBe(422);
     expect((await post(office, `/sis/applications/${application}/matriculate/review/`, { reason: 'Fictional fresh letter required.' }, staff)).status()).toBe(422);
     await page.request.post('/fixture/target-calendar-change/');
@@ -172,10 +249,11 @@ test('deferment and calendar reapproval require current authority and a fresh of
     await json(office, `/sis/applications/${application}/entry/commit/`, deferred, staff);
     await json(office, `/sis/applications/${application}/entry/commit/`, reapproved, staff);
     await json(office, `/sis/applications/${application}/offer/commit/`, oldOffer, staff);
+    await json(page, `/portal/api/applications/${application}/change-requests/request/`, originalQuestion);
     expect(await facts(page)).toEqual(registered);
     const history = await json(page, `/portal/api/applications/${application}/history/`); expect(history.original).toEqual(original);
     expect(history.current.entry_term.code).toBe('29/FA');
-    expect((await json(page, '/portal/api/me/')).students[0].entry_term_id).toBe(ids.deferred_term);
+    expect((await json(page, '/portal/api/grade-context/')).students[0].entry_term_id).toBe(ids.deferred_term);
     expect((await post(office, `/sis/applications/${application}/entry/commit/`, deferred, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect((await page.request.get(`/portal/api/applications/${application}/history/`, { headers: { Accept: 'application/json', 'X-Fictional-Outsider': '1' } })).status()).toBe(403);
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);

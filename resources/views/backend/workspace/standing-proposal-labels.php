@@ -83,6 +83,11 @@ return [
     'gpa' => trans('Institutional GPA'),
     'credits' => trans('GPA credits'),
     'as_of' => trans('Calculated using current records on'),
+    'effective_from' => trans('Standing effective from'),
+    'earlier_effective_date' => trans(
+        'This standing period starts before the GPA calculation. '
+        . 'The GPA uses records available on the calculation date.'
+    ),
     'proposal_help' => trans(
         'Complete the effective dates and review the new period. Grades, requirements or policy ' .
         'changes require a fresh proposal. Current GPA does not reconstruct standing eligibility ' .

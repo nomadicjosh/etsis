@@ -103,7 +103,8 @@ test('a failed optional preset library refresh leaves the accepted save complete
 for (const code of [403, 404]) test(`queue denial ${code} removes applicant names and old opening controls`, async ({ page }) => {
     const f = await fixture(page, 'queue'); const old = await page.getByRole('button', { name: 'Open application', exact: true }).elementHandle();
     await page.evaluate(code => { window.caseState.faults.queue = code; }, code); await page.getByRole('button', { name: 'Refresh queue', exact: true }).click();
-    await expect(page.getByRole('alert')).toContainText('no longer available'); await expect(page.locator('#casework')).not.toContainText('Fictional Queue applicant');
+    await expect(page.getByRole('alert')).toContainText('Private admissions queue details and filters have been cleared');
+    await expect(page.locator('#casework')).not.toContainText('Fictional Queue applicant');
     await old.evaluate(e => e.click()); expect(await page.evaluate(() => window.caseState.opened)).toEqual([]); expect(f.errors).toEqual([]);
 });
 test('late queue results cannot restore a replaced private worklist', async ({ page }) => {
@@ -141,4 +142,20 @@ for (const queue of [false, true]) test(`${queue ? 'staff queue' : 'owner guidan
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await expect(scope).not.toContainText(queue ? 'Fictional Queue applicant' : 'Fictional original next step');
     expect(await calls(page, stage)).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('a different application cannot replace the selected owner checklist', async ({ page }) => {
+    const f = await fixture(page, 'casework', false);
+    const own = page.getByRole('region', { name: 'Application next steps', exact: true });
+    await page.evaluate(() => {
+        window.caseState.record.application_id = 'different';
+        window.caseState.record.next_step = 'Private other guidance.';
+    });
+    await own.getByRole('button', { name: 'Reload next steps' }).press('Enter');
+    await expect(own.getByRole('alert')).toBeFocused();
+    await expect(own).not.toContainText('Fictional original next step');
+    await expect(own).not.toContainText('Private other guidance.');
+    await expect(own.getByRole('button')).toHaveCount(0);
+    expect(await calls(page, 'write')).toEqual([]);
+    expect(f.errors).toEqual([]);
 });

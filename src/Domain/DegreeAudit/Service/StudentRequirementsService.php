@@ -20,6 +20,7 @@ use Domain\Shared\EventSourcing\CorruptHistoryException;
 use Domain\Shared\EventSourcing\EventContext;
 use Domain\Shared\EventSourcing\HistoricalEventStore;
 use Domain\Shared\EventSourcing\HistoryReadBudget;
+use Domain\Shared\EventSourcing\StoredEvent;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
@@ -94,18 +95,7 @@ final readonly class StudentRequirementsService
             $completion = null;
             if ($selected !== null) {
                 $this->assertStudentScope($scope, $selected);
-                $requirements = $this->published->version(
-                    new EntityId($selected["template_id"]),
-                    new EntityId($selected["requirements_version_id"]),
-                    $budget,
-                );
-                if (
-                    ($requirements['specialization_id'] ?? null) !== null ||
-                    $requirements["program_id"] !== $scope["program_id"] ||
-                    $requirements["academic_year_id"] !== $selected["academic_year_id"]
-                ) {
-                    throw new CorruptHistoryException();
-                }
+                $requirements = $this->assignedPublication($scope, $selected, $budget);
                 $completion = new PursuitStart($selected["pursuit_started_on"])->anticipatedCompletion(
                     $requirements["definition"]["length_months"],
                 );
@@ -397,6 +387,79 @@ final readonly class StudentRequirementsService
             $this->proofRevision($data)
         );
     }
+    private function assignedPublication(array $scope, array $selected, HistoryReadBudget $budget): array
+    {
+        $requirements = $this->published->version(
+            new EntityId($selected['template_id']),
+            new EntityId($selected['requirements_version_id']),
+            $budget,
+        );
+        if (
+            ($requirements['specialization_id'] ?? null) !== null ||
+            $requirements['program_id'] !== $scope['program_id'] ||
+            $requirements['academic_year_id'] !== $selected['academic_year_id']
+        ) {
+            throw new CorruptHistoryException();
+        }
+        return $requirements;
+    }
+
+    public function receipt(EntityId $student, EntityId $assignment, EntityId $operation): ?array
+    {
+        $actor = $this->authorizeWrite();
+        return $this->transactions->run(function () use ($student, $assignment, $operation, $actor): ?array {
+            $this->records->lock($student);
+            $budget = new HistoryReadBudget();
+            $scope = $this->scope($student, $assignment, $budget);
+            $found = null;
+            $observe = static function (StoredEvent $stored) use ($operation, $actor, &$found): void {
+                if (
+                    $stored->operation?->value === $operation->value &&
+                    $stored->context->actor?->value === $actor->value
+                ) {
+                    if ($found !== null) {
+                        throw new CorruptHistoryException();
+                    }
+                    $found = $stored;
+                }
+            };
+            new StudentRequirementsReader($this->selections, $this->history)->read($assignment, $budget, $observe);
+            $this->authorizeActor($actor);
+            if ($found === null) {
+                return null;
+            }
+            $selected = $found->event->payload();
+            $this->assertStudentScope($scope, $selected);
+            if (
+                $selected['decision_id'] !== $operation->value ||
+                $found->context->correlation?->value !== $operation->value ||
+                $this->history->verifyOperation($operation) !== 1
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $requirements = $this->assignedPublication($scope, $selected, $budget);
+            $person = $this->admissions->student($student)->personId->value;
+            $this->audit->record($actor, 'degree.assignment_receipt', $assignment);
+            $this->finishRead($student, $assignment, $actor);
+            $this->authorizeActor($actor);
+            return [
+                'student_id' => $student->value,
+                'assignment_id' => $assignment->value,
+                'person_id' => $person,
+                'operation_id' => $operation->value,
+                'version' => $found->event->playhead(),
+                'recorded_at' => $found->recordedAt->format(DATE_ATOM),
+                'selection' => array_diff_key($selected, ['previous_decision_id' => true]),
+                'requirements' => [
+                    'version' => $requirements['version'],
+                    'version_id' => $requirements['version_id'],
+                    'template_id' => $requirements['template_id'],
+                    'definition' => ['name' => $requirements['definition']['name']],
+                ],
+            ];
+        });
+    }
+
     /** Curated decision references. Protected reasons and actors are deliberately absent.
      * @return array<string, mixed>
      */

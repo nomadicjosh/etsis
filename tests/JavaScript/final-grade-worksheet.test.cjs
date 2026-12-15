@@ -17,7 +17,8 @@ const item = (n) => ({
     grade_version: 0,
 });
 async function fixture(options = {}) {
-    const window = {};
+    const window = { privateWorkflowActive: body => body.isConnected };
+    vm.runInNewContext(fs.readFileSync("public/assets/js/student-directory-privacy.js", "utf8"), { window });
     vm.runInNewContext(fs.readFileSync("public/assets/js/teaching-worksheet.js", "utf8"), { window });
     const items = options.items || [item(3), item(2), item(1)],
         calls = [],
@@ -32,7 +33,15 @@ async function fixture(options = {}) {
         delayedPath = null,
         release;
     const controller = window.createTeachingWorksheet({
+        can: permission => permission === "sis:gradebook:manage",
         node,
+        gradeDecisionLabels: {
+            worksheet_denied: "Private worksheet details have been cleared.",
+            worksheet_stopped: "Confirmed saves before access ended: {saved} of {total}.",
+            page_retry: "Retry page",
+            page_keep: "Keep current page",
+            page_read_failed: "This page could not be read. Retry the same page.",
+        },
         table: (headers, rows, caption) => node("table", {}, node("caption", {}, caption), rows.flat()),
         openDrawer: () => (body = node("div")),
         task: (run) => (pending = Promise.resolve().then(run)),
@@ -41,6 +50,8 @@ async function fixture(options = {}) {
             if (path.endsWith("/roster/section/"))
                 return {
                     can_grade: true,
+                    roster_scope: { section_id: "section", after: data.after || null,
+                        search: data.search, grade_status: data.grade_status },
                     items: items.filter((row) => !data.after || row.id < data.after),
                     next_after: null,
                 };
@@ -167,6 +178,10 @@ test("final-grade choices load only on demand with at most twenty students per p
     assert.equal(f.calls[0].data.search, "Fictional");
     await f.click("Load grade choices");
     assert.equal(f.calls.filter((call) => call.path.endsWith("/grade-choices/")).length, 20);
+    assert.deepEqual(
+        f.calls.filter(call => call.path.endsWith("/grade-choices/")).map(call => call.data.enrollment_id),
+        items.slice(0, 20).map(row => row.id),
+    );
     assert.equal(f.posted.size, 0);
     assert.equal(f.get("final-grade-student-30-grade").value, "");
     await f.click("Next page");
@@ -327,7 +342,7 @@ test("closing during confirmation stops later requests and never opens another s
 });
 
 test("access and validation failures stop later student confirmations without retrying accepted rows", async () => {
-    for (const status of [401, 403, 422]) {
+    for (const status of [401, 403, 404, 422]) {
         const f = await fixture({ failCommit: { student: "student-2", status } });
         await f.click("Load grade choices");
         f.grade(3);
@@ -337,6 +352,12 @@ test("access and validation failures stop later student confirmations without re
         await f.click("Post reviewed grades");
         assert.equal(f.posted.size, 1);
         assert.equal(f.calls.filter((call) => call.path.endsWith("/commit/")).length, 2);
+        if (status !== 422) {
+            assert.match(f.body().textContent, /cleared.*1 of 3/);
+            assert.equal(f.button("Post reviewed grades"), undefined);
+            assert.equal(f.controller.canLeave(), true);
+            continue;
+        }
         assert.equal(f.button("Post reviewed grades").disabled, true);
         assert.equal(f.button("Discard selections").disabled, false);
         await f.click("Discard selections");
@@ -344,4 +365,11 @@ test("access and validation failures stop later student confirmations without re
         assert.equal(f.posted.has("student-3"), true);
         assert.equal(f.posted.has("student-1"), false);
     }
+});
+
+test("teaching access alone cannot add directory lookups to a class page", async () => {
+    const f = await fixture();
+    await f.click("Load grade choices");
+    assert.equal(f.calls.some(call => call.path.endsWith("/directory-privacy/")), false);
+    assert.doesNotMatch(f.body().textContent, /Check directory privacy/);
 });

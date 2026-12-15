@@ -108,9 +108,29 @@ test('a changed owner policy requires a deliberate direct withdrawal and preserv
 });
 test('cancelled and replaced requests cannot redirect an old staff approval before explicit closure and independently authorized withdrawal', async ({ page }) => {
     test.setTimeout(240000); const s = await setup(page), before = await facts(page); await ownerView(page);
+    await page.getByRole('button', { name: /^Next steps for / }).click();
+    const nextSteps = page.getByRole('region', { name: 'Current application status', exact: true });
+    const shortcut = page.getByRole('button', { name: 'Open withdrawal request', exact: true });
+    const pending = 'A withdrawal request is awaiting admissions review.';
+    await expect(nextSteps).toContainText('Submitted for review');
+    await expect(nextSteps).not.toContainText(pending);
     await review(page, 'Request withdrawal', 'Fictional first applicant request.'); const first = await recover(page, s.owner); expect(await facts(page)).toEqual(before);
+    await expect(nextSteps).toContainText(pending);
+    await expect(nextSteps).toContainText('Submitted for review');
+    await expect(nextSteps).not.toContainText('Fictional first applicant request.');
+    await page.getByRole('button', { name: /^Withdrawal for / }).click();
+    await expect(region(page)).toBeHidden();
+    const lookedUp = page.waitForResponse(response =>
+        new URL(response.url()).pathname === s.owner && response.request().method() === 'GET');
+    await shortcut.press('Enter');
+    expect((await (await lookedUp).json()).application_id).toBe(s.application);
+    await expect(region(page).getByRole('heading', { name: 'Application withdrawal', exact: true })).toBeFocused();
+    expect(await facts(page)).toEqual(before);
     await queue(s); await review(s.office, 'Approve withdrawal', 'Fictional retained response to the first request.', true);
     await review(page, 'Cancel request', null); const cancelled = await recover(page, s.owner); expect(await facts(page)).toEqual(before);
+    await expect(nextSteps).toContainText('Submitted for review');
+    await expect(nextSteps).not.toContainText(pending);
+    await expect(shortcut).toHaveCount(0);
     await review(page, 'Request withdrawal', 'Fictional second applicant request.'); const second = await recover(page, s.owner); expect(second.receipt.request_id).not.toBe(first.receipt.request_id);
     const refused = s.office.waitForResponse(r => r.url().endsWith('/withdrawal/commit/') && r.request().method() === 'POST'); await button(s.office, 'Confirm').click(); expect((await refused).status()).toBe(409);
     await s.office.route(`**${s.base}`, route => route.fulfill({ status: 503, json: { error: 'Fictional unavailable current requests.' } }), { times: 1 });

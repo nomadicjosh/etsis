@@ -5,6 +5,20 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'receipt_reference' => trans('Billing decision reference'),
+    'receipt_help' => trans('Save this reference to check the decision from the term bill after leaving this page.'),
+    'receipt_title' => trans('Billing decision receipt'),
+    'receipt_find' => trans('Find billing decision receipt'),
+    'receipt_check' => trans('Check saved billing decision'),
+    'receipt_reading' => trans('Checking the recorded billing decision…'),
+    'receipt_missing' => trans('The billing decision could not be confirmed. Check the reference or try again later.'),
+    'receipt_issued' => trans('Invoice issue confirmed'),
+    'receipt_repriced' => trans('Term repricing confirmed'),
+    'receipt_history' => trans('This was the original decision. See the term bill for current charges.'),
+    'receipt_back' => trans('Back to billing receipt'),
+    'receipt_date' => trans('Recorded on'),
+    'receipt_schedule' => trans('Original schedule'),
+    'receipt_publication' => trans('Schedule publication'),
     "title" => trans("Tuition and invoices"),
     "intro" => trans(
         "Review pending tuition and fees before they become payable. Issued invoices retain their original charges.",
@@ -79,6 +93,8 @@ return [
     "issued" => trans("Issued"),
     "reference" => trans("Invoice reference"),
     "total" => trans("Invoice total"),
+    "invoiced_amount" => trans("Invoiced amount"),
+    "excluded_line" => trans("Excluded from this invoice"),
     "pending_total" => trans("Pending total · Not yet payable"),
     "credits" => trans("Registered academic credits"),
     "reprice" => trans("Review current schedule repricing"),
@@ -87,8 +103,9 @@ return [
          . "registration quantities stay unchanged. Issued terms retain their original pricing.",
     ),
     "adjustment" => trans(
-        "Invoiced tuition exceeds the current quote. Check withdrawal credits and existing "
-         . "account adjustments before making another change.",
+        "Previously reviewed tuition quotes exceed the current estimate by {amount}. "
+         . "This difference compares quotes. Check the issued charges, withdrawal credits and account "
+         . "adjustments before making a financial decision.",
     ),
     "open_account" => trans("Open student account"),
     "print" => trans("Print invoice"),

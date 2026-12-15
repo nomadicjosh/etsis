@@ -115,11 +115,21 @@ final readonly class SisStudentStandingController
         return new JsonResponse($this->service->read(new EntityId($student), new EntityId($pursuit)));
     }
 
+    public function ownerDecision(string $student, string $pursuit, string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->service->ownerDecision(
+            new EntityId($student),
+            new EntityId($pursuit),
+            new EntityId($reference),
+        ));
+    }
+
     public function advisor(string $student, string $pursuit): ResponseInterface
     {
-        return new JsonResponse(
-            $this->service->read(new EntityId($student), new EntityId($pursuit), advisor: true),
-        );
+        $s = new EntityId($student);
+        $p = new EntityId($pursuit);
+        $result = $this->service->read($s, $p, advisor: true);
+        return new JsonResponse(['student_id' => $s->value, 'pursuit_id' => $p->value] + $result);
     }
 
     public function decisionReceipt(string $student, string $pursuit, string $reference): ResponseInterface

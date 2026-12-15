@@ -80,6 +80,40 @@ test('applicant returns from payment activity to the same pending application fe
     expect(state.errors).toEqual([]);
 });
 
+test('a posted fee checkout opens its exact payment breakdown and returns to the same action', async ({ page }) => {
+    await fixture(page);
+    const activity = `/portal/api/payment-activity/fee/${feeId}/`;
+    await page.route('**' + activity, route => route.fulfill({ json: {
+        target: { kind: 'fee', id: feeId, channel: 'owner', after: null }, held_minor: 0, next_after: null,
+        items: [{ id: id(99), state: 'paid', origin: 'owner', collection: 'card', currency: 'USD',
+            authorized_minor: 2500, capture_minor: 2500, received_minor: 2500, fee_payment_version: 4,
+            can_retry: false, receipts: [] }],
+    } }));
+    let checks = 0;
+    await page.route(`**/portal/api/service-fees/${feeId}/history/`, route => {
+        expect(JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json')))
+            .toEqual({ payment_version: 4 });
+        if (++checks === 1) return route.fulfill({ status: 503, json: {} });
+        return route.fulfill({ json: { fee_id: feeId, refund_minor: 1000, bank_return_minor: 0,
+            payment: { version: 4, action: 'payment', minor: 2500, net_minor: 2500,
+                recorded_at: '2026-08-10T12:00:00Z', payment_version: null },
+        } });
+    });
+    await page.goto(`/portal/apply/?program=${program}&term=${term}`);
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    await page.getByRole('region', { name: 'Payment required', exact: true })
+        .getByRole('button', { name: 'Payment activity', exact: true }).click();
+    const body = page.locator('#campus-dialog-body');
+    const viewPayment = body.getByRole('button', { name: 'View recorded fee payment', exact: true });
+    await viewPayment.press('Enter');
+    await body.getByRole('button', { name: 'Retry fee read', exact: true }).press('Enter');
+    await expect(body.getByRole('heading', { name: 'Original fee payment', exact: true })).toBeFocused();
+    await expect(body).toContainText('$15.00');
+    await body.getByRole('button', { name: 'Back to payment activity', exact: true }).press('Enter');
+    await expect(viewPayment).toBeFocused();
+    expect(checks).toBe(2);
+});
+
 test('staff returns from payment activity to its fee and original person record', async ({ page }) => {
     const state = await fixture(page);
     await page.goto('/admin/workspace/people/');
@@ -283,3 +317,275 @@ test('owner fee paging and history retry exact reads and restore the selected fe
     expect(s.calls.filter(c => c.path.startsWith('/portal/api/service-fees/')).every(c => c.csrf)).toBe(true);
     expect(s.errors).toEqual([]);
 });
+
+test('a returned bank payment and earlier refund remain traceable across history pages with negative net payments', async ({ page }) => {
+    const s = await fixture(page);
+    s.payments = [{ payment_id: id(8), minor: 2500 }];
+    s.refunds = [{ payment_id: id(8), minor: 500 }];
+    s.bankReturns = [{ payment_id: id(8), minor: 2500 }];
+    s.netMinor = -500;
+    const path = `/portal/api/service-fees/${feeId}/history/`;
+    const events = [];
+    function add(action, minor, net_minor, payment_version = null) {
+        events.unshift({ version: events.length + 1, action, recorded_at: '2026-08-10T10:00:00Z',
+            minor, net_minor, payment_version, reason: null });
+    }
+    add('assess', null, 0);
+    add('capture_reserve', null, 0);
+    add('payment', 2500, 2500);
+    add('refund', 500, 2000, 3);
+    for (let i = 0; i < 19; i++) add('capture_progress', null, 2000);
+    add('bank_return', 2500, -500, 3);
+    let wrong = false;
+    const requests = [];
+    await page.route('**' + path, route => {
+        const { before, payment_version } = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        requests.push(payment_version ? { payment_version } : before);
+        if (payment_version) {
+            const payment = events.find(event => event.version === payment_version);
+            return route.fulfill({ json: { fee_id: feeId, payment: wrong ? { ...payment, version: 2 } : payment,
+                refund_minor: 500, bank_return_minor: 2500 } });
+        }
+        const rows = events.filter(event => event.version < before);
+        const items = rows.slice(0, 20);
+        return route.fulfill({ json: { fee_id: feeId, before, items, next_before: rows.length > 20 ? items.at(-1).version : null } });
+    });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.goto('/portal/apply/');
+    const root = page.locator('#campus-service-content');
+    const amount = label => root.locator('.service-fee-summary').getByText(label, { exact: true })
+        .locator('xpath=following-sibling::dd[1]');
+    await expect(amount('Quoted fee')).toHaveText('$25.00');
+    await expect(amount('Total payments received')).toHaveText('$25.00');
+    await expect(amount('Total completed refunds')).toHaveText('$5.00');
+    await expect(amount('Total verified bank returns')).toHaveText('$25.00');
+    await expect(amount('Net payments')).toHaveText('-$5.00');
+    await expect(amount('Remaining payment')).toHaveText('$30.00');
+    await accessible(page);
+    const button = name => root.getByRole('button', { name, exact: true });
+    await button('Fee decision history').press('Enter');
+    await expect(root).toContainText('Verified bank payment return');
+    const link = button('View original payment 3');
+    await link.press('Enter');
+    await expect(root.getByRole('heading', { name: 'Original fee payment' })).toBeFocused();
+    await expect(root).toContainText('Payment received');
+    const paymentAmount = label => root.getByText(label, { exact: true }).locator('xpath=following-sibling::dd[1]');
+    await expect(paymentAmount('Completed refunds for this payment')).toHaveText('$5.00');
+    await expect(paymentAmount('Verified bank returns for this payment')).toHaveText('$25.00');
+    await expect(paymentAmount('Net from this payment')).toHaveText('-$5.00');
+    await accessible(page);
+    await button('Back to fee history').press('Enter');
+    await expect(link).toBeFocused();
+    await button('Earlier decisions').press('Enter');
+    await expect(root).toContainText('Online payment reserved');
+    await expect(root).toContainText('Refund recorded');
+    const breakdown = button('View payment breakdown 3');
+    await breakdown.press('Enter');
+    await expect(paymentAmount('Net from this payment')).toHaveText('-$5.00');
+    await button('Back to fee history').press('Enter');
+    await expect(breakdown).toBeFocused();
+    wrong = true;
+    await link.press('Enter');
+    await expect(root).toContainText('Private workflow details have been cleared');
+    await expect(root).not.toContainText('Refund recorded');
+    expect(requests).toEqual([201, { payment_version: 3 }, 201, 5,
+        { payment_version: 3 }, 5, { payment_version: 3 }]);
+    expect(s.errors).toEqual([]);
+});
+
+for (const failure of ['different fee', 'different term', 'denied', 'applied', 'selection changed']) {
+    test('application fee recheck protects answers after ' + failure, async ({ page }) => {
+        const s = await fixture(page);
+        s.cleared = true;
+        await page.goto(`/portal/apply/?program=${program}&term=${term}`);
+        await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+        const draft = page.getByLabel('Fictional plans', { exact: false });
+        const answer = 'Fictional plans only for the selected term.';
+        await draft.fill(answer);
+        await page.getByRole('button', { name: 'Review answers', exact: true }).click();
+        let submitted = 0;
+        await page.route('**/submissions/', route => {
+            submitted++;
+            return route.fulfill({ status: 422, json: { errors: [{ field: 'fee', message: 'Fictional changed fee.' }] } });
+        });
+        const path = `**/portal/api/service-fees/${feeId}/`;
+        let release;
+        const gate = new Promise(resolve => { release = resolve; });
+        await page.route(path, async route => {
+            if (failure === 'selection changed') await gate;
+            if (failure === 'denied') return route.fulfill({ status: 403, json: {} });
+            await route.fulfill({ json: {
+                required: true, cleared: true, methods: [], purpose: 'application',
+                fee_id: failure === 'different fee' ? id(88) : feeId,
+                applied_to: failure === 'applied' ? id(77) : null,
+                target: { program_id: program, term_id: failure === 'different term' ? id(66) : term },
+            } });
+        });
+        const loading = page.waitForRequest(path);
+        const checked = page.waitForResponse(path);
+        await page.getByRole('button', { name: 'Submit application', exact: true }).click();
+        await loading;
+        try {
+            if (failure === 'selection changed') {
+                page.once('dialog', dialog => dialog.accept());
+                await page.getByLabel('When would you like to begin?').selectOption({ index: 0 });
+                await expect(page.getByLabel('When would you like to begin?')).toHaveValue('');
+            }
+        } finally {
+            release();
+        }
+        await (await checked).finished();
+        if (failure !== 'selection changed')
+            await expect(page.locator('main')).toContainText('Private workflow details have been cleared');
+        await expect(draft).toHaveCount(0);
+        await expect(page.locator('main')).not.toContainText(answer);
+        await expect(page.getByRole('button', { name: 'Submit application', exact: true })).toHaveCount(0);
+        expect(submitted).toBe(1);
+        expect(s.errors).toEqual([]);
+    });
+}
+
+test('a correction links to the earlier waiver across pages even after partial refunds change the unpaid amount', async ({ page }) => {
+    const s = await fixture(page);
+    s.netMinor = 300;
+    const events = [];
+    function add(action, minor, net_minor, payment_version = null, waiver_version = null) {
+        events.unshift({ version: events.length + 1, action, recorded_at: '2026-08-10T10:00:00Z',
+            minor, net_minor, payment_version, waiver_version, reason: null });
+    }
+    add('assess', null, 0);
+    add('payment', 500, 500);
+    add('waive', 2000, 500);
+    for (let i = 1; i <= 20; i++) add('refund', 10, 500 - i * 10, 2);
+    add('void_waiver', 2200, 300, null, 3);
+    let wrong = false;
+    const reads = [];
+    await page.route('**/portal/api/service-fees/' + feeId + '/history/', route => {
+        const { before } = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        reads.push(before);
+        const rows = events.filter(row => row.version < before);
+        const items = rows.slice(0, 20);
+        if (wrong && before === 4) items[0] = { ...items[0], minor: 2200 };
+        return route.fulfill({ json: { fee_id: feeId, before, items, next_before: rows.length > 20 ? items.at(-1).version : null } });
+    });
+    await page.setViewportSize({ width: 320, height: 900 });
+    await page.goto('/portal/apply/');
+    const root = page.locator('#campus-service-content');
+    const button = name => root.getByRole('button', { name, exact: true });
+    await button('Fee decision history').press('Enter');
+    const link = button('View original waiver 3');
+    await link.press('Enter');
+    await expect(root.getByRole('heading', { name: 'Original fee waiver' })).toBeFocused();
+    await expect(root).toContainText('$20.00');
+    await expect(root).toContainText('$22.00');
+    await accessible(page);
+    await button('Back to fee history').press('Enter');
+    await expect(link).toBeFocused();
+    wrong = true;
+    await link.press('Enter');
+    await expect(root).toContainText('Private workflow details have been cleared');
+    expect(reads).toEqual([201, 4, 201, 4]);
+    expect(s.errors).toEqual([]);
+});
+
+test('resuming a fee used in another tab never assesses a replacement', async ({ page }) => {
+    const state = await fixture(page);
+    state.cleared = true;
+    await page.goto('/portal/apply/');
+    const resume = page.getByRole('button', { name: 'Resume application', exact: true });
+    await expect(resume).toBeVisible();
+    state.used = true;
+    await resume.press('Enter');
+    const used = page.getByText(/This fee was already used/);
+    await expect(used).toBeFocused();
+    await page.getByRole('button', { name: 'Continue to your application', exact: true }).click();
+    await expect(used).toBeFocused();
+    await expect(page.locator('.application-intake')).toHaveCount(0);
+    expect(state.calls.filter(call => call.path.endsWith('/service-fees/prepare/'))).toHaveLength(0);
+    expect(state.calls.filter(call => call.path.endsWith('/service-fees/' + feeId + '/'))).toHaveLength(2);
+    expect(state.errors).toEqual([]);
+});
+
+test('owner fee lookup retries its exact reference, returns to the selected page and stays keyboard accessible', async ({ page }) => {
+    const state = await fixture(page);
+    state.feePages = true;
+    await page.goto('/portal/apply/');
+    const input = page.getByLabel('Fee assessment reference', { exact: true });
+    const control = name => page.getByRole('button', { name, exact: true });
+    const reads = () => state.calls.filter(call => call.path === '/portal/api/service-fees/page/').map(call => call.data);
+    await expect(input).toBeVisible();
+    await input.fill('missing');
+    await input.press('Enter');
+    expect(await input.evaluate(node => node.validity.customError)).toBe(true);
+    expect(reads()).toHaveLength(1);
+    await control('Load more fees').click();
+    await expect(control('Fee decision history')).toHaveCount(1);
+    state.faults.ownerPage = 503;
+    await input.fill(feeId);
+    await input.press('Enter');
+    await expect(control('Retry fee read')).toBeVisible();
+    state.faults.ownerPage = 0;
+    await control('Retry fee read').press('Enter');
+    const back = control('Return to the previous fee page');
+    await expect(page.locator('.service-fee-summary h3')).toBeFocused();
+    const query = { purpose: 'application', person_id: person, fee_id: feeId };
+    expect(reads().slice(-2)).toEqual([query, query]);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await accessible(page);
+    await back.press('Enter');
+    await expect(input).toBeFocused();
+    expect(reads().at(-1)).toEqual({ person_id: person, purpose: 'application', after: id(11) });
+    expect(state.errors).toEqual([]);
+});
+
+for (const problem of ['owner', 'purpose', 'reference', 'cursor', 'unexpected item', 'denied']) {
+    test('owner fee lookup clears a response with ' + problem, async ({ page }) => {
+        const state = await fixture(page);
+        await page.goto('/portal/apply/');
+        const input = page.getByLabel('Fee assessment reference', { exact: true });
+        await expect(input).toBeVisible();
+        if (problem === 'denied') state.faults.ownerPage = 403;
+        else state.lookupOverride = { owner: { person_id: id(90) }, purpose: { purpose: 'transcript' },
+            reference: { fee_id: id(99) }, cursor: { next_after: feeId }, 'unexpected item': { items: [{ fee_id: id(70) }] } }[problem];
+        await input.fill(feeId);
+        await input.press('Enter');
+        await expect(page.locator('.service-fee-summary')).toHaveCount(0);
+        await expect(page.getByRole('button', { name: 'Return to the previous fee page' })).toHaveCount(0);
+        await expect(page.locator('#campus-service-content [role="alert"]').filter({ hasText: /access|cleared/i }).first()).toBeVisible();
+        expect(state.errors).toEqual([]);
+    });
+}
+
+for (const problem of ['application', 'person', 'late']) {
+    test('opening the application for a used fee rejects a mismatched or retired result — ' + problem, async ({ page }) => {
+        const state = await fixture(page);
+        state.used = true;
+        state.cleared = true;
+        await page.goto('/portal/apply/');
+        const host = page.locator('#campus-service-content');
+        const link = host.getByRole('button', { name: 'View the application for this fee' });
+        await expect(link).toBeVisible();
+        await expect(host.getByRole('button', { name: 'Resume application', exact: true })).toHaveCount(0);
+        const path = '/portal/api/applications/?application=' + id(6);
+        await page.route('**' + path, async route => {
+            if (problem === 'late') await host.getByRole('button', { name: 'Fee decision history' }).click();
+            await route.fulfill({ json: { person_id: person, next_after: null, items: [{
+                person_id: problem === 'person' ? id(8) : person, id: problem === 'application' ? id(7) : id(6),
+                program_id: program, entry_term_id: term, status: 'submitted', program_title: 'Private unverified program',
+            }] } });
+        });
+        const read = page.waitForResponse(res => res.url().endsWith(path));
+        await link.press('Enter');
+        await read;
+        if (problem === 'late') {
+            await expect(host.getByRole('button', { name: 'Back to fee list' })).toBeVisible();
+            await expect(host).not.toContainText('Checking your application status');
+        } else {
+            await expect(host.getByRole('alert')).toContainText('could not verify the applicant');
+            await expect(link).toHaveCount(0);
+        }
+        await expect(host).not.toContainText('Private unverified program');
+        expect(state.calls.filter(call => call.path.endsWith('/service-fees/prepare/'))).toHaveLength(0);
+        expect(state.errors).toEqual([]);
+    });
+}

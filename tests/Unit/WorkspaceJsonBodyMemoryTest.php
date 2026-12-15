@@ -74,6 +74,46 @@ final class WorkspaceJsonBodyMemoryTest extends TestCase
             }
         }
     }
+    public function testMultipartMetadataPreservesTheFileAndDoesNotReadTheImageAsJson(): void
+    {
+        $file = $this->createStub(\Psr\Http\Message\UploadedFileInterface::class);
+        $stream = $this->body('fictional multipart bytes');
+        $request = new ServerRequest([], [], '/portal/api/person/photo/review/', 'POST')
+            ->withHeader('Content-Type', 'multipart/form-data; boundary=fictional')
+            ->withUploadedFiles(['photo' => $file])
+            ->withBody($stream);
+        $middleware = new WorkspaceJsonBodyMiddleware();
+        $metadata = ['version' => 0, 'consent' => false, 'reason' => 'Fictional photo.'];
+        foreach ([['_workspace_json' => json_encode($metadata)], $metadata] as $fields) {
+            $handler = $this->createMock(RequestHandlerInterface::class);
+            $handler->expects(self::once())->method('handle')->willReturnCallback(
+                static function (ServerRequestInterface $request) use ($metadata, $file): JsonResponse {
+                    self::assertSame($metadata, $request->getParsedBody());
+                    self::assertSame(['photo' => $file], $request->getUploadedFiles());
+                    return new JsonResponse(['ok' => true]);
+                }
+            );
+            $middleware->process($request->withParsedBody($fields), $handler);
+        }
+        $invalid = [
+            ['_workspace_json' => '{}', 'consent' => true],
+            ['_workspace_json' => []],
+            ['_workspace_json' => '[]'],
+            ['_workspace_json' => 'invalid'],
+            ['_workspace_json' => str_repeat(' ', 2097152) . '{}'],
+        ];
+        $handler = $this->createMock(RequestHandlerInterface::class);
+        $handler->expects(self::never())->method('handle');
+        foreach ($invalid as $fields) {
+            try {
+                $middleware->process($request->withParsedBody($fields), $handler);
+                self::fail('Invalid multipart metadata reached a controller.');
+            } catch (InvalidArgumentException) {
+                self::assertSame([], $stream->requested);
+            }
+        }
+    }
+
     public function testTheExactJsonBoundaryIsAcceptedAndLargerJsonOrFormEnvelopesAreRejected(): void
     {
         $maximum = 2097152;

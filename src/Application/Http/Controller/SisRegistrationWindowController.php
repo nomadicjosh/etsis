@@ -61,6 +61,14 @@ final readonly class SisRegistrationWindowController
             ),
         );
     }
+    public function receipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        return new JsonResponse($this->service->receipt(
+            new EntityId($id),
+            FormInput::from($request)->id('publication_id'),
+        ));
+    }
+
     public function page(ServerRequest $request, string $id): ResponseInterface
     {
         $cursor = FormInput::from($request)->optionalText("cursor", 8192);

@@ -64,10 +64,10 @@ for (const kind of ['list', 'progress', 'standing', 'checkinList', 'appointmentL
         await expect(root(page)).not.toContainText('Fictional Learner'); await expect(root(page)).not.toContainText('PRIVATE'); expect(f.errors).toEqual([]);
     });
 }
-for (const damage of ['identity', 'duplicate', 'cursor', 'overflow', 'labels', 'progress', 'standing']) {
+for (const damage of ['identity', 'duplicate', 'cursor', 'overflow', 'labels', 'progress', 'standing', 'progress_scope', 'standing_scope']) {
     test(`${damage}: malformed private context clears before another student action`, async ({ page }) => {
         await fixture(page); await page.evaluate(value => { adviseeState.damage = value; }, damage);
-        if (['progress', 'standing'].includes(damage)) await open(page).click(); else await refresh(page).click();
+        if (/^(progress|standing)/.test(damage)) await open(page).click(); else await refresh(page).click();
         await expect(root(page)).toContainText('selected private details have been cleared'); await expect(selected(page)).toBeHidden(); await expect(root(page)).not.toContainText('Fictional Learner');
     });
 }

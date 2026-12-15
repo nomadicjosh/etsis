@@ -109,6 +109,68 @@ final readonly class ApplicationSubmissionService
             return $a;
         });
     }
+    public function receipt(
+        EntityId $submission,
+        EntityId $person,
+        #[\SensitiveParameter] ?array $expected = null,
+    ): array {
+        $actor = $this->authorize($person);
+        return $this->transactions->run(function () use ($submission, $person, $actor, $expected): array {
+            $this->admissions->lockPerson($person);
+            $this->recheck($person, $actor);
+            $row = $this->forms->submission($submission);
+            if ($row === null || $row['owner_user_id'] !== $actor->value) {
+                throw new RecordNotFoundException('Submission not found.');
+            }
+            $id = new EntityId($row['application_id']);
+            $this->admissions->lockApplication($id);
+            $application = $this->admissions->application($id);
+            if ($application->personId->value !== $person->value) {
+                throw new RecordNotFoundException('Submission not found.');
+            }
+            $birth = $this->ledger->formReceipt($application, $submission, $actor);
+            if ($expected !== null) {
+                $this->checkDraft($birth, $person, $expected);
+            }
+            $this->recheck($person, $actor);
+            if ($birth['authorization'] !== $this->authorization($person, $actor)) {
+                throw new AccessDeniedException('The submission authority changed.');
+            }
+            return [
+                'submission_id' => $submission->value,
+                'id' => $id->value,
+                'program_code' => $birth['source']['program_code'],
+                'entry_term_code' => $birth['source']['entry_term_code'],
+                'recorded_at' => $birth['recorded_at'],
+            ];
+        });
+    }
+
+    private function checkDraft(array $birth, EntityId $person, #[\SensitiveParameter] array $expected): void
+    {
+        $original = $birth['application'];
+        $artifact = $birth['source']['submission'];
+        if (
+            ($expected['form_id'] ?? null) !== $artifact['form_id']
+            || ($expected['program_id'] ?? null) !== $original['program_id']
+            || ($expected['entry_term_id'] ?? null) !== $original['entry_term_id']
+            || !is_array($expected['answers'] ?? null)
+        ) {
+            throw new ConcurrentModificationException('The submitted application differs from this review.');
+        }
+        $form = $this->forms->get(new EntityId($artifact['form_id']));
+        $fingerprint = SubmissionIntegrity::fingerprint(
+            $form->id,
+            $person,
+            new EntityId($original['entry_term_id']),
+            $form->validate($expected['answers']),
+            $form->programId === null ? new EntityId($original['program_id']) : null,
+        );
+        if (!hash_equals($artifact['fingerprint'], $fingerprint)) {
+            throw new ConcurrentModificationException('The submitted application differs from this review.');
+        }
+    }
+
     /** @param array<string,mixed> $answers */
     public function submit(
         EntityId $submission,

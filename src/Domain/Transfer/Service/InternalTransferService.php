@@ -127,6 +127,7 @@ final readonly class InternalTransferService
             }
             $this->authorize($actor);
             return [
+                "after" => $after?->value,
                 "items" => array_slice($items, 0, 10),
                 "next_after" =>
                     count($items) > 10 ? $items[9]["source_credit_id"] : null,
@@ -162,6 +163,7 @@ final readonly class InternalTransferService
             }
             $this->authorize($actor);
             return [
+                "after" => $after?->value,
                 "items" => $items,
                 "next_after" => count($rows) > 10 ? $rows[9]["id"] : null,
                 "receiving" => $target,
@@ -183,7 +185,10 @@ final readonly class InternalTransferService
             $this->lock($student, $actor);
             $data = $this->read($student, $assignment, $award);
             $this->authorize($actor);
-            return $data;
+            return $data + [
+                "student_id" => $student->value,
+                "receiving_assignment_id" => $assignment->value,
+            ];
         });
     }
     public function search(
@@ -207,6 +212,10 @@ final readonly class InternalTransferService
         : $this->search->page(trim($query), $after);
         $this->authorize($actor);
         return [
+            "student_id" => $student->value,
+            "receiving_assignment_id" => $assignment->value,
+            "search" => trim($query),
+            "after" => $after?->value,
             "items" => array_slice($rows, 0, 20),
             "next_after" => count($rows) > 20 ? $rows[19]["id"] : null,
         ];
@@ -221,7 +230,12 @@ final readonly class InternalTransferService
         $this->targetSummary($student, $assignment);
         $page = $this->courses->page($course, $cursor);
         $this->authorize($actor);
-        return $page;
+        return [
+            "student_id" => $student->value,
+            "receiving_assignment_id" => $assignment->value,
+            "course_id" => $course->value,
+            "cursor" => $cursor,
+        ] + $page;
     }
     public function review(
         EntityId $student,
@@ -399,6 +413,53 @@ final readonly class InternalTransferService
             ];
         });
     }
+    /** Only the original registrar can recover this decision. No current grade or balance is substituted. */
+    public function decision(
+        EntityId $student,
+        EntityId $assignment,
+        EntityId $award,
+        EntityId $operation,
+    ): array {
+        $actor = $this->authorize();
+        return $this->transactions->run(function () use ($student, $assignment, $award, $operation, $actor): array {
+            $this->lock($student, $actor);
+            $this->targetSummary($student, $assignment);
+            $stored = $this->receipt($student, $assignment, $award, $operation);
+            if (
+                $stored === null ||
+                $stored->context->actor?->value !== $actor->value ||
+                $stored->operation?->value !== $operation->value
+            ) {
+                throw new RecordNotFoundException("Receiving decision not found.");
+            }
+            $event = $stored->event;
+            $payload = $event->payload();
+            if ($event instanceof TransferCreditWasEstablished && $operation->value === $award->value) {
+                $action = "grant";
+                $quantity = $payload["credit"]["completed_milli"];
+            } elseif (
+                $event instanceof TransferCreditWasChanged &&
+                in_array($payload["action"], ["amend", "void", "reinstate"], true)
+            ) {
+                $action = $payload["action"];
+                $quantity = $payload["credits_milli"];
+            } else {
+                throw new RecordNotFoundException("Receiving decision not found.");
+            }
+            $this->authorize($actor);
+            return [
+                "student_id" => $student->value,
+                "receiving_assignment_id" => $assignment->value,
+                "award_id" => $award->value,
+                "operation_id" => $operation->value,
+                "action" => $action,
+                "recorded_at" => $stored->recordedAt->format(DATE_ATOM),
+                "credits_milli" => $quantity,
+                "grade_code" => $payload["grade"]["code"] ?? null,
+            ];
+        });
+    }
+
     public function timeline(
         EntityId $student,
         EntityId $assignment,
@@ -439,7 +500,14 @@ final readonly class InternalTransferService
                 ];
             }
             $this->authorize($actor);
-            return ["items" => $items, "next_cursor" => $page->nextCursor];
+            return [
+                "student_id" => $student->value,
+                "receiving_assignment_id" => $assignment->value,
+                "award_id" => $award->value,
+                "cursor" => $cursor,
+                "items" => $items,
+                "next_cursor" => $page->nextCursor,
+            ];
         });
     }
     private function context(

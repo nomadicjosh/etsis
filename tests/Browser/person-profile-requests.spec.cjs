@@ -32,7 +32,7 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
         else if (path === `/sis/ui/people/${person}/`) result = { person: { id: { value: person },
             ownerUserId: { value: user }, givenName: 'Fictional', familyName: 'Person', institutionalId: { value: 'S-FICTIONAL' } },
             students: [], employees: [], accounts: [], applications: [] };
-        else if (path === '/portal/api/me/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Person',
+        else if (path === '/portal/api/profile-context/') result = { person: { id: person, given_name: 'Fictional', family_name: 'Person',
             institutional_id: 'S-FICTIONAL' }, contact, students: [], programs: [], applications: [], holds: [],
             accounts: [], transcript: [], registrations: [], transcript_requests: [] };
         else if (path.endsWith('/update-requests/identity/') || path === '/portal/api/profile-update-requests/identity/') {
@@ -47,9 +47,11 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
                 if (profileConflicts-- > 0) return route.fulfill({ status: 409, json: { error: 'Fictional name save conflict.' } });
                 names = { givenName: data.given_name, familyName: data.family_name, directoryRestricted: data.directory_restricted };
                 result = { status: 'saved' };
-            } else result = { person: { ...names }, revision: 'a'.repeat(64) };
+            } else result = { person: { ...names, id: { value: person } }, version: 1, revision: 'a'.repeat(64) };
         }
-        else if (path.endsWith('/contact/')) {
+        else if (path === '/portal/api/contact/' + person + '/') result = { person_id: person,
+                contact: { mailing_managed: false, ...contact } };
+            else if (path.endsWith('/contact/')) {
             if (data) { calls.push({ path, data, csrf: req.headers()['x-csrf-token'] }); Object.assign(contact, data, { version: contact.version + 1 }); }
             result = contact;
         }
@@ -91,7 +93,8 @@ async function fixture(page, owner = false, { stale = false, delayed = null, are
                     if (owner) { row.status = 'responded'; row.response = data.message; }
                     else { row.status = data.action === 'close' ? 'closed' : 'cancelled'; row.resolution = data.message; }
                 }
-                result = { status: 'saved' };
+                const accepted = rows.find(row => row.id === data.request_id || path.includes(row.id));
+                result = { id: accepted.id, status: accepted.status, version: accepted.version };
             } else if (denyRefresh && reads++ > 0) return route.fulfill({status:403,json:{error:'Access removed.'}});
             else result = { items: rows.filter(row => ['closed', 'cancelled'].includes(row.status) === (url.searchParams.get('finished') === '1') && (!url.searchParams.get('area') || row.area === url.searchParams.get('area'))),
                 next_after: null, new_id: id(50 + calls.length), areas: {} };
@@ -694,4 +697,126 @@ test('emergency priority and field controls recover with the original list and c
     await expect(page.getByRole('button', { name: 'Move earlier: contact 1', exact: true })).toBeDisabled();
     await expect(page.getByRole('button', { name: 'Move later: contact 2', exact: true })).toBeDisabled();
     expect(commands).toHaveLength(2); expect(f.errors).toEqual([]);
+});
+
+test('a saved response with a failed refresh permits only read recovery', async ({ page }) => {
+    const f = await fixture(page, true, { area: 'contact' });
+    const panel = f.panel;
+    const button = name => panel.getByRole('button', { name, exact: true });
+    await expect(panel.getByLabel('Update for staff', { exact: true })).toBeVisible();
+    const base = '**/portal/api/profile-update-requests/';
+    await page.route(base + '?*', route => route.fulfill({ status: 409, json: { error: 'Private diagnostic' } }), { times: 1 });
+    await page.route(base + 'receipts/', async route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        expect(data).toEqual({ request_id: id(30), action: 'respond', version: 0, area: 'contact', message: 'Fictional reply' });
+        await route.fulfill({ json: { items: [{ id: id(30), action: 'respond', area: 'contact',
+            version: 1, status: 'responded', at: '2026-12-01T12:00:00Z' }] } });
+    });
+    await panel.getByLabel('Update for staff', { exact: true }).fill('Fictional reply');
+    await button('Send update for review').click();
+    await expect(panel.getByRole('alert')).toContainText('Your action was saved');
+    await expect(button('Send update for review')).toBeDisabled();
+    await expect(button('Retry original request')).toHaveCount(0);
+    await button('Check saved profile request action').press('Enter');
+    await expect(panel).toContainText('Ready for staff review');
+    await expect(panel).not.toContainText('Private diagnostic');
+    expect(f.calls.filter(c => c.path.endsWith('/respond/'))).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
+test('an unverified check retains the owner draft and a mismatched receipt clears it', async ({ page }) => {
+    const f = await fixture(page, true, { area: 'contact' });
+    const commands = await interruptProfileAction(page, '**/profile-update-requests/*/respond/');
+    const edit = f.panel.getByLabel('Update for staff', { exact: true });
+    await edit.fill('Fictional protected owner response');
+    await f.panel.getByRole('button', { name: 'Send update for review', exact: true }).click();
+    const check = f.panel.getByRole('button', { name: 'Check saved profile request action', exact: true });
+    let reads = 0;
+    await page.route('**/profile-update-requests/receipts/', route => route.fulfill({ json: { items: ++reads === 1 ? []
+        : [{ id: id(999), action: 'respond', area: 'contact', status: 'responded', version: 1, at: '2026-12-01T12:00:00Z' }] } }));
+    await check.press('Enter');
+    await expect(f.panel.getByRole('alert')).toContainText('No matching profile request receipt');
+    await expect(edit).toBeDisabled();
+    await expect(edit).toHaveValue('Fictional protected owner response');
+    await check.press('Enter');
+    await expect(f.panel).toContainText('Private request details cleared');
+    await expect(f.panel).not.toContainText(id(30));
+    await expect(f.panel.getByRole('article')).toHaveCount(0);
+    await expect(edit).toHaveCount(0);
+    expect(commands).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
+test('request list failure hides upstream diagnostics and keeps the active page until switching succeeds', async ({ page }) => {
+    const f = await fixture(page, true, { area: 'contact' });
+    const draft = f.panel.getByLabel('Update for staff', { exact: true });
+    await draft.fill('Fictional retained response');
+    const finished = f.panel.getByRole('button', { name: 'Finished requests', exact: true });
+    await page.route('**/profile-update-requests/?*', route =>
+        route.fulfill({ status: 503, json: { error: 'Private diagnostic' } }), { times: 1 });
+    await finished.click();
+    await expect(f.panel.getByRole('alert')).toHaveText('Profile requests could not be loaded. Try again.');
+    await expect(page.locator('body')).not.toContainText('Private diagnostic');
+    await expect(draft).toHaveValue('Fictional retained response');
+    await finished.press('Enter');
+    await expect(f.panel).toContainText('No finished requests.');
+    await f.panel.getByRole('button', { name: 'Active requests', exact: true }).click();
+    await expect(draft).toHaveValue('Fictional retained response');
+});
+
+test('an interrupted education receipt read keeps the draft locked and a different person clears the editor', async ({ page }) => {
+    const f = await fixture(page, true, { area: 'education' });
+    await f.panel.getByRole('button', { name: 'Open educational background', exact: true }).click();
+    const editor = page.getByRole('region', { name: 'Institutions attended editor', exact: true });
+    await editor.getByText('Fictional School', { exact: true }).click();
+    await editor.getByLabel('Attended through', { exact: true }).fill('2024-06-30');
+    const reason = editor.getByLabel('Reason for update', { exact: true });
+    await reason.fill('Fictional protected change.');
+    const commands = await interruptProfileAction(page, '**/portal/api/education/');
+    await editor.getByRole('button', { name: 'Save background', exact: true }).click();
+    let attempts = 0;
+    await page.route('**/education/receipt/', route => ++attempts === 1
+        ? route.fulfill({ status: 409, json: { error: 'Fictional private diagnostic' } })
+        : route.fulfill({ json: { receipt: { version: 2, person_id: id(99), action: 'details_updated',
+            recorded_at: '2026-12-01T12:00:00Z' } } }));
+    const check = editor.getByRole('button', { name: 'Check saved education action', exact: true });
+    await check.press('Enter');
+    await expect(editor.getByRole('alert')).toContainText('No matching education receipt');
+    await expect(editor).not.toContainText('Fictional private diagnostic');
+    await expect(reason).toBeDisabled();
+    await expect(reason).toHaveValue('Fictional protected change.');
+    await check.press('Enter');
+    await expect(editor).toContainText('Private workflow details have been cleared');
+    await expect(reason).toHaveCount(0);
+    await expect(editor).not.toContainText('Fictional School');
+    expect(commands).toHaveLength(1);
+    expect(f.errors).toEqual([]);
+});
+
+test('staff contact checks keep an unverified edit locked and clear it on a wrong-person receipt', async ({ page }) => {
+    const f = await fixture(page);
+    const commands = await interruptProfileAction(page, '**/contact/');
+    const phone = page.getByLabel('Phone number', { exact: true });
+    await phone.fill('5550109000');
+    await page.getByRole('button', { name: 'Save contact information', exact: true }).click();
+    let reads = 0;
+    await page.route('**/contact-receipts/', route => {
+        const data = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        expect(data.submission).toEqual(commands[0]);
+        return ++reads === 1
+            ? route.fulfill({ status: 503, json: { error: 'Fictional private diagnostic' } })
+            : route.fulfill({ json: { receipt: { version: 1, area: 'contact', person_id: id(99),
+                recorded_at: '2026-12-01T12:00:00Z' } } });
+    });
+    const check = page.getByRole('button', { name: 'Check saved change', exact: true });
+    await check.press('Enter');
+    await expect(page.getByText('No matching change could be verified.', { exact: true })).toBeVisible();
+    await expect(page.locator('body')).not.toContainText('Fictional private diagnostic');
+    await expect(phone).toBeDisabled();
+    await expect(phone).toHaveValue('5550109000');
+    await check.press('Space');
+    await expect(page.locator('body')).toContainText('Private workflow details have been cleared');
+    await expect(phone).toHaveCount(0);
+    expect(commands).toHaveLength(1);
+    expect(f.errors).toEqual([]);
 });

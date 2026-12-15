@@ -132,3 +132,15 @@ test("a late register response does not populate a closed private worksheet", as
     assert.equal(f.body().textContent, before);
     assert.equal(f.module.canLeave(), true);
 });
+
+test("revoked attendance access clears all marks and stops the remaining saves", async () => {
+    const f = await register([pupil("one"), pupil("two"), pupil("three")]);
+    await f.click("Fill unmarked as present");
+    f.fail(2, 403);
+    await f.submit();
+    assert.equal(f.writes.length, 2);
+    assert.match(f.body().textContent, /cleared.*1 of 3/);
+    assert.doesNotMatch(f.body().textContent, /Fictional|TEST-|Private fixture/);
+    assert.equal(f.control("Save changes"), undefined);
+    assert.equal(f.module.canLeave(), true);
+});

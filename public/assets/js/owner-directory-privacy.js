@@ -31,6 +31,8 @@ window.createOwnerDirectoryPrivacy = function (ui) {
                     || !["none_recorded", "requested", "rescinded"].includes(data.choice)
                     || !["none_recorded", "requested", "rescinded"].includes(data.external_status)
                     || typeof data.can_request !== "boolean" || typeof data.can_rescind !== "boolean"
+                    || typeof data.legacy_review_required !== "boolean"
+                    || (data.legacy_status !== "restricted" && data.legacy_review_required !== (data.legacy_status === "needs_review"))
                     || !["restricted", "needs_review", "not_current", "none_recorded"].includes(data.legacy_status)
                     || typeof data.directory_sharing_restricted !== "boolean"
                     || (data.effective_at !== null && !date(data.effective_at))) throw new Error(L.owner_unavailable);
@@ -94,7 +96,9 @@ window.createOwnerDirectoryPrivacy = function (ui) {
             if (data.effective_at) content.append(node("p", {}, `${L.as_of}: ${data.effective_at}`));
             if (data.external_status !== "none_recorded") content.append(node("p", { class: "alert alert-warning" },
                 L[`owner_external_${data.external_status}`]));
-            if (data.legacy_status !== "none_recorded") content.append(node("p", { class: "alert alert-warning" }, L.owner_legacy));
+            if (data.legacy_status === "restricted") content.append(node("p", { class: "alert alert-warning" }, L.owner_restricted));
+            if (data.legacy_status === "not_current") content.append(node("p", { class: "alert alert-warning" }, L.owner_legacy));
+            if (data.legacy_review_required) content.append(node("p", { class: "alert alert-warning" }, L.owner_unverified));
             if (data.directory_sharing_restricted) content.append(node("p", {}, L.general, " ", L.owner_general));
             for (const [action, available, label] of [["requested", data.can_request, L.owner_request],
                 ["rescinded", data.can_rescind, L.owner_rescind]]) {

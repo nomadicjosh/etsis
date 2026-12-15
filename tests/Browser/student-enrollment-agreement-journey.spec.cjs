@@ -25,6 +25,7 @@ async function setup(page) {
 }
 async function publication(s,title = 'Fictional enrollment agreement') {
     const p = s.office;await b(p,'Agreement publications').click();await b(p,'Publish enrollment agreement terms').click();
+    await expect(p.getByRole('region',{name:'Student directory privacy',exact:true})).toHaveCount(0);
     for (const [label,value] of [['Agreement title',title],['Exact agreement terms',terms],
         ['Electronic records consent and access requirements',consent],['Paper-copy, alternative-signing and consent-withdrawal instructions',paper],
         ['Private reason for this agreement decision',reason]]) await body(p).getByLabel(label,{exact:true}).fill(value);
@@ -63,7 +64,16 @@ async function sign(page) {
     await b(page,'Review agreement decision').click();await expect(b(page,'Confirm agreement decision')).toBeVisible();
 }
 test('published enrollment terms reach the actual owner, recover signing, retain original copies and precede charged registration',async ({page}) => {
-    test.setTimeout(180000);const s = await setup(page);await publication(s);const assigned = await assign(s), before = await facts(page);
+    test.setTimeout(180000);const s = await setup(page);
+    await page.goto('/portal/student/agreements/');
+    const privacyPath = '/portal/api/directory-privacy/';
+    const choice = await json(page,privacyPath,undefined,{});
+    const election = Object.fromEntries(['person_id','student_id','operation_id','identity_version','version','legacy_revision']
+        .map(key => [key,choice[key]]));
+    await json(page,privacyPath,{...election,action:'requested',confirmed:true},{});
+    await publication(s);const assigned = await assign(s), before = await facts(page);
+    const privacy = s.office.getByRole('region',{name:'Student directory privacy',exact:true});
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
     await b(s.office,'Back').click();await b(s.office,'Agreement publications').click();
     await b(s.office,'Revise agreement publication').click();
     const revisedTerms = 'Fictional revised terms for future assignments only.';
@@ -100,6 +110,14 @@ test('published enrollment terms reach the actual owner, recover signing, retain
     const htmlResponse = await page.request.get(htmlPath), html = await htmlResponse.text(), pdf = await (await page.request.get(pdfPath)).body();
     expect(htmlResponse.headers()['content-disposition']).toContain('attachment');expect(html).toContain(terms);
     expect(pdf.subarray(0,5).toString()).toBe('%PDF-');expect((await facts(page)).financial_digest).toBe(before.financial_digest);
+    for (const [path,bytes] of [[htmlPath,Buffer.from(html)],[pdfPath,pdf]]) {
+        const staffCopy = await s.office.request.get(path.replace('/portal/api/','/sis/'),{headers:staff});
+        expect(staffCopy.status()).toBe(200);
+        expect(staffCopy.headers()['cache-control']).toContain('no-store');
+        expect(staffCopy.headers()['phpdebugbar-id']).toBeUndefined();
+        expect(await staffCopy.body()).toEqual(bytes);
+        expect(bytes.includes('FERPA directory restriction recorded')).toBe(false);
+    }
     await page.setViewportSize({width:320,height:1000});await page.locator('html').evaluate(el => el.style.setProperty('font-size','200%','important'));
     expect((await new AxeBuilder({page}).include('#campus-dialog').withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze()).violations).toEqual([]);
     expect(await body(page).evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);await page.screenshot({path:'/tmp/etsis-enrollment-agreement-signed-phone.png'});
@@ -394,4 +412,89 @@ test('staff refresh stale replacement forms into the exact recorded agreement wi
     }
     expect(confirmRequests).toEqual([{command:stale}]);
     expect((await json(s.office,`/sis/students/${s.ids.student}/agreements/`)).items).toHaveLength(2);
+});
+
+for (const signing of [true, false]) test(`a saved agreement ${signing ? 'signature' : 'decline'} can be verified after withdrawal without repeating any action`, async ({ page }) => {
+    test.setTimeout(180000);
+    const state = await setup(page), { office, ids } = state;
+    const staffLookup = '/sis/students/' + ids.student + '/agreements/receipt/';
+    const ownerLookup = '/portal/api/students/' + ids.student + '/agreements/receipt/';
+    const references = {};
+    let writes = 0;
+    for (const p of [page, office]) p.on('request', req => {
+        if (req.url().endsWith('/agreements/confirm/')) {
+            const command = payload(req).command;
+            references[command.action] = command.operation;
+            writes++;
+        }
+    });
+    await publication(state);
+    const agreement = await assign(state);
+    await owner(page);
+    if (signing) await sign(page);
+    else {
+        await b(page, 'Decline agreement').click();
+        await body(page).getByLabel('I confirm that I want to decline this agreement', { exact: true }).check();
+        await b(page, 'Review agreement decision').click();
+    }
+    async function interrupted(p, path) {
+        const reference = await body(p).locator('code').last().textContent();
+        await p.route('**/agreements/confirm/', async route => {
+            expect((await route.fetch()).status()).toBe(200);
+            await route.abort('failed');
+        }, { times: 1 });
+        await b(p, 'Confirm agreement decision').press('Enter');
+        const check = b(p, 'Check saved agreement decision');
+        await p.route('**' + path, route => route.abort('failed'), { times: 1 });
+        await check.press('Enter');
+        await expect(body(p).getByText(/agreement decision could not be confirmed/)).toBeFocused();
+        const response = p.waitForResponse('**' + path);
+        await check.press('Enter');
+        const reply = await response;
+        expect(reply.status()).toBe(200);
+        expect(payload(reply.request()).request_hash).toMatch(/^[a-f0-9]{64}$/);
+        expect((await reply.json()).receipt.operation_id).toBe(reference);
+        return reference;
+    }
+    const operation = await interrupted(page, ownerLookup);
+    const outcome = signing ? 'Electronically signed' : 'Declined';
+    await expect(body(page)).toContainText(outcome);
+    await b(office, 'Back').click();
+    await b(office, 'Read agreement').click();
+    await b(office, 'Withdraw agreement assignment').click();
+    await body(office).getByLabel('Private reason for this agreement decision', { exact: true }).fill(reason);
+    await b(office, 'Review agreement decision').click();
+    await interrupted(office, staffLookup);
+    await expect(body(office)).toContainText('Assignment withdrawn');
+    const after = await facts(page);
+    const data = { operation_id: operation };
+    const { receipt } = await json(page, ownerLookup, data, {});
+    expect(receipt).toMatchObject({ student_id: ids.student, id: agreement.id, action: signing ? 'sign' : 'decline' });
+    for (const key of ['signature', 'name', 'reason', 'owner_id', 'definition', 'request_hash']) expect(receipt).not.toHaveProperty(key);
+    await json(page, ownerLookup, data, { 'X-Fictional-Outsider': '1' }, 403);
+    await json(page, ownerLookup, data, { 'X-CSRF-Token': '' }, 403);
+    expect(await json(office, staffLookup, data)).toEqual({ receipt: null });
+    async function find(p, ref, title) {
+        await p.locator('summary:visible').filter({ hasText: 'Find agreement receipt' }).click();
+        const input = p.getByLabel('Agreement decision reference');
+        await input.fill(ref.toLowerCase());
+        await input.press('Enter');
+        await expect(body(p).getByRole('heading', { name: title, exact: true })).toBeFocused();
+        await expect(body(p)).toContainText(ref);
+    }
+    await page.goto('/portal/student/agreements/');
+    await find(page, operation, outcome);
+    await b(page, 'Open current agreement').click();
+    await expect(body(page)).toContainText('Assignment withdrawn');
+    if (signing) await expect(body(page).locator('a[href$="/copy/pdf/"]')).toBeVisible();
+    await b(office, 'Back').click();
+    await find(office, references.assign, 'Assigned');
+    await b(office, 'Back').click();
+    await find(office, references.withdraw, 'Assignment withdrawn');
+    await b(office, 'Back').click();
+    await b(office, 'Agreement publications').click();
+    await find(office, references.publish, 'Agreement publication recorded');
+    expect(writes).toBe(4);
+    expect(await facts(page)).toEqual(after);
+    expect(state.errors).toEqual([]);
 });

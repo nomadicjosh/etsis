@@ -91,6 +91,12 @@ final class TermNeedTest extends TestCase
             $review['review_token']
         );
         $receipt = $confirm();
+        $lookup = fn() => $f->cost->service->receipt(
+            new EntityId($receipt['id']),
+            $f->cost->aid->account,
+            new EntityId($review['operation_id'])
+        );
+        self::assertSame($receipt['event_id'], $lookup()['event_id']);
         $permission = $s->sql->one('sis_access_permissions', ['name' => \Domain\Aid\Service\IsirService::READ]);
         $f->cost->aid->g->roles->assign(
             \Domain\Access\Enum\GrantKind::UserPermission,
@@ -102,6 +108,7 @@ final class TermNeedTest extends TestCase
         self::assertTrue($r['need_restricted']);
         self::assertArrayNotHasKey('need_review', $r['definition']);
         self::assertStringNotContainsString('sai', json_encode($r, JSON_THROW_ON_ERROR));
+        $this->reject($lookup, \Domain\Shared\Exception\AccessDeniedException::class);
         $this->reject($confirm, \Domain\Shared\Exception\AccessDeniedException::class);
         $this->reject(
             fn() => $f->cost->service->needChoices($f->cost->aid->account, 'isir', 2026),
@@ -200,6 +207,10 @@ final class TermNeedTest extends TestCase
         self::assertSame($f->pursuit->value, $pursuits['items'][0]['id']);
         $sources = $f->cost->service->needChoices($f->cost->aid->account, 'isir', 2026);
         self::assertSame($f->source->value, $sources['items'][0]['id']);
+        foreach ([$pursuits, $sources, $f->cost->service->index($f->cost->aid->account)] as $page) {
+            self::assertSame($f->cost->aid->student->value, $page['student_id']);
+            self::assertSame($f->cost->aid->account->value, $page['account_id']);
+        }
         self::assertSame([], $f->cost->service->needChoices($f->cost->aid->account, 'isir', 2027)['items']);
     }
 

@@ -59,6 +59,9 @@ return [
     "previous" => trans(
         "Previous check-ins",
     ),
+    "retry_page" => trans("Retry check-in page"),
+    "page_failed" => trans("This check-in page could not be loaded. The previous page is still available."),
+    "page_loaded" => trans("Check-in page loaded."),
     "record" => trans(
         "Record a check-in",
     ),

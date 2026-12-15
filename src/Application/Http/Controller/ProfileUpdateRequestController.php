@@ -18,15 +18,15 @@ final readonly class ProfileUpdateRequestController
     }
     public function mine(ServerRequest $request): ResponseInterface
     {
-        return $this->page($request, null, false);
+        return $this->page($request, FormInput::profileOwner($request), false);
     }
     public function staff(ServerRequest $request, string $id): ResponseInterface
     {
         return $this->page($request, new EntityId($id), true);
     }
-    public function mineIdentity(): ResponseInterface
+    public function mineIdentity(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->identity(null, false));
+        return new JsonResponse($this->service->identity(FormInput::profileOwner($request), false));
     }
     public function staffIdentity(string $id): ResponseInterface
     {
@@ -45,6 +45,32 @@ final readonly class ProfileUpdateRequestController
             $area === '' ? null : $area,
         ));
     }
+    public function mineReceipts(ServerRequest $request): ResponseInterface
+    {
+        return $this->receipts($request, null);
+    }
+
+    public function staffReceipts(ServerRequest $request, string $id): ResponseInterface
+    {
+        return $this->receipts($request, new EntityId($id));
+    }
+
+    private function receipts(ServerRequest $request, ?EntityId $person): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        $action = $form->optionalText('action', 12);
+        $items = $this->service->receipts(
+            $person ?? FormInput::profileOwner($request),
+            $form->id('request_id'),
+            $person !== null,
+            $form->optionalText('area', 20),
+            $action,
+            $action === null ? null : $form->integer('version', 0, 1),
+            $action === null ? null : $form->bodyText('message'),
+        );
+        return new JsonResponse(['items' => $items]);
+    }
+
     public function create(ServerRequest $request, string $id): ResponseInterface
     {
         $form = FormInput::from($request);
@@ -59,7 +85,7 @@ final readonly class ProfileUpdateRequestController
     {
         $form = FormInput::from($request);
         return new JsonResponse($this->service->act(
-            null,
+            FormInput::profileOwner($request),
             new EntityId($requestId),
             false,
             'respond',

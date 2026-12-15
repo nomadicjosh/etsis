@@ -145,9 +145,12 @@ final readonly class CampusPortalController
         ])->withHeader('Referrer-Policy', 'no-referrer');
     }
 
-    public function sectionCoursework(string $section): ResponseInterface
+    public function sectionCoursework(ServerRequest $request, string $section): ResponseInterface
     {
-        return new JsonResponse($this->service->sectionCoursework(new EntityId($section)));
+        return new JsonResponse($this->service->sectionCoursework(
+            new EntityId($section),
+            $request->getMethod() === 'GET' ? null : FormInput::from($request)->id('enrollment_id'),
+        ));
     }
 
     public function enrollmentOutcome(string $student, string $enrollment): ResponseInterface
@@ -275,8 +278,14 @@ final readonly class CampusPortalController
 
     public function campusNews(ServerRequest $request): ResponseInterface
     {
-        $items = $this->service->news(true, $this->after($request));
-        return new JsonResponse(["items" => $items, "next_after" => count($items) === 24 ? $items[23]["id"] : null]);
+        return new JsonResponse(
+            $this->service->campusNews($this->after($request), FormInput::profileOwner($request)),
+        );
+    }
+
+    public function campusArticle(ServerRequest $request, string $code): ResponseInterface
+    {
+        return new JsonResponse($this->service->campusArticle($code, FormInput::profileOwner($request)));
     }
 
     private function after(ServerRequest $request): ?EntityId
@@ -319,9 +328,14 @@ final readonly class CampusPortalController
         return new JsonResponse($this->service->me());
     }
 
-    public function applications(): ResponseInterface
+    public function applications(ServerRequest $request): ResponseInterface
     {
-        return new JsonResponse($this->service->applications());
+        $query = new FormInput($request->getQueryParams());
+        return new JsonResponse($this->service->applications(
+            FormInput::profileOwner($request),
+            $query->has('after') ? $query->id('after') : null,
+            $query->has('application') ? $query->id('application') : null,
+        ));
     }
 
     public function currentContact(string $person): ResponseInterface
@@ -338,7 +352,13 @@ final readonly class CampusPortalController
                 throw new InvalidArgumentException("Contact details are required.");
             }
         }
-        $this->service->saveContact($body["preferred_name"], $body["phone"], $body["address"], $f->integer("version"));
+        $this->service->saveContact(
+            $body['preferred_name'],
+            $body['phone'],
+            $body['address'],
+            $f->integer('version'),
+            $f->id('person_id'),
+        );
         return new JsonResponse(["status" => "saved"]);
     }
 
@@ -408,7 +428,11 @@ final readonly class CampusPortalController
     public function reviewDrop(ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
-        return new JsonResponse($this->service->reviewDrop($f->id("student_id"), $f->id("section_id")));
+        return new JsonResponse($this->service->reviewDrop(
+            $f->id("student_id"),
+            $f->id("section_id"),
+            $f->id("enrollment_id"),
+        ));
     }
     public function dropReceipt(string $operation): ResponseInterface
     {
@@ -444,9 +468,13 @@ final readonly class CampusPortalController
         )]);
     }
 
-    public function scores(string $id, string $section): ResponseInterface
+    public function scores(ServerRequest $request, string $id, string $section): ResponseInterface
     {
-        return new JsonResponse($this->service->gradebookOverview(new EntityId($id), new EntityId($section)));
+        return new JsonResponse($this->service->gradebookOverview(
+            new EntityId($id),
+            new EntityId($section),
+            FormInput::from($request)->id('enrollment_id'),
+        ));
     }
 
     public function accountOverview(): ResponseInterface
@@ -459,13 +487,91 @@ final readonly class CampusPortalController
         return new JsonResponse($this->service->statement(new AccountId($id)));
     }
 
+    public function studentLinks(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->service->studentLinks(FormInput::profileOwner($request)));
+    }
+
+    public function registrationContext(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->service->registrationContext(FormInput::profileOwner($request)));
+    }
+
+    public function registeredSections(ServerRequest $request): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        $person = $form->id('person_id');
+        $expected = FormInput::profileOwner($request);
+        if ($expected !== null && $expected->value !== $person->value) {
+            throw new \Domain\Shared\Exception\AccessDeniedException();
+        }
+        return new JsonResponse($this->service->registeredSections(
+            $person,
+            $form->optionalId('student_id'),
+            $form->optionalId('after'),
+            $form->optionalId('enrollment_id'),
+        ));
+    }
+
+    public function courseworkChoices(ServerRequest $request): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        $person = $form->id('person_id');
+        $expected = FormInput::profileOwner($request);
+        if ($expected !== null && $expected->value !== $person->value) {
+            throw new \Domain\Shared\Exception\AccessDeniedException();
+        }
+        return new JsonResponse($this->service->courseworkChoices(
+            $person,
+            $form->id('student_id'),
+            $form->optionalId('after'),
+        ));
+    }
+
+    public function gradeContext(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->service->gradeContext(FormInput::profileOwner($request)));
+    }
+
+    public function profileContext(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->service->profileContext(FormInput::profileOwner($request)));
+    }
+
+    public function transcriptContext(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->service->transcriptContext(FormInput::profileOwner($request)));
+    }
+
+    public function ownerTranscripts(ServerRequest $request): ResponseInterface
+    {
+        return new JsonResponse($this->service->ownerTranscripts($this->after($request)));
+    }
+
     public function requestTranscript(ServerRequest $request): ResponseInterface
+    {
+        return $this->transcriptSubmission($request, false);
+    }
+
+    public function transcriptReceipt(ServerRequest $request): ResponseInterface
+    {
+        return $this->transcriptSubmission($request, true);
+    }
+
+    private function transcriptSubmission(ServerRequest $request, bool $lookup): ResponseInterface
     {
         $f = FormInput::from($request);
         $body = $request->getParsedBody();
         $recipient = is_array($body) && is_string($body["recipient"] ?? null) ? $body["recipient"] : "";
         $id = $f->id("request_id");
-        $this->service->requestTranscript($id, $f->id("student_id"), $f->text("delivery", 12), $recipient);
+        $student = $f->id("student_id");
+        $delivery = $f->text("delivery", 12);
+        if ($lookup) {
+            return new JsonResponse([
+                'receipt' => $this->service->transcriptReceipt($id, $student, $delivery, $recipient),
+            ]);
+        }
+        $this->service->requestTranscript($id, $student, $delivery, $recipient);
         return new JsonResponse(["id" => $id->value, "status" => "pending"], 201);
     }
 

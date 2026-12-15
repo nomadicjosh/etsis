@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Domain\AcademicRecord\Service;
 
 use Domain\AcademicRecord\Exception\WorkPursuitRequiredException;
+use Domain\AcademicRecord\WorkReuseGroup;
 use Domain\Admissions\Repository\AdmissionsRepository;
 use Domain\Audit\Repository\AuditTrail;
 use Domain\Communications\Service\MessageCipher;
@@ -256,6 +257,75 @@ final readonly class WorkPursuitService
         });
     }
 
+    /** Exactly one receiving pursuit for a group or one current credit for an individual decision. */
+    public function receipt(
+        EntityId $student,
+        EntityId $operation,
+        ?EntityId $credit = null,
+        ?EntityId $receiving = null,
+    ): ?array {
+        $actor = $this->authorize();
+        if (($credit === null) === ($receiving === null)) {
+            self::invalid('Choose one coursework record or receiving pursuit.');
+        }
+        return $this->transactions->run(function () use ($student, $operation, $credit, $receiving, $actor): ?array {
+            $this->students->lock($student);
+            $this->authorize($actor);
+            $budget = new HistoryReadBudget();
+            if ($receiving !== null) {
+                $group = $this->ledger->group($operation, $student, $actor);
+                if (($group['assignment_id'] ?? null) !== $receiving->value) {
+                    return null;
+                }
+                $ids = $group['credit_ids'];
+            } else {
+                $ids = [$credit->value];
+            }
+            $works = $this->works($student, $budget);
+            $items = [];
+            foreach ($ids as $id) {
+                $work = $works[$id] ?? null;
+                if ($work === null) {
+                    return null;
+                }
+                $member = new EntityId($id);
+                $decision = $this->ledger->decision(
+                    $member,
+                    $receiving === null ? $operation : self::reuseOperation($operation, $member),
+                    $actor,
+                    $operation,
+                    $this->source($student, $work),
+                    $budget,
+                );
+                if ($receiving === null && $decision === null) {
+                    return null;
+                }
+                if (
+                    $decision === null || ($receiving !== null && (
+                        $decision['assignment_id'] !== $receiving->value || $decision['action'] !== 'approve_reuse'
+                    ))
+                ) {
+                    throw new CorruptHistoryException();
+                }
+                $items[] = $decision + [
+                    'credit_id' => $id,
+                    'course_code' => $work['course_code'],
+                    'course_title' => $work['course_title'],
+                ];
+            }
+            $target = $this->target($student, new EntityId($items[0]['assignment_id']), 'read', $budget);
+            $this->audit->record($actor, 'academic.work_pursuit_receipt', $operation);
+            $this->authorize($actor);
+            return [
+                'student_id' => $student->value,
+                'operation_id' => $operation->value,
+                'grouped' => $receiving !== null,
+                'target' => $target,
+                'items' => $items,
+            ];
+        });
+    }
+
     /** Independent office permission. Reviewing scope does not confer access through a faculty role. */
     private function authorize(?EntityId $expected = null): EntityId
     {
@@ -308,6 +378,7 @@ final readonly class WorkPursuitService
             $this->authorize($actor);
             return ['review_token' => $this->cipher->seal(json_encode($data, JSON_THROW_ON_ERROR)),
                 'course_code' => $work['course_code'], 'course_title' => $work['course_title'],
+                'operation_id' => $payload['decision_id'], 'credit_id' => $credit->value,
                 'action' => $action, 'target' => $target, 'previous' => $entry['previous']];
         });
     }
@@ -405,7 +476,7 @@ final readonly class WorkPursuitService
                 'expires_at' => $this->clock->now()->getTimestamp() + 1200];
             $this->authorize($actor);
             return ['review_token' => $this->cipher->seal(json_encode($data, JSON_THROW_ON_ERROR)),
-                'target' => $target, 'items' => $items];
+                'operation_id' => $operation->value, 'target' => $target, 'items' => $items];
         });
     }
 
@@ -468,7 +539,8 @@ final readonly class WorkPursuitService
             $d['reason'],
             $d['effective_at'],
             $d['expires_at'],
-            $operation
+            $operation,
+            grouped: true,
         );
         return ['operation_id' => $operation->value, 'assignment_id' => $assignment->value,
             'approved' => count($receipts), 'decisions' => $receipts];
@@ -479,7 +551,7 @@ final readonly class WorkPursuitService
      */
     private static function selectedIds(array $values): array
     {
-        if (!array_is_list($values) || count($values) < 1 || count($values) > 20) {
+        if (!array_is_list($values) || count($values) < 1 || count($values) > WorkReuseGroup::LIMIT) {
             self::invalid('Choose between one and twenty academic records for this review.');
         }
         $ids = [];
@@ -548,6 +620,7 @@ final readonly class WorkPursuitService
         string $effective,
         int $expires,
         EntityId $correlation,
+        bool $grouped = false,
     ): array {
         return $this->transactions->run(function () use (
             $student,
@@ -556,7 +629,8 @@ final readonly class WorkPursuitService
             $reason,
             $effective,
             $expires,
-            $correlation
+            $correlation,
+            $grouped,
         ): array {
             $this->students->lock($student);
             $this->authorize($actor);
@@ -616,6 +690,17 @@ final readonly class WorkPursuitService
                     );
                 }
                 $receipts[] = ['credit_id' => $credit->value, 'receipt' => $result['receipt']];
+            }
+            if ($accepted && $grouped) {
+                $this->ledger->recordGroup(
+                    $correlation,
+                    [
+                        'student_id' => $student->value,
+                        'assignment_id' => $entries[0]['payload']['assignment_id'],
+                        'credit_ids' => array_column($entries, 'credit_id'),
+                    ],
+                    new EventContext($actor, new \DateTimeImmutable($effective), $correlation, reason: $reason),
+                );
             }
             $this->authorize($actor);
             if ($accepted && $expires <= $this->clock->now()->getTimestamp()) {

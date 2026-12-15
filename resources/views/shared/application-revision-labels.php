@@ -5,6 +5,15 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'reference' => trans('Answer change reference'),
+    'reference_help' => trans('Save this reference to check the original action after leaving this page.'),
+    'find' => trans('Find answer change receipt'),
+    'check' => trans('Check saved answer change'),
+    'checking' => trans('Checking the original answer change…'),
+    'missing' => trans('This change could not be confirmed. Check the reference or try again later.'),
+    'requested_receipt' => trans('Correction request recorded'),
+    'cancelled_receipt' => trans('Correction request closed'),
+    'submitted_receipt' => trans('Revised answers submitted'),
     'leave' => trans('Leave the unfinished answer changes?'),
     'open' => trans('Application answers'),
     'loading' => trans('Loading retained answers…'),

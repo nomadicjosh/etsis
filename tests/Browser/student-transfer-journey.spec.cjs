@@ -20,7 +20,7 @@ test('a registrar transfers credit to a secondary pursuit and the owner reads cu
     await expect(directoryChoice).toContainText('Your online directory-information restriction is recorded.');
     const privacy = page.getByRole('region', { name: 'Student directory privacy', exact: true });
     const before = await facts(page);
-    const owner = await (await page.request.get('/portal/api/me/')).json();
+    const owner = await (await page.request.get('/portal/api/grade-context/')).json();
     expect(before).toMatchObject({ student_credits: 0, balance_minor: null });
     await page.setExtraHTTPHeaders(staff);
     await page.goto('/admin/');
@@ -66,6 +66,15 @@ test('a registrar transfers credit to a secondary pursuit and the owner reads cu
         student_credits: 1, enrollment_id: null, balance_minor: null, financial_digest: before.financial_digest });
     await page.getByRole('button', { name: 'Retry original confirmation', exact: true }).click();
     await expect(page.getByRole('button', { name: 'Review award', exact: true })).toBeVisible();
+    const awards = page.getByRole('region', { name: 'Transfer awards', exact: true });
+    await expect(awards.getByRole('region', { name: 'Student directory privacy' })).toHaveCount(0);
+    const checkPrivacy = awards.getByRole('button', { name: /^Check directory privacy for Fictional Browser Student/ });
+    await checkPrivacy.press('Enter');
+    await expect(awards.getByRole('region', { name: 'Student directory privacy' }))
+        .toContainText('FERPA directory restriction recorded');
+    await awards.getByRole('button', { name: 'Close privacy notice', exact: true }).press('Enter');
+    await expect(checkPrivacy).toBeFocused();
+    await checkPrivacy.press('Enter');
     await page.getByRole('button', { name: 'Review award', exact: true }).click();
     await expect(privacy).toContainText('Fictional Browser Student');
     await expect(privacy).toContainText('FERPA directory restriction recorded');
@@ -100,7 +109,7 @@ test('a registrar transfers credit to a secondary pursuit and the owner reads cu
     expect(originalCopy).toContain(ids.course_code);
     expect(originalCopy).toMatch(/<td[^>]*>\s*B\s*<\/td>/);
     expect(await facts(page)).toEqual(awarded);
-    expect((await (await page.request.get('/portal/api/me/')).json()).students[0].primary_program_id)
+    expect((await (await page.request.get('/portal/api/grade-context/')).json()).students[0].primary_program_id)
         .toBe(owner.students[0].primary_program_id);
     const deniedCopy = await page.request.get(href, { headers: { 'X-Fictional-Outsider': '1' } });
     expect(deniedCopy.status()).toBe(403);

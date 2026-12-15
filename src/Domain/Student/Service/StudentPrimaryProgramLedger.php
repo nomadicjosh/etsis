@@ -142,6 +142,11 @@ final readonly class StudentPrimaryProgramLedger
         return $this->load($student, $operation, $actor, allowClosed: true)["receipt"];
     }
 
+    public function selectionReceipt(Student $student, EntityId $operation, EntityId $actor): ?array
+    {
+        return $this->load($student, $operation, $actor, allowClosed: true, standalone: true)['receipt'];
+    }
+
     /**
      * @param array<string,mixed> $selection
      * @return array<string,mixed>
@@ -270,6 +275,7 @@ final readonly class StudentPrimaryProgramLedger
         ?EntityId $actor = null,
         ?\Domain\Shared\EventSourcing\HistoryReadBudget $budget = null,
         bool $allowClosed = false,
+        bool $standalone = false,
     ): array {
         $budget ??= new \Domain\Shared\EventSourcing\HistoryReadBudget();
         $root = StudentPrimaryProgram::root(new StudentPrimaryProgramId($student->id->value));
@@ -285,6 +291,18 @@ final readonly class StudentPrimaryProgramLedger
                 ) {
                     if ($stored->context->actor?->value !== $actor?->value) {
                         throw new AccessDeniedException("This primary selection belongs to another actor.");
+                    }
+                    if ($standalone && $stored->context->correlation?->value !== $operation?->value) {
+                        continue;
+                    }
+                    if (
+                        $standalone && (
+                            $receipt !== null || $stored->operation?->value !== $operation?->value
+                            || $stored->context->origin !== 'command' || $stored->context->reason === null
+                            || $this->history->verifyOperation($operation) !== 1
+                        )
+                    ) {
+                        throw new CorruptHistoryException();
                     }
                     $receipt = $this->result(
                         $root,

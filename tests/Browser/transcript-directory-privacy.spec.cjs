@@ -162,7 +162,7 @@ test('a delayed privacy status cannot overwrite the next independently opened tr
     expect(state.errors).toEqual([]);
 });
 
-for (const sourceOverride of [{ id: id(99) }, { student_id: '<script>not-a-student</script>' }]) {
+for (const sourceOverride of [{ id: id(99) }, { student_id: studentId(2) }, { student_id: '<script>not-a-student</script>' }]) {
     test(`invalid request context ${JSON.stringify(sourceOverride)} shows no identity or processing controls`, async ({ page }) => {
         const state = await fixture(page); state.sourceOverride = sourceOverride; await open(page);
         await expect(notice(page)).toContainText('Privacy status is unavailable');
@@ -237,5 +237,45 @@ for (const sourceFailure of [401, 403, 404, 503]) test(`transcript context failu
     await expect(page.getByRole('button', { name: 'Record delivery', exact: true })).toHaveCount(0);
     expect(state.calls.some(call => call.path.includes('/documents/'))).toBe(false);
     await expect(page.locator('#drawer-body')).not.toContainText('Fictional private metadata detail');
+    expect(state.errors).toEqual([]);
+});
+
+for (const action of ['Review transcript', 'Review new revision']) {
+    test(action + ' refuses replacement metadata before reading private academic records', async ({ page }) => {
+        const state = await fixture(page);
+        await open(page);
+        await expect(notice(page)).toContainText('Current Alpha');
+        state.sourceOverride = { student_id: studentId(2) };
+        const before = state.calls.length;
+        await page.getByRole('button', { name: action, exact: true }).click();
+        await expect(notice(page)).toContainText('Privacy status is unavailable');
+        await expect(page.locator('#drawer-body')).not.toContainText('Historical');
+        expect(state.calls.slice(before).some(c => c.path.endsWith('/directory-privacy/')
+            || c.path.includes('/documents/') || c.path.endsWith('/review/'))).toBe(false);
+        expect(state.errors).toEqual([]);
+    });
+}
+
+test('queue privacy reads only the chosen request and drops late replies when switching rows', async ({ page }) => {
+    const state = await fixture(page);
+    const directory = page.locator('#directory-results');
+    const check = n => directory.getByRole('button', { name: 'Check directory privacy for transcript request ' + requestId(n).slice(-8) });
+    await expect(check(1)).toBeVisible();
+    expect(state.calls.some(c => c.path.endsWith('/directory-privacy/'))).toBe(false);
+    let release;
+    state.privacyGate = new Promise(resolve => { release = resolve; });
+    await check(1).press('Enter');
+    await expect.poll(() => state.calls.some(c => c.path.endsWith('/directory-privacy/'))).toBe(true);
+    await check(2).press('Enter');
+    await expect(notice(page)).toContainText('Current Beta');
+    const finished = page.waitForEvent('requestfinished', { predicate: r =>
+        new URL(r.url()).pathname === '/sis/students/' + studentId(1) + '/directory-privacy/' });
+    release();
+    await finished;
+    await expect(notice(page)).toContainText('Current Beta');
+    await expect(notice(page)).not.toContainText('Alpha');
+    await directory.getByRole('button', { name: 'Close privacy notice' }).press('Enter');
+    await expect(check(2)).toBeFocused();
+    await expect(notice(page)).toHaveCount(0);
     expect(state.errors).toEqual([]);
 });

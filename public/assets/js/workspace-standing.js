@@ -41,11 +41,15 @@ window.createWorkspaceStanding = function (ui) {
             && (data.assessment.basis !== 'term' || text(data.assessment.term_code, 2000))) && (data.load === undefined || validLoad(data.load));
     const normalizeRows = rows => facts(rows).sort((a, b) => a.starts_on.localeCompare(b.starts_on) || a.id.localeCompare(b.id));
     const equalRows = (a, b) => JSON.stringify(normalizeRows(a)) === JSON.stringify(normalizeRows(b));
+    const periodFor = (proposal, rows) => rows.find(row => row.id === proposal.period_id) ?? null;
+    const validRetainedProposal = (proposal, rows) => validSummary(proposal)
+        && (proposal.period_id === undefined || id(proposal.period_id) && periodFor(proposal, rows) !== null);
     let standingSequence = 0;
 
     async function open(student, pursuit, back, observed = null) {
         const work = ++standingSequence;
-        const loading = openDrawer(R.title, R.program_context);
+        const loading = openDrawer(R.title, R.program_context, { pendingPrivacy: true });
+        const retire = body => ui.invalidate(body, { retiredTitle: R.title });
         const base = `/sis/students/${student}/programs/${pursuit}/standing/`;
         const loadingStatus = node('p', { role: 'status' }); loading.append(loadingStatus);
         let saved;
@@ -53,15 +57,18 @@ window.createWorkspaceStanding = function (ui) {
         try { saved = observed || await request(base); }
         catch (error) {
             if (work !== standingSequence || !window.privateWorkflowActive(loading)) return;
-            loadingStatus.textContent = [401, 403, 404].includes(error.status) ? R.denied : R.read_failed;
+            const denied = [401, 403, 404].includes(error.status);
+            if (denied) retire(loading);
+            else ui.clearPrivacy(loading);
+            loadingStatus.textContent = denied ? R.denied : R.read_failed;
             loadingStatus.setAttribute('role', 'alert'); loadingStatus.tabIndex = -1; loadingStatus.focus();
-            if (![401, 403, 404].includes(error.status)) loading.append(button(R.retry_standing, () => {
+            if (!denied) loading.append(button(R.retry_standing, () => {
                 if (work === standingSequence && window.privateWorkflowActive(loading)) return open(student, pursuit, back);
             }));
             return;
         }
         if (work !== standingSequence || !window.privateWorkflowActive(loading)) return;
-        if (!validView(saved)) { loadingStatus.textContent = R.denied; loadingStatus.setAttribute('role', 'alert'); return; }
+        if (!validView(saved)) { retire(loading); loadingStatus.textContent = R.denied; loadingStatus.setAttribute('role', 'alert'); return; }
         let serial = 0, activeBody = loading, delegated = false;
         const choiceState = { terms: {}, loads: new Map(), loadTerm: null };
         const current = (turn, body) => work === standingSequence && turn === serial && window.privateWorkflowActive(body);
@@ -71,7 +78,13 @@ window.createWorkspaceStanding = function (ui) {
                 if (work === standingSequence && turn === serial && window.privateWorkflowActive(control) && !control.closest('[hidden], [inert]')) return run();
             }, style, icon); return control;
         };
-        function enter(title, context) { serial++; delegated = false; activeBody = openDrawer(title, context); return activeBody; }
+        function enter(title, context) {
+            serial++;
+            delegated = false;
+            activeBody = openDrawer(title, context, revoked ? { skipPrivacy: true } : { studentId: student });
+            if (revoked) retire(activeBody);
+            return activeBody;
+        }
         let rows = saved.rows.map(row => ({ ...row })), reason = "", historicalEvidence = false;
         let proposal = null, proposalInfo = null, proposalTerm = null, proposalLoad = null, proposalDraft = null, notice = '', revoked = false;
         let calculationSequence = 0, calculating = false, failedCalculation = null;
@@ -109,7 +122,8 @@ window.createWorkspaceStanding = function (ui) {
             if (!current(turn, body) || sequence !== calculationSequence) return;
             calculating = false;
             const proof = result?.proposal;
-            if (!validSummary(result) || !result.scope || !result.assessment || !id(result.policy_publication_id) || !result.standing || !id(result.standing.definition_id)
+            if (!validSummary(result) || result.student_id !== student || result.pursuit_id !== pursuit
+                || !result.scope || !result.assessment || !id(result.policy_publication_id) || !result.standing || !id(result.standing.definition_id)
                 || !text(result.standing.code, 32) || !text(result.standing.title, 120) || !proof || !id(proof.period_id)
                 || typeof proof.revision !== 'string' || !/^[a-f0-9]{64}$/.test(proof.revision) || !text(proof.token, 8192) || !proof.token
                 || (proof.term_id || null) !== command.term_id || (proof.load_id || null) !== (command.load_id || null)
@@ -200,14 +214,18 @@ window.createWorkspaceStanding = function (ui) {
                 const start = node("input", { id: `${id}-start`, type: "date", class: "form-control", required: true, value: row.starts_on, disabled: !saved.editable });
                 const end = node("input", { id: `${id}-end`, type: "date", class: "form-control", value: row.ends_on || "", min: row.starts_on, disabled: !saved.editable });
                 const policy = node("input", { id: `${id}-policy`, class: "form-control", maxlength: "200", value: row.policy_reference || "", disabled: !saved.editable });
+                const timing = proposal?.period_id === row.id
+                    ? node('p', { class: 'alert alert-info', 'aria-live': 'polite',
+                        hidden: row.starts_on >= proposalInfo.as_of }, proposals.t('earlier_effective_date')) : null;
                 const changed = () => {
                     if (!current(turn, body) || calculating) return;
                     row.starts_on = start.value; row.ends_on = end.value || null; row.policy_reference = policy.value || null;
                     end.min = start.value; summary.textContent = describe(row); update();
+                    if (timing) timing.hidden = !date(row.starts_on) || row.starts_on >= proposalInfo.as_of;
                 };
                 [start, end, policy].forEach(input => input.addEventListener("input", changed));
                 cards.append(node("details", { class: "surface border p-3 mb-3", open: !saved.rows.some(old => old.id === row.id) }, summary,
-                    field(R.start, start), field(R.end, end), field(R.reference, policy),
+                    field(R.start, start), timing, field(R.end, end), field(R.reference, policy),
                     saved.editable ? node("div", { class: "inline-actions" }, editAction(R.change, () => choose(row), "btn-sm btn-outline-primary"),
                         editAction(R.remove, () => {
                             if (proposal?.period_id === row.id) clearProposal();
@@ -266,11 +284,16 @@ window.createWorkspaceStanding = function (ui) {
         }
         const list = values => values.length ? node("ul", {}, ...values.map(row => node("li", { class: "text-break" },
             describe(row), row.policy_reference ? ` · ${row.policy_reference}` : ""))) : node("p", {}, R.no_periods);
+        const recordedDate = new Intl.DateTimeFormat(undefined, {
+            dateStyle: 'medium', timeStyle: 'long',
+        });
         async function readReceipt(reference, expected = null) {
             const result = await request(base + `receipts/${reference}/`);
             if (result?.student_id !== student || result.pursuit_id !== pursuit || result.operation_id !== reference
                 || result.status !== 'updated' || !integer(result.version) || result.version < 1
                 || typeof result.historical_correction !== 'boolean' || !validRows(result.rows)
+                || result.recorded_at !== undefined && (!text(result.recorded_at, 40) || !Number.isFinite(Date.parse(result.recorded_at)))
+                || result.proposal !== undefined && !validRetainedProposal(result.proposal, result.rows)
                 || expected && !equalRows(result.rows, expected)) throw Object.assign(new Error(), { status: 403 });
             return result;
         }
@@ -278,7 +301,13 @@ window.createWorkspaceStanding = function (ui) {
             const body = enter(R.saved_title, R.program_context);
             const title = node('h3', { class: 'h5', tabindex: '-1' }, R.saved_title);
             body.append(title, node('p', { class: 'text-break' }, R.saved_reference + ' ', node('code', {}, result.operation_id)),
-                node('p', {}, tr('saved_version', { version: result.version })), node('p', {}, R.saved_help), list(result.rows),
+                node('p', {}, tr('saved_version', { version: result.version })),
+                result.recorded_at ? node('p', {}, tr('saved_recorded_at', {
+                    date: recordedDate.format(new Date(result.recorded_at)),
+                })) : null,
+                result.historical_correction ? node('p', {}, R.historical) : null,
+                node('p', {}, R.saved_help), list(result.rows),
+                result.proposal ? proposals.summary(result.proposal, true, periodFor(result.proposal, result.rows)) : null,
                 action(R.saved_current, () => open(student, pursuit, back)),
                 backToLookup ? action(R.saved_find, backToLookup) : null);
             title.focus();
@@ -318,9 +347,9 @@ window.createWorkspaceStanding = function (ui) {
         function confirm(data) {
             const body = enter(proposals.t('review_standing'), proposals.t('confirm_context')), turn = serial;
             const status = node('p', { role: 'status', 'aria-live': 'polite' }); body.append(status);
-            const decisions = window.createPrivateDecisionControls({ node, task, root: body, status, onDenied: denySources });
+            const decisions = window.createPrivateDecisionControls({ node, task, root: body, status, onDenied: () => { denySources(); retire(body); } });
             decisions.protect(undefined, { navigation: true });
-            if (data.proposal && proposalInfo) body.append(proposals.summary(proposalInfo));
+            if (data.proposal && proposalInfo) body.append(proposals.summary(proposalInfo, false, periodFor(data.proposal, data.after)));
             body.append(node("h3", { class: "h5" }, proposals.t('before')), list(data.before), node("h3", { class: "h5" }, proposals.t('after')), list(data.after),
                 node("p", { class: "text-break" }, data.reason),
                 data.historical_evidence ? node("p", { class: "alert alert-info" }, proposals.t('historical_confirmation')) : null,
@@ -377,7 +406,7 @@ window.createWorkspaceStanding = function (ui) {
             if (!current(turn, body)) return;
             if (!page || !Array.isArray(page.items) || page.items.length > 20 || !page.items.every(item => item && integer(item.version) && item.version > 0
                 && text(item.recorded_at, 2000) && Number.isFinite(Date.parse(item.recorded_at)) && text(item.reason) && validRows(item.rows)
-                && (item.proposal === undefined || validSummary(item.proposal)))
+                && (item.proposal === undefined || validRetainedProposal(item.proposal, item.rows)))
                 || new Set(page.items.map(item => item.version)).size !== page.items.length
                 || !(page.next_cursor === null || text(page.next_cursor, 8192) && page.next_cursor.length > 0 && page.next_cursor !== cursor && !stack.includes(page.next_cursor))) {
                 denySources(); render(); return;
@@ -385,7 +414,8 @@ window.createWorkspaceStanding = function (ui) {
             body.replaceChildren();
             for (const item of page.items) body.append(node('article', { class: 'surface p-3 mb-3' },
                 node('h3', { class: 'h6' }, tr('history_item', { kind: item.kind === 'historical_correction' ? R.historical : R.decision, version: item.version, date: item.recorded_at })),
-                list(item.rows), item.proposal ? proposals.summary(item.proposal, true) : null, node('p', { class: 'text-break' }, item.reason)));
+                list(item.rows), item.proposal ? proposals.summary(item.proposal, true, periodFor(item.proposal, item.rows)) : null,
+                node('p', { class: 'text-break' }, item.reason)));
             if (!page.items.length) body.append(node('p', {}, R.no_history));
             body.append(node('div', { class: 'd-flex flex-wrap gap-2 my-3' },
                 ...(stack.length ? [action(R.previous_history, () => history(stack.at(-1), stack.slice(0, -1)))] : []),

@@ -60,7 +60,7 @@ final class CampusStatementReadOwnershipTest extends TestCase
         $credits = $sis->sql->rows('sis_academic_credits');
         $accounts = $sis->sql->rows('sis_student_accounts');
         try {
-            $account = $fixture->service->me()['accounts'][0]['id'];
+            $account = $accounts[0]['id'];
             $fixture->service->statement(new AccountId($account));
             self::fail('The changed private owner context returned an account statement.');
         } catch (AccessDeniedException | RecordNotFoundException) {

@@ -77,7 +77,7 @@ async function worker(page, kind = 'capture', accepted = false) {
     expect(response.status()).toBe(200); return response.json();
 }
 async function setup(page) {
-    await start(page, '?payment_receipts=1'); await register(page); const before = await facts(page);
+    const ids = await start(page, '?payment_receipts=1'); await register(page); const before = await facts(page);
     expect(before).toMatchObject({ persons: 2, students: 1, credits: 1, balance_minor: 10001 });
     await page.goto('/portal/student/accounts/'); await page.getByRole('button', { name: 'Pay bill', exact: true }).click();
     await page.getByLabel('Payment amount', { exact: true }).fill('30'); await page.getByLabel('Email a receipt to the student', { exact: true }).check();
@@ -89,7 +89,7 @@ async function setup(page) {
     await page.getByRole('button', { name: 'Request verification', exact: true }).click(); await expect(page.locator('#campus-dialog-body')).toContainText('Verification is queued');
     expect((await worker(page)).done).toBe(1); const paid = await facts(page); expect(paid.balance_minor).toBe(7001); expect(identity(paid)).toEqual(identity(before));
     const office = await page.context().newPage(); await office.setExtraHTTPHeaders(staff);
-    const s = { before, paid, office, path: `/sis/payment-activity/account/${paid.account_id}/`, ownerPath: `/portal/api/payment-activity/account/${paid.account_id}/` };
+    const s = { before, paid, office, student: ids.student, path: `/sis/payment-activity/account/${paid.account_id}/`, ownerPath: `/portal/api/payment-activity/account/${paid.account_id}/` };
     const initial = await json(office, s.path, undefined, staff); expect(initial.items).toHaveLength(1); expect(initial.items[0].state).toBe('paid');
     expect(initial.items[0].receipts).toHaveLength(1); expect(initial.items[0].receipts[0]).toMatchObject({ role: 'student', status: 'queued' });
     s.receipt = initial.items[0].receipts[0]; s.payment = initial.items[0].id;
@@ -100,6 +100,45 @@ async function activity(s) {
     const p = s.office; await p.goto('/admin/workspace/accounts/'); await p.locator('.record-link').first().click(); await recordAction(p, 'Payment activity');
     await expect(button(p, 'Refresh payment activity')).toBeVisible();
 }
+test('staff payment activity refresh verifies current directory privacy for the account again', async ({ page }) => {
+    const s = await setup(page);
+    const p = s.office, privacy = body(p).getByRole('region', { name: 'Student directory privacy' });
+    const choicePath = '/portal/api/directory-privacy/';
+    async function recordChoice(action) {
+        const choice = await json(page, choicePath);
+        const fields = ['person_id', 'student_id', 'operation_id', 'identity_version', 'version', 'legacy_revision'];
+        const command = Object.fromEntries(fields.map(key => [key, choice[key]]));
+        await json(page, choicePath, { ...command, action, confirmed: true });
+    }
+    await recordChoice('requested');
+    await button(p, 'Refresh payment activity').click();
+    await expect(privacy).toContainText('FERPA directory restriction recorded');
+
+    await recordChoice('rescinded');
+    const beforeRefresh = await facts(page);
+    expect(beforeRefresh.events).toBe(s.paid.events + 2);
+    expect(beforeRefresh.financial_digest).toBe(s.paid.financial_digest);
+    expect(identity(beforeRefresh)).toEqual(identity(s.paid));
+    let resume;
+    const paused = new Promise(resolve => { resume = resolve; });
+    await p.route('**' + s.path, async route => {
+        await paused;
+        await route.abort('failed');
+    }, { times: 1 });
+    await button(p, 'Refresh payment activity').click();
+    try {
+        await expect(privacy).toHaveCount(0);
+    } finally {
+        resume();
+    }
+    const retry = button(p, 'Retry payment activity read');
+    await expect(retry).toBeVisible();
+    await expect(privacy).toHaveCount(0);
+    await retry.click();
+    await expect(privacy).toContainText('No current FERPA directory restriction is recorded');
+    await expect(button(p, 'Review receipt resend')).toBeVisible();
+    expect(await facts(page)).toEqual(beforeRefresh);
+});
 async function review(s) {
     await activity(s); await button(s.office, 'Review receipt resend').click();
     await body(s.office).getByLabel('Reason for resending this receipt', { exact: true }).fill(reason);
@@ -116,9 +155,9 @@ async function recover(s, failedRead = false) {
         }
         expect(data).toEqual(command); await route.continue();
     });
-    await button(p, 'Confirm receipt resend').click(); const retry = button(p, failedRead ? 'Retry current payment activity' : 'Retry original request'); await expect(retry).toBeEnabled();
+    await button(p, 'Confirm receipt resend').click(); const retry = button(p, failedRead ? 'Retry current payment activity' : 'Check receipt resend status'); await expect(retry).toBeEnabled();
     await expect(body(p).getByLabel('Reason for resending this receipt', { exact: true })).toBeDisabled(); await expect(button(p, 'Refresh receipt details')).toBeDisabled();
-    await pageEscape(p); await retry.focus(); await p.keyboard.press('Enter'); await expect(retry).toHaveCount(0); expect(attempts).toBe(failedRead ? 1 : 2);
+    await pageEscape(p); await retry.focus(); await p.keyboard.press('Enter'); await expect(retry).toHaveCount(0); expect(attempts).toBe(1);
     await p.unroute('**/sis/payment-receipts/confirm/'); if (failedRead) await p.unroute('**' + s.path); return command;
 }
 async function pageEscape(p) { await p.keyboard.press('Escape'); await expect(p.locator('#record-drawer')).toBeVisible(); }
@@ -140,9 +179,35 @@ test('genuine owner checkout and recorded payment retain one original receipt th
     const account = `/sis/accounts/${s.paid.account_id}/`, current = await json(s.office, account, undefined, staff);
     const r = await json(s.office, account + 'entries/review/', { position: current.position, currency: 'USD', type: 'charge', amount_minor: 500, reason: 'Fictional later legitimate charge.' }, staff);
     await json(s.office, account + 'entries/commit/', { review_token: r.review_token }, staff); const later = await facts(page); expect(later.balance_minor).toBe(7501); expect(identity(later)).toEqual(identity(s.before));
+    const ownerDialog = page.locator('#campus-dialog');
+    await page.route(`**/portal/api/accounts/${s.paid.account_id}/`, route => route.abort('failed'), { times: 1 });
+    const statement = ownerDialog.getByRole('button', { name: 'View account statement', exact: true });
+    await statement.press('Enter');
+    await expect(ownerDialog.getByRole('alert')).toBeFocused();
+    const read = page.waitForResponse(response => new URL(response.url()).pathname === `/portal/api/accounts/${s.paid.account_id}/`);
+    await ownerDialog.getByRole('button', { name: 'Retry account statement', exact: true }).press('Enter');
+    expect((await (await read).json()).id).toBe(s.paid.account_id);
+    await expect(ownerDialog).toContainText('$75.01');
+    await ownerDialog.getByRole('button', { name: 'Back to payment activity', exact: true }).press('Enter');
+    await expect(statement).toBeFocused();
+    await expect(ownerDialog).toContainText('Accepted by mail transport');
+    const posting = ownerDialog.getByRole('button', { name: 'View posted payment in statement', exact: true });
+    await posting.press('Enter');
+    const focusedPayment = ownerDialog.locator('[data-statement-payment]');
+    await expect(focusedPayment).toBeFocused();
+    await expect(focusedPayment.locator('xpath=ancestor::tr')).toContainText('$30.00');
+    await ownerDialog.getByRole('button', { name: 'Back to payment activity', exact: true }).press('Enter');
+    await expect(posting).toBeFocused();
+    expect(await facts(page)).toEqual(later);
     await review(s); const second = await recover(s, true); const delivered = await worker(page, 'mail', true); expect(delivered.mail_hashes).toEqual([s.hash, s.hash, s.hash]);
+    await json(s.office, '/sis/payment-receipts/status/', first, staff, 409);
     await json(s.office, '/sis/payment-receipts/confirm/', first, staff, 409); expect(await facts(page)).toEqual(later);
     await page.request.post('/fixture/advance/'); expect(await json(s.office, '/sis/payment-receipts/confirm/', second, staff)).toEqual({ status: 'sent' });
+    const status = await json(s.office, '/sis/payment-receipts/status/', second, staff);
+    expect(status).toMatchObject({ status: 'sent', role: 'student', receipt_id: s.receipt.id, payment_id: s.payment });
+    expect(Object.keys(status).sort()).toEqual(['attempt_id', 'payment_id', 'receipt_id', 'role', 'status', 'version']);
+    expect((await post(page, '/sis/payment-receipts/status/', second)).status()).toBe(403);
+    expect((await post(s.office, '/sis/payment-receipts/status/', second, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
     expect(await facts(page)).toEqual(later); expect((await worker(page, 'mail', true)).examined).toBe(0);
     expect((await post(s.office, '/sis/payment-receipts/confirm/', second, { ...staff, 'X-CSRF-Token': '' })).status()).toBe(403);
 });
@@ -249,7 +314,7 @@ test('an older receipt stays reachable across a real checkout continuation and a
     expect(first.items.every(row => row.id !== s.payment)).toBe(true);
     const cursor = '?after=' + first.next_after;
     const continuation = await json(p,s.path + cursor,undefined,staff);
-    expect(continuation.target).toEqual({kind:'account',id:s.paid.account_id,channel:'staff',after:first.next_after});
+    expect(continuation.target).toEqual({kind:'account',id:s.paid.account_id,student_id:s.student,channel:'staff',after:first.next_after});
     expect(continuation.items.map(row => row.id)).toEqual([s.payment]);
     const calls = [];
     let continuationUnavailable = true, acceptedReadUnavailable = false;
@@ -289,5 +354,27 @@ test('an older receipt stays reachable across a real checkout continuation and a
     await button(p,'Previous page').press('Enter');
     await expect(body(p).getByRole('heading',{name:'Checkout open · No money recorded',exact:true})).toHaveCount(20);
     expect(calls).toEqual(['',cursor,cursor,cursor,cursor,'']);
+    await page.goto('/portal/student/accounts/');
+    await page.getByRole('button', { name: 'Payment activity', exact: true }).click();
+    const panel = page.locator('#campus-dialog');
+    const next = page.waitForResponse(response => new URL(response.url()).pathname === s.ownerPath
+        && new URL(response.url()).search !== '');
+    await panel.getByRole('button', { name: 'Next page', exact: true }).press('Enter');
+    const continuationUrl = (await next).url();
+    await expect(panel).toContainText('Accepted by mail transport');
+    const statement = panel.getByRole('button', { name: 'View account statement', exact: true });
+    await statement.press('Enter');
+    const restored = page.waitForResponse(response => response.url() === continuationUrl);
+    await panel.getByRole('button', { name: 'Back to payment activity', exact: true }).press('Enter');
+    expect((await restored).status()).toBe(200);
+    await expect(statement).toBeFocused();
+    await expect(panel).toContainText('Accepted by mail transport');
+    const posting = panel.getByRole('button', { name: 'View posted payment in statement', exact: true });
+    await posting.press('Enter');
+    await expect(panel.locator('[data-statement-payment]')).toBeFocused();
+    const paymentPage = page.waitForResponse(response => response.url() === continuationUrl);
+    await panel.getByRole('button', { name: 'Back to payment activity', exact: true }).press('Enter');
+    expect((await paymentPage).status()).toBe(200);
+    await expect(posting).toBeFocused();
     expect(await facts(page)).toEqual(baseline);
 });

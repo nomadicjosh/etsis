@@ -14,6 +14,7 @@ const row = (application, submission, code, title, status = 'submitted') => ({
     program_code: code, program_title: title, term_code: '26/FA', submission_id: submission,
 });
 const record = (application, text) => ({ application_id: application,
+    submission_id: application === first ? receipt : otherReceipt,
     form: { id: formId, name: application === first ? 'Original Arts application' : 'Original Science application', fields, layout },
     answers: { statement: text, previous: false, credits: 0 },
 });
@@ -22,14 +23,14 @@ async function fixture(page, { applications = [
     row(first, receipt, 'DIP.ART', 'Studio Arts', 'accepted'),
     row(second, otherReceipt, 'BS.SCI', 'Applied Science', 'matriculated'),
     row(direct, null, 'BA.HIST', 'History'),
-], answer = null, refresh = null, education = null, nextSteps = null, profileRequests = null, verification = null } = {}) {
+], nextAfter = null, answer = null, refresh = null, education = null, nextSteps = null, profileRequests = null, verification = null } = {}) {
     const reads = [], writes = [], errors = [], overviewReads = [], statusReads = [];
     const me = { person: { id: person }, applications, students: [], contact: {}, accounts: [], news: [] };
     page.on('pageerror', error => errors.push(error.message));
     await page.route(/\/(?:portal\/api|sis\/(?:forms|form-submissions))\//, async route => {
         const req = route.request(), path = new URL(req.url()).pathname;
         let json = {};
-        if (path === '/portal/api/service-fees/page/') json = { items: [], next_after: null, person_id: person, after: null };
+        if (path === '/portal/api/service-fees/page/') json = { purpose: 'application', items: [], next_after: null, person_id: person, after: null };
         else if (path === '/portal/api/service-fees/prepare/') json = { required: false, fee_id: null, cleared: true };
         else if (path.startsWith('/portal/api/email-verification/') && verification) return verification(route);
         else if (path === '/portal/api/me/') { overviewReads.push(path); json = me; }
@@ -40,7 +41,7 @@ async function fixture(page, { applications = [
         };
         else if (/^\/portal\/api\/applications\/[^/]+\/next-steps\/$/.test(path)) {
             if (nextSteps) return nextSteps(route);
-            json = { office: '', next_step: '', items: [] };
+            json = { application_id: path.split('/')[4], office: '', next_step: '', items: [] };
         }
         else if (path.startsWith('/portal/api/profile-update-requests/')) {
             if (profileRequests) return profileRequests(route);
@@ -54,30 +55,24 @@ async function fixture(page, { applications = [
             expect(req.method()).toBe('GET');
             statusReads.push(path);
             if (refresh && statusReads.length > 1) return refresh(route, statusReads.length - 1, me);
-            json = { person_id: person, items: me.applications };
+            json = { person_id: person, items: me.applications, next_after: nextAfter };
         }
         else if (/^\/portal\/api\/applications\/[^/]+\/answers\/$/.test(path)) {
             expect(req.method()).toBe('GET');
-            if (answer) return answer(route, path, reads.length);
-            const application=path.split('/')[4];
-            json=record(application, application===first
-                ? '<img src=x onerror=alert(1)>\nFictional original plan.' : 'Fictional second plan.');
-        }
-        else if (path.includes('/sis/form-submissions/')) {
-            expect(req.method()).toBe('GET');
-            expect(req.headers()['accept']).toBe('application/json');
+            expect(req.headers()['x-profile-person']).toBe(person);
             reads.push(path);
             if (answer) return answer(route, path, reads.length);
-            json = record(path.includes(receipt) ? first : second,
-                path.includes(receipt) ? '<img src=x onerror=alert(1)>\nFictional original plan.' : 'Fictional second plan.');
+            const application = path.split('/')[4];
+            json = record(application, application === first
+                ? '<img src=x onerror=alert(1)>\nFictional original plan.' : 'Fictional second plan.');
         } else if (path === `/sis/forms/programs/${program}/active/`) {
-            json = { id: formId, name: 'Current application', submission_id: receipt,
+            json = { id: formId, name: 'Current application', application_program_id: program, submission_id: receipt,
                 fields: [{ key: 'new_note', label: 'New application note', type: 'text', required: true }] };
         } else if (path === `/sis/forms/${formId}/submissions/`) {
             expect(req.headers()['x-csrf-token']).toBe('fictional-test-token');
             writes.push(JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')));
             me.applications.push(row(first, receipt, 'BS.CS', 'Computer Science'));
-            json = { id: first, status: 'submitted' };
+            json = { id: first, submission_id: receipt, status: 'submitted' };
         } else throw new Error(`Unexpected request: ${path}`);
         await route.fulfill({ json, headers: { 'Cache-Control': 'private, no-store' } });
     });
@@ -158,21 +153,21 @@ test('a failed answer read has a local retry and keeps the applicant’s unsubmi
 test('closing or selecting another application prevents late reads from restoring old private answers', async ({ page }) => {
     const gates = [];
     const { reads, errors } = await fixture(page, { answer: async (route, path) => {
-        if (path.includes(receipt)) await new Promise(resolve => gates.push(resolve));
-        await route.fulfill({ json: path.includes(receipt) ? record(first, 'Fictional late first answer.') : record(second, 'Fictional second answer.') });
+        if (path.includes(first)) await new Promise(resolve => gates.push(resolve));
+        await route.fulfill({ json: path.includes(first) ? record(first, 'Fictional late first answer.') : record(second, 'Fictional second answer.') });
     } });
     const firstButton = page.getByRole('button', { name: /View answers for DIP.ART/ });
     const viewer = page.locator('.campus-application-answers');
     await firstButton.click(); await expect.poll(() => gates.length).toBe(1);
     await viewer.getByRole('button', { name: 'Close answers' }).click();
     await expect(firstButton).toBeFocused();
-    const closed = page.waitForResponse(`**/sis/form-submissions/${receipt}/`);
+    const closed = page.waitForResponse(`**/portal/api/applications/${first}/answers/`);
     gates[0](); await (await closed).finished();
     await expect(viewer).toBeEmpty(); await expect(viewer).toBeHidden();
     await firstButton.click(); await expect.poll(() => gates.length).toBe(2);
     await page.getByRole('button', { name: /View answers for BS.SCI/ }).click();
     await expect(viewer).toContainText('Fictional second answer.');
-    const late = page.waitForResponse(`**/sis/form-submissions/${receipt}/`);
+    const late = page.waitForResponse(`**/portal/api/applications/${first}/answers/`);
     gates[1](); await (await late).finished();
     await expect(viewer).not.toContainText('Fictional late first answer.');
     await expect(viewer.getByRole('heading', { name: 'Original Science application' }).first()).toBeVisible();
@@ -184,8 +179,9 @@ test('an inconsistent application reference never displays a different submissio
     await fixture(page, { answer: route => route.fulfill({ json: record(second, 'Fictional mismatched private answer.') }) });
     await page.getByRole('button', { name: /View answers for DIP.ART/ }).click();
     const viewer = page.locator('.campus-application-answers');
-    await expect(viewer.getByRole('alert')).toBeVisible();
-    await expect(viewer).not.toContainText('Fictional mismatched private answer.');
+    await expect(page.getByText(/could not verify the applicant/)).toBeFocused();
+    await expect(viewer).toHaveCount(0);
+    await expect(page.locator('body')).not.toContainText('Fictional mismatched private answer.');
     await expect(viewer.locator('.application-answer-review')).toHaveCount(0);
 });
 
@@ -320,7 +316,8 @@ test('applicant next steps load on demand without replacing an unfinished applic
     const requests = [];
     const state = await fixture(page, { nextSteps: route => {
         requests.push(route.request().url());
-        return route.fulfill({ json: { office: 'Admissions', next_step: 'Arrange your previous transcript.', items: [
+        return route.fulfill({ json: { application_id: new URL(route.request().url()).pathname.split('/')[4],
+            application_status: 'submitted', office: 'Admissions', next_step: 'Arrange your previous transcript.', items: [
             { label: 'Previous transcript', instructions: '<img src=x onerror=alert(1)> Contact admissions for delivery.',
                 needed: true, status: 'pending', due_on: '2026-12-01' },
         ] } });
@@ -337,11 +334,13 @@ test('applicant next steps load on demand without replacing an unfinished applic
     const handoffs = [];
     await page.route('**/portal/api/applications/*/documents/', route => {
         handoffs.push(new URL(route.request().url()).pathname);
-        return route.fulfill({ json: { items: [], enabled: false } });
+        return route.fulfill({ json: { application_id: base.split('/applications/')[1].split('/')[0],
+            channel: 'owner', items: [], enabled: false } });
     });
     await page.route('**/portal/api/applications/*/offer/', route => {
         handoffs.push(new URL(route.request().url()).pathname);
-        return route.fulfill({ json: { application_status: 'submitted', response_open: false, offer: null } });
+        return route.fulfill({ json: { application_id: base.split('/applications/')[1].split('/')[0],
+            channel: 'owner', application_status: 'submitted', response_open: false, offer: null } });
     });
     await steps.getByRole('button', { name: 'Open this application’s documents', exact: true }).press('Enter');
     await expect(page.getByRole('region', { name: 'Application documents', exact: true })).toContainText('No documents have been uploaded.');
@@ -375,7 +374,7 @@ test('applicant education follow-up stays beside an unfinished application and u
             if (req.method()==='POST') {
                 expect(req.headers()['x-csrf-token']).toBe('fictional-test-token');
                 replies.push(JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')));
-                responded=true;return route.fulfill({json:{status:'saved'}});
+                responded=true;return route.fulfill({json:{id:id(91),status:'responded',version:1}});
             }
             expect(new URL(req.url()).searchParams.get('area')).toBe('education');
             return route.fulfill({json:{items:[{id:id(91),area:'education',status:responded?'responded':'requested',
@@ -416,7 +415,7 @@ test('identity follow-up beside an application preserves new answers and sends o
         if (req.method() === 'POST') {
             profileWrites.push({ data: JSON.parse(new URLSearchParams(req.postData()).get('_workspace_json')),
                 csrf: req.headers()['x-csrf-token'] });
-            responded = true; return route.fulfill({ json: { status: 'saved' } });
+            responded = true; return route.fulfill({ json: { id: id(94), status: 'responded', version: 1 } });
         }
         expect(url.searchParams.get('area')).toBe('identity');
         return route.fulfill({ json: { items: [{ id: id(94), area: 'identity', status: responded ? 'responded' : 'requested',
@@ -486,4 +485,266 @@ test('optional email verification preserves an application draft across explicit
     expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0);
     expect(f.errors).toEqual([]);
     await confirmation.close();
+});
+
+test('a lost application reply locks the draft and rejects different answers or revoked access', async ({ page }) => {
+    const { writes } = await fixture(page, { applications: [] });
+    await openNewApplication(page);
+    await page.route('**/submissions/', route => route.abort('failed'));
+    let checks = 0;
+    await page.route('**/sis/form-submissions/receipt/', route => {
+        const request = route.request();
+        expect(request.headers()['x-csrf-token']).toBe('fictional-test-token');
+        expect(JSON.parse(new URLSearchParams(request.postData()).get('_workspace_json'))).toEqual({
+            submission_id: receipt, person_id: person, expected: {
+                form_id: formId, program_id: program, entry_term_id: term, answers: { new_note: 'Unsaved fictional new answer.' },
+            },
+        });
+        return route.fulfill({ status: [409, 503, 403][checks++], json: {} });
+    });
+    await page.getByRole('button', { name: 'Review answers', exact: true }).click();
+    await page.getByRole('button', { name: 'Submit application', exact: true }).click();
+    const check = page.getByRole('button', { name: 'Check saved application' });
+    await expect(check).toBeVisible();
+    const proceed = page.getByRole('button', { name: 'Continue to your application' });
+    await expect(proceed).toBeDisabled();
+    await expect(page.getByLabel('Choose your academic program')).toBeDisabled();
+    await expect(page.getByLabel('When would you like to begin?')).toBeDisabled();
+    await check.click();
+    await expect(page.getByText(/saved application differs/)).toBeFocused();
+    await check.press('Enter');
+    await expect(page.getByText(/saved application differs/)).toBeFocused();
+    await expect(page.getByRole('button', { name: 'Retry original submission' })).toBeHidden();
+    await check.press('Enter');
+    await expect(page.getByText(/Access has changed/)).toBeFocused();
+    await expect(proceed).toBeEnabled();
+    await expect(page.locator('.application-intake input')).toHaveCount(0);
+    await expect(page.locator('main')).not.toContainText('Unsaved fictional new answer.');
+    expect(writes).toHaveLength(0);
+});
+
+test('a submission retry sends the same reviewed answers and reference once', async ({ page }) => {
+    const { writes } = await fixture(page, { applications: [] });
+    await openNewApplication(page);
+    let original;
+    await page.route('**/submissions/', route => {
+        original = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        return route.fulfill({ status: 503, json: {} });
+    }, { times: 1 });
+    await page.getByRole('button', { name: 'Review answers', exact: true }).click();
+    await page.getByRole('button', { name: 'Submit application', exact: true }).click();
+    await expect(page.getByText(/Submission could not be confirmed/)).toBeFocused();
+    await accessible(page);
+    await page.getByRole('button', { name: 'Retry original submission' }).press('Enter');
+    await expect(page.getByRole('heading', { name: 'Your applications', exact: true })).toBeVisible();
+    expect(writes).toEqual([original]);
+});
+
+for (const reason of ['denied', 'different owner', 'mixed records']) {
+    test('application status clears private drafts on ' + reason, async ({ page }) => {
+        const state = await fixture(page, { refresh: route => {
+            expect(route.request().headers()['x-profile-person']).toBe(person);
+            if (reason === 'denied') return route.fulfill({ status: 403, json: {} });
+            const item = { ...row(first, receipt, 'DIP.ART', 'Fictional other applicant'), person_id: id(77) };
+            return route.fulfill({ json: { person_id: reason === 'mixed records' ? person : id(77), items: [item] } });
+        } });
+        await openNewApplication(page);
+        await page.getByRole('button', { name: 'Refresh status', exact: true }).click();
+        await expect(page.getByText(/We cleared this page because we could not verify the applicant/)).toBeFocused();
+        await expect(page.getByRole('textbox', { name: 'New application note', exact: true })).toHaveCount(0);
+        await expect(page.getByRole('table', { name: 'Your admissions applications' })).toHaveCount(0);
+        await expect(page.getByText('Fictional other applicant')).toHaveCount(0);
+        expect(state.writes).toEqual([]);
+        expect(state.errors).toEqual([]);
+    });
+}
+
+test('applicant pages past fifty records, retries a failed read and reopens retained answers beside a draft', async ({ page }) => {
+    const applications = Array.from({ length: 50 }, (_, i) => row(id(100 - i), null, 'BS.SCI', 'Applied Science'));
+    const nextAfter = applications.at(-1).id;
+    const state = await fixture(page, { applications, nextAfter, refresh: (route, attempt) => {
+        const url = new URL(route.request().url());
+        expect(url.searchParams.get('after')).toBe(attempt < 3 ? nextAfter : null);
+        if (attempt === 1) return route.fulfill({ status: 503, json: {} });
+        return route.fulfill({ json: attempt === 2
+            ? { person_id: person, items: [row(first, receipt, 'DIP.ART', 'Studio Arts')], next_after: null }
+            : { person_id: person, items: applications, next_after: nextAfter } });
+    } });
+    await openNewApplication(page);
+    const older = page.getByRole('button', { name: 'Older applications', exact: true });
+    const list = page.getByRole('table', { name: 'Your admissions applications' });
+    await older.click();
+    await expect(page.getByText(/Status could not be refreshed/)).toBeVisible();
+    await expect(list.getByRole('row')).toHaveCount(51);
+    await older.press('Enter');
+    await expect(page.getByRole('heading', { name: 'Your applications', exact: true })).toBeFocused();
+    await expect(list.getByRole('row')).toHaveCount(2);
+    await expect(older).toHaveCount(0);
+    await list.getByRole('button', { name: /View answers for DIP.ART/ }).click();
+    await expect(page.getByRole('heading', { name: 'Original Arts application' }).first()).toBeFocused();
+    await page.getByRole('button', { name: 'Newer applications', exact: true }).click();
+    await expect(older).toBeVisible();
+    await expect(list.getByRole('row')).toHaveCount(51);
+    await expect(page.getByRole('textbox', { name: 'New application note', exact: true })).toHaveValue('Unsaved fictional new answer.');
+    expect(state.errors).toEqual([]);
+    expect(state.writes).toEqual([]);
+});
+
+test('a version response from another submission clears the earlier answers', async ({ page }) => {
+    await fixture(page, { answer: (route, path, count) => route.fulfill({ json: {
+        ...record(first, count === 1 ? 'Fictional current plan.' : 'Fictional other submission.'),
+        submission_id: count === 1 ? receipt : otherReceipt,
+    } }) });
+    await page.getByRole('button', { name: /View answers for DIP.ART/ }).click();
+    const viewer = page.locator('.campus-application-answers');
+    await expect(viewer).toContainText('Fictional current plan.');
+    await viewer.locator('select').first().selectOption('?original=1');
+    await expect(viewer.locator('select')).toHaveCount(0);
+    await expect(viewer).toHaveCount(0);
+    await expect(page.getByText(/could not verify the applicant/)).toBeFocused();
+    await expect(page.locator('body')).not.toContainText('Fictional current plan.');
+    await expect(page.locator('body')).not.toContainText('Fictional other submission.');
+});
+
+test('a receipt opens only the matching current application and ignores a read after the reference changes', async ({ page }) => {
+    let release;
+    const state = await fixture(page, { applications: [row(second, otherReceipt, 'SCI', 'Newer record')],
+        refresh: async (route, attempt) => {
+            expect(new URL(route.request().url()).searchParams.get('application')).toBe(first);
+            if (attempt === 1) await new Promise(resolve => { release = resolve; });
+            if (attempt === 3) return route.fulfill({ status: 503, json: { error: 'Fictional temporary read failure' } });
+            return route.fulfill({ json: { person_id: person, next_after: null,
+                items: [row(first, receipt, 'ART', attempt === 4 ? 'Refreshed target' : 'Updated target', 'accepted')] } });
+        } });
+    await openNewApplication(page);
+    await page.route('**/sis/form-submissions/receipt/', route => route.fulfill({ json: {
+        submission_id: receipt, id: first, program_code: 'EARLY', entry_term_code: '26/FA', recorded_at: '2026-06-01T00:00:00Z',
+    } }));
+    await page.getByText('Find submission receipt', { exact: true }).first().press('Enter');
+    const input = page.getByRole('textbox', { name: 'Application submission reference' });
+    const open = page.getByRole('button', { name: 'View this application', exact: true });
+    const list = page.getByRole('table', { name: 'Your admissions applications' });
+    await input.fill(receipt);
+    await input.press('Enter');
+    await open.click();
+    await expect.poll(() => typeof release).toBe('function');
+    await input.fill(otherReceipt);
+    const done = page.waitForResponse('**/portal/api/applications/?application=*');
+    release();
+    await (await done).finished();
+    await expect(page.getByText('Checking your application status…')).toHaveCount(0);
+    await expect(list).toContainText('Newer record');
+    await expect(open).toHaveCount(0);
+    await input.fill(receipt);
+    await input.press('Enter');
+    await open.press('Enter');
+    await expect(list).toContainText('Updated target');
+    await expect(list).not.toContainText('Newer record');
+    const refresh = page.getByRole('button', { name: 'Refresh status', exact: true });
+    await refresh.press('Enter');
+    await expect(page.getByText(/Status could not be refreshed/)).toBeVisible();
+    await expect(list).toContainText('Updated target');
+    await refresh.press('Enter');
+    await expect(list).toContainText('Refreshed target');
+    await expect(page.getByText(/Original program and entry term.*EARLY/)).toBeVisible();
+    await expect(page.getByRole('textbox', { name: 'New application note', exact: true })).toHaveValue('Unsaved fictional new answer.');
+    expect(state.reads).toEqual([]);
+    expect(state.writes).toEqual([]);
+    expect(state.errors).toEqual([]);
+});
+
+for (const kind of ['malformed', 'denied', 'wrong record', 'unavailable']) {
+    test('an admissions update link never broadens its list on ' + kind, async ({ page }) => {
+        const state = await fixture(page);
+        const selectedReads = [];
+        await page.route('**/portal/api/applications/**', route => {
+            const url = new URL(route.request().url());
+            selectedReads.push(url.searchParams.get('application'));
+            if (kind === 'wrong record') return route.fulfill({ json: {
+                person_id: person, items: [row(second, otherReceipt, 'SCI', 'Unrelated record')], next_after: null,
+            } });
+            return route.fulfill({ status: kind === 'denied' ? 403 : 503, json: { error: 'Fictional internal error.' } });
+        });
+        await page.goto('/portal/apply/?update=1#application-' + (kind === 'malformed' ? 'invalid' : first));
+        await expect(page.getByText(/We could not open that application/)).toBeFocused();
+        await expect(page.getByRole('table', { name: 'Your admissions applications' })).toHaveCount(0);
+        await expect(page.getByRole('link', { name: 'Return to latest applications' })).toHaveAttribute('href', '/portal/apply/');
+        await expect(page.locator('main')).not.toContainText('Fictional internal error.');
+        expect(selectedReads).toEqual(kind === 'malformed' ? [] : [first]);
+        expect(new URL(page.url()).hash).toBe('');
+        expect(state.errors).toEqual([]);
+    });
+}
+
+test('program searches and continuing the same intake preserve a draft until a confirmed switch', async ({ page }) => {
+    const { writes, errors } = await fixture(page, { applications: [] });
+    let loads = 0;
+    page.on('request', request => { if (request.url().endsWith('/active/')) loads++; });
+    await openNewApplication(page);
+    const choice = page.getByLabel('Choose your academic program');
+    const note = page.getByLabel('New application note');
+    await page.route('**/portal/api/programs/?**', route => route.fulfill({ json: {
+        items: [{ id: id(33), title: 'Fictional Mathematics', form_id: id(34) }], next_after: null,
+    } }));
+    await page.getByText('Search all academic programs', { exact: true }).click();
+    await page.getByLabel('Program code or title').fill('math');
+    await page.getByRole('button', { name: 'Find programs' }).click();
+    await expect(page.getByRole('status').filter({ hasText: 'matching programs loaded' })).toContainText('1');
+    await expect(choice).toHaveValue(program);
+    await page.getByRole('button', { name: 'Continue to your application' }).click();
+    await expect(note).toHaveValue('Unsaved fictional new answer.');
+    expect(loads).toBe(1);
+    page.once('dialog', dialog => dialog.dismiss());
+    await choice.selectOption(id(33));
+    await expect(choice).toHaveValue(program);
+    await expect(note).toHaveValue('Unsaved fictional new answer.');
+    page.once('dialog', dialog => dialog.accept());
+    await choice.selectOption(id(33));
+    await expect(choice).toHaveValue(id(33));
+    await expect(note).toHaveCount(0);
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+});
+
+test('a changed account at fee preparation clears the applicant workspace before a draft opens', async ({ page }) => {
+    const { writes, errors } = await fixture(page);
+    await page.route('**/portal/api/service-fees/prepare/', route => {
+        const quote = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        expect(quote).toEqual({ purpose: 'application', person_id: person, program_id: program, term_id: term });
+        return route.fulfill({ status: 403, json: {} });
+    });
+    await page.getByLabel('Choose your academic program').selectOption(program);
+    await page.getByLabel('When would you like to begin?').selectOption(term);
+    await page.getByRole('button', { name: 'Continue to your application' }).click();
+    const main = page.locator('#campus-service-content');
+    await expect(main.getByRole('alert')).toBeFocused();
+    await expect(main).not.toContainText('Studio Arts');
+    await expect(main.locator('form')).toHaveCount(0);
+    expect(writes).toEqual([]);
+    expect(errors).toEqual([]);
+});
+
+test('a success reply for a different submission keeps the original answers available for an exact check', async ({ page }) => {
+    const { errors } = await fixture(page, { applications: [] });
+    await openNewApplication(page);
+    let submissions = 0;
+    await page.route('**/submissions/', route => {
+        submissions++;
+        return route.fulfill({ status: 201, json: { id: second, submission_id: otherReceipt, status: 'submitted' } });
+    });
+    await page.route('**/sis/form-submissions/receipt/', route => {
+        const query = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        expect(query.submission_id).toBe(receipt);
+        expect(query.expected.answers).toEqual({ new_note: 'Unsaved fictional new answer.' });
+        return route.fulfill({ json: { id: first, submission_id: receipt, program_code: 'BS.CS', entry_term_code: '26/FA',
+            recorded_at: '2026-02-04T15:00:00Z' } });
+    });
+    await page.getByRole('button', { name: 'Review answers', exact: true }).click();
+    await page.getByRole('button', { name: 'Submit application', exact: true }).click();
+    await expect(page.getByText(/Submission could not be confirmed/)).toBeFocused();
+    await expect(page.locator('.application-answer-review')).toContainText('Unsaved fictional new answer.');
+    await page.getByRole('button', { name: 'Check saved application' }).press('Enter');
+    await expect(page.locator('main')).toContainText('has been submitted');
+    expect(submissions).toBe(1);
+    expect(errors).toEqual([]);
 });

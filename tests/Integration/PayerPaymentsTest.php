@@ -238,9 +238,29 @@ final class PayerPaymentsTest extends TestCase
                 (int) $row["version"],
                 "Fictional explicit resend after review.",
             );
-        $s->paymentReceipts()->confirmResend($r["review_token"]);
+        $service = $s->paymentReceipts();
+        try {
+            $service->resendStatus($r['review_token']);
+            self::fail('An unconfirmed proof cannot authorize a resend through a read.');
+        } catch (\Domain\Shared\Exception\ConcurrentModificationException) {
+            self::assertSame([$row], $s->sql->rows('sis_payment_receipts'));
+        }
+        $service->confirmResend($r['review_token']);
+        $pending = $s->sql->rows('sis_payment_receipts');
+        $saved = $service->resendStatus($r['review_token']);
+        self::assertSame('queued', $saved['status']);
+        foreach (['receipt_id', 'payment_id', 'attempt_id', 'role'] as $key) {
+            self::assertSame($r[$key], $saved[$key]);
+        }
+        self::assertGreaterThan($r['version'], $saved['version']);
+        self::assertSame($pending, $s->sql->rows('sis_payment_receipts'));
         $mail->fail = false;
         self::assertSame(1, $worker->run()["sent"]);
+        $sent = $s->sql->rows('sis_payment_receipts');
+        $s->clock->time = $s->clock->time->modify('+1 day');
+        self::assertSame('sent', $service->resendStatus($r['review_token'])['status']);
+        self::assertSame($sent, $s->sql->rows('sis_payment_receipts'));
+        self::assertSame(0, $worker->run()['examined']);
         self::assertSame("payer@example.invalid", $mail->messages[1][0]);
         self::assertStringContainsString("USD 10.00", $mail->messages[1][2]);
         self::assertStringNotContainsString($f["token"], $mail->messages[1][2]);

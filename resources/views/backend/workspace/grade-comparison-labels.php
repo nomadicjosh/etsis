@@ -5,6 +5,14 @@ declare(strict_types=1);
 use function Codefy\Framework\Helpers\trans;
 
 return [
+    'find' => trans('Find a saved comparison policy'),
+    'check' => trans('Check saved comparison policy'),
+    'reference' => trans('Comparison publication reference'),
+    'reference_help' => trans('Keep this reference to verify the publication after closing the drawer.'),
+    'reference_invalid' => trans('Enter the full 26-character publication reference.'),
+    'checking' => trans('Checking the original comparison policy…'),
+    'missing' => trans('This publication could not be verified. Check the reference and try again.'),
+    'resume' => trans('Return to policy draft'),
     'tool' => trans('Comparison policy'),
     'open' => trans('Publish institutional grade comparison policy'),
     'title' => trans('Institutional grade comparison policy'),

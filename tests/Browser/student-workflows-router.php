@@ -76,6 +76,20 @@ try {
         $cipherConfig = Collection::factory([]);
         $cipherConfig->setConfigKey('app', ['crypto_key' => $appKey]);
         $sis = new SisFixture($connection, cipher: new DefuseMessageCipher($cipherConfig));
+        if (($_GET['campus_news'] ?? '') === '1') {
+            require_once $root . '/tests/Support/CampusFixture.php';
+            $campus = new CampusFixture($sis);
+            $post = $campus->content->save(
+                null,
+                'news',
+                'fictional-student-news',
+                'Fictional campus reminder',
+                str_repeat('Student services. ', 20) . 'Fictional office hours have changed.',
+                'campus',
+                null,
+            );
+            $campus->publish($post, true, 0);
+        }
         $academic = [];
         if (($_GET['transcript_routing'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentTranscriptRoutingJourneySetup.php';
@@ -174,13 +188,18 @@ try {
             require_once $root . '/tests/Support/StudentJourneyAcademicSetup.php';
             $academic = Tests\Support\StudentJourneyAcademicSetup::create(
                 $sis,
-                ($_GET['degree_exceptions'] ?? '') === '1'
+                ($_GET['degree_exceptions'] ?? '') === '1',
+                ($_GET['substitute_grade_floor'] ?? '') === '1' ? 3500 : null
             );
         }
         if (($_GET['timetable'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentTimetableJourneySetup.php';
-            $academic = Tests\Support\StudentTimetableJourneySetup::create($sis, $academic);
+            $academic = Tests\Support\StudentTimetableJourneySetup::create(
+                $sis,
+                $academic,
+                ($_GET['later_meeting'] ?? '') === '1'
+            );
         }
         if (($_GET['standing'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentLoadStandingJourneySetup.php';
@@ -295,7 +314,9 @@ try {
         }
         $staff = $sis->access->actor;
         $student = null;
-        if (($_GET['applicant'] ?? '') === '1') {
+        $applicant = ($_GET['applicant'] ?? '') === '1';
+        $returningApplicant = ($_GET['returning_applicant'] ?? '') === '1';
+        if ($applicant || $returningApplicant) {
             $forms = new Domain\Admissions\Service\ApplicationFormService(
                 new Infrastructure\Persistence\Repository\SqlApplicationFormRepository($sis->sql),
                 $sis->admissionsService(),
@@ -309,6 +330,37 @@ try {
                 ['key' => 'statement', 'label' => 'Your study plans', 'type' => 'textarea', 'required' => true],
             ], null, $level);
             $forms->publish($form->id, 0);
+            if (isset($academic['target_program']) && ($_GET['separate_target_form'] ?? '') === '1') {
+                $targetForm = $forms->save(
+                    null,
+                    new EntityId($academic['target_program']),
+                    'Fictional target application',
+                    [['key' => 'portfolio', 'label' => 'Your portfolio plans', 'type' => 'textarea', 'required' => true]],
+                    null
+                );
+                $forms->publish($targetForm->id, 0);
+            }
+            if (($_GET['application_paging'] ?? '') === '1') {
+                $sis->access->actor = $owner;
+                $earlier = EntityId::generate();
+                $forms->submit(
+                    $earlier,
+                    $form->id,
+                    $person->id,
+                    $sis->term,
+                    ['statement' => 'Fictional earlier study plans.'],
+                );
+                $sis->access->actor = $staff;
+                $academic['earlier_submission'] = $earlier->value;
+                for ($i = 0; $i < 50; $i++) {
+                    $sis->legacyApplication($person->id, $sis->program, $sis->term);
+                }
+                $other = $sis->legacyPerson($sis->user(), 'Fictional', 'Unrelated applicant');
+                $foreign = $sis->legacyApplication($other->id, $sis->program, $sis->term);
+                $academic['other_application'] = $foreign->id->value;
+            }
+        }
+        if ($applicant) {
             $policy = $sis->admissionPolicy()->offers();
             $sis->admissionPolicyService()->save('offers', true, $policy['revision']);
         } else {
@@ -322,15 +374,41 @@ try {
             $sis->decisionService()->commit($application->id, $decision['review_token']);
             $student = $sis->matriculate($application->id);
         }
-        if (in_array($_GET['registration'] ?? '', ['waitlist', 'withdrawal', 'batch', 'early-return'], true)) {
+        $registrationModes = ['waitlist', 'withdrawal', 'withdrawal-marks', 'batch', 'early-return'];
+        if (in_array($_GET['registration'] ?? '', $registrationModes, true)) {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentRegistrationJourneySetup.php';
-            $academic = Tests\Support\StudentRegistrationJourneySetup::create($sis, $_GET['registration']);
+            $academic = Tests\Support\StudentRegistrationJourneySetup::create(
+                $sis,
+                $_GET['registration'],
+                withdrawal: ($_GET['allow_withdrawal'] ?? '') === '1',
+                planWaitlist: ($_GET['plan_waitlist'] ?? '') === '1',
+            );
+            if (($_GET['registered_pages'] ?? '') === '1') {
+                $academic['earlier_enrollment'] = Tests\Support\StudentRegistrationJourneySetup::pagedRegistrations(
+                    $sis,
+                    $student->id,
+                    new EntityId($academic['section']),
+                    active: ($_GET['coursework_pages'] ?? '') === '1',
+                )->value;
+            }
         }
         if (($_GET['grade_correction'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentGradeCorrectionJourneySetup.php';
             $academic = Tests\Support\StudentGradeCorrectionJourneySetup::create($sis, $student->id);
+            if (($_GET['legacy_directory'] ?? '') === '1') {
+                $dates = new Domain\Shared\ValueObject\DateRange(
+                    new DateTimeImmutable('2026-08-01'),
+                    new DateTimeImmutable('2026-08-09')
+                );
+                $legacy = new Domain\Student\Restriction(EntityId::generate(), $student->personId, 'FERPA', 0, $dates);
+                new Infrastructure\Persistence\Repository\SqlRestrictionRepository($sis->sql)->add($legacy);
+                $sis->restrictions()->create(
+                    new Domain\Student\Restriction(EntityId::generate(), $student->personId, 'NOTICE', 0, $dates),
+                    'Fictional independent decision.'
+                );
+            }
         }
         if (($_GET['transcript_calculation'] ?? '') === '1' || ($_GET['transcript_pursuit'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -344,7 +422,12 @@ try {
         if (($_GET['graduation'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentGraduationJourneySetup.php';
-            $academic = Tests\Support\StudentGraduationJourneySetup::create($sis, $student->id, $academic);
+            $academic = Tests\Support\StudentGraduationJourneySetup::create(
+                $sis,
+                $student->id,
+                $academic,
+                receiving: ($_GET['internal_transfer'] ?? '') === '1',
+            );
         }
         if (($_GET['progress_registration'] ?? '') === '1' || ($_GET['transfer'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentProgressRegistrationJourneySetup.php';
@@ -385,7 +468,10 @@ try {
         }
         if (($_GET['admission_evidence'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
-            $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create($sis) + $academic;
+            $academic = Tests\Support\StudentAdmissionEvidenceJourneySetup::create(
+                $sis,
+                ($_GET['admission_student_read'] ?? '') === '1'
+            ) + $academic;
             if (($_GET['checklist_authoring'] ?? '') === '1') {
                 $checklistPermission = $sis->sql->rows('sis_access_permissions', ['name' => 'sis:forms:manage'], 1)[0];
                 new Infrastructure\Persistence\Repository\SqlAccessRepository($sis->sql)->assign(
@@ -428,7 +514,13 @@ try {
         }
         if (($_GET['fees'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
-            $academic = Tests\Support\StudentServiceFeeJourneySetup::create($sis) + $academic;
+            if ($applicant || $returningApplicant) {
+                $sis->fees()->savePolicy('application', 0, 2500, 'USD', true);
+            }
+            $academic = Tests\Support\StudentServiceFeeJourneySetup::create(
+                $sis,
+                ($_GET['assisted_intake'] ?? '') === '1',
+            ) + $academic;
         }
         if (($_GET['auditing'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
@@ -518,6 +610,15 @@ try {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAdmissionReturnJourneySetup.php';
             $academic = Tests\Support\StudentAdmissionReturnJourneySetup::create($sis) + $academic;
+            if (($_GET['assisted_intake'] ?? '') === '1') {
+                $people = $sis->sql->rows('sis_access_permissions', ['name' => 'sis:person:manage'], 1)[0];
+                new Infrastructure\Persistence\Repository\SqlAccessRepository($sis->sql)->assign(
+                    Domain\Access\Enum\GrantKind::UserPermission,
+                    $sis->access->actor,
+                    new EntityId($people['id']),
+                    true
+                );
+            }
             if (($_GET['withdrawal_policy'] ?? '') === '1') {
                 $policyPermission = $sis->sql->rows(
                     'sis_access_permissions',
@@ -555,7 +656,10 @@ try {
         if (($_GET['hiatus'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentHiatusJourneySetup.php';
-            $academic = Tests\Support\StudentHiatusJourneySetup::create($sis) + $academic;
+            $academic = Tests\Support\StudentHiatusJourneySetup::create(
+                $sis,
+                reports: ($_GET['student_reports'] ?? '') === '1',
+            ) + $academic;
         }
         if (($_GET['specialization_recovery'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentSpecializationJourneySetup.php';
@@ -600,11 +704,17 @@ try {
         if (($_GET['advising'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             require_once $root . '/tests/Support/StudentAdvisingJourneySetup.php';
-            $academic = Tests\Support\StudentAdvisingJourneySetup::create($sis, $student->id) + $academic;
+            $academic = Tests\Support\StudentAdvisingJourneySetup::create(
+                $sis,
+                $student->id,
+                retainedLoad: ($_GET['advisor_retained_load'] ?? '') === '1',
+                directoryPrivacy: ($_GET['advisor_directory_privacy'] ?? '') === '1',
+            ) + $academic;
         }
         if (($_GET['attendance_budget'] ?? '') === '1') {
             require_once $root . '/tests/Support/StudentJourneyStaffSetup.php';
             Tests\Support\StudentJourneyStaffSetup::grant($sis, [
+                'admin:dashboard',
                 'sis:aid:costs:read',
                 'sis:aid:costs:manage',
                 'sis:aid:costs:assign',
@@ -686,6 +796,7 @@ try {
         $state = [
             'owner' => $owner->value, 'staff' => $staff->value, 'outsider' => $sis->user()->value,
             'person' => $person->id->value, 'authentication' => $authentication,
+            'photo_fixture' => ($_GET['photo_fixture'] ?? '') === '1',
             'student' => $student?->id->value, 'section' => $section->id->value,
             'program' => $sis->program->value, 'term' => $sis->term->value,
             'course_code' => $sis->registration->course($section->courseId)->code,
@@ -699,7 +810,8 @@ try {
         header('Cache-Control: private, no-store');
         echo json_encode(
             array_intersect_key($state, array_flip([
-                'student', 'section', 'credit_course', 'ceu_course', 'course_code', 'program', 'term', 'degree',
+                'student', 'section', 'earlier_enrollment', 'credit_course', 'ceu_course', 'course_code',
+                'program', 'term', 'degree',
                 'requirements_version', 'eligibility_other', 'eligibility_campus', 'contact_faculty',
                 'subject_id', 'subject_course', 'subject_version',
                 'graduate_source_section', 'graduate_level', 'undergraduate_level',
@@ -723,6 +835,7 @@ try {
                 'second_graduate_student', 'conferral_candidates', 'tuition_schedule', 'next_course_code',
                 'grant_liability', 'second_grant_liability',
                 'transcript_colleague', 'transcript_colleague_person', 'booking_room',
+                'other_application', 'earlier_submission',
             ])),
             JSON_THROW_ON_ERROR
         );
@@ -741,6 +854,10 @@ try {
             'withdrawal' => '2026-08-20T10:00:00-07:00',
             'sap_outcome' => '2026-12-21T10:00:00-08:00',
             'sap_progress' => '2027-05-21T10:00:00-07:00',
+            'course_age_boundary' => '2027-08-08T10:00:00-07:00',
+            'course_age_expired' => '2027-08-09T10:00:00-07:00',
+            'load_before_midnight' => '2027-08-20T23:58:00-07:00',
+            'load_after_midnight' => '2027-08-21T00:01:00-07:00',
             'receipt_activity' => ($state['payment_receipts'] ?? false)
             ? (new DateTimeImmutable($state['now']))->modify('+2 hours')->format(DATE_ATOM) : $state['now'],
             default => '2027-12-20T10:00:00-08:00',
@@ -903,7 +1020,11 @@ try {
     }
     if ($path === '/fixture/fee-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
         $permission = $httpSis->sql->rows('sis_access_permissions', [
-            'name' => ($_GET['person'] ?? '') === '1' ? 'sis:person:manage' : 'sis:fees:manage',
+            'name' => match (true) {
+                ($_GET['person'] ?? '') === '1' => 'sis:person:manage',
+                ($_GET['configure'] ?? '') === '1' => 'sis:fees:configure',
+                default => 'sis:fees:manage',
+            },
         ], 1)[0];
         new Infrastructure\Persistence\Repository\SqlAccessRepository($httpSis->sql)->assign(
             Domain\Access\Enum\GrantKind::UserPermission,
@@ -1058,7 +1179,7 @@ try {
                 '/fixture/course-auditing-authority/', '/fixture/credit-draft-authority/',
                 '/fixture/ceu-draft-authority/', '/fixture/program-eligibility-authority/',
                 '/fixture/contact-time-authority/', '/fixture/prerequisite-draft-authority/',
-                '/fixture/subject-authority/',
+                '/fixture/subject-authority/', '/fixture/grading-scale-authority/',
             ],
             true
         )
@@ -1073,6 +1194,25 @@ try {
         );
         header('Cache-Control: private, no-store');
         echo '{}';
+        return;
+    }
+    if ($path === '/fixture/unassigned-marks/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
+        $task = $httpSis->sql->rows('sis_assignments', ['section_id' => $state['section']], 1)[0];
+        $httpSis->sql->execute('CREATE TABLE sis_scores_unassigned AS SELECT id, assignment_id, student_id, '
+            . 'earned_hundredths, version, excused FROM sis_scores WHERE 1=0');
+        $httpSis->sql->execute('CREATE TABLE sis_attendance_unassigned AS SELECT id, section_id, student_id, '
+            . 'held_on, status, version FROM sis_attendance WHERE 1=0');
+        $reference = EntityId::generate()->value;
+        $httpSis->sql->insert('sis_scores_unassigned', [
+            'id' => $reference, 'student_id' => $state['student'], 'assignment_id' => $task['id'],
+            'earned_hundredths' => 6750, 'version' => 3, 'excused' => 0,
+        ]);
+        $httpSis->sql->insert('sis_attendance_unassigned', [
+            'id' => EntityId::generate()->value, 'student_id' => $state['student'], 'section_id' => $state['section'],
+            'held_on' => '2026-08-11', 'status' => 'absent', 'version' => 2,
+        ]);
+        header('Cache-Control: private, no-store');
+        echo json_encode(['reference' => $reference], JSON_THROW_ON_ERROR);
         return;
     }
     if ($path === '/fixture/ceu-authority/' && $_SERVER['REQUEST_METHOD'] === 'POST') {
@@ -1539,6 +1679,35 @@ try {
     }
     $app->make(Application\Console\Kernel::class)->bootstrap();
     $app->configContainer->setConfigKey('app', ['crypto_key' => $state['app_key']]);
+    if ($state['photo_fixture'] ?? false) {
+        require_once $root . '/tests/Support/PhotoFixture.php';
+        $image = Tests\Support\PhotoFixture::image();
+        $provider = new class ($image) implements Domain\Person\Service\GravatarReader {
+            public function __construct(private readonly string $fixture)
+            {
+            }
+            public function image(#[\SensitiveParameter] string $email): string
+            {
+                return $this->fixture;
+            }
+        };
+        $scanner = new class ($image) implements Domain\Admissions\Service\AdmissionDocumentScanner {
+            public function __construct(private readonly string $fixture)
+            {
+            }
+            public function scan(#[\SensitiveParameter] string $bytes): string
+            {
+                return $bytes === $this->fixture ? 'clean' : 'infected';
+            }
+        };
+        $app->delegate(Domain\Person\Service\GravatarReader::class, static fn() => $provider);
+        $app->delegate(Domain\Admissions\Service\AdmissionDocumentScanner::class, static fn() => $scanner);
+        if ($app->make(Domain\Person\Service\GravatarReader::class) !== $provider) {
+            throw new LogicException('The private photo fixture requires its local provider.');
+        }
+        $app->delegate(Domain\Person\Service\PhotoPolicy::class, static fn() =>
+            new Domain\Person\Service\PhotoPolicy(true, true, 30, true));
+    }
     if ($state['payer_links'] ?? false) {
         require_once $root . '/tests/Support/FictionalGatewayPolicy.php';
         $payerPolicy = new Tests\Support\FictionalGatewayPolicy();

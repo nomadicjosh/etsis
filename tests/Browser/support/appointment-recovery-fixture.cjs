@@ -38,17 +38,18 @@ async function fixture(page, action = 'schedule', owner = false, selected = fals
                     else { const item = [...s.items,...s.older].find(item => item.id === body.appointment_id); item.version++; item.message = body.message;
                         if (body.action === 'reschedule') item.time = {start:body.start,end:body.end,timezone:body.timezone};
                         else item.status = body.action === 'cancel' ? 'cancelled' : body.action.replace(/^correct_/,''); }
-                    s.receipts[intent] = {id:body.appointment_id};
+                    const {id, status, version} = [...s.items, ...s.older].find(item => item.id === body.appointment_id);
+                    s.receipts[intent] = { id, status, version };
                 }
                 if (s.lost) { s.lost = false; throw Object.assign(new Error('Fictional lost accepted reply.'),{status:503}); }
-                return s.receipts[intent];
+                return { ...s.receipts[intent], ...s.replyOverride };
             }
             const rows = body.appointment_id ? s.items.filter(item => item.id === body.appointment_id) : (body.after ? s.older : s.items).filter(item => (item.status !== 'scheduled') === body.finished);
             const items = rows.map(item => ({...structuredClone(item),new_operation:`operation-${++s.operation}`,can_act:item.status === 'scheduled',can_reschedule:!owner && item.status === 'scheduled' && !s.cancelOnly,
                 can_correct:!owner && ['held','no_show'].includes(item.status) && !s.noCorrect,cancel_only:owner || !!s.cancelOnly}));
-            return {items:s.mismatch ? items.map(item => ({...item,id:'another-record'})) : items,new_id:s.newId,can_schedule:s.canSchedule,can_book:false,next_after:body.after ? null : 'older',timezone:'America/Los_Angeles',
+            return {student_id:s.foreignStudent ? 'other' : 'student',pursuit_id:s.foreignPursuit ? 'other' : 'pursuit',items:s.mismatch ? items.map(item => ({...item,id:'another-record'})) : items,new_id:s.newId,can_schedule:s.canSchedule,can_book:false,next_after:body.after ? null : 'older',timezone:'America/Los_Angeles',
                 hosts:owner ? [] : [{advisor_person_id:'host-original',name:'Fictional advisor',starts_on:'2026-01-01',ends_on:null}]};
-        } }).mount(document.getElementById('appointments'),'/fictional/appointments/',{owner,portal:owner,selectedAppointment:selected ? 'original' : null});
+        } }).mount(document.getElementById('appointments'),'/fictional/appointments/',{student:'student',pursuit:'pursuit',owner,portal:owner,selectedAppointment:selected ? 'original' : null});
         window.appointmentEditor = controller;
     },{action,owner,selected});
     await expect(page.getByRole('button',{name:'Refresh appointments',exact:true})).toBeEnabled();

@@ -29,6 +29,11 @@ return [
     'withdrawal' => trans(
         'A withdrawal request is awaiting review. Resolve it before issuing or responding to an offer.'
     ),
+    'accepted_next' => trans(
+        'Your acceptance is recorded. Contact admissions for the next steps toward creating your student record.'
+    ),
+    'declined_next' => trans('Your decline is recorded. Contact admissions if you want to discuss your options.'),
+    'cancelled_next' => trans('Contact admissions to ask about a replacement offer.'),
     'closed' => trans('This offer is no longer open for a response. Contact admissions for help.'),
     'issue' => trans('Issue admission offer'),
     'accept' => trans('Accept offer'),

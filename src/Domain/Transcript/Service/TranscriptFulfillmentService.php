@@ -719,6 +719,48 @@ final readonly class TranscriptFulfillmentService
     }
 
     /** @return array<string,mixed> */
+    public function deliveryReceipt(EntityId $request, EntityId $document, EntityId $operation): array
+    {
+        $actor = $this->authorize();
+        $routing = $this->routing($request);
+        return $this->transactions->run(function () use ($request, $document, $operation, $actor, $routing): array {
+            $this->lock($request, $routing);
+            $this->authorize($actor);
+            $prepared = $this->ownedDocument($request, $document);
+            $row = $this->records->delivery($operation);
+            if ($row === null || $row['document_id'] !== $document->value || $row['actor_id'] !== $actor->value) {
+                throw new RecordNotFoundException('Transcript delivery receipt not found.');
+            }
+            $data = $this->deliveryPayload($row);
+            $current = $this->records->request($request);
+            $result = $data['result'];
+            $version = (int) $prepared['prepared_version'];
+            $deliveredAt = $result['delivered_at'] ?? null;
+            if (
+                ($data['request']['request_id'] ?? null) !== $request->value ||
+                ($data['request']['version'] ?? null) !== $version ||
+                ($result['request_id'] ?? null) !== $request->value ||
+                ($result['status'] ?? null) !== 'fulfilled' ||
+                !is_string($deliveredAt) ||
+                ($data['request']['delivered_at'] ?? null) !== $deliveredAt ||
+                $current['status'] !== 'fulfilled' ||
+                (int) $current['version'] !== $version + 1
+            ) {
+                throw new CorruptHistoryException();
+            }
+            $this->audit->record($actor, 'transcript.delivery_receipt_read', $document);
+            $this->authorize($actor);
+            return [
+                'request_id' => $request->value,
+                'document_id' => $document->value,
+                'operation_id' => $operation->value,
+                'status' => 'fulfilled',
+                'delivered_at' => $deliveredAt,
+            ];
+        });
+    }
+
+    /** @return array<string,mixed> */
     private function deliveryInput(
         EntityId $request,
         EntityId $document,

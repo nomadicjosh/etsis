@@ -34,6 +34,25 @@ final readonly class SisWorkPursuitController
         ));
     }
 
+    public function receipt(ServerRequest $request, string $student, string $credit): ResponseInterface
+    {
+        return new JsonResponse(['receipt' => $this->service->receipt(
+            new EntityId($student),
+            FormInput::from($request)->id('operation_id'),
+            credit: new EntityId($credit),
+        )]);
+    }
+
+    public function reuseReceipt(ServerRequest $request, string $student): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        return new JsonResponse(['receipt' => $this->service->receipt(
+            new EntityId($student),
+            $form->id('operation_id'),
+            receiving: $form->id('assignment_id'),
+        )]);
+    }
+
     public function history(ServerRequest $request, string $student, string $credit): ResponseInterface
     {
         return new JsonResponse($this->service->history(

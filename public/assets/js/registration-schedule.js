@@ -77,6 +77,12 @@ window.createRegistrationSchedule = function (ui) {
             )
         );
     };
+    function canReviewWaitlist(section, student) {
+        const queue = student.waitlist;
+        const entry = typeof queue?.entry_id === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(queue.entry_id);
+        return !student.enrollment_id && section.active && (queue?.enabled === true || entry)
+            && (section.seats_remaining === 0 || queue.can_register === false || entry);
+    }
     function readiness(checks = []) {
         if (!checks.length) return null;
         const details = node("details", { class: "mb-3",
@@ -330,7 +336,7 @@ window.createRegistrationSchedule = function (ui) {
             } },
         });
     }
-    function plan(review, money) {
+    function plan(review, money, sectionAction = null) {
         const body = node(
             "div",
             {},
@@ -360,6 +366,24 @@ window.createRegistrationSchedule = function (ui) {
                     review.issues.map((issue) => node("li", {}, issue)),
                 ),
             );
+        const L = window.degreeEligibilityLabels;
+        body.append(node('section', { class: 'mb-3', 'aria-label': L.plan_course_limits },
+            node('h4', { class: 'h6' }, L.plan_course_limits),
+            node('ul', {}, review.term_course_limits.map(limit => {
+                const section = review.sections.find(row => row.section.term_id === limit.term_id).section;
+                const excess = limit.projected_courses - limit.course_limit;
+                const count = L.plan_course_limit_count
+                    .replace('{registered}', () => limit.registered_courses)
+                    .replace('{selected}', () => limit.selected_courses)
+                    .replace('{projected}', () => limit.projected_courses)
+                    .replace('{limit}', () => limit.course_limit);
+                return node('li', { class: 'mb-2' },
+                    node('strong', {}, L.plan_course_limit_dates.replace('{date}', () => section.term_starts_on)),
+                    node('div', {}, count),
+                    excess > 0 ? node('div', {}, L.plan_course_limit_exceeded.replace('{count}', () => excess)) : null,
+                );
+            })),
+        ));
         const planned = review.planned_schedule;
         if (planned.unpublished_count)
             body.append(
@@ -385,16 +409,18 @@ window.createRegistrationSchedule = function (ui) {
                 ),
             );
         for (const row of review.sections) {
+            const action = sectionAction?.(row);
             body.append(
                 node(
                     "details",
-                    { class: "border rounded p-3 mb-3" },
+                    { class: "border rounded p-3 mb-3", open: Boolean(action) },
                     node(
                         "summary",
                         {},
                         `${row.section.course_code} · ${row.section.code} · ${row.student.charges.total_minor === null ? "Pricing needs review" : money(row.student.charges.total_minor, row.student.charges.currency)}`,
                     ),
                     registration({ section: row.section, students: [row.student] }, money, { guide: false }),
+                    action,
                 ),
             );
         }
@@ -416,7 +442,7 @@ window.createRegistrationSchedule = function (ui) {
         body.append(guidance(review, true, body));
         return body;
     }
-    return { text, panel, charges, registration, prerequisites, corequisites, readiness, canConfirm, plan, guidance };
+    return { text, panel, charges, registration, prerequisites, corequisites, readiness, canConfirm, canReviewWaitlist, plan, guidance };
 };
 
 window.validSingleRegistrationReceipt = function (result, student, operation) {
@@ -458,14 +484,30 @@ window.createRegistrationPlanReview = function (ui) {
         assignmentLabel = '',
         onDenied = () => {},
         recoveryOptions = null,
+        waitlist = null,
+        focusReview = false,
     }) {
         const labels = window.degreeEligibilityLabels;
-        const command = { student_id: student, section_ids: [...sections], credit_choices: creditChoices,
+        const command = { student_id: student, section_ids: [...sections], credit_choices: { ...creditChoices },
             ...(assignment ? { assignment_id: assignment } : {}) };
         const body = open(labels.plan_review);
+        let retired = false;
+        const reopen = (retained, focus = false) => reviewPlan({ student, sections: command.section_ids, reviewUrl, commitUrl, onComplete,
+            onRevise, creditChoices: retained, assignment, assignmentLabel, onDenied, recoveryOptions, waitlist,
+            focusReview: focus });
+        function deny() {
+            retired = true;
+            const message = node('p', { role: 'alert', tabindex: '-1' }, labels.plan_denied);
+            body.replaceChildren(message);
+            onDenied(body);
+            if (message.isConnected) message.focus();
+        }
+        function revise() {
+            if (!retired && body.isConnected && isCurrent()) return onRevise();
+        }
         body.append(
             node("p", { role: "status" }, labels.plan_checking),
-            button(labels.plan_revise, onRevise),
+            button(labels.plan_revise, revise),
         );
         let review;
         try {
@@ -473,20 +515,67 @@ window.createRegistrationPlanReview = function (ui) {
         } catch (error) {
             if (!body.isConnected || !isCurrent()) return;
             if ([401, 403, 404].includes(error.status)) {
-                const message = node('p', { role: 'alert', tabindex: '-1' }, labels.plan_denied);
-                body.replaceChildren(message, button(labels.plan_revise, onRevise));
-                onDenied(); message.focus();
+                deny();
                 return;
             }
-            throw error;
+            const message = node('p', { role: 'alert', tabindex: '-1' }, labels.plan_review_unavailable);
+            body.replaceChildren(message, node('div', { class: 'd-flex flex-wrap gap-2' },
+                button(labels.plan_refresh, () => {
+                    if (retired || !body.isConnected || !isCurrent()) return;
+                    retired = true;
+                    return reopen(command.credit_choices, true);
+                }),
+                button(labels.plan_revise, revise)));
+            message.focus();
+            return;
         }
         if (!body.isConnected || !isCurrent()) return;
-        if (assignment && (review.student_id !== student || review.sections?.length !== sections.length
-            || review.sections.some(row => row.student?.assignment_id !== assignment
-                || !sections.includes(row.section.id))
-            || new Set(review.sections.map(row => row.section.id)).size !== sections.length))
-            throw new Error(labels.pursuit_review);
-        body.replaceChildren(presenter.plan(review, money));
+        if (review?.student_id !== student || !Array.isArray(review.sections)
+            || review.sections.length !== sections.length
+            || review.sections.some(row => row?.student?.id !== student || !sections.includes(row.section?.id))
+            || new Set(review.sections.map(row => row.section.id)).size !== sections.length) {
+            deny();
+            return;
+        }
+        const termCounts = new Map();
+        for (const {section} of review.sections) {
+            const limit = section.registration_window?.course_limit;
+            const term = termCounts.get(section.term_id) ?? { selected: 0, limit };
+            if (typeof section.term_id !== 'string' || !/^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(section.term_id)
+                || typeof section.term_starts_on !== 'string' || !Number.isSafeInteger(limit)
+                || limit < 1 || limit > 1000 || term.limit !== limit) {
+                deny();
+                return;
+            }
+            term.selected++;
+            termCounts.set(section.term_id, term);
+        }
+        if (!Array.isArray(review.term_course_limits)
+            || review.term_course_limits.length !== termCounts.size
+            || new Set(review.term_course_limits.map(row => row?.term_id)).size !== termCounts.size
+            || review.term_course_limits.some(row => {
+                const term = termCounts.get(row?.term_id);
+                return !term || row.selected_courses !== term.selected || row.course_limit !== term.limit
+                    || !Number.isSafeInteger(row.registered_courses) || row.registered_courses < 0
+                    || !Number.isSafeInteger(row.projected_courses)
+                    || row.projected_courses !== row.registered_courses + term.selected
+                    || (review.can_confirm && row.projected_courses > term.limit);
+            })) {
+            deny();
+            return;
+        }
+        if (assignment && review.sections.some(row => row.student.assignment_id !== assignment)) {
+            deny();
+            return;
+        }
+        body.replaceChildren(presenter.plan(review, money, row =>
+            waitlist && !review.can_confirm && presenter.canReviewWaitlist(row.section, row.student)
+                ? button(waitlist.label.replace('{section}', () => row.section.code), () => {
+                    if (retired || !body.isConnected || !isCurrent() || state !== 'ready') return;
+                    const retained = choices();
+                    return waitlist.open(row, retained[row.section.id] ?? row.student.credits_milli ?? null,
+                        () => reopen(retained, true));
+                }) : null));
         if (assignment) body.prepend(node('p', { class: 'form-text' },
             `${labels.plan_pursuit}: ${assignmentLabel}`));
         let state = 'ready', frozen = null, protection = null;
@@ -509,9 +598,7 @@ window.createRegistrationPlanReview = function (ui) {
         function clearDenied() {
             unlock();
             state = 'denied';
-            recovery.textContent = labels.plan_denied; recovery.setAttribute('role', 'alert');
-            body.replaceChildren(recovery, button(labels.plan_revise, onRevise));
-            onDenied(); recovery.focus();
+            deny();
         }
         function uncertain(message = labels.plan_uncertain) {
             state = 'uncertain';
@@ -599,11 +686,10 @@ window.createRegistrationPlanReview = function (ui) {
                 { class: "d-flex flex-wrap gap-2 my-3" },
                 confirm, ...(checkSaved ? [checkSaved] : []),
                 button(labels.plan_refresh, () => {
-                    if (!body.isConnected || !isCurrent() || ['confirming', 'uncertain', 'checking', 'complete'].includes(state)) return;
-                    return reviewPlan({ student, sections, reviewUrl, commitUrl, onComplete, onRevise,
-                        creditChoices: choices(), assignment, assignmentLabel, onDenied, recoveryOptions });
+                    if (retired || !body.isConnected || !isCurrent() || !['ready', 'stale'].includes(state)) return;
+                    return reopen(choices());
                 }),
-                button(labels.plan_revise, () => { if (frozen === null) return onRevise(); }),
+                button(labels.plan_revise, () => { if (frozen === null) return revise(); }),
             ),
             recovery,
             node(
@@ -612,6 +698,11 @@ window.createRegistrationPlanReview = function (ui) {
                 labels.plan_retry,
             ),
         );
+        if (focusReview) {
+            const heading = body.querySelector('h3');
+            heading.tabIndex = -1;
+            heading.focus();
+        }
     };
 };
 

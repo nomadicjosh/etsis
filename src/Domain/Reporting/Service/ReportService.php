@@ -9,6 +9,8 @@ use Domain\Reporting\Repository\ReportRepository;
 use Domain\Reporting\StudentReport;
 use Domain\Shared\Persistence\UnitOfWork;
 use Domain\Shared\Exception\AccessDeniedException;
+use Domain\Reporting\ValueObject\ReportPageRevision;
+use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\Security\StudentAccess;
 use Domain\Shared\ValueObject\EntityId;
 
@@ -114,37 +116,47 @@ final readonly class ReportService
         return $actor;
     }
 
-    /** @return array{items: list<array<string, mixed>>, next_after: ?string, limit: int} */
+    /** @return array{items: list<array<string, mixed>>, next_after: ?string, limit: int, export_revision: string} */
     public function run(EntityId $id, ?EntityId $after = null): array
     {
         return $this->results($id, $after, 'report.executed');
     }
 
-    /** @return array{items: list<array<string, mixed>>, next_after: ?string, limit: int} */
-    public function export(EntityId $id, ?EntityId $after = null): array
+    /** @return array{items: list<array<string, mixed>>, next_after: ?string, limit: int, export_revision: string} */
+    public function export(EntityId $id, string $revision, ?EntityId $after = null): array
     {
-        return $this->results($id, $after, 'report.page_exported');
+        return $this->results($id, $after, 'report.page_exported', $revision);
     }
 
-    /** @return array{items: list<array<string, mixed>>, next_after: ?string, limit: int} */
-    private function results(EntityId $id, ?EntityId $after, string $action): array
-    {
+    /** @return array{items: list<array<string, mixed>>, next_after: ?string, limit: int, export_revision: string} */
+    private function results(
+        EntityId $id,
+        ?EntityId $after,
+        string $action,
+        ?string $revision = null,
+    ): array {
         $this->access->requirePermission('sis:reporting:run');
-        return $this->transactions->run(function () use ($id, $after, $action): array {
+        return $this->transactions->run(function () use ($id, $after, $action, $revision): array {
             // Sharing changes take this lock too; authorize and read only after acquiring it.
             $this->repository->lock($id);
             $report = $this->repository->get($id);
             $actor = $this->requireRun($report);
             if ($this->repository->isRelational($id)) {
-                throw new \Domain\Shared\Exception\ValidationException([['field' => 'report',
+                throw new ValidationException([['field' => 'report',
                     'message' => 'Use Report Studio to execute this relational definition.']]);
             }
             $rows = $this->repository->run($report, $after, 51);
             $more = count($rows) > 50;
             $rows = array_slice($rows, 0, 50);
+            $page = ['items' => $rows, 'next_after' => $more ? (string) $rows[49]['student_id'] : null, 'limit' => 50];
+            $current = new ReportPageRevision($actor, $id, $after?->value, $page);
+            if ($revision !== null) {
+                $current->requireMatch($revision);
+            }
+            $page['export_revision'] = $current->value;
             $this->audit->record($actor, $action, $id);
 
-            return ['items' => $rows, 'next_after' => $more ? (string) $rows[49]['student_id'] : null, 'limit' => 50];
+            return $page;
         });
     }
 }

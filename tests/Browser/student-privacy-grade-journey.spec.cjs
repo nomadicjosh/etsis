@@ -38,6 +38,14 @@ test('an owner restriction follows independent registrar grade approval, uncerta
     await page.goto('/admin/');
     await page.locator('.workspace-nav-link[data-workspace="students"]').click();
     await page.getByRole('button', { name: 'Review requested grade corrections', exact: true }).click();
+    await expect(notice(page)).toHaveCount(0);
+    const check = page.getByRole('button', { name: /^Check directory privacy for / });
+    await check.press('Enter');
+    await expect(notice(page)).toContainText('Fictional Browser Student');
+    await expect(notice(page)).toContainText('FERPA directory restriction recorded');
+    const close = page.getByRole('button', { name: 'Close privacy notice' });
+    await close.press('Enter');
+    await expect(check).toBeFocused();
     await page.getByRole('button', { name: 'Review request', exact: true }).click();
     await expect(notice(page)).toContainText('Fictional Browser Student');
     await expect(notice(page)).toContainText('FERPA directory restriction recorded');
@@ -119,11 +127,11 @@ async function onlineDecision(page,action) {
     const view = await privacyRpc(page,'/portal/api/directory-privacy/',undefined,{}), command = onlineFields(view,action);
     return {command,receipt:await privacyRpc(page,'/portal/api/directory-privacy/',command,{})};
 }
-async function receivedDecision(page,base,action) {
+async function receivedDecision(page,base,action,method = 'paper') {
     const context = await privacyRpc(page,base);
     const command = Object.fromEntries(['person_id','student_id','identity_version','version','operation_id','revision'].map(key => [key,context[key]]));
     Object.assign(command,{action,received_on:action === 'voided' ? null : context.today,
-        target_operation_id:action === 'voided' ? context.external.operation_id : null,method:'paper',
+        target_operation_id:action === 'voided' ? context.external.operation_id : null,method,
         evidence_reference:'Fictional private retained privacy evidence.',policy_reference:'Fictional institutional directory policy.',
         reason:'Fictional separately verified received privacy decision.',verified:true});
     const review = await privacyRpc(page,base + 'review/',command), instruction = {...review.command,review_token:review.review_token};
@@ -263,4 +271,92 @@ test('received rescission recovery preserves a later actual void, then clears re
     await privacyRpc(office,base + 'confirm/',finalCommand,staff,403);await privacyRpc(office,receiptPath,undefined,staff,403);expect(await facts(page)).toEqual(final);
     expect((await office.request.post('/fixture/profile-authority/?restore=1')).status()).toBe(200);
     expect(await privacyRpc(office,base + 'confirm/',finalCommand)).toEqual(finalReceipt);expect(await facts(page)).toEqual(final);expect(errors).toEqual([]);
+});
+
+test('an observed legacy directory row still needs review after another hold and an online rescission', async ({ page }) => {
+    test.setTimeout(120000);
+    const ids = await start(page, '?grade_correction=1&legacy_directory=1');
+    const before = await facts(page);
+    await page.goto('/portal/student/profile/');
+    const earlier = 'An earlier directory record needs review';
+    await expect(choice(page)).toContainText(earlier);
+    const status = async () => (await privacyRpc(page, '/sis/students/' + ids.student + '/directory-privacy/')).status;
+    expect(await status()).toBe('needs_review');
+    for (const [action, confirm, expected] of [
+        ['Request directory restriction', 'Confirm directory restriction', 'restricted'],
+        ['Rescind my online request', 'Confirm rescission of my online request', 'needs_review'],
+    ]) {
+        await choice(page).getByRole('button', { name: action, exact: true }).click();
+        await choice(page).getByRole('checkbox').check();
+        await choice(page).getByRole('button', { name: confirm, exact: true }).click();
+        await expect(choice(page).getByRole('button', { name: confirm, exact: true })).toHaveCount(0);
+        await expect(choice(page)).toContainText(earlier);
+        expect(await status()).toBe(expected);
+    }
+    const after = await facts(page);
+    expect(after.events).toBe(before.events + 2);
+    const office = await privacyOffice(page);
+    await expect(notice(office)).toContainText('FERPA-coded restriction needs history review');
+    await expect(office.locator('#drawer-body')).toContainText('An earlier entry has no verified placement decision');
+    await expect(office.locator('#drawer-body')).not.toContainText('Fictional independent decision');
+    expect(await facts(page)).toEqual(after);
+    const receivedBase = `/sis/students/${ids.student}/directory-privacy/received/`;
+    const verified = await receivedDecision(office, receivedBase, 'requested', 'institution_record');
+    expect(await privacyRpc(office, receivedBase)).toMatchObject({
+        legacy_review_required: true,
+        external: { operation_id: verified.receipt.operation_id, action: 'requested', method: 'institution_record' },
+    });
+    expect(await status()).toBe('restricted');
+    const rescinded = await receivedDecision(office, receivedBase, 'rescinded', 'institution_record');
+    expect(rescinded.receipt.action).toBe('rescinded');
+    expect(await status()).toBe('needs_review');
+    expect(await privacyRpc(office, receivedBase + 'confirm/', verified.command)).toEqual(verified.receipt);
+    unchangedAcademicAndAccount(await facts(page), before);
+});
+
+test('the person workspace and contact editor verify the linked student before showing a privacy notice', async ({ page }) => {
+    test.setTimeout(90000);
+    const ids = await start(page, '?identity=1');
+    await page.goto('/portal/student/profile/');
+    await onlineDecision(page, 'requested');
+    const before = await facts(page);
+    const office = await page.context().newPage();
+    await office.setExtraHTTPHeaders(staff);
+    const path = `/sis/students/${ids.student}/directory-privacy/`;
+    const expected = path + '?person_id=' + ids.person;
+    const wrong = '0'.repeat(26);
+    const denied = await office.request.get(path + '?person_id=' + wrong, { headers: { ...staff, Accept: 'application/json' } });
+    expect(denied.status()).toBe(403);
+    expect(denied.headers()['cache-control']).toContain('no-store');
+    const reads = [];
+    office.on('request', req => {
+        const url = new URL(req.url());
+        if (url.pathname.endsWith('/directory-privacy/')) reads.push(url.pathname + url.search);
+    });
+    await office.goto('/admin/workspace/people/');
+    await office.locator('#directory-search').fill('Fictional');
+    await office.locator('#directory-search').press('Enter');
+    await office.getByRole('button', { name: 'Fictional Browser Student', exact: true }).click();
+    await expect(notice(office)).toContainText('FERPA directory restriction recorded');
+    await office.getByRole('button', { name: 'Contact information', exact: true }).click();
+    await expect(notice(office)).toContainText('FERPA directory restriction recorded');
+    const phone = office.getByLabel('Phone number', { exact: true });
+    await phone.fill('5550105555');
+    await office.route('**/directory-privacy/**', async route => {
+        const response = await route.fetch();
+        await route.fulfill({ json: { ...await response.json(), person_id: wrong, name: 'Fictional unrelated name' } });
+    }, { times: 1 });
+    const refresh = notice(office).getByRole('button', { name: 'Refresh privacy status', exact: true });
+    await refresh.press('Enter');
+    await expect(notice(office)).toContainText('Privacy status is unavailable');
+    await expect(notice(office)).not.toContainText('Fictional');
+    await expect(notice(office).getByRole('button', { name: 'Received directory requests' })).toBeDisabled();
+    await onlineDecision(page, 'rescinded');
+    const after = await facts(page);
+    await refresh.press('Space');
+    await expect(notice(office)).toContainText('No current FERPA directory restriction is recorded');
+    await expect(phone).toHaveValue('5550105555');
+    expect(reads).toEqual(Array(4).fill(expected));
+    expect(await facts(page)).toEqual(after);
+    expect(after.financial_digest).toBe(before.financial_digest);
 });

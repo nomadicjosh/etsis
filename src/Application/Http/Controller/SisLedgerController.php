@@ -191,7 +191,7 @@ final readonly class SisLedgerController
         );
     }
 
-    public function reviewBills(ServerRequest $request): ResponseInterface
+    public function reviewBills(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         $f = FormInput::from($request);
         $students = array_map(
@@ -203,7 +203,12 @@ final readonly class SisLedgerController
         );
     }
 
-    public function confirmBills(ServerRequest $request): ResponseInterface
+    public function billingReceipt(string $reference): ResponseInterface
+    {
+        return new JsonResponse($this->batches->receipt(new EntityId($reference)));
+    }
+
+    public function confirmBills(#[\SensitiveParameter] ServerRequest $request): ResponseInterface
     {
         return new JsonResponse(
             $this->batches->confirm(FormInput::from($request)->text("review_token", 600000)),

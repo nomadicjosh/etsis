@@ -196,6 +196,7 @@ async function fixture(page, options = {}) {
         ) {
             response = {
                 program_id: path.includes("programs") ? program : null,
+                revision: "a".repeat(64),
                 scale: scaleData.get(path) || scaleData.get("/sis/grading-scales/global/") || blankScale,
                 global_scale: scaleData.get("/sis/grading-scales/global/") || blankScale,
             };
@@ -221,8 +222,10 @@ async function fixture(page, options = {}) {
                     },
                 });
             const token = `scale-review-${sequence++}`;
-            scaleDecisions.set(token, { base: path.replace("review/", ""), definition: body.definition });
-            return route.fulfill({ json: { ...body, review_token: token } });
+            const operation_id = id(sequence++);
+            scaleDecisions.set(token, { base: path.replace("review/", ""), definition: body.definition, operation_id });
+            return route.fulfill({ json: { ...body, review_token: token, operation_id, expected_version: 0,
+                program_id: path.includes("programs") ? program : null } });
         }
         if (path.includes("/grading-scale/commit/") || path === "/sis/grading-scales/global/commit/") {
             const chosen = scaleDecisions.get(body.review_token);
@@ -230,13 +233,13 @@ async function fixture(page, options = {}) {
                 scaleData.set(chosen.base, {
                     source: chosen.base.includes("programs") ? "program" : "global",
                     program_id: chosen.base.includes("programs") ? program : null,
-                    version_id: id(sequence++),
+                    version_id: chosen.operation_id,
                     maximum_milli: Math.max(...chosen.definition.grades.map((g) => g.points_milli)),
                     is_default: false,
                     definition: chosen.definition,
                 });
             else scaleData.delete(chosen.base);
-            return route.fulfill({ json: { operation_id: id(sequence++) } });
+            return route.fulfill({ json: { operation_id: chosen.operation_id, first_version: 1, last_version: 1 } });
         }
         if (path === "/sis/academic-years/" && Object.hasOwn(body || {}, "search") && !body.search.trim())
             return route.fulfill({ status: 422, json: { message: "Invalid blank search." } });
@@ -2286,3 +2289,49 @@ for (const stage of ['library', 'program', 'academic year', 'group editor']) {
         await expect(page.getByRole('dialog')).toHaveCount(0); expect(f.errors).toEqual([]);
     });
 }
+
+test('program scale lookup checks the exact program and reference without changing the draft', async ({ page }) => {
+    const f = await fixture(page, { existing: true });
+    await openDegree(page, true);
+    const button = name => page.getByRole('button', { name, exact: true });
+    await button('Program grading scale').click();
+    const reference = page.getByLabel('Grading approval reference', { exact: true });
+    const reason = page.getByLabel('Reason for grading scale change', { exact: true });
+    await reason.fill('Fictional unsubmitted change');
+    const lookup = button('Find saved grading approval');
+    const dialog = page.getByRole('dialog');
+    let reads = 0;
+    const operation = id(70);
+    await page.route('**/grading-scale/receipt/', async route => {
+        const body = JSON.parse(new URLSearchParams(route.request().postData()).get('_workspace_json'));
+        expect(body).toEqual({ operation_id: operation });
+        reads++;
+        if (reads === 1) return route.fulfill({ status: 404, json: {} });
+        if (reads === 5) return route.fulfill({ status: 403, json: {} });
+        return route.fulfill({ json: { operation_id: reads === 2 ? id(72) : operation,
+            version: 5, grade_count: 0, program_id: reads === 3 ? id(71) : f.program,
+            inherits_global: true, recorded_at: '2026-08-01T12:00:00+00:00' } });
+    });
+    await reference.fill('wrong');
+    await lookup.press('Enter');
+    await expect(reference).toBeFocused();
+    await expect(reference).toHaveAttribute('aria-invalid', 'true');
+    await reference.fill(operation);
+    for (let i = 1; i <= 3; i++) {
+        await lookup.press('Enter');
+        await expect.poll(() => reads).toBe(i);
+        await expect(dialog.getByRole('alert')).toHaveText('The approval could not be verified. Check its reference and try again.');
+        await expect(reason).toHaveValue('Fictional unsubmitted change');
+        await expect(dialog).not.toContainText('Approved a return to the global scale.');
+    }
+    await lookup.press('Enter');
+    await expect(dialog).toContainText('Approved a return to the global scale.');
+    await expect(dialog).toContainText('Saved grading approval ' + operation + ' · version 5');
+    await expect(reason).toHaveValue('Fictional unsubmitted change');
+    await lookup.press('Enter');
+    await expect(reference).toHaveCount(0);
+    await expect(reason).toHaveCount(0);
+    await expect(dialog).not.toContainText(operation);
+    expect(f.calls.filter(item => item.path.endsWith('grading-scale/commit/'))).toHaveLength(0);
+    expect(f.errors).toEqual([]);
+});

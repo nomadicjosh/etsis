@@ -760,6 +760,9 @@ final readonly class SapAssessmentService
                 $budget = new HistoryReadBudget(maximumEvents: 2560, maximumBytes: 4194304, maximumMilliseconds: 2000);
                 foreach ($items as &$item) {
                     $a = $this->students->assignment(new EntityId($item['id']));
+                    if ($student === null || $a->studentId->value !== $student->value) {
+                        throw new CorruptHistoryException();
+                    }
                     $this->programs->verify($a, $budget);
                     $item['program'] = $this->students->program($a->programId);
                 }
@@ -773,7 +776,8 @@ final readonly class SapAssessmentService
             ) {
                 throw new ConcurrentModificationException();
             }
-            return ['items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
+            return [...($student === null ? [] : ['student_id' => $student->value]),
+                'items' => $items, 'next_after' => count($rows) > 20 ? $rows[19]['id'] : null];
         });
     }
 }

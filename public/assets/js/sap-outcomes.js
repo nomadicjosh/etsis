@@ -9,10 +9,18 @@ window.createSapOutcomes = function (ui) {
     const card = (title, ...items) => node('section', { class: 'card bg-white border mb-3' }, node('div', { class: 'card-body text-break' },
         node('h3', { class: 'h6' }, title), ...items));
     const allowed = p => ui.staff && ui.can(p);
+    function retire(body) {
+        if (!window.privateWorkflowActive(body)) return;
+        body.removeAttribute('data-private-confirmation-pending');
+        ui.invalidate?.(body);
+        const status = node('p', { class: 'alert alert-warning', role: 'alert', tabindex: '-1' }, L.denied);
+        body.replaceChildren(status);
+        status.focus();
+    }
     async function call(body, path = '', method = 'GET', data, other = false) {
         try { return await request((other ? '/sis/sap-assessments/' : base) + path, method, data); }
         catch (e) {
-            if ([401, 403, 404].includes(e.status) && body.isConnected) body.replaceChildren(node('p', { class: 'alert alert-warning', role: 'status' }, L.denied));
+            if ([401, 403, 404].includes(e.status)) retire(body);
             throw e;
         }
     }
@@ -30,7 +38,8 @@ window.createSapOutcomes = function (ui) {
         const actions = ['decision', 'delivery', 'delivery_voided', 'acknowledgment', 'void', 'appeal_submitted',
             'appeal_withdrawn', 'appeal_decided', 'plan_agreed', 'appeal_voided', 'plan_reviewed'];
         const label = (value, max = 500) => typeof value === 'string' && value.trim() !== '' && value.length <= max;
-        const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+        const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
+            && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
         const period = p => label(p?.code) && date(p.starts_on) && date(p.ends_on) && p.starts_on <= p.ends_on;
         const row = r => {
             const s = r?.summary;
@@ -39,11 +48,29 @@ window.createSapOutcomes = function (ui) {
                 && date(s.decided_on) && label(s.instructions, 4000) && id(s.notice_id)
                 && ['source_current', 'period_elapsed', 'notice_pending', 'acknowledged'].every(key => typeof s[key] === 'boolean');
         };
+        const channels = ['email', 'postal', 'in_person', 'approved_system'];
+        function retainedHistory(history) {
+            if (history[0]?.kind !== 'decision') return false;
+            const voided = new Set();
+            for (const [index, item] of history.entries()) {
+                if (item?.version !== index + 1 || !actions.includes(item.kind) || !date(item.occurred_on)
+                    || !label(item.recorded_at, 40) || !Number.isFinite(Date.parse(item.recorded_at))) return false;
+                if (item.kind === 'decision' && (!states.includes(item.outcome)
+                    || !period(item.period) || !label(item.instructions, 4000))) return false;
+                if (item.kind === 'plan_reviewed' && !period(item.period)) return false;
+                if (item.kind === 'delivery' && !channels.includes(item.channel)) return false;
+                if (item.kind === 'delivery_voided') {
+                    const reference = item.receipt_version;
+                    if (!Number.isInteger(reference) || reference < 1 || reference >= item.version || voided.has(reference)) return false;
+                    const receipt = history[reference - 1];
+                    if (receipt?.kind !== 'delivery' || item.occurred_on < receipt.occurred_on) return false;
+                    voided.add(reference);
+                }
+            }
+            return true;
+        }
         const bound = (r, selected) => row(r) && r.id === selected && Array.isArray(r.history)
-            && r.history.length === r.version && r.history.every((h, i) => h?.version === i + 1
-                && actions.includes(h.kind) && date(h.occurred_on) && label(h.recorded_at, 40) && Number.isFinite(Date.parse(h.recorded_at))
-                && (h.kind !== 'decision' || states.includes(h.outcome) && period(h.period) && label(h.instructions, 4000))
-                && (h.kind !== 'plan_reviewed' || period(h.period)));
+            && r.history.length === r.version && retainedHistory(r.history);
         const directory = (body, source = first(), selected = null) => {
             const v = view(body, back, L.back_assessments);
             const load = (target = source, focus = null) => {
@@ -97,7 +124,7 @@ window.createSapOutcomes = function (ui) {
                 notice_id: old.summary.notice_id, reason: L.ack_reason };
             const recovery = window.createPrivateDecisionControls({
                 node, task, root: body, status: v.status, deniedMessage: L.owner_denied,
-                onDenied: () => body.removeAttribute('data-private-confirmation-pending'),
+                onDenied: () => { body.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(body); },
             });
             recovery.protect();
             let receipt = null;
@@ -148,11 +175,16 @@ window.createSapOutcomes = function (ui) {
             v.start(load);
         }
     }
+    const belongs = (r, student) => r?.state?.decision?.student_id === student && Array.isArray(r.history)
+        && r.history.every(row => row?.definition && (row.definition.kind !== 'decision' || row.definition.student_id === student));
     async function list(student, back, after = null) {
         if (!ui.staff) return ownerList(student, back);
         const body = ui.open(L.title); body.append(button(L.back_assessments, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
         const r = await call(body, `?student_id=${encodeURIComponent(student)}${after ? `&after=${encodeURIComponent(after)}` : ''}`);
         if (!body.isConnected) return;
+        if (r?.student_id !== student || !Array.isArray(r.items)
+            || !r.items.every(item => belongs(item, student))) return retire(body);
+        ui.setStudentPrivacy(body, student);
         const again = () => list(student, back, after);
         if (allowed('sis:aid:sap:decide')) body.append(button(L.create, () => edit(student, null, again, 'decision', r.today), 'plus-circle'));
         if (!r.items.length) body.append(text(L.empty));
@@ -162,6 +194,8 @@ window.createSapOutcomes = function (ui) {
     async function show(id, student, back, observed = null) {
         const body = ui.open(L.title); body.append(button(L.back_list, back, 'arrow-left'), text(ui.staff ? L.help : L.owner_help));
         const r = observed ?? await call(body, `${encodeURIComponent(id)}/`); if (!body.isConnected) return;
+        if (r?.id !== id || !belongs(r, student)) return retire(body);
+        ui.setStudentPrivacy(body, student);
         body.append(summary(r.summary), card(L.instructions, text(r.summary.instructions)));
         const again = (current = null) => show(id, student, back, current);
         body.append(appeals.mount(r, student, again, (fresh, kind) =>
@@ -220,7 +254,7 @@ window.createSapOutcomes = function (ui) {
     }
     function delivery(student, original, back, receiptVersion = null) {
         const kind = receiptVersion === null ? 'delivery' : 'delivery_voided';
-        const body = ui.open(receiptVersion === null ? L.record_delivery : L.correct_delivery);
+        const body = ui.open(receiptVersion === null ? L.record_delivery : L.correct_delivery, student);
         const form = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
         const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
         let current = original;
@@ -240,7 +274,7 @@ window.createSapOutcomes = function (ui) {
         }
         const reason = field(form, L.reason, '', 'textarea');
         const recovery = window.createPrivateDecisionControls({ node, task, root: body, status, deniedMessage: L.denied,
-            onDenied: () => body.removeAttribute('data-private-confirmation-pending') });
+            onDenied: () => { body.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(body); } });
         const denied = () => Object.assign(new Error(L.denied), { status: 403 });
         const handle = async run => {
             try { return await recovery.guard(run); }
@@ -325,7 +359,7 @@ window.createSapOutcomes = function (ui) {
         });
     }
     async function edit(student, old, back, kind, today) {
-        const body = ui.open(L[kind]);
+        const body = ui.open(L[kind], student);
         const status = node('p', { role: 'status', tabindex: '-1', 'aria-live': 'polite' });
         body.append(button(old ? L.back_record : L.back_list, () => back(), 'arrow-left'), status,
             text(kind === 'void' ? L.void_help : L.help));
@@ -333,7 +367,7 @@ window.createSapOutcomes = function (ui) {
         const form = node('form', { class: 'card card-body bg-white border', autocomplete: 'off' });
         const previous = old?.state.decision, selections = new Map();
         const recovery = window.createPrivateDecisionControls({ node, task, root: body, status, deniedMessage: L.denied,
-            onDenied: () => body.removeAttribute('data-private-confirmation-pending') });
+            onDenied: () => { body.removeAttribute('data-private-confirmation-pending'); ui.invalidate?.(body); } });
         const id = value => typeof value === 'string' && /^[0-7][0-9A-HJKMNP-TV-Z]{25}$/.test(value);
         const denied = () => Object.assign(new Error(L.denied), { status: 403 });
         async function guard(run) {
@@ -384,7 +418,8 @@ window.createSapOutcomes = function (ui) {
             async function sources(after) {
                 const r = await request(query(sourcePath, after));
                 if (!active()) return null;
-                if (!Array.isArray(r?.items) || r.items.length > 20) throw denied();
+                if (r?.student_id !== student || !Array.isArray(r.items) || r.items.length > 20
+                    || r.items.some(item => item?.definition?.student_id !== student)) throw denied();
                 for (const item of r.items) {
                     if (!eligible(item) || selections.has(item.id)) continue;
                     selections.set(item.id, item);

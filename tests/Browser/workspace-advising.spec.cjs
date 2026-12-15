@@ -63,6 +63,16 @@ test('registrar reviews dated advisor changes and returns to the same student pr
     expect(calls.filter(call => call.path.endsWith('/advisors/review/'))).toHaveLength(0);
     await page.getByLabel('Starts on', { exact: true }).fill('2026-08-10');
     await page.getByLabel('Reason for change', { exact: true }).fill('Fictional first advisor.');
+    const privacy = page.getByRole('region', { name: 'Student directory privacy', exact: true });
+    await expect(privacy).toContainText('S-FICTIONAL');
+    const prompts = [];
+    page.on('dialog', async dialog => { prompts.push(dialog.type()); await dialog.dismiss(); });
+    const refreshCount = () => calls.filter(call => call.path.endsWith('/directory-privacy/')).length;
+    const before = refreshCount();
+    await privacy.getByRole('button', { name: 'Refresh privacy status' }).click();
+    expect(prompts).toEqual([]);
+    await expect.poll(refreshCount).toBe(before + 1);
+    await expect(page.getByLabel('Reason for change', { exact: true })).toHaveValue('Fictional first advisor.');
     await page.setViewportSize({ width: 375, height: 812 });
     const axe = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze();
     expect(axe.violations.map(v => ({ id: v.id, targets: v.nodes.map(n => n.target) }))).toEqual([]);

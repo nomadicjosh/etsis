@@ -124,13 +124,14 @@ final readonly class AdvisingCheckInService
         ): array {
             $current = $this->scope($student, $pursuit);
             $owner = $this->owner($student);
-            $rows = $selected === null ? $this->records->page(
+            $page = fn(): array => $this->records->page(
                 $student,
                 $pursuit,
                 $channel === "owner" ? $actor : null,
                 $finished,
                 $after,
-            ) : [$this->records->find($student, $pursuit, $selected)
+            );
+            $rows = $selected === null ? $page() : [$this->records->find($student, $pursuit, $selected)
                 ?? throw new RecordNotFoundException(\Codefy\Framework\Helpers\trans('Advising check-in not found.'))];
             if ($selected !== null && $channel === 'owner' && $rows[0]->facts()['owner_user_id'] !== $actor->value) {
                 throw new AccessDeniedException();
@@ -139,6 +140,13 @@ final readonly class AdvisingCheckInService
             $this->audit->record($actor, "advising.checkins_read", $student);
             if ($selected !== null) {
                 $this->verifyStored($rows[0]);
+            } else {
+                $facts = static fn(AdvisingCheckIn $row): array => $row->facts();
+                if (array_map($facts, $rows) !== array_map($facts, $page())) {
+                    throw new ConcurrentModificationException(\Codefy\Framework\Helpers\trans(
+                        'The advising check-in list changed. Refresh check-ins.'
+                    ));
+                }
             }
             $this->authorize($student, $pursuit, $channel, $actor);
             if (
@@ -150,6 +158,8 @@ final readonly class AdvisingCheckInService
                 );
             }
             return [
+                "student_id" => $student->value,
+                "pursuit_id" => $pursuit->value,
                 "items" => array_map(
                     static fn(AdvisingCheckIn $item): array => $item->view(
                         $channel === "owner",

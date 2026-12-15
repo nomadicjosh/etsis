@@ -81,7 +81,7 @@ Staff and actual owners can use **Retry graduation record** when a current read 
 
 **Credential decision history** opens a bounded ten-entry page. An initial failure offers **Retry credential history page**. A failed continuation retains the accepted page and retries the exact failed cursor. **Previous credential history page** returns to an already accepted page held in memory; **Refresh accepted credential history page** rereads its position. Protected continuations retain their original recording cutoff, while the returned current record version may advance. **Read fresh credential history** deliberately starts at the current head. An initial-page refresh also captures that current head. Browsing stops at two hundred pages under the existing two-thousand-event read allowance.
 
-**Close credential history** returns focus to its launch control without changing the current credential. Recorded evaluations remain separately requested original observations. Closing history or refreshing its page retires unfinished evaluation views; a late response cannot restore them. Source and history results must match the selected student, pursuit and owner/staff channel, and an evaluation must match its selected recorded version. Histories exclude protected reasons and actor identities; owner evaluations also exclude staff clearance confirmations.
+**Close credential history** returns focus to its launch control without changing the current credential. Recorded evaluations remain separately requested original observations. Closing history or refreshing its page retires unfinished evaluation views; a late response cannot restore them. Source and history results must match the selected student, pursuit and owner/staff channel, and an evaluation must match its selected recorded version. Before showing it, the reader checks that the response includes retained curriculum evidence and that its eligibility agrees with the selected history decision. Histories exclude protected reasons and actor identities; owner evaluations also exclude staff clearance confirmations.
 
 Denied or malformed reads clear private details and retire earlier actions. Owner denial clears the selected program context as well as its credential reader. Staff source reads begin without an inherited person's breadcrumb and bind the directory notice only after the selected record is verified. A sign-in expiry follows the existing login flow. No recovery read confirms a graduation decision, reopens a pursuit or changes coursework, charges or protected events. Required history-read auditing and final current authority checks remain active.
 
@@ -121,6 +121,15 @@ separately. For a ceremony selection, use the separate group reference.
 In **Degree progress**, students can open **Graduation & credentials** for their own pursuit. They see current credential details and a bounded decision history. Original conferrals remain visible after correction/revocation. Protected reasons, actor identities, full audit inputs and raw events are withheld.
 
 Open **Credential decision history → View recorded evaluation** on an eligibility decision to inspect its original academic result. The view shows the recorded time, proposed credential and graduation date, eligibility outcome, retained requirement versions, academic minimums, GPA and course-group placement. It remains available after a later eligibility decision, conferral, wording correction or revocation. A later academic correction can make a fresh review unavailable without changing this earlier observation. Use current Degree progress for a fresh calculation; the recorded evaluation does not establish a current credential.
+
+On a conferral entry, **View evaluation used for this conferral** opens the exact eligibility decision linked to that award, even if its evaluation appears on another history page.
+
+Each academic group shows [exceptions in the saved review](student-degree-progress.md#exceptions-in-a-saved-review).
+A later revocation can change current eligibility. It leaves the reduced minimums and the
+counts of waived courses, placed substitutions, and placements using an accepted publication
+of the same course in the original evaluation intact. Open **Recorded requirement checklist**
+to inspect saved coverage by requirement card, or **Recorded requirement availability** when the
+evaluation contains verified shortfall evidence.
 
 ### Recover the original evaluation without paging
 
@@ -206,6 +215,8 @@ After reopening, request a **new** export using the normal report duties. The fa
 Each new accepted eligibility, conferral, wording correction or revocation produces a private notice for the canonical person's current linked account. The account bell includes the latest notice for each pursuit, including closed pursuits, with the program label and decision date. Reviews alone, projection replay and original accepted retries create no notice. A later decision replaces that pursuit's earlier notice; it does not replace notices for another pursuit.
 
 **View graduation decision** opens a minimized, owner-authorized reader. It shows the recorded eligibility outcome or current credential title, honors and award date, without staff reasons, clearance attestations or academic inputs. **Open graduation history** opens the selected pursuit and its private decision history without loading the broader Degree progress workspace. An eligibility notice also links directly to the exact original evaluation, which is labeled separately from any current credential. Saved links work after notice replacement or deletion, subject to current ownership and the normal graduation read permissions. Following a saved link does not acknowledge a notice. A stale or denied notice cannot reveal a different decision, and closing or leaving a reader prevents a delayed reply from acknowledging or restoring private content.
+
+A conferral notice links to the exact original eligibility evaluation used to award the credential. The link continues to identify that evaluation when the pursuit has more than one recorded review.
 
 Reading acknowledges the exact notice revision. **Delete notification** physically removes the personal notice and cancels pending email work; it does not revoke an award, reopen a pursuit or change its protected history. A deleted notice stays deleted when an original accepted command is retried. New genuine graduation decisions can create later notices.
 

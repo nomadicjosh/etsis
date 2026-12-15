@@ -166,6 +166,12 @@ final readonly class TuitionController
             ),
         );
     }
+    public function billReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $operation = FormInput::from($request)->id('operation_id');
+        return $this->json(['receipt' => $this->service->billReceipt(new EntityId($id), $operation)]);
+    }
+
     public function confirm(ServerRequest $request): ResponseInterface
     {
         return $this->json(

@@ -136,6 +136,67 @@ final class RequirementAdjustmentTest extends TestCase
         self::assertArrayNotHasKey("reason", $history[0]);
         self::assertArrayNotHasKey("actor_id", $history[0]);
     }
+    public function testOriginalReviewerCanCheckReplacementAndRevocationWithoutReapplyingThem(): void
+    {
+        $f = $this->f;
+        $first = $this->minimum();
+        $lookup = fn (string $id) => $this->service->receipt($f->student, $f->assignment, new EntityId($id));
+        $id = $first['adjustment']['adjustment_id'];
+        self::assertNull($lookup($id));
+        $this->commit($first);
+        self::assertTrue($lookup($id)['active']);
+        $next = $this->commit($this->minimum(102000))['operation_id'];
+        $revoke = $this->service->reviewRevoke(
+            $f->student,
+            $f->assignment,
+            new EntityId($next),
+            'Fictional private restoration.',
+        );
+        $decision = $this->commit($revoke)['operation_id'];
+        $original = $lookup($id);
+        self::assertFalse($original['active']);
+        self::assertSame('grant', $original['action']);
+        self::assertSame(1, $original['version']);
+        self::assertFalse($lookup($next)['active']);
+        $saved = $lookup($decision);
+        self::assertSame('revoke', $saved['action']);
+        self::assertSame('minimum', $saved['kind']);
+        self::assertSame('min_credits_milli', $saved['minimum']);
+        self::assertSame(120000, $saved['original_milli']);
+        self::assertSame(102000, $saved['required_milli']);
+        self::assertSame(108000, $original['required_milli']);
+        self::assertSame($next, $saved['adjustment_id']);
+        self::assertSame(3, $saved['version']);
+        self::assertArrayNotHasKey('reason', $saved);
+        self::assertArrayNotHasKey('actor_id', $saved);
+        self::assertSame([], $this->view()['items']);
+        $sis = $f->f->sis;
+        $sis->access->actor = $sis->user();
+        self::assertNull($lookup($decision));
+        self::assertNull($lookup($id));
+    }
+
+    public function testReceiptRequiresCurrentDutiesAndVerifiedActiveProjection(): void
+    {
+        $f = $this->f;
+        $operation = new EntityId($this->commit($this->waive())['operation_id']);
+        $sis = $f->f->sis;
+        $sis->access->staff = false;
+        foreach (['sis:student:read', RequirementAdjustmentService::PERMISSION] as $grant) {
+            $sis->access->grants = [$grant];
+            try {
+                $this->service->receipt($f->student, $f->assignment, $operation);
+                self::fail('Receipt returned with incomplete reviewer permissions.');
+            } catch (AccessDeniedException) {
+                self::assertTrue(true);
+            }
+        }
+        $sis->access->staff = true;
+        $sis->sql->execute('DELETE FROM sis_requirement_adjustments WHERE assignment_id = ?', [$f->assignment->value]);
+        $this->expectException(\Domain\Shared\EventSourcing\CorruptHistoryException::class);
+        $this->service->receipt($f->student, $f->assignment, $operation);
+    }
+
     public function testWaiverSurvivesRequirementVersionChangesWithinTheSamePursuitButMinimumDoesNotCarry(): void
     {
         $this->commit($this->waive());
@@ -392,6 +453,9 @@ final class RequirementAdjustmentTest extends TestCase
             "Fictional second pursuit",
         );
         $f->service->assign($f->student, $a->id, $r["review_token"]);
+        $operation = new EntityId($review['adjustment']['adjustment_id']);
+        self::assertNull($this->service->receipt($f->student, $a->id, $operation));
+        self::assertSame('waiver', $this->service->receipt($f->student, $f->assignment, $operation)['kind']);
         $other = $this->service->view($f->student, $a->id);
         self::assertSame([], $other["items"]);
         self::assertSame([], $other["effective_minimums"]["waived_course_ids"]);

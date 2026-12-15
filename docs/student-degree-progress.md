@@ -30,6 +30,8 @@ GPA is compared at the supported three-decimal threshold precision without round
 
 An approved reduction shows the effective minimum and the original **published minimum** from the selected version. A later draft or publication cannot replace those displayed facts. Minimum exceptions remain specific to the approved degree version and pursuit; publishing another degree does not silently copy an exception.
 
+When the institutional credit range crosses the residency minimum, the comparison explains why the result needs review. If even the upper bound falls short, it shows the smallest possible shortfall. An unavailable range identifies missing evidence. Staff, students and readers of saved reviews see these explanations from the same reported values.
+
 Minimum checks are independent components. A known cumulative GPA can be displayed alongside an unavailable overall GPA or earned-credit total. Supported [shared-course shortages](student-course-placement.md#shared-course-shortages) now identify competing groups directly in this same review; the detailed group view reuses those explanations without another input request. There is no aggregate “eligible to graduate” result. Meeting these minimums does not establish course-group, specialization, residency-policy or final award completion.
 
 ## Why calculations need review
@@ -113,6 +115,22 @@ Each group's [Named-course review](student-course-placement.md#named-course-revi
 
 The placement review also [explains clear shortfalls](student-course-placement.md#understanding-shortfalls) in eligible credits, distinct-course quantities and named/choose evidence. These optimistic evidence bounds do not assign partial placements or declare groups complete. Missing/conflicting inputs remain needs-review outcomes.
 
+When a saved rule cannot establish whether potentially eligible work matches, a
+missing recorded pursuit start or sending institution also appears in the review
+guidance. Confirmed exclusions, such as a recorded sending institution outside
+the published list, still support a known shortfall.
+
+A course that the saved rule definitively excludes requires no grade comparison
+for that card. A potential match with an unresolved grade scale stays in review.
+Saved reviews retain the calculation used at acceptance for later verification.
+
+In the student portal, open **Course-group details → Saved course rule checks** for the
+selected group. Each entry identifies the recorded course and requirement number, with the posting
+term and grade when retained. The result shows a match, an exclusion, or missing course information.
+The check uses the publication attached to that attempt. Two attempts at the same course can have
+different results. Grade, credit, repeat and placement checks still apply independently.
+The list pages within the opened review. Saved rule definitions and internal identities stay private.
+
 **Refresh degree progress** requests a fresh review after registration, grade or approval changes. A grade correction changes refreshed current calculations; it does not mutate a previously returned snapshot. The snapshots are not retained audit evidence and must not be reused for a later command as if the student were still locked.
 
 ### Review a missing or different course publication
@@ -135,7 +153,9 @@ recorded for the student. Document the evidence, review the exception and approv
 confirmation is lost, use **Retry original request** to recover the decision.
 
 Refresh degree progress to check placement. The exception applies to this pursuit and leaves
-the recorded work and charges unchanged. To withdraw it, choose **Review revocation**, enter
+the recorded work and charges unchanged. The placement identifies a reviewed publication
+acceptance for the same course. A placement using a different course is shown as an approved
+alternative. To withdraw an acceptance, choose **Review revocation**, enter
 the reason, then prepare and confirm the revocation. If no other approval covers the publication,
 the next progress review flags the difference again.
 
@@ -156,6 +176,12 @@ private.
 ## Find sections for a missing named course
 
 In an active owned pursuit, **Course-group details → Named-course review** offers **Plan registration for …** and **Find sections for …** for an unwaived named course with no matching recorded attempt. The first opens the signed-in registration planner filtered to that exact course. The second opens public course discovery. Similar course codes do not supply substitute results. Course options remain choices; neither link instructs the student to take every named option. Closed pursuits, waived courses and courses with matching work receive neither link.
+
+An **Approved alternative** appears beside its named requirement with the label from the approved
+publication. Before taking that course in the selected active pursuit, students can plan registration
+or find sections for the alternative directly. Registration uses the selected current section.
+Refreshed degree progress checks the publication attached to the resulting attempt. Revoking the
+approval removes the alternative from current guidance and preserves existing enrollments.
 
 The public URL contains only the public course reference, without student, pursuit, academic-record or approval identities. Search and paging retain that course filter; **Show all courses** clears it explicitly. An unavailable offering produces an explanatory empty result. **Review & register** carries the exact selected section into registration, where **Show all sections** clears that filter. Current offerings and their academic definitions remain separate from the retained curriculum's qualification rules.
 
@@ -260,7 +286,7 @@ No migration, event append, receipt, stored result or projection change is intro
 
 When a joint review has a supported shared-course shortage, the same explanation offers **Inspect …** buttons that open and focus the affected course-group details. These links use positions within the captured response and perform no extra academic request.
 
-Shortage explanations also examine smaller three- and four-group combinations, so surplus eligible work elsewhere cannot hide a supported subgroup shortage. A notice explains when the 512-comparison limit or larger unchecked combinations leave further explanation work. **Shared coursework review** can appear without a numeric shortage when the joint search found no complete placement but these explanation bounds did not identify its cause. Ask the registrar to review the retained rules; this does not mean requirements are complete or prescribe extra courses. See [shared-course shortages](student-course-placement.md#shared-course-shortages).
+Shortage explanations examine progressively larger subsets of connected groups. A notice explains when the 512-comparison limit leaves combinations unchecked. Saved reviews retain the calculation used at acceptance. Earlier reviews still reproduce their original four-group limit for these additional checks. **Shared coursework review** can appear without a numeric shortage when the joint search found no complete placement but these explanation bounds did not identify its cause. Ask the registrar to review the retained rules; this does not mean requirements are complete or prescribe extra courses. See [shared-course shortages](student-course-placement.md#shared-course-shortages).
 
 The portal verifies the signed-in owner before and after the read; staff permissions do not select another person's student record through this service. Each component passes through the existing student response projection, withholding internal requirement/work/course/approval identities, routing fingerprints, protected reasons and raw rule grammar. Course labels, explanations and response-local evidence links remain accessible. Credits/GPA figures are never added across component cards. Pursuits without selected/required specializations retain the familiar degree-only screen. A required missing specialization or unresolved routing/curriculum context prompts a registrar review instead of presenting partial completion.
 
@@ -303,6 +329,13 @@ The public program catalog explains code/title pairs from its separately chosen 
 Group cards and **Inspect group** now show the selected publication's credit-origin rule and optional inclusive completion window. The student portal displays the same policy without internal publication/record identifiers or staff reasons. Both institutional and transfer work are allowed by default. A group-specific exclusion does not remove earned credit from the independent overall total or prevent the record from meeting another eligible group.
 
 **Named-course review**, academic-work requirement matches and saved-rule allocation distinguish a different credit origin, completion before/after the permitted dates, an unavailable recorded origin and an unknown actual completion date. An approved substitute is checked using its actual supporting award/attempt. Grade/publication compatibility, approved component routing, sharing and repeat treatment continue to apply separately. These origin/date rules create no grade, credit, waiver or graduation decision.
+
+In **Academic work → Check requirement matches**, expand **Named requirement
+checks** to see why the same work may qualify for one card and be excluded from
+another. For groups with card-level origin or grade rules, the list shows each
+card’s published position, credit origin, grade floor and result for the actual
+work, including approved alternatives. The list shows up to ten cards per
+match. Open **Degree progress** for the complete placement review.
 
 When otherwise eligible work needs an actual date that is missing, the result requires review and returns no partial placement or numeric shortfall based on guessed dates. The local guide points staff/students toward registrar verification. Staff use the existing [reasoned completion-date workflow](academic-completion-dates.md) or [transfer academic details](transfer-academic-periods.md), then refresh progress. The correction retains the earlier fact; an already captured review stays a snapshot until deliberately refreshed. Known work outside the window is excluded from that group and may lead to a supported shortfall rather than a missing-evidence claim.
 
@@ -350,7 +383,7 @@ proofs, or hidden historical coursework.
 
 After recording, open the dated review from **Recorded progress reviews**. Students use **Portal → Degree progress → Recorded reviews · program · term** for their own pursuits. The same retained summary shows component labels and requirement versions, minimum comparisons, GPA results and group coverage counts as observed on the review date. It identifies unknown earlier history. The recorded date follows the institution's clock, with its original timezone preserved in protected event context; recording timestamps remain separately available. The listing uses five-row pages and displays actual recording times, not inferred submission or graduation dates.
 
-If a page or saved review does not load, **Retry recorded progress read** retries that exact page or review. **Back to recorded reviews** checks access again, reloads the page you came from and returns keyboard focus to the review you opened. Use **Previous recorded reviews** to step back one page or **First page** to start over. If the review is no longer on the reloaded page, the screen explains the change. Lost access clears the private details.
+If a page or saved review does not load, **Retry recorded progress read** retries that exact page or review. **Back to recorded reviews** checks access again, reloads the page you came from and returns keyboard focus to the review you opened. Use **Previous recorded reviews** to step back one page or **First page** to start over. If the review is no longer on the reloaded page, the screen explains the change. The screen verifies the selected student and pursuit on both reads, the cursor on the list, and the reference on the saved review. Lost access or a mismatch clears the private details.
 
 The connected degree-exception test records six reviews through the application, interrupts a continuation and a saved-review read, and verifies that the student can retry both, return to the same row and move back to the newer page. An unrelated account is refused, and the review reads leave academic and financial facts unchanged.
 
@@ -402,6 +435,8 @@ Recorded reviews retain the actual group/card definitions, verified work and res
 
 ## Requirement-card grade minima
 
+In **Named-course review**, an approved substitute can appear alongside a failed eligibility check. For example, the review can recognize the approval and explain that the retained grade falls below the card’s minimum. A verified correction can make the same attempt eligible in a fresh review. An earlier saved review retains its result.
+
 A course group can require different passing grades for different requirement cards. Staff and student progress identify these as **Requirement N: Per-course minimum X grade points** alongside any institutional/transfer restriction. The group-wide grade floor also applies. For example, a 9-credit group may accept passing 2.0 work generally while a separate 3-credit card requires 3.0. Lower-grade work stays available for other eligible cards; overlapping cards do not multiply the group's credit.
 
 The evaluator uses each attempt's retained grade points and verified grading publication, independently of overall GPA inclusion. Transfer work excluded from GPA can still need a comparable grade for a card. No current letter-to-point conversion, GPA average, weighted quality points or catalog credit amount replaces the recorded award. Highest-eligible tied attempts retain distinct grade/card eligibility; all-eligible repeat calculations sum only the credit actually qualifying for each card. A known low grade is an exclusion; unavailable or incompatible grading evidence requires review without a partial plan. A blank or zero card floor still requires passing work.
@@ -411,6 +446,32 @@ The same gates apply to named courses, substitutions, saved-rule matches, select
 ## Graduation decisions
 
 Use [Graduation & credentials](graduation-and-credentials.md) from the student’s program record for eligibility review, individual or group conferral, corrections and revocation. A progress result or recorded progress review never confers a credential by itself. Students can read their own credentials from Degree progress in the portal. In credential decision history, **View recorded evaluation** opens the selected original graduation eligibility summary, including retained component versions, minimums and course-group placement. Later corrections and current progress do not rewrite it. This separately audited graduation reader reuses the recorded-summary renderer; it does not fetch or recalculate current academic work.
+
+## Exceptions in a saved review
+
+A group can require three credits even when a registrar waives its only named course. The
+waiver removes that course obligation. It grants no credits and leaves the quantity requirement
+in place. For example, a passing institutional course still cannot fill a transfer-only card.
+
+Open **Course-group details** to compare the published minimum with an approved reduction.
+A degree and a specialization can use the same group publication with different reductions.
+Read the comparison under the component it belongs to.
+
+Open **Recorded reviews** for the amounts at the time of a decision. A complete recorded
+placement includes a **Recorded requirement checklist** for each group with saved coverage.
+It shows the credits or courses that counted on each card and any courses waived.
+For an incomplete placement with verified shortfall evidence, **Recorded requirement availability**
+shows what the eligible work could support at that review, including the remaining course or
+credit shortfall. The saved figures remain the same after a later correction. Each group shows how many
+named courses were waived, how many placements used approved substitute courses, and how many
+used an approved publication of the same course. An approval considered but never placed does
+not count toward either placement total. A waived course can
+appear in multiple groups, so adding the counts does not give the number of approvals.
+The summary does not identify individual courses or give the registrar's private reasons.
+
+The original [graduation evaluation](graduation-and-credentials.md#recover-the-original-evaluation-without-paging)
+keeps the same evidence after revocation. Current progress reflects the later decision.
+Readers use the stored requirements and effective minimums without changing the saved observation.
 
 ## Restore a recorded degree-progress view
 

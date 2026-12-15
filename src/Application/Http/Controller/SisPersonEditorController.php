@@ -39,6 +39,20 @@ final readonly class SisPersonEditorController
         return new JsonResponse($this->people->view(new EntityId($id)));
     }
 
+    public function profileReceipt(ServerRequest $request, string $id): ResponseInterface
+    {
+        $form = FormInput::from($request);
+        $data = $request->getParsedBody();
+        if ($form->has('submission') && !is_array($data['submission'])) {
+            throw new \InvalidArgumentException('Supply the original profile correction.');
+        }
+        return new JsonResponse(['receipt' => $this->people->receipt(
+            new EntityId($id),
+            $form->integer('version', 1, \Domain\Person\Service\ProfileLedger::MAX_EVENTS),
+            $data['submission'] ?? null,
+        )]);
+    }
+
     public function saveProfile(ServerRequest $request, string $id): ResponseInterface
     {
         $f = FormInput::from($request);

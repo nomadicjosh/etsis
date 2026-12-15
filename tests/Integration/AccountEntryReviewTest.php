@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Tests\Integration;
 
 use Domain\Audit\Repository\AuditTrail;
+use Domain\Finance\Enum\AccountEntryAction;
 use Domain\Finance\Enum\EntryType;
 use Domain\Finance\Repository\AccountRepository;
 use Domain\Finance\Service\AccountEntryReviewService;
@@ -14,6 +15,7 @@ use Domain\Shared\EventSourcing\HistoryReadLimitException;
 use Domain\Shared\EventSourcing\StreamReference;
 use Domain\Shared\Exception\AccessDeniedException;
 use Domain\Shared\Exception\ConcurrentModificationException;
+use Domain\Shared\Exception\RecordNotFoundException;
 use Domain\Shared\Exception\ValidationException;
 use Domain\Shared\ValueObject\EntityId;
 use DomainException;
@@ -486,6 +488,46 @@ final class AccountEntryReviewTest extends TestCase
         }
     }
 
+    public function testReceiptChecksNeverPostAndRecheckTheOperatorAfterAudit(): void
+    {
+        $s = new SisFixture();
+        $id = $this->account($s);
+        $service = $this->service($s);
+        $review = $service->reviewPosting($id, EntryType::Payment, new Money(700, "USD"), 1, "Fictional payment.");
+        $token = $review["review_token"];
+        $before = $this->facts($s);
+        try {
+            $service->decisionReceipt(AccountEntryAction::Posting, $id, null, $token);
+            self::fail("An unconfirmed review returned a receipt.");
+        } catch (RecordNotFoundException) {
+            self::assertSame($before, $this->facts($s));
+        }
+        $service->commitPosting($id, $token);
+        $actor = $s->access->actor;
+        $other = $this->account($s);
+        $before = $this->facts($s);
+        foreach (["actor", "account", "source"] as $wrong) {
+            $s->access->actor = $wrong === "actor" ? EntityId::generate() : $actor;
+            try {
+                $service->decisionReceipt(
+                    AccountEntryAction::Posting,
+                    $wrong === "account" ? $other : $id,
+                    $wrong === "source" ? EntityId::generate() : null,
+                    $token,
+                );
+                self::fail("Unrelated context adopted a receipt.");
+            } catch (AccessDeniedException) {
+                self::assertSame($before, $this->facts($s));
+            }
+        }
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method("record")->willReturnCallback(static function () use ($s): void {
+            $s->access->actor = EntityId::generate();
+        });
+        $this->expectException(AccessDeniedException::class);
+        $this->service($s, $audit)->decisionReceipt(AccountEntryAction::Posting, $id, null, $token);
+    }
+
     public function testPostingRetriesKeepTheirOriginalResultAfterLaterCorrectionReversalAndExpiry(): void
     {
         $s = new SisFixture();
@@ -499,6 +541,14 @@ final class AccountEntryReviewTest extends TestCase
         $s->finance()->reverse($id, new EntityId($corrected["operation_id"]), 3, "Later reversal.");
         $this->post($s, $id, EntryType::Charge, 100);
         $s->clock->time = $s->clock->time->modify("+1 day");
+        self::assertSame(
+            $result,
+            $service->decisionReceipt(AccountEntryAction::Posting, $id, null, $review["review_token"]),
+        );
+        self::assertSame(
+            $corrected,
+            $service->decisionReceipt(AccountEntryAction::Correction, $id, $source, $correction["review_token"]),
+        );
         $facts = $this->facts($s);
         self::assertSame($result, $service->commitPosting($id, $review["review_token"]));
         self::assertSame($facts, $this->facts($s));

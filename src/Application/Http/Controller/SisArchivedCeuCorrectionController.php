@@ -85,6 +85,14 @@ final readonly class SisArchivedCeuCorrectionController
         ));
     }
 
+    public function findReceipt(ServerRequest $request, string $student): ResponseInterface
+    {
+        return new JsonResponse($this->corrections->findReceipt(
+            new EntityId($student),
+            FormInput::from($request)->id('operation_id'),
+        ));
+    }
+
     public function receipt(
         string $student,
         string $section,

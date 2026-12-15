@@ -17,10 +17,11 @@ window.createStaffWaitlists = function (ui) {
     const paragraph = value => node('p', { class: 'text-break' }, value);
     let session = null;
     const bypass = window.createWaitlistBypass({ ...ui, open: ui.open, labels: b });
-    function open(title, labels = {}) {
+    function open(title, labels = {}, student = null) {
         if (session && !session.beforeLeave()) return null;
         session?.dispose();
-        session = window.createRegistrationChangeSession({ node, request, task, open: ui.open,
+        session = window.createRegistrationChangeSession({ node, request, task, open: label => ui.open(label, student),
+            onDenied: ui.onDenied,
             labels: { ...common, pending: t.pending, loading: t.review_loading, fresh: t.fresh,
                 read_failed: t.review_failed, saved: t.saved, return: t.current_queue, ...labels } }, title);
         return session;
@@ -29,6 +30,13 @@ window.createStaffWaitlists = function (ui) {
         return s.button(label, () => { if (s.current(turn)) return run(); }, primary);
     }
     function handoff(s, run) { s.dispose(); return run(); }
+    function privacyButton(s, turn, student, label, back) {
+        return button(s, turn, t.check_privacy, () => {
+            const detail = open(ui.privacyLabels.title, {}, student);
+            if (!detail) return;
+            detail.root.append(detail.button(label, () => handoff(detail, back)));
+        });
+    }
     async function read(s, options) {
         const turn = s.next();
         if (turn === null || !s.live()) return;
@@ -65,27 +73,33 @@ window.createStaffWaitlists = function (ui) {
             loading: t.queue_loading, retry: t.queue_retry, failed: t.queue_failed,
             load: () => request(`/sis/sections/${section.id}/waitlist/${after ? `?after=${after}` : ''}`),
             valid: data => {
-                if (!data || data.section_id !== section.id || !text(data.section_code) || !validPolicy(data.policy)
+                if (!data || data.section_id !== section.id || data.after !== after || !text(data.section_code) || !validPolicy(data.policy)
                     || !integer(data.waiting_count, 100) || !integer(data.seats_remaining, 2000000000)
-                    || !Array.isArray(data.items) || data.items.length > 20 || data.items.length > data.waiting_count
+                    || !integer(data.active_before_page, Math.min(after, data.waiting_count))
+                    || !Array.isArray(data.items) || data.items.length > 20 || data.items.length + data.active_before_page > data.waiting_count
                     || new Set(data.items.map(item => item?.entry_id)).size !== data.items.length
                     || new Set(data.items.map(item => item?.student_id)).size !== data.items.length) return false;
-                let position = after, rank = 0;
+                let position = after, rank = data.active_before_page;
                 for (const item of data.items) {
                     if (!item || !id(item.entry_id) || !id(item.student_id) || !text(item.current_name) || !text(item.current_institutional_id)
                         || !integer(item.accepted_position) || item.accepted_position <= position || !integer(item.rank, data.waiting_count)
-                        || item.rank <= rank || item.credits_milli !== undefined && !integer(item.credits_milli, 2000000000)) return false;
+                        || item.rank !== rank + 1 || item.credits_milli !== undefined && !integer(item.credits_milli, 2000000000)) return false;
                     position = item.accepted_position; rank = item.rank;
                 }
-                return data.next_after === null || data.items.length > 0 && data.next_after === position
+                return rank === data.waiting_count ? data.next_after === null
+                    : data.items.length > 0 && data.next_after === position
                     && position > after && !previous.includes(position);
             },
             controls: turn => back ? [button(s, turn, t.back_section, () => handoff(s, back))] : [],
             present: (data, turn) => {
                 const rows = data.items.map(item => {
                     const actions = node('div', { class: 'inline-actions' });
+                    if (ui.can?.('sis:student:read')) {
+                        actions.append(privacyButton(s, turn, item.student_id, t.back_queue,
+                            () => returnHere(item.entry_id)));
+                    }
                     if (item.rank === 1 && data.seats_remaining > 0) actions.append(button(s, turn, t.register_oldest,
-                        () => handoff(s, () => ui.register(item.student_id, section.id, () => returnHere(item.entry_id))), true));
+                        () => handoff(s, () => ui.register(item.student_id, section.id, () => returnHere(item.entry_id), item.entry_id, data.section_code)), true));
                     else actions.append(node('span', {}, item.rank === 1 ? t.waiting_seat : t.earlier_priority));
                     if (item.rank > 1 && data.seats_remaining > 0 && ui.can?.('sis:registration:waitlist:bypass'))
                         actions.append(button(s, turn, b.open, () => handoff(s, () => bypass.start(section, item, () => returnHere(item.entry_id)))));
@@ -316,7 +330,7 @@ window.createStaffWaitlists = function (ui) {
         });
     }
     function removal(section, item, back) {
-        const s = open(t.remove_title, { refresh: t.remove_refresh }); if (!s) return;
+        const s = open(t.remove_title, { refresh: t.remove_refresh }, item.student_id); if (!s) return;
         const base = `/sis/sections/${section.id}/waitlist/`;
         function edit(reasonText = '') {
             const turn = s.next(); if (turn === null || !s.live()) return;
@@ -358,16 +372,17 @@ window.createStaffWaitlists = function (ui) {
         }
         s.begin(() => edit());
     }
-    function history(section, back) {
+    function history(section, back, resume = null) {
         const s = open(b.history); if (!s) return;
-        function page(before = null, through = null, previous = []) {
+        function page(before = null, through = null, previous = [], focus = null) {
             const query = new URLSearchParams();
             if (before !== null) query.set('before', before);
             if (through !== null) query.set('through', through);
             return read(s, { loading: b.loading_history, retry: t.history_retry, failed: t.history_failed,
                 load: () => request(`/sis/sections/${section.id}/waitlist/bypass/history/${query.size ? `?${query}` : ''}`),
                 valid: data => {
-                    if (!data || !text(data.section_code) || !integer(data.through) || through !== null && data.through !== through
+                    if (!data || data.section_id !== section.id || data.before !== before
+                        || !text(data.section_code) || !integer(data.through) || through !== null && data.through !== through
                         || !Array.isArray(data.items) || data.items.length > 20
                         || new Set(data.items.map(item => item?.operation_id)).size !== data.items.length) return false;
                     let position = before ?? data.through + 1;
@@ -382,14 +397,24 @@ window.createStaffWaitlists = function (ui) {
                     return data.next_before === null || data.items.length > 0 && data.next_before === position && !previous.includes(position);
                 },
                 controls: turn => [button(s, turn, t.back_queue, () => handoff(s, back))],
+                focus: () => {
+                    if (focus) s.root.querySelector(`[data-bypass-operation="${focus}"]`)?.focus({ preventScroll: true });
+                },
                 present: (data, turn) => {
                     const cards = data.items.map(item => {
                         const details = node('dl', { class: 'row mb-0' });
                         for (const [label, value] of [[b.recorded_at, item.effective_at], [b.earlier, String(item.earlier_requests)],
                             [b.reason, item.reason], [b.actor, item.actor_id], [b.enrollment, item.enrollment_id]])
                             details.append(node('dt', { class: 'col-sm-4' }, label), node('dd', { class: 'col-sm-8 text-break' }, value));
-                        return node('article', { class: 'record-section', 'aria-label': item.current_name }, node('h3', { class: 'h6 text-break' }, item.current_name),
+                        const card = node('article', { class: 'record-section', 'aria-label': item.current_name,
+                            'data-bypass-operation': item.operation_id, tabindex: '-1' },
+                            node('h3', { class: 'h6 text-break' }, item.current_name),
                             paragraph(item.current_institutional_id), details);
+                        if (ui.can?.('sis:student:read')) {
+                            card.append(privacyButton(s, turn, item.student_id, t.back_history,
+                                () => history(section, back, { before, through: data.through, previous, focus: item.operation_id })));
+                        }
+                        return card;
                     });
                     const controls = node('div', { class: 'd-flex flex-wrap gap-2 my-3' });
                     if (previous.length) controls.append(button(s, turn, b.newer, () => page(previous.at(-1), data.through, previous.slice(0, -1))));
@@ -401,7 +426,7 @@ window.createStaffWaitlists = function (ui) {
                 },
             });
         }
-        s.begin(() => page());
+        s.begin(() => resume ? page(resume.before, resume.through, resume.previous, resume.focus) : page());
     }
     return { staff, policy };
 };

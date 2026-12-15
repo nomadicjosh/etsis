@@ -30,7 +30,7 @@ async function fixture(page, action = 'request', staff = false, queue = false) {
         const row = { id: 'original-request', reason: 'Fictional original applicant reason.', status: 'pending', requested_at: '2026-08-10T10:00:00-07:00', response: null, version: 0 };
         const s = window.withdrawalState = { calls: [], faults: {}, gates: {}, release: {}, reviews: {}, receipts: {}, serial: 0, lost: false,
             callbackFailure: false, notices: [], outcomes: [], opened: [], mismatch: false,
-            data: { items: pending ? [row] : [], next: 'older-page', policy: { mode: action === 'direct' ? 'direct' : 'request', revision: 0 },
+            data: { application_id: 'fictional-application', items: pending ? [row] : [], next: 'older-page', policy: { mode: action === 'direct' ? 'direct' : 'request', revision: 0 },
                 application_status: 'accepted', has_pending: pending, pending_id: pending ? row.id : null },
             older: [{ id: 'old-request', reason: 'Fictional older request reason.', status: 'declined', requested_at: '2026-08-09T10:00:00-07:00', response: 'Fictional older response.' }] };
         s.pause = stage => { s.gates[stage] = new Promise(resolve => { s.release[stage] = () => { delete s.gates[stage]; resolve(); }; }); };

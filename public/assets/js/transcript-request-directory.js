@@ -3,6 +3,7 @@ window.createTranscriptRequestDirectory = function (ui) {
     'use strict';
     const { node, request, table, badge, labels: l, host, count, search, active, open } = ui;
     const identifier = value => typeof value === 'string' && /^[0-9A-HJKMNP-TV-Z]{26}$/.test(value);
+    let privacy = null;
     let turn = 0, view = 0, accepted = null, failed = null, pending = false, selected = null, dead = false;
     const live = token => !dead && active() && token === turn;
     function button(key, run) {
@@ -11,6 +12,7 @@ window.createTranscriptRequestDirectory = function (ui) {
             onclick: () => { if (version === view && !dead && active() && !pending) void run(); } }, l[key]);
     }
     function clear() {
+        privacy?.clear(); privacy = null;
         turn++; view++; accepted = null; failed = null; pending = false; selected = null;
         host.replaceChildren(); count.textContent = '';
     }
@@ -46,6 +48,7 @@ window.createTranscriptRequestDirectory = function (ui) {
         return data;
     }
     function render(message = '', alert = false) {
+        privacy?.clear(); privacy = null;
         const version = ++view;
         host.replaceChildren();
         const notice = node('p', { role: alert ? 'alert' : 'status', tabindex: '-1', class: 'form-text' }, message);
@@ -56,18 +59,27 @@ window.createTranscriptRequestDirectory = function (ui) {
             host.append(node('p', { class: 'form-text text-break' }, l.queue_filters
                 .replace('{scope}', l[criteria.scope]).replace('{status}', l[criteria.status])
                 .replace('{search}', criteria.search || l.queue_no_search)));
+            if (rows.length && !pending) {
+                privacy = window.createStudentPrivacyChecks(ui, host,
+                    () => version === view && !dead && active() && !pending);
+                if (privacy) host.append(privacy.panel);
+            }
             if (rows.length) host.append(node('div', { class: 'table-responsive', tabindex: '0', role: 'region',
                 'aria-label': l.queue_table }, table([l.queue_request, l.queue_delivery, l.status, l.queue_requested, l.assigned, l.queue_actions],
                 rows.map(row => {
                     const label = l.queue_open.replace('{reference}', row.id.slice(-6));
                     const launch = () => { if (version === view && !dead && active() && !pending) {
+                        privacy?.clear();
                         selected = row.id; ui.run(() => open(row));
                     } };
                     return [node('button', { type: 'button', class: 'record-link', 'data-transcript-request': row.id,
                         onclick: launch }, `…${row.id.slice(-8)}`), l['delivery_' + row.delivery],
                     badge(l[row.status === 'fulfilled' ? 'delivered' : row.status]), row.requested_at, row.assignee_name,
-                    node('button', { type: 'button', class: 'icon-button', 'aria-label': label, onclick: launch },
-                        node('i', { class: 'bi bi-arrow-up-right', 'aria-hidden': 'true' }))];
+                    node('div', { class: 'd-flex flex-wrap align-items-center gap-2' },
+                        node('button', { type: 'button', class: 'icon-button', 'aria-label': label, onclick: launch },
+                            node('i', { class: 'bi bi-arrow-up-right', 'aria-hidden': 'true' })),
+                        ...(privacy ? [privacy.button(row.student_id,
+                            l.queue_privacy.replace('{reference}', row.id.slice(-8)))] : []))];
                 }), l.queue_table)));
             else host.append(node('p', {}, l.queue_empty));
             count.textContent = l.queue_count.replace('{count}', rows.length).replace('{page}', accepted.instruction.stack.length + 1);

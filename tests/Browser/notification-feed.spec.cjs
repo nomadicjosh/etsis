@@ -47,7 +47,7 @@ async function setup(page, portal = false) {
             } });
             return route.fulfill({ json: { notice_id: ref, notice_revision: detailRevision, notice_status: 'posted', credit_id: id(90),
                 course_code: 'HIST.101', course_title: 'Fictional <b>History</b>',
-                grade: 'B', term_code: 'FALL26', status: 'A', completed_milli: 3000, private_reason: 'Never display staff evidence' } });
+                grade: 'B', term_label_retained: true, term_code: 'FALL26', status: 'A', completed_milli: 3000, private_reason: 'Never display staff evidence' } });
         }
         const inventory = (rows.get(kind) || []).filter(item => !url.searchParams.get('after') || item.id < url.searchParams.get('after'));
         await route.fulfill({ json: { items: inventory.slice(0, 20), next: inventory.length > 20
@@ -272,7 +272,7 @@ test('Back is available during detail loading and a late result cannot acknowled
     await page.route(`**/portal/api/academic-updates/${id(1)}/`, async route => {
         arrive(); await gate;
         await route.fulfill({ json: { course_code: 'PRIVATE', course_title: 'Late fictional detail',
-            grade: 'B', term_code: 'FALL26', status: 'A', completed_milli: 3000 } });
+            grade: 'B', term_label_retained: true, term_code: 'FALL26', status: 'A', completed_milli: 3000 } });
     });
     await f.open();
     await page.getByRole('button', { name: 'View academic record', exact: true }).click();
@@ -324,12 +324,13 @@ test('enrollment status clears a retired result when refresh returns another enr
     await page.route(`**/portal/api/students/${student}/enrollment-outcomes/${enrollment}/`, route =>
         route.fulfill({ json: { student_id: student, enrollment_id: mismatched ? id(94) : enrollment,
             course_code: 'HIST.101', section_code: '01', term_code: 'FA26', course_title: 'Fictional <b>history</b>',
-            status: 'withdrawn', effective_at: '2026-11-26T12:30:00Z' } }));
+            label_source: 'current_course', status: 'withdrawn', effective_at: '2026-11-26T12:30:00Z' } }));
     await page.goto(`/portal/student/${student}/enrollments/${enrollment}/`);
     const content = page.locator('#campus-service-content');
     const refresh = content.getByRole('button', { name: 'Refresh enrollment status', exact: true });
     await expect(content).toContainText('Course withdrawal recorded');
     await expect(content).toContainText('Fictional <b>history</b>');
+    await expect(content).toContainText('The original course details are unavailable');
     await expect(content.locator('b')).toHaveCount(0);
     mismatched = true;
     await refresh.press('Enter');

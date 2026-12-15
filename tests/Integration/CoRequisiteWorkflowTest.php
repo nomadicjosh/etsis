@@ -131,6 +131,10 @@ final class CoRequisiteWorkflowTest extends TestCase
         $review = $s->drops->review($student, $lab->id);
         self::assertTrue($review['corequisites']['blocked']);
         self::assertSame([$lecture->id->value], $review['corequisites']['required_sections']);
+        self::assertSame(
+            [$lecture->id->value => $lectureEnrollment->id->value],
+            $review['corequisites']['required_enrollments'],
+        );
         try {
             $s->drops->drop($student, $lab->id);
             self::fail('A required lab was removed on its own.');
@@ -241,7 +245,8 @@ final class CoRequisiteWorkflowTest extends TestCase
         $row['id'] = EntityId::generate()->value;
         $row['code'] .= '.B';
         $s->sql->insert('sis_sections', $row);
-        $selection = new SectionChangeSelection($student, $lab->id, new EntityId($row['id']));
+        $enrollment = $s->registration->enrollment($student, $lab->id);
+        $selection = new SectionChangeSelection($student, $lab->id, new EntityId($row['id']), $enrollment->id);
         $service = $s->sectionChanges();
         $review = $service->review($selection, true);
         self::assertTrue($review['can_confirm']);
