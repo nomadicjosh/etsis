@@ -209,6 +209,16 @@ test('recorded load and GPA standing survive registered-credit correction while 
     expect(preserved(corrected)).toEqual(preserved(current));
     await json(office, base + '/standing/commit/', standing);
     expect(await facts(page)).toEqual(corrected);
+    const historyDuty = '/fixture/history-check-authority/?duty=audit';
+    expect((await page.request.post(historyDuty)).ok()).toBe(true);
+    await json(office, base + '/standing/history/', {}, staff, 403);
+    await refresh.press('Enter');
+    await expect(content).toContainText('No recorded period covers this date.');
+    expect((await page.request.post(historyDuty + '&restore=1')).ok()).toBe(true);
+    const reopened = await json(office, base + '/standing/history/', {});
+    expect(reopened.items[0]).toEqual(history.items[0]);
+    expect(reopened.items).toHaveLength(2);
+    expect(await facts(page)).toEqual(corrected);
 });
 
 test('stale GPA and revoked load authority refuse standing confirmation while fresh reviewed standing preserves later facts', async ({ page }) => {

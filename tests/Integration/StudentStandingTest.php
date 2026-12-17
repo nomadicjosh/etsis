@@ -126,6 +126,42 @@ final class StudentStandingTest extends TestCase
         self::assertSame($review['reason'], $history['items'][0]['reason']);
     }
 
+    public function testHistoryReadAuditRollsBackWhenIndependentAuthorityIsRevoked(): void
+    {
+        $s = new SisFixture();
+        $student = $s->student()->id;
+        $pursuit = $this->pursuit($s, $student);
+        $service = $this->service($s);
+        $definition = $service->saveDefinition(
+            null,
+            'GOOD',
+            'Fictional good standing',
+            true,
+            null,
+            EntityId::generate(),
+        );
+        $review = $this->review($service, $student, $pursuit, [$this->row($definition)]);
+        $this->commit($service, $student, $pursuit, $review);
+        $s->access->staff = false;
+        $s->access->grants = [StudentStandingService::MANAGE, 'sis:student:read', 'sis:audit:read'];
+        $before = $s->audit->forSubject($pursuit);
+        $audit = $this->createMock(AuditTrail::class);
+        $audit->expects(self::once())->method('record')->with($s->access->actor, 'standing.history_read', $pursuit)
+            ->willReturnCallback(static function (EntityId $actor, string $action, EntityId $subject) use ($s): void {
+                $s->audit->record($actor, $action, $subject);
+                $s->access->grants = [StudentStandingService::MANAGE, 'sis:student:read'];
+            });
+        try {
+            $this->service($s, $audit)->timeline($student, $pursuit);
+            self::fail('Standing history was displayed after its independent duty was revoked.');
+        } catch (AccessDeniedException) {
+            self::assertSame($before, $s->audit->forSubject($pursuit));
+        }
+        $s->access->grants[] = 'sis:audit:read';
+        self::assertSame($review['reason'], $service->timeline($student, $pursuit)['items'][0]['reason']);
+        self::assertCount(count($before) + 1, $s->audit->forSubject($pursuit));
+    }
+
     public function testSavedDecisionReturnsOnlyTheSubmittingRegistrarsOriginalPeriods(): void
     {
         $s = new SisFixture();

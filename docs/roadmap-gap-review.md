@@ -1395,3 +1395,7 @@ The picker verifies its requested cursor and checks the displayed publications a
 ## Credential history continuation
 
 Owner and registrar history require each response to match the requested cursor. The page read shares the protected replay allowance. Connected fictional qualification retried the same cursor through conferral, correction and revocation while preserving the original evaluation and transcript bytes. [Student portal and transcripts](graduation-and-credentials.md#student-portal-and-transcripts).
+
+## Audited standing history
+
+Registrar history records an access audit and rechecks independent audit authority and the selected student and pursuit before returning the page. The connected fictional journey verified that revoking the registrar's audit duty blocks history while the student can still see their own standing. Restoring the duty reopens the original recorded evidence after a later correction. [Standing history recovery](academic-standing.md#recover-proposal-evidence-calculations-and-history).
